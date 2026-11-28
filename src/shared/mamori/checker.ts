@@ -303,9 +303,33 @@ function valueFieldText(read: ValueFieldRead): string {
   return read.deep ? `${read.root} から辿った先の .${read.field}` : `${read.root}.${read.field}`;
 }
 
+/** 字面の種類の呼び名 (0.58 · MG-098) —— 式の種類でそのまま引く。どれも関数ではないので、呼ぶ形は実行時に必ず投げる。 */
+const LITERAL_KIND_TEXT: ReadonlyMap<string, string> = new Map([
+  ['number', '数の字面'],
+  ['string', '文字列の字面'],
+  ['regex', '正規表現の字面'],
+  ['array', '配列の字面'],
+  ['object', '物の字面'],
+]);
+/** 式が字面なら、その呼び名 (`数の字面` / `null の字面` / `配列の字面`)。字面でなければ undefined (0.58 · MG-098)。 */
+function literalText(e: Expr): string | undefined {
+  return e.kind === 'literal' ? `${e.value} の字面` : LITERAL_KIND_TEXT.get(e.kind);
+}
+
 /**
- * 組み込みの値の欄を写した直下の const を集める (0.57 · MG-097) —— module の道 → const の名前 → 写した元の綴り。
- * 初期値が値の欄を直に読む const (`const F = Math.PI;`) と、その別名 (`const G = F;` —— F は**前に書いた**同じ module の const か、`use` で引いた名前)。
+ * 初期値が「呼べる値にならない」と分かる形なら、断りの文に置く言い方を返す —— 局所の const (0.56)・直下の const と module をまたぐ表 (0.57) が同じ 1 つを読む。
+ * 字面 (`1` / `"a"` / `null` / `[1]` / `{ a: 1 }` · 0.58 · MG-098) は「…を置いた」、隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
+ */
+function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean): string | undefined {
+  const literal = literalText(init);
+  if (literal !== undefined) return `${literal}を置いた`;
+  const read = builtinValueFieldOf(init, hidden);
+  return read === undefined ? undefined : `組み込みの値の欄 (${valueFieldText(read)}) を写した`;
+}
+
+/**
+ * 呼べる値にならない直下の const を集める (0.57 · MG-097) —— module の道 → const の名前 → 断りの文に置く言い方 (`uncallableInitText`)。
+ * 初期値が組み込みの値の欄を直に読む const (`const F = Math.PI;`)・字面を置いた const (`const F = 1;` · 0.58 · MG-098) と、その別名 (`const G = F;` —— F は**前に書いた**同じ module の const か、`use` で引いた名前)。
  * 別名は module をまたぐので、増えなくなるまで辿る。直下の `let` は入れ直せるので載せない。
  */
 function collectValueConsts(modules: readonly { readonly file: string; readonly module: Module }[]): Map<string, Map<string, string | undefined>> {
@@ -325,8 +349,7 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
       }
       for (const it of module.items) {
         if (it.kind !== 'const') continue;
-        const read = builtinValueFieldOf(it.init, (head) => declared.has(identName(head)));
-        const text = read === undefined ? seen.get(identName(it.init)) : valueFieldText(read);
+        const text = uncallableInitText(it.init, (head) => declared.has(identName(head))) ?? seen.get(identName(it.init));
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -931,8 +954,9 @@ interface Binding {
    */
   readonly typeOnly?: TypeOnlyKind;
   /**
-   * 組み込みの値の欄を初期値に置いた束縛か (0.56 · MG-096) —— 中身は、写した元の綴り (`Math.PI` / `Math から辿った先の .length`)。
-   * `const` のこの名前を呼ぶ形 (`const f = Math.PI; f()`) は実行時に必ず投げる。`let` は入れ直せるので、読むときに数えない (`constValueField`)。
+   * 呼べる値にならない初期値を置いた束縛か —— 組み込みの値の欄 (0.56 · MG-096) と字面 (0.58 · MG-098)。中身は、断りの文に置く言い方
+   * (`組み込みの値の欄 (Math.PI) を写した` / `数の字面を置いた`)。
+   * `const` のこの名前を呼ぶ形 (`const f = Math.PI; f()` / `const f = 1; f()`) は実行時に必ず投げる。`let` は入れ直せるので、読むときに数えない (`constValueField`)。
    */
   readonly valueField?: string;
 }
@@ -1539,14 +1563,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   }
 
   /**
-   * 初期値が運ぶ「組み込みの値の欄」の綴り (0.56 · MG-096)。組み込みの値の欄を直に読む形 (`Math.PI` / `Math.max.length`) と、
-   * それを写した const の別名 (`const g = f;`)。初期値の無い `let` (null) は何も運ばない。
+   * 初期値が運ぶ「呼べる値にならない」言い方 (0.56 · MG-096)。組み込みの値の欄を直に読む形 (`Math.PI` / `Math.max.length`)・
+   * 字面 (`1` / `"a"` / `[1]` · 0.58 · MG-098) と、それを置いた const の別名 (`const g = f;`)。初期値の無い `let` (null) は何も運ばない。
    */
   function copiedValueField(init: Expr | null, scopes: readonly Map<string, Binding>[]): string | undefined {
     if (init?.kind === 'ident') return constValueField(lookup(scopes, init.name));
     if (init === null) return undefined;
-    const direct = builtinValueField(init, scopes);
-    return direct === undefined ? undefined : valueFieldText(direct);
+    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined);
   }
 
   /**
@@ -1997,10 +2020,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       if (refuseTypeOnly(callee.name, callee.pos, b)) return;
       // 関数の結果を置いた直下の const を直に呼ぶ形 (`ADD(x)`) —— 名前の枝を通らないので、ここで断る (0.37 · T-274)。
       if (b?.loadResult === true) refuseLoadResult(callee.name, callee.pos);
-      // 組み込みの値の欄を写した const を呼ぶ形 (`const f = Math.PI; f()` · 0.56 · MG-096) —— 実行時に必ず投げる。
+      // 組み込みの値の欄を写した const (`const f = Math.PI; f()` · 0.56 · MG-096)・字面を置いた const (`const f = 1; f()` · 0.58 · MG-098) を呼ぶ形 —— 実行時に必ず投げる。
       const copied = constValueField(b);
       if (copied !== undefined) {
-        report('M6', callee.pos, `${callee.name} は呼べません —— 組み込みの値の欄 (${copied}) を写した const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
+        report('M6', callee.pos, `${callee.name} は呼べません —— ${copied} const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
       }
       // 呼べない組み込みを呼ぶ形 (0.51 · MG-091) —— 名前空間 (`Math()`) と、構築するだけの物 (`Map()`)。どちらも実行時に必ず投げる。
       // この module の名前で隠した同じ綴り (b が在る) は組み込みではないので、数えない。
@@ -2015,6 +2038,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // 名前を直に呼ぶ形: 宣言していない名前の検め (M6) だけを通す (印を受ける関数を呼ぶのは正しい使い方)。
       if (b === undefined && !isConstructibleBuiltin(callee, scopes)) checkExpr(callee, scopes, ctx);
       return;
+    }
+    // 字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()` · 0.58 · MG-098) —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身) はそのまま通す。
+    const literal = literalText(callee);
+    if (literal !== undefined) {
+      report('M6', callee.pos, `${literal}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
     }
     // 組み込みの値の欄を呼ぶ形 —— 実行時に必ず投げる。直下の欄 (`Math.PI()` / `Array.length()` · 0.54 · MG-094) と、
     // `.` で 2 段以上辿った先の length / name (`Math.max.length()` · 0.55 · MG-095)。判定は `builtinValueField` の 1 つ。

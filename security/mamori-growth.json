@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.57"
+    "version": "0.58"
   },
   "constructs": {
     "class": {
@@ -5690,6 +5690,53 @@
       "report": {
         "pr": 1010,
         "summary": "直す側だけの周 (穴探しは止めたまま)。MG-096 が残した 1 つを閉じた: 組み込みの値の欄を写した const (`export const F: number = Math.PI;`) を、別の Mamori の module から use で引いて呼ぶ形 (`F()`) を、検査器 (M6) で断る。0.56 までは同じ module の中だけを見ており、引いた先では受け取って、生成物を tsc が断っていた (2349 —— 守りが tsc の 1 層)。写した元の綴りを project の表 (`valueConsts`) で運び、同じ module の直下の const も use で引いた名前も同じ表から読む (0.56 が検査器の中で直下の const を 1 巡していた段は表に置き換えた —— 答えと文は不変)。別名は module をまたいで増えなくなるまで辿り、module の並び順に依らない。後ろに書いた const の別名は運ばない。判定は前からの 1 つの関数で、隠した同じ綴りかどうかを、検査器の中では束縛で・表を集める側では直下で宣言した名前で引く。対照 24 方向は鳴り、変えた行の変異検査は 100% (killed 89 · timeout 4 · 生存 0)。実物の 46 本は書き換えなしで通り、生成物は不変。残り: let へ写してそのまま呼ぶ形・数の字面や数の引数を呼ぶ形・局所の名前の値の欄を写す形・Mamori でない module の const は検査器が通す (tsc が断る)。"
+      }
+    },
+    {
+      "id": "MG-098",
+      "date": "2026-11-28",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "brief",
+      "briefPick": "probe:language",
+      "version": "0.58",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "字面を置いた const を呼ぶ (`const f = 1; f()`・文字列・正規表現・true / false / null / undefined・配列・物・型を書いた const)。0.57 は受け取り、生成物を tsc が 2349 / 2721 / 2722 で断っていた。0.58 は呼んだ名前の場所で断る (M6)",
+          "result": "refused"
+        },
+        {
+          "tried": "別名 (`const g = f; g()`・別名の別名)・直下の const (`const F: number = 1;` と `F()`)・直下の const を局所へ写して呼ぶ・arrow と入れ子のブロックの中から呼ぶ。0.57 は受け取っていた。0.58 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "別の Mamori の module から use で引いた字面の const を呼ぶ (`export const F = 1;` と `F()`)・別名を付けて引く・3 つの module をまたぐ別名・引いた名前を局所の const へ写して呼ぶ。0.58 は 0.57 と同じ表 (valueConsts) で運んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "字面をその場で呼ぶ (`1()` / `(1)()` / `\"a\"()` / `/a/()` / `true()` / `null()` / `undefined()` / `[1]()` / `({ a: 1 })()`)。0.57 は受け取っていた。0.58 は字面の頭の場所で断る。断った後も、字面の中身と引数の検め (宣言していない名前) は 1 回だけ通る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 字面のメンバを呼ぶ (`\"a\".toUpperCase()` / `[1].map(…)` / `o.a()`)・字面の const を読む・arrow を置いた const を呼ぶ・内側のブロックで arrow の const が隠した同じ綴りは今までどおり受け取る。`let` に置いた字面・式の結果 (`-1` / `1 + 1` / 条件の式)・数の引数を呼ぶ形は検査器が今も受け取り、tsc が断る (測って残した)。0.56 / 0.57 の断りの文は 1 字も変わらない",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 20,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": 1011,
+        "summary": "直す側だけの周 (穴探しは止めたまま)。MG-096 / MG-097 が残した「数と分かっている名前を呼ぶ形」を、字面だけに絞ると決めて閉じた: 字面 (数・文字列・正規表現・true / false / null / undefined・配列・物) を置いた const を呼ぶ形 (`const f = 1; f()`) と、字面をその場で呼ぶ形 (`1()` / `[1]()`) を、検査器 (M6) で断る。0.57 までは受け取り、生成物を tsc が断っていた (2349 / 2721 / 2722 —— 守りが tsc の 1 層)。運び方は 0.56 / 0.57 と同じ 1 つ (uncallableInitText → 束縛の valueField → project の表 valueConsts) なので、別名・直下の const・module をまたぐ形も同じ答え。実物の 46 本は書き換えなしで通り、生成物は 1 byte も変わらない。既存の検査 3 本 (mamoriV08 / V39 / V56) は字面を呼ぶ形をたまたま使っていたので形を替えた (主張は同じ)。対照 20 方向は鳴る・変えた行の変異検査 100% (killed 29 · 生存 0)。"
       }
     }
   ]

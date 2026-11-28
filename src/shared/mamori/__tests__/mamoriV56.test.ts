@@ -113,7 +113,7 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string?, string?]>> = 
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   'let へ写して、そのまま呼ぶ': ['let f = Math.PI; return f();', '', '', [2349]],
   '直下の let へ写して呼ぶ': ['return F();', '', 'let F: number = Math.PI;\n', [2349]],
-  '数の字面を写して呼ぶ': ['const f = 1; return f();', '', '', [2349]],
+  '負の数 (式) を置いて呼ぶ': ['const f = -1; return f();', '', '', [2349]],
   '数の引数を呼ぶ': ['return n();', 'n: number', '', [2349]],
   '局所の配列の length を写して呼ぶ': ['const f = xs.length; return f();', 'xs: number[]', '', [2349]],
   '文字列の字面の length を写して呼ぶ': ['const f = "x".length; return f();', '', '', [2349]],
@@ -203,4 +203,5 @@ describe('Mamori 0.56: 組み込みの値の欄を写した const を呼ばせ�
   });
 
   // 別の Mamori の module から `use` で引いた const を呼ぶ形は、0.57 (MG-097) が断るようにした —— `mamoriV57.test.ts`。
+  // 字面を置いた const を呼ぶ形 (`const f = 1; f()`) は、0.58 (MG-098) が断るようにした —— `mamoriV58.test.ts`。
 });
