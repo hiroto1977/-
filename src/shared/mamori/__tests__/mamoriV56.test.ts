@@ -113,13 +113,14 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string?, string?]>> = 
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   'let へ写して、そのまま呼ぶ': ['let f = Math.PI; return f();', '', '', [2349]],
   '直下の let へ写して呼ぶ': ['return F();', '', 'let F: number = Math.PI;\n', [2349]],
-  '負の数 (式) を置いて呼ぶ': ['const f = -1; return f();', '', '', [2349]],
+  // 演算の結果 (`const f = -1; f()`) は 0.59 (MG-099) で検査器が断るようになった —— `mamoriV59.test.ts` が数える。条件の式は今も残る。
+  '条件の式を置いて呼ぶ': ['const f = c ? 1 : 2; return f();', 'c: boolean', '', [2349]],
   '数の引数を呼ぶ': ['return n();', 'n: number', '', [2349]],
   '局所の配列の length を写して呼ぶ': ['const f = xs.length; return f();', 'xs: number[]', '', [2349]],
   '文字列の字面の length を写して呼ぶ': ['const f = "x".length; return f();', '', '', [2349]],
   '写した文字列の length を呼ぶ': ['const f = Math.max.name; return f.length();', '', '', [2349]],
   '組み込みの在りもしない欄を写して呼ぶ': ['const f = JSON.name; return f();', '', '', [2339]],
-  '式の中に置いた値の欄を写して呼ぶ': ['const f = Math.PI + 0; return f();', '', '', [2349]],
+  // 式の中に置いた値の欄 (`const f = Math.PI + 0; f()`) も、0.59 (MG-099) で `+` の結果として断るようになった —— `mamoriV59.test.ts` が数える。
 };
 
 describe('Mamori 0.56: 組み込みの値の欄を写した const を呼ばせない (MG-096)', () => {
