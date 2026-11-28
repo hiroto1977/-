@@ -9,7 +9,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * (`const f = 1; f()`) と、字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()`) を受け取り、生成物を `tsc` が断っていた
  * (2349 / 2721 / 2722 —— 守りが `tsc` の 1 層。MG-096 / MG-097 が「数と分かっている名前を呼ぶ形」として残し、
  * 「字面だけに絞るかどうかを先に決める」と書いた物)。0.58 は**字面だけ**に絞って、検査器 (M6) で断る ——
- * 字面は関数ではないので、呼ぶ形は実行時に必ず投げる。型で数と分かる名前 (`n: number` の `n()`)・式の結果 (`-1` / `1 + 1`)・
+ * 字面は関数ではないので、呼ぶ形は実行時に必ず投げる。型で数と分かる名前 (`n: number` の `n()`)・式の結果 (`-1` / `1 + 1` —— 0.59 · MG-099 で断るようになった)・
  * `let` は今も `tsc` に任せる (この検査の最後の対照が数える)。
  *
  * 運び方は 0.56 / 0.57 と同じ 1 つ (`uncallableInitText` → 束縛の `valueField` → project の表 `valueConsts`) なので、
@@ -134,8 +134,7 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   'let に置いた数を呼ぶ': ['let f = 1; return f();', '', '', NOT_CALLABLE],
   'let を写した const を呼ぶ': ['let f = 1; const g = f; return g();', '', '', NOT_CALLABLE],
   '直下の let を呼ぶ': ['return F();', '', 'let F: number = 1;\n', NOT_CALLABLE],
-  '負の数 (式) を置いた const を呼ぶ': ['const f = -1; return f();', '', '', NOT_CALLABLE],
-  '足し算の結果を置いた const を呼ぶ': ['const f = 1 + 1; return f();', '', '', NOT_CALLABLE],
+  // 演算の結果 (`const f = -1; f()` / `const f = 1 + 1; f()`) は 0.59 (MG-099) で検査器が断るようになった —— `mamoriV59.test.ts` が数える。
   '条件の式を置いた const を呼ぶ': ['const f = c ? 1 : 2; return f();', 'c: boolean', '', NOT_CALLABLE],
   '数の引数を呼ぶ': ['return n();', 'n: number', '', NOT_CALLABLE],
   '数の引数を写した const を呼ぶ': ['const f = n; return f();', 'n: number', '', NOT_CALLABLE],

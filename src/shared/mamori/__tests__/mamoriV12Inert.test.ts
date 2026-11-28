@@ -82,7 +82,13 @@ describe('0.12: 計算した鍵の結果は inert (threat: T-255)', () => {
   });
 
   it('単項の ! は印を運ばない。添字の中の宣言していない名前は、呼び出しを断ったあとでも名指しする', () => {
-    expect(diag('  const f = !xs[n];\n  return f();')).toEqual([]);
+    // `!` の結果は印 (inert) を運ばない —— 「計算した鍵の添字の結果は呼び出せません」とは言わない。
+    // 0.59 (MG-099) からは、`!` の結果を置いた const を呼ぶ形そのものを別の理由 (関数ではない) で断る。
+    expect(diag('  const f = !xs[n];\n  return f();')).toEqual([
+      'src/x/m0.mamori:9:10: [M6] f は呼べません —— `!` の結果を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)',
+    ]);
+    // 読むだけなら、今までどおり受け取る。
+    expect(diag('  const f = !xs[n];\n  return f;')).toEqual([]);
     expect(diag('  return xs[missing]();').join('\n')).toContain('宣言していない名前 missing');
     expect(diag('  return xs[missing].length;').join('\n')).toContain('宣言していない名前 missing');
   });

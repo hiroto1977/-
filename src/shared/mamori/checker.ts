@@ -317,19 +317,45 @@ function literalText(e: Expr): string | undefined {
 }
 
 /**
+ * 結果が関数にならない演算子 (0.59 · MG-099) —— 単項の `!` / `-` / `~` / `typeof` と、算術・比べ・ビット・`instanceof` / `in` の 2 項。
+ * どれも結果は真偽・数 (bigint)・文字列で、呼ぶ形は実行時に必ず投げる。**載せない**のは、辺の値をそのまま返す `??` / `||` / `&&` と、
+ * 待った先の値になる `await` —— どちらも関数を返し得る (`(a ?? b)()` は正しい形)。条件の式 (`c ? a : b`) は演算子の節ではないので、ここへ来ない。
+ * 表に無い綴り (これから足す演算子) は「分からない」側へ倒れ、今までどおり通す (断るのは、関数にならないと分かっている物だけ)。
+ */
+const PRIMITIVE_RESULT_OPS: ReadonlySet<string | undefined> = new Set([
+  '!', '-', '~', 'typeof',
+  '|', '^', '&',
+  '===', '!==',
+  '<', '>', '<=', '>=', 'instanceof', 'in',
+  '<<', '>>', '>>>',
+  '+', '*', '/', '%',
+]);
+/** 式が、関数にならない演算の結果なら、その呼び名 (`\`-\` の結果`)。そうでなければ undefined (0.59 · MG-099)。 */
+function operatorResultText(e: Expr): string | undefined {
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— 演算子の節でない式は op を持たず、下の PRIMITIVE_RESULT_OPS.has(undefined) が false を返す (等価)。単項・2 項のどちらも数えることは mamoriV59.test.ts が演算子ごとに見る
+  const op = e.kind === 'unary' || e.kind === 'binary' ? e.op : undefined;
+  return PRIMITIVE_RESULT_OPS.has(op) ? `\`${op}\` の結果` : undefined;
+}
+/** 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58) か、関数にならない演算の結果 (0.59)。 */
+function nonFunctionText(e: Expr): string | undefined {
+  return literalText(e) ?? operatorResultText(e);
+}
+
+/**
  * 初期値が「呼べる値にならない」と分かる形なら、断りの文に置く言い方を返す —— 局所の const (0.56)・直下の const と module をまたぐ表 (0.57) が同じ 1 つを読む。
- * 字面 (`1` / `"a"` / `null` / `[1]` / `{ a: 1 }` · 0.58 · MG-098) は「…を置いた」、隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
+ * 字面 (`1` / `"a"` / `null` / `[1]` / `{ a: 1 }` · 0.58 · MG-098) と、関数にならない演算の結果 (`-1` / `a + b` / `!x` · 0.59 · MG-099) は「…を置いた」、
+ * 隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
  */
 function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean): string | undefined {
-  const literal = literalText(init);
-  if (literal !== undefined) return `${literal}を置いた`;
+  const placed = nonFunctionText(init);
+  if (placed !== undefined) return `${placed}を置いた`;
   const read = builtinValueFieldOf(init, hidden);
   return read === undefined ? undefined : `組み込みの値の欄 (${valueFieldText(read)}) を写した`;
 }
 
 /**
  * 呼べる値にならない直下の const を集める (0.57 · MG-097) —— module の道 → const の名前 → 断りの文に置く言い方 (`uncallableInitText`)。
- * 初期値が組み込みの値の欄を直に読む const (`const F = Math.PI;`)・字面を置いた const (`const F = 1;` · 0.58 · MG-098) と、その別名 (`const G = F;` —— F は**前に書いた**同じ module の const か、`use` で引いた名前)。
+ * 初期値が組み込みの値の欄を直に読む const (`const F = Math.PI;`)・字面・関数にならない演算の結果を置いた const (`const F = 1;` · 0.58 · MG-098 / `const F = -1;` · 0.59 · MG-099) と、その別名 (`const G = F;` —— F は**前に書いた**同じ module の const か、`use` で引いた名前)。
  * 別名は module をまたぐので、増えなくなるまで辿る。直下の `let` は入れ直せるので載せない。
  */
 function collectValueConsts(modules: readonly { readonly file: string; readonly module: Module }[]): Map<string, Map<string, string | undefined>> {
@@ -954,8 +980,8 @@ interface Binding {
    */
   readonly typeOnly?: TypeOnlyKind;
   /**
-   * 呼べる値にならない初期値を置いた束縛か —— 組み込みの値の欄 (0.56 · MG-096) と字面 (0.58 · MG-098)。中身は、断りの文に置く言い方
-   * (`組み込みの値の欄 (Math.PI) を写した` / `数の字面を置いた`)。
+   * 呼べる値にならない初期値を置いた束縛か —— 組み込みの値の欄 (0.56 · MG-096)・字面 (0.58 · MG-098)・関数にならない演算の結果 (0.59 · MG-099)。
+   * 中身は、断りの文に置く言い方 (`組み込みの値の欄 (Math.PI) を写した` / `数の字面を置いた` / `\`-\` の結果を置いた`)。
    * `const` のこの名前を呼ぶ形 (`const f = Math.PI; f()` / `const f = 1; f()`) は実行時に必ず投げる。`let` は入れ直せるので、読むときに数えない (`constValueField`)。
    */
   readonly valueField?: string;
@@ -1564,7 +1590,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
 
   /**
    * 初期値が運ぶ「呼べる値にならない」言い方 (0.56 · MG-096)。組み込みの値の欄を直に読む形 (`Math.PI` / `Math.max.length`)・
-   * 字面 (`1` / `"a"` / `[1]` · 0.58 · MG-098) と、それを置いた const の別名 (`const g = f;`)。初期値の無い `let` (null) は何も運ばない。
+   * 字面 (`1` / `"a"` / `[1]` · 0.58 · MG-098)・関数にならない演算の結果 (`-1` / `a + b` · 0.59 · MG-099) と、それを置いた const の別名 (`const g = f;`)。初期値の無い `let` (null) は何も運ばない。
    */
   function copiedValueField(init: Expr | null, scopes: readonly Map<string, Binding>[]): string | undefined {
     if (init?.kind === 'ident') return constValueField(lookup(scopes, init.name));
@@ -2020,7 +2046,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       if (refuseTypeOnly(callee.name, callee.pos, b)) return;
       // 関数の結果を置いた直下の const を直に呼ぶ形 (`ADD(x)`) —— 名前の枝を通らないので、ここで断る (0.37 · T-274)。
       if (b?.loadResult === true) refuseLoadResult(callee.name, callee.pos);
-      // 組み込みの値の欄を写した const (`const f = Math.PI; f()` · 0.56 · MG-096)・字面を置いた const (`const f = 1; f()` · 0.58 · MG-098) を呼ぶ形 —— 実行時に必ず投げる。
+      // 組み込みの値の欄を写した const (`const f = Math.PI; f()` · 0.56 · MG-096)・字面を置いた const (`const f = 1; f()` · 0.58 · MG-098)・関数にならない演算の結果を置いた const (`const f = -1; f()` · 0.59 · MG-099) を呼ぶ形 —— 実行時に必ず投げる。
       const copied = constValueField(b);
       if (copied !== undefined) {
         report('M6', callee.pos, `${callee.name} は呼べません —— ${copied} const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
@@ -2039,10 +2065,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       if (b === undefined && !isConstructibleBuiltin(callee, scopes)) checkExpr(callee, scopes, ctx);
       return;
     }
-    // 字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()` · 0.58 · MG-098) —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身) はそのまま通す。
-    const literal = literalText(callee);
-    if (literal !== undefined) {
-      report('M6', callee.pos, `${literal}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
+    // 字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()` · 0.58 · MG-098) と、関数にならない演算の結果をその場で呼ぶ形 (`(-1)()` / `(a + b)()` · 0.59 · MG-099)
+    // —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身・演算の辺) はそのまま通す。
+    const nonFunction = nonFunctionText(callee);
+    if (nonFunction !== undefined) {
+      report('M6', callee.pos, `${nonFunction}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
     }
     // 組み込みの値の欄を呼ぶ形 —— 実行時に必ず投げる。直下の欄 (`Math.PI()` / `Array.length()` · 0.54 · MG-094) と、
     // `.` で 2 段以上辿った先の length / name (`Math.max.length()` · 0.55 · MG-095)。判定は `builtinValueField` の 1 つ。
