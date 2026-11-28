@@ -114,7 +114,8 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   'let へ写して、そのまま呼ぶ': ['let f = Math.PI; return f();', '', '', [2349]],
   '直下の let へ写して呼ぶ': ['return F();', '', 'let F: number = Math.PI;\n', [2349]],
   // 演算の結果 (`const f = -1; f()`) は 0.59 (MG-099) で検査器が断るようになった —— `mamoriV59.test.ts` が数える。条件の式は今も残る。
-  '条件の式を置いて呼ぶ': ['const f = c ? 1 : 2; return f();', 'c: boolean', '', [2349]],
+  // 字面どうしの条件の式 (`c ? 1 : 2`) を置いて呼ぶ形は 0.60 (MG-100) が断る —— mamoriV60.test.ts。枝が数の名前の形は今も残る。
+  '条件の式 (枝が数の名前) を置いて呼ぶ': ['const f = c ? 1 : n; return f();', 'c: boolean, n: number', '', [2349]],
   '数の引数を呼ぶ': ['return n();', 'n: number', '', [2349]],
   '局所の配列の length を写して呼ぶ': ['const f = xs.length; return f();', 'xs: number[]', '', [2349]],
   '文字列の字面の length を写して呼ぶ': ['const f = "x".length; return f();', '', '', [2349]],

@@ -320,6 +320,7 @@ function literalText(e: Expr): string | undefined {
  * 結果が関数にならない演算子 (0.59 · MG-099) —— 単項の `!` / `-` / `~` / `typeof` と、算術・比べ・ビット・`instanceof` / `in` の 2 項。
  * どれも結果は真偽・数 (bigint)・文字列で、呼ぶ形は実行時に必ず投げる。**載せない**のは、辺の値をそのまま返す `??` / `||` / `&&` と、
  * 待った先の値になる `await` —— どちらも関数を返し得る (`(a ?? b)()` は正しい形)。条件の式 (`c ? a : b`) は演算子の節ではないので、ここへ来ない。
+ * (辺・枝が関数でないと分かる `??` / `||` / `&&` / 条件の式は、`edgeResultText` が別に答える · 0.60 · MG-100)
  * 表に無い綴り (これから足す演算子) は「分からない」側へ倒れ、今までどおり通す (断るのは、関数にならないと分かっている物だけ)。
  */
 const PRIMITIVE_RESULT_OPS: ReadonlySet<string | undefined> = new Set([
@@ -336,14 +337,38 @@ function operatorResultText(e: Expr): string | undefined {
   const op = e.kind === 'unary' || e.kind === 'binary' ? e.op : undefined;
   return PRIMITIVE_RESULT_OPS.has(op) ? `\`${op}\` の結果` : undefined;
 }
-/** 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58) か、関数にならない演算の結果 (0.59)。 */
+/**
+ * 辺・枝の値をそのまま返す形 (`??` / `||` / `&&` / 条件の式) が、関数にならないと綴りだけで分かるなら、その呼び名 (0.60 · MG-100)。
+ * - `a ?? b` / `a || b`: **どちらの辺も**関数でないと分かるとき (結果は必ずどちらかの辺)。
+ * - `a && b`: **右辺**が関数でないと分かるとき —— 左辺が返るのは偽の値のときだけで、偽の値は関数ではない。
+ * - `c ? a : b`: **どちらの枝も**関数でないと分かるとき。
+ * 決め手の辺・枝が名前・呼び出し・メンバなら型が要るので「分からない」側へ倒し、今までどおり通す (`(a ?? b)()` は正しい形)。
+ * 辺の中の同じ形も数える (`c ? 1 : (d ? 2 : 3)`)。
+ */
+function edgeResultText(e: Expr): string | undefined {
+  switch (e.kind) {
+    case 'cond':
+      return nonFunctionText(e.then) !== undefined && nonFunctionText(e.otherwise) !== undefined ? 'どちらの枝も関数にならない条件の式の結果' : undefined;
+    case 'binary':
+      if (e.op === '&&') return nonFunctionText(e.right) !== undefined ? '右辺が関数にならない `&&` の結果' : undefined;
+      if (e.op !== '??' && e.op !== '||') return undefined;
+      return nonFunctionText(e.left) !== undefined && nonFunctionText(e.right) !== undefined ? `どちらの辺も関数にならない \`${e.op}\` の結果` : undefined;
+    default:
+      return undefined;
+  }
+}
+/**
+ * 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58)・辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (0.60)・
+ * 関数にならない演算の結果 (0.59)。
+ */
 function nonFunctionText(e: Expr): string | undefined {
-  return literalText(e) ?? operatorResultText(e);
+  return literalText(e) ?? edgeResultText(e) ?? operatorResultText(e);
 }
 
 /**
  * 初期値が「呼べる値にならない」と分かる形なら、断りの文に置く言い方を返す —— 局所の const (0.56)・直下の const と module をまたぐ表 (0.57) が同じ 1 つを読む。
- * 字面 (`1` / `"a"` / `null` / `[1]` / `{ a: 1 }` · 0.58 · MG-098) と、関数にならない演算の結果 (`-1` / `a + b` / `!x` · 0.59 · MG-099) は「…を置いた」、
+ * 字面 (`1` / `"a"` / `null` / `[1]` / `{ a: 1 }` · 0.58 · MG-098)・関数にならない演算の結果 (`-1` / `a + b` / `!x` · 0.59 · MG-099)・
+ * 辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (`c ? 1 : 2` / `a && 1` · 0.60 · MG-100) は「…を置いた」、
  * 隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
  */
 function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean): string | undefined {
@@ -2065,7 +2090,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       if (b === undefined && !isConstructibleBuiltin(callee, scopes)) checkExpr(callee, scopes, ctx);
       return;
     }
-    // 字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()` · 0.58 · MG-098) と、関数にならない演算の結果をその場で呼ぶ形 (`(-1)()` / `(a + b)()` · 0.59 · MG-099)
+    // 字面をその場で呼ぶ形 (`1()` / `"a"()` / `[1]()` · 0.58 · MG-098)・関数にならない演算の結果をその場で呼ぶ形 (`(-1)()` / `(a + b)()` · 0.59 · MG-099)・
+    // 辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式をその場で呼ぶ形 (`(c ? 1 : 2)()` / `(a && 1)()` · 0.60 · MG-100)
     // —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身・演算の辺) はそのまま通す。
     const nonFunction = nonFunctionText(callee);
     if (nonFunction !== undefined) {
