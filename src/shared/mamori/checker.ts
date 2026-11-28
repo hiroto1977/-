@@ -353,9 +353,9 @@ function edgeResultText(e: Expr): string | undefined {
       if (e.op === '&&') return nonFunctionText(e.right) !== undefined ? '右辺が関数にならない `&&` の結果' : undefined;
       if (e.op !== '??' && e.op !== '||') return undefined;
       return nonFunctionText(e.left) !== undefined && nonFunctionText(e.right) !== undefined ? `どちらの辺も関数にならない \`${e.op}\` の結果` : undefined;
-    default:
-      return undefined;
   }
+  // 条件の式でも 2 項でもない式は、辺・枝を持たない。
+  return undefined;
 }
 /**
  * 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58)・辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (0.60)・
