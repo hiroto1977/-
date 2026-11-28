@@ -84,7 +84,8 @@ describe('0.8: 添字 x[k]', () => {
     expect(compile(`const FIRST: number = 0;\nexport fn go(xs: string[]) -> unknown {\n  const r = xs[FIRST]; return 1;\n}\n`).output).toContain('xs[+(FIRST)]');
     expect(compile(go('  const Math = [1]; const r = xs[Math.length]; return 1;')).diagnostics).toEqual([]);
     expect(compile(go('  const Math = [1]; const r = xs[Math.floor(1)]; return 1;')).diagnostics[0]).toContain('添字の鍵は');
-    expect(compile(go('  const Number = [1]; const r = xs[Number(1)]; return 1;')).diagnostics[0]).toContain('添字の鍵は');
+    // 0.58 (MG-098) から、配列の字面を置いた const を呼ぶ形はそれ自体を断る —— 隠す側は呼べる値 (arrow) にして、鍵の断りだけを見る。
+    expect(compile(go('  const Number = (v: number) => v; const r = xs[Number(1)]; return 1;')).diagnostics[0]).toContain('添字の鍵は');
     expect(compile('export fn go(xs: string[]) -> unknown {\n  return xs.map((i: number) => { const r = xs[i]; return 1; });\n}\n').output).toContain('xs[+(i)]');
   });
   it('添字の結果は印を運ばない (印の洗浄にならない) し、添字は印を受ける口を値として運び出す道にならない (threat: M4)', () => {

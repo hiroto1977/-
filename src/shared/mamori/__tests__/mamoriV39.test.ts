@@ -123,14 +123,15 @@ describe('0.39: 数の字面のメンバと、文の頭のオブジェクトの�
   });
 
   it('★ 文の頭の `{` は括る —— 括らないと TypeScript はブロックと読み、検めた呼び出しが無くなる (threat: T-276)', () => {
-    const src = FN('  ({ k: a })(a);\n  ({ k: a });\n  return a;\n');
+    // 0.58 (MG-098) から、物の字面をその場で呼ぶ形 (`({ k: a })(a)`) は検査器が断る —— 文の頭の `{` は、字面のメンバを呼ぶ形で見る。
+    const src = FN('  ({ k: f }).k(a);\n  ({ k: a });\n  return a;\n', 'a: number, f: (n: number) => number');
     const r = compile(src);
     expect(r.ok).toBe(true);
-    expect(r.emitted).toContain('  ({ k: a }(a));\n  ({ k: a });\n  return a;\n');
+    expect(r.emitted).toContain('  ({ k: f }.k(a));\n  ({ k: a });\n  return a;\n');
     expect(shapeMismatch('src/x/m0.mamori', src, r.emitted)).toEqual([]);
-    // 対照: 括らない生成物 (直す前の形) は、呼び出しとオブジェクトの字面が TypeScript の木から消える
-    const before = 'export function t(a: number): unknown {\n  { k: a }(a);\n  { k: a };\n  return a;\n}\n';
-    expect(shapeMismatch('src/x/m0.mamori', src, before)).toEqual(['calls: Mamori 1 / TypeScript 0', 'objects: Mamori 2 / TypeScript 0']);
+    // 対照: 括らない生成物 (直す前の形) は、検めたメンバの呼び出しの相手とオブジェクトの字面が TypeScript の木から消える
+    const before = 'export function t(a: number, f: (n: number) => number): unknown {\n  { k: f }.k(a);\n  { k: a };\n  return a;\n}\n';
+    expect(shapeMismatch('src/x/m0.mamori', src, before)).toEqual(['members: Mamori 1 / TypeScript 0', 'objects: Mamori 2 / TypeScript 0']);
   });
 
   it('対照: `{` で始まらない式の文と、矢印関数の本体のオブジェクトの字面は今までどおり', () => {
