@@ -8,3 +8,5 @@ health_topic_state.json
 health_topic_state.json.tmp
 execution_log.jsonl
 loop_state.json
+muse_usage.json
+muse_usage.json.tmp

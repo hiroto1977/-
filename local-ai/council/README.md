@@ -132,3 +132,16 @@ python3 local-ai/council/village_template.py import --file /tmp/village-template
 呼び出しはツール全無効・MCP なし・空の作業ディレクトリ・入力6000字/出力1200字・1時間あたり回数制限つきです。
 環境変数: `COUNCIL_CLAUDE=0`（議長の Claude を無効化。相談役 Grok はそのまま）、`COUNCIL_CLAUDE_BIN`、`COUNCIL_CLAUDE_MAX_PER_HOUR`（既定6）、`COUNCIL_CLAUDE_TIMEOUT`（既定120秒）。
 テスト: `python3 test_claude_chair.py`。CI では Claude のログインも Grok の API キーも要りません。議長は CLI のスタブ、相談役は `advice_inbox.md` の行で検証します。実クラウドの新規生成はこのリポジトリの外（助言ファイルへの追記）です。
+
+## Muse（Meta）を外部委員として会議に入れる（任意）
+
+Meta の Muse（Meta Model API、OpenAI 互換）を、会議の秘書の次・役員の前に 1 回だけ発言する外部委員にできます。**鍵が無ければ何も変わりません**（従来どおりローカルモデルだけ）。実装は `muse_member.py`、会議への組み込みは `council.py` の `speak_muse`。
+
+- 有効化: 村を起動する環境に `META_API_KEY` を渡す（チャットやファイルに書かない）。`COUNCIL_MUSE=0` で無効。
+- 既定: 基準URL `https://api.meta.ai/v1`、モデル `muse-spark-1.3`（Standard モード。プロンプトは Meta の学習に使われない。`-contributor` は使わない）、推論は `minimal`。
+- 費用の上限: 1 会議 1 回（`COUNCIL_MUSE_MAX_CALLS_PER_MEETING`）、1 日 1 ドル（`COUNCIL_MUSE_DAILY_USD`、`muse_usage.json` に残り再起動しても戻らない）。呼ぶ前に「入力 1 文字 1 トークン＋出力上限」の最大費用で判定する。単価は `COUNCIL_MUSE_PRICE_IN/OUT`（既定 1.25 / 4.25 ドル、100 万トークン）。
+- 失敗時: エラー・時間切れ（`COUNCIL_MUSE_TIMEOUT`、既定 60 秒）・上限・空応答は Muse を飛ばして会議を続ける。401/403 は 1 時間、429/402 または 3 連続失敗は 10 分おやすみ。
+- 安全: Muse の発言は決定と同じ検査（`guard_check` = 固定決定ロック・助言ガード・通る2形）を通り、通らなければ会議に載せず `rejected_decisions.md` に残す。Muse にはツール・シェル・ファイル・実行の経路が無い（本文だけ）。鍵はログに出さず、https 以外（127.0.0.1 の検査用を除く）へは送らず、リダイレクトは追わない。
+- ログ: `logs/system.log` に「Muse: 呼び出し model=… 入力=… 出力=… トークン 費用≈…」を毎回残す。
+- 画面: Muse は会議の発言欄にだけ出る（3D の住民やチャットの相手には入れていない）。
+- 公式資料: https://dev.meta.ai/docs/authentication.md / https://dev.meta.ai/docs/protocols/chat-completions.md / https://dev.meta.ai/docs/muse-spark / https://dev.meta.ai/docs/pricing-rate-limits / https://dev.meta.ai/legal/geographic-use-policy

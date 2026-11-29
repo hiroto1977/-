@@ -53,6 +53,12 @@ import decision_lock
 import syntax_forms_guard
 import decision_loop
 import village_template
+import muse_member
+# Meta の Muse（Meta Model API）は任意の外部委員。鍵が無い・失敗・上限超過のときは飛ばして従来どおり（鍵は muse_member.py だけが読む）。
+# 出力は人の発言と同じ保存前検査（guard_check）を通す。シェル・ファイルの経路は持たない（テキストを返すだけ）。
+MUSE = muse_member.MuseMember(HERE, log=lambda m: log_sys(m))
+MUSE_P = {"id": muse_member.ID, "name": muse_member.NAME, "title": muse_member.TITLE, "tier": muse_member.TIER,
+          "dept": "外部委員", "parent": "coo", "model": muse_member.ID}   # P / ORG には入れない（画面・1対1チャットは従来のまま）
 GUARD_ON = os.environ.get("COUNCIL_ADVICE_GUARD", "1") != "0"          # 0で助言ガードを無効化
 GUARD_LLM = os.environ.get("COUNCIL_ADVICE_GUARD_LLM", "0") == "1"     # 1で検証モデル(fast)にも矛盾確認させる（メモリ節約のため既定は無効）
 LOCK_ON = os.environ.get("COUNCIL_DECISION_LOCK", "1") != "0"          # 0で固定決定ロックを無効化（通常は使わない）
@@ -223,6 +229,7 @@ TIER_ROLE = {
     "相談役": "相談役はGrokです。クラウド助言として届いた内容だけを扱います。議長の講評はしません。",
     "COO": "全社を統括し、議題を適切な役員に割り振り、結論を短く報告にまとめます。細部より優先順位と責任の所在を示します。",
     "役員": "担当部門の最終責任者として、選択肢を比べて一つに決め、理由を一言添えます。曖昧な表現は避けます。",
+    "外部委員": "社外のクラウドモデル（Meta の Muse）として、組織の議論に別の観点を加えます。決定はせず、ファイル・コマンド・外部送信は提案しません。",
     "秘書": "役員を補佐し、論点整理・ブリーフィング・リスクと抜けの洗い出しを担当します。箇条書きで簡潔に書きます。",
     "管理職": "部長として、実行可能な具体策を担当者・手順・確認方法つきで提案します。",
     "一般職": "現場の担当者として、実際の作業手順、かかる手間、つまずきやすい点を具体的に述べます。",
@@ -493,6 +500,7 @@ def session():
     STATE.update(status="会議中", topic=f"[{src}] {topic}", transcript=[], updated=now(), exec=ex["id"])
     path = os.path.join(HERE, "logs", f"{datetime.date.today().isoformat()}.md")
     hist = []
+    MUSE.begin_meeting()
     def speak(p, instr):
         STATE["speaking"] = p["id"]
         ctx = "\n".join(hist[-4:]) or "（なし）"
@@ -507,6 +515,28 @@ def session():
         STATE["transcript"].append({"id": p["id"], "role": p["name"], "model": m, "text": out}); STATE["updated"] = now(); tick()
         with open(path, "a", encoding="utf-8") as f: f.write(f"**{p['name']}**（{p['tier']}・{m}）\n\n{out}\n\n")
         return out
+    def speak_muse(instr):
+        """Muse（外部委員）。失敗・上限・不参加・検査不合格はすべて「発言なし」。ローカルモデルが代わりに話すことはしない。"""
+        if not MUSE.enabled(): return None
+        ctx = "\n".join(hist[-4:]) or "（なし）"
+        STATE["speaking"] = MUSE_P["id"]
+        raw = MUSE.ask(persona(MUSE_P) + instr + COMMON,
+                       f"議題: {topic}\n\nこれまでの発言:\n{ctx}\n\nあなた（{MUSE_P['name']}）の発言:")
+        STATE["speaking"] = None
+        if raw is None: return None
+        out = clean(raw)[:600]
+        if not out or not japanese_ok(out): log_sys("Muse: 日本語でない/空の応答を破棄"); return None
+        if too_similar(out, hist): log_sys("Muse: 前の発言と似ているため破棄"); return None
+        hits = guard_check(out, topic)                       # 決定と同じ検査（固定決定ロック・助言ガード・通る2形）
+        if hits:
+            log_sys("Muse: 固定決定/助言と矛盾のため発言を破棄（" + "; ".join(hits)[:200] + "）")
+            try: decision_lock.append_rejection(REJECTED, "Muse発言: " + topic.split(chr(10))[0], out, hits, retry=False)
+            except Exception as e: log_sys(f"Muse却下の記録に失敗: {e!r}")
+            return None
+        hist.append(f"{MUSE_P['name']}: {out}"); remember(MUSE_P["id"], "会議", out)
+        STATE["transcript"].append({"id": MUSE_P["id"], "role": MUSE_P["name"], "model": MUSE.model, "text": out}); STATE["updated"] = now(); tick()
+        with open(path, "a", encoding="utf-8") as f: f.write(f"**{MUSE_P['name']}**（{MUSE_P['tier']}・{MUSE.model}）\n\n{out}\n\n")
+        return out
     with open(path, "a", encoding="utf-8") as f:
         f.write(f"\n## {now()} [{src}] {topic}\n\n担当: {ex['name']} → {mgr['name']} / {st['name']} / {sec['name']}（空きメモリ {free_mb()}MB）\n\n")
     note_advisor(src, topic, hist)
@@ -514,10 +544,12 @@ def session():
             (mgr, "部長として具体的な対応案を1〜3個提案してください。"),
             (st, "担当者として、現場の観点から案の実現性と作業手順（読み取り専用の確認を含む）を述べてください。"),
             (sec, "秘書として論点を整理し、リスクと抜けを箇条書きで指摘してください。"),
+            (MUSE_P, "外部委員として、ここまでの案に見落としや別の選択肢がないかを2〜3文で述べてください。決定はしません。"),
             (ex, "役員として『決定:』1〜2文と『次のアクション:』箇条書き3つ以内（ローカルで実行できる具体的なもの）を書いてください。"),
             (P["coo"], f"COOとして会議を2〜3文でまとめ、CEOの{USER}さんへの報告文にしてください。")]
     outs = []
     for p, instr in plan:
+        if p is MUSE_P: speak_muse(instr); continue          # クラウド。メモリ判定の対象外。outs（決定・総括の位置）には入れない
         if free_mb() < MIN_FREE_MB and p not in (ex, P["coo"]): log_sys(f"空きメモリ不足のため {p['name']} を省略"); continue
         outs.append(speak(p, instr))
     dec, summ = outs[-2], outs[-1]
@@ -686,6 +718,7 @@ def api_state():
             "services": {name: state == "healthy" for name, state in report.items()}, "service_state": report,
             "decisions": decs, "chat": CHAT[-12:], "pending": len(PENDING), "user": USER,
             "claude": {"status": claude_status(), "calls_last_hour": sum(1 for t in _CL["calls"] if time.time() - t < 3600), "max_per_hour": CLAUDE_MAX_HOUR},
+            "muse": MUSE.info(),
             "advice": [l.strip()[2:][:600] for l in advice_lines() if l.strip().startswith("- ")][-5:],
             "company": {k: COMPANY.st.get(k) for k in ("linked", "name", "scale", "last_fetch", "error", "demo", "fictional", "label")},
             "guard": {"on": GUARD_ON, "llm": GUARD_LLM, "rejected": list(REJ)[-5:]},
