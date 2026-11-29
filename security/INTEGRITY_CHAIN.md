@@ -4,9 +4,9 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 560
+- ブロック数: 561
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `75325dfbcc39944602b6a2ea2d53b94b7f5a17adc078bff1a69a56140f5d656b`
+- 末尾(tip)ハッシュ: `ed87babc3ba051bcf88ce733e8a93353592f62376ac64e93243621c820a345fe`
 - 保護対象: 225 ファイル
 
 ## ブロック
@@ -573,6 +573,7 @@
 | 557 | `c784dcedc0a3b1ba` | `b7e684a6289697dc` | `233d16c1d93665c9` | update checker.ts |
 | 558 | `644be94f84ec5333` | `233d16c1d93665c9` | `9f4c899c7651c4d1` | update checker.ts |
 | 559 | `d8a26458897a0176` | `9f4c899c7651c4d1` | `75325dfbcc399446` | update checker.ts |
+| 560 | `a270bb1dc0d1651a` | `75325dfbcc399446` | `ed87babc3ba051bc` | update checker.ts |
 
 ## 保護対象ファイル
 
