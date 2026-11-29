@@ -199,11 +199,7 @@ const REFUSED_CONST: Readonly<Record<string, RefusedConst>> = {
 
 /** 測って残した形 (Mamori は今も受け取り、TypeScript が断る): 本体・TypeScript が付ける番号。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, readonly number[]]>> = {
-  // 辺・枝の値を返す形の**真偽**は、今も綴りでは決めない (この周が決めたのは null になり得るかだけ)。
-  '|| の左辺が、必ず真になる ||': ['return ((1 || 2) || g)();', [2349]],
-  '&& の左辺が、必ず偽になる ||': ['return ((0 || 0) && g)();', [2349]],
-  '条件が、必ず真になる ||': ['return ((1 || 2) ? 1 : g)();', [2349]],
-  '|| の左辺が、必ず左辺になる条件の式': ['return ((true ? 1 : g) || g)();', [2349]],
+  // (辺・枝の値を返す形の**真偽**は 0.64 · MG-104 から決める —— `((1 || 2) || g)()` ほか 4 形は mamoriV64.test.ts へ移した)
   // 辺が名前 —— null にも関数にもならないかは型が要る。
   '?? の左辺が、数の名前を左辺に持つ ||': ['return ((a || 1) ?? g)();', [2349]],
   '?? の左辺が、数の名前を左辺に持つ &&': ['return ((a && 1) ?? g)();', [2349]],
@@ -261,8 +257,9 @@ describe('Mamori 0.63: ?? の左辺が辺・枝の値を返す形でも、null �
     expect(compile(mixed)).toEqual([at(mixed, '?? g)()', DIRECT(NN))]);
     // 内側のどこか 1 つが null になり得れば、外側は決まらない。
     expect(compile(fn('return ((c ? (0 && g) ?? g : (null ?? null) ?? g) ?? g)();', P))).toEqual([]);
-    // 辺・枝の値を返す形の**真偽**は決めない —— `(null ?? "a") || g` は必ず "a" だが、左辺の真偽が綴りでは決まらないので外側も決まらない。
-    expect(compile(fn('return ((c ? (0 && g) ?? g : (null ?? "a") || g) ?? g)();', P))).toEqual([]);
+    // 0.64 (MG-104) から辺・枝の値を返す形の**真偽**も決める —— `(null ?? "a") || g` は必ず "a" (左辺が必ず真) なので、外側も決まる。
+    const truthy = fn('return ((c ? (0 && g) ?? g : (null ?? "a") || g) ?? g)();', P);
+    expect(compile(truthy)).toEqual([at(truthy, '?? g)()', DIRECT(NN))]);
   });
 
   it('0.60 の言い方は変わらない —— 右辺も関数でなければ「どちらの辺も…」のまま、左辺の中の形はその形の言い方のまま', () => {

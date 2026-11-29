@@ -371,82 +371,121 @@ function staticNumber(e: Expr): number | undefined {
   if (e.op === '-') return -v;
   return e.op === '~' ? ~v : undefined;
 }
-/**
- * 式の真偽が綴りだけで決まるなら、その真偽 (0.62 · MG-102) —— 字面 (`literalTruthiness`) に加えて、単項の演算で値が決まる形:
- * - `typeof x`: 必ず真 (結果は必ず空でない文字列 —— 相手が何でも)
- * - `!x`: 相手の真偽が決まるなら、その逆 (`!0` は真・`!"a"` は偽・`!typeof a` は偽・`!!1` は真)
- * - `-n` / `~n`: 数の字面に付けた形は、値が 0 かどうか (`-1` は真・`-0` は偽・`~0` は真・`~0xFFFFFFFF` は偽)
- * 相手が名前・呼び出し・2 項の演算 (`!a` / `-a` / `a + 1`) は型と値が要るので「分からない」(undefined) —— 今までどおり通す側へ倒す。
- */
-function staticTruthiness(e: Expr): boolean | undefined {
-  if (e.kind !== 'unary') return literalTruthiness(e);
-  if (e.op === 'typeof') return true;
-  if (e.op === '!') {
-    const inner = staticTruthiness(e.operand);
-    return inner === undefined ? undefined : !inner;
-  }
-  const v = staticNumber(e);
-  return v === undefined ? undefined : v !== 0;
-}
-/** 式を呼ぶ形・`??` の左辺に置く形のために、綴りだけで分かること (0.63 · MG-103)。 */
+/** 式を呼ぶ形・`??` の左辺・`||` / `&&` の左辺・条件に置く形のために、綴りだけで分かること (0.63 · MG-103 / 0.64 · MG-104)。 */
 interface CallFacts {
   /** 関数でないと分かるなら、その呼び名 (断りの文に置く)。分からなければ undefined。 */
   readonly nonFunction: string | undefined;
   /** null / undefined にも関数にもならないと分かるか —— `??` の左辺に置くと、結果は必ずこの式になる。 */
   readonly solid: boolean;
+  /** 必ず null / undefined になると分かるか (0.64) —— `??` の左辺に置くと、結果は必ず右辺になる。 */
+  readonly nullish: boolean;
+  /** 真偽が綴りだけで決まるなら、その真偽 (0.62 は字面と単項だけ · 0.64 は辺・枝の値を返す形も)。分からなければ undefined。 */
+  readonly truthy: boolean | undefined;
 }
 /**
- * 式が関数でないと綴りだけで分かるか (`nonFunction`) と、null / undefined にも関数にもならないと分かるか (`solid`) を、**1 回の下りで**答える
- * (0.60 · MG-100 / 0.61 · MG-101 / 0.63 · MG-103)。子の式は 1 度ずつしか見ない —— 0.62 までは選ばれる枝を 2 度読み、入れ子の深さに対して 2 の冪で遅くなっていた (実測: 条件の式の入れ子 20 段で 97 ms・2 段ごとに 4 倍)。
+ * 辺・枝を持たない式の真偽 (0.61 · MG-101 / 0.62 · MG-102) —— 字面 (`literalTruthiness`) に加えて、単項の演算で値が決まる形:
+ * - `typeof x`: 必ず真 (結果は必ず空でない文字列 —— 相手が何でも)
+ * - `!x`: 相手の真偽が決まるなら、その逆 (`!0` は真・`!"a"` は偽・`!typeof a` は偽・`!!1` は真・0.64 から `!(1 || 2)` は偽)
+ * - `-n` / `~n`: 数の字面に付けた形は、値が 0 かどうか (`-1` は真・`-0` は偽・`~0` は真・`~0xFFFFFFFF` は偽)
+ * 相手が名前・呼び出し・2 項の演算 (`!a` / `-a` / `a + 1`) は型と値が要るので「分からない」(undefined) —— 今までどおり通す側へ倒す。
+ */
+function leafTruthiness(e: Expr): boolean | undefined {
+  if (e.kind !== 'unary') return literalTruthiness(e);
+  if (e.op === 'typeof') return true;
+  if (e.op === '!') {
+    const inner = callFacts(e.operand).truthy;
+    return inner === undefined ? undefined : !inner;
+  }
+  const v = staticNumber(e);
+  return v === undefined ? undefined : v !== 0;
+}
+/**
+ * 式が関数でないと綴りだけで分かるか (`nonFunction`)・null / undefined にも関数にもならないと分かるか (`solid`)・
+ * 必ず null / undefined になるか (`nullish`)・真偽が決まるか (`truthy`) を、**1 回の下りで**答える
+ * (0.60 · MG-100 / 0.61 · MG-101 / 0.63 · MG-103 / 0.64 · MG-104)。子の式は 1 度ずつしか見ない —— 0.62 までは選ばれる枝を 2 度読み、入れ子の深さに対して 2 の冪で遅くなっていた (実測: 条件の式の入れ子 20 段で 97 ms・2 段ごとに 4 倍)。
  *
  * `nonFunction` (辺・枝の値をそのまま返す形):
  * - `a ?? b` / `a || b`: **どちらの辺も**関数でないと分かるとき (結果は必ずどちらかの辺)。
  * - `a && b`: **右辺**が関数でないと分かるとき —— 左辺が返るのは偽の値のときだけで、偽の値は関数ではない。
  * - `c ? a : b`: **どちらの枝も**関数でないと分かるとき。
- * - 必ず片方の辺・枝になる形 (0.61): 左辺が必ず真の `||` (`1 || g`)・左辺が必ず偽の `&&` (`0 && g`)・
+ * - 必ず片方の辺・枝になる形 (0.61): 左辺が必ず真で関数でない `||` (`1 || g`)・左辺が必ず偽の `&&` (`0 && g`)・
  *   左辺が null / undefined にも関数にもならない `??` (`1 ?? g` / `(a + 1) ?? g`) は、結果が必ず左辺 (関数でない)。
  *   条件の真偽が決まる条件の式 (`true ? 1 : g`) は、選ばれる枝が関数でないと分かるとき。
+ *   0.64 から、左辺・条件の真偽は辺・枝の値を返す形でも決める (`(1 || 2) || g` / `(0 || 0) && g` / `(1 || 2) ? 1 : g`)。
+ *   ★ 必ず真の左辺でも、関数かもしれない形 (`(g || 1)` —— g なら g が返る) は `||` の結果を関数でないとは言わない。
  * - 字面 (0.58) と、関数にならない演算の結果 (0.59) は、辺・枝を持たない式としてそのまま答える。
  *
  * `solid` (0.63 —— 0.61 は字面と演算の結果だけを数え、辺・枝の値を返す形は「分からない」側へ倒していた):
  * - 字面は `null` / `undefined` 以外。関数にならない演算の結果 (数・真偽・文字列) は必ず solid。
  * - `c ? a : b`: 条件の真偽が決まるなら**選ばれる枝**が solid、決まらないなら**どちらの枝も** solid のとき (`c ? null : 1` は null になり得る)。
- * - `a || b`: 左辺が必ず真 (結果は左辺で、真の値は null でない)、または左辺が関数でなく右辺が solid のとき (返る左辺は真の値・そうでなければ右辺)。
+ * - `a || b`: 左辺が必ず真で関数でない (結果は左辺で、真の値は null でない)、または左辺が関数でなく右辺が solid のとき (返る左辺は真の値・そうでなければ右辺)。
  * - `a && b`: 左辺が solid で、(左辺が必ず偽、または右辺が solid) のとき —— 左辺が返るのは偽の値のときで、`null && g` は null を返す。
  * - `a ?? b`: 左辺が solid、または左辺が関数でなく右辺が solid のとき (`null ?? 1` / `(c ? null : 1) ?? 2`)。
+ *
+ * `truthy` (0.64): `c ? a : b` は条件が決まれば選ばれる枝、決まらなければ両枝が同じとき。`a || b` は左辺が真なら真・偽なら右辺・分からなければ右辺が真のとき真。
+ * `a && b` は左辺が偽なら偽・真なら右辺・分からなければ右辺が偽のとき偽。`a ?? b` は左辺が solid なら左辺・必ず null なら右辺・
+ * 分からなければ左辺が真のとき真 (真の値は null でない)・両辺が偽のとき偽。
+ * `nullish` (0.64): `null` / `undefined` の字面と、それを必ず返す形 (`c ? null : undefined` / `0 || null` / `null && g` / `null ?? undefined`)。
  *
  * 決め手の辺・枝が名前・呼び出し・メンバなら型が要るので「分からない」側へ倒し、今までどおり通す (`(a ?? b)()` / `(0 || g)()` / `((g || 1) ?? g)()` は正しい形)。
  */
 function callFacts(e: Expr): CallFacts {
   switch (e.kind) {
     case 'cond': {
+      const test = callFacts(e.test);
       const then = callFacts(e.then);
       const otherwise = callFacts(e.otherwise);
       const both = then.nonFunction !== undefined && otherwise.nonFunction !== undefined ? 'どちらの枝も関数にならない条件の式の結果' : undefined;
-      const truthy = staticTruthiness(e.test);
-      if (truthy === undefined) return { nonFunction: both, solid: then.solid && otherwise.solid };
-      const chosen = truthy ? then : otherwise;
-      const picked = chosen.nonFunction !== undefined ? `条件が必ず${truthy ? '真' : '偽'}で、選ばれる枝が関数にならない条件の式の結果` : undefined;
-      return { nonFunction: both ?? picked, solid: chosen.solid };
+      if (test.truthy === undefined) {
+        return {
+          nonFunction: both,
+          solid: then.solid && otherwise.solid,
+          nullish: then.nullish && otherwise.nullish,
+          truthy: then.truthy === otherwise.truthy ? then.truthy : undefined,
+        };
+      }
+      const chosen = test.truthy ? then : otherwise;
+      const picked = chosen.nonFunction !== undefined ? `条件が必ず${test.truthy ? '真' : '偽'}で、選ばれる枝が関数にならない条件の式の結果` : undefined;
+      return { nonFunction: both ?? picked, solid: chosen.solid, nullish: chosen.nullish, truthy: chosen.truthy };
     }
     case 'binary': {
       // 辺の値をそのまま返す演算子だけがここで答える —— 他の 2 項 (`+` / `===` ほか) は、下の「関数にならない演算の結果」へ。
       if (e.op !== '&&' && e.op !== '||' && e.op !== '??') break;
       const left = callFacts(e.left);
       const right = callFacts(e.right);
-      const truthy = staticTruthiness(e.left);
       if (e.op === '&&') {
-        const leftFalsy = truthy === false ? '左辺が必ず偽の `&&` の結果' : undefined;
-        return { nonFunction: right.nonFunction !== undefined ? '右辺が関数にならない `&&` の結果' : leftFalsy, solid: left.solid && (truthy === false || right.solid) };
+        const leftFalsy = left.truthy === false ? '左辺が必ず偽の `&&` の結果' : undefined;
+        return {
+          nonFunction: right.nonFunction !== undefined ? '右辺が関数にならない `&&` の結果' : leftFalsy,
+          solid: left.solid && (left.truthy === false || right.solid),
+          nullish: left.nullish || (left.truthy === true && right.nullish),
+          truthy: left.truthy === undefined ? (right.truthy === false ? false : undefined) : left.truthy && right.truthy,
+        };
       }
       const both = left.nonFunction !== undefined && right.nonFunction !== undefined ? `どちらの辺も関数にならない \`${e.op}\` の結果` : undefined;
       const viaRight = left.nonFunction !== undefined && right.solid;
-      if (e.op === '||') return { nonFunction: both ?? (truthy === true ? '左辺が必ず真の `||` の結果' : undefined), solid: truthy === true || viaRight };
-      return { nonFunction: both ?? (left.solid ? '左辺が null / undefined にならない `??` の結果' : undefined), solid: left.solid || viaRight };
+      if (e.op === '||') {
+        const leftWins = left.truthy === true && left.nonFunction !== undefined;
+        return {
+          nonFunction: both ?? (leftWins ? '左辺が必ず真の `||` の結果' : undefined),
+          solid: leftWins || viaRight,
+          nullish: left.truthy === false && right.nullish,
+          truthy: left.truthy === true ? true : left.truthy === false ? right.truthy : right.truthy === true ? true : undefined,
+        };
+      }
+      const truthy = left.solid ? left.truthy : left.nullish ? right.truthy : left.truthy === true ? true : left.truthy === false && right.truthy === false ? false : undefined;
+      return {
+        nonFunction: both ?? (left.solid ? '左辺が null / undefined にならない `??` の結果' : undefined),
+        solid: left.solid || viaRight,
+        nullish: left.nullish && right.nullish,
+        truthy,
+      };
     }
   }
   const nonFunction = literalText(e) ?? operatorResultText(e);
-  return { nonFunction, solid: e.kind === 'literal' ? e.value === 'true' || e.value === 'false' : nonFunction !== undefined };
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— value を持つ式は字面だけで、字面でない式の value は undefined なので、下の比べはどちらも false を返す (等価)。null / undefined の字面を数えることは mamoriV64.test.ts の「必ず null か」の見本が見る
+  const nullish = e.kind === 'literal' && (e.value === 'null' || e.value === 'undefined');
+  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy: leafTruthiness(e) };
 }
 /**
  * 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58)・辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (0.60)・
