@@ -198,6 +198,30 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
     expect(compile(fn('return (((c ? null : 1) ?? 0) || g)();', P))).toEqual([]);
   });
 
+  it('★ ?? の真偽は、左辺が null にならないとき・必ず null のとき・分からないときで分けて答える (対照 J / K / N〜Q が教えた見本)', () => {
+    const refused: readonly [string, string, string][] = [
+      // 左辺が真なら、真の値は null でないので結果は左辺 (真) —— 左辺が関数かもしれなくても真偽は決まる。
+      ['?? の左辺が必ず真 (g || 1)', 'return (((g || 1) ?? 0) ? 1 : g)();', '? 1 : g'],
+      // 両辺が偽なら、どちらが返っても偽。
+      ['?? の両辺が偽 (g && 0 / 0)', 'return (((g && 0) ?? 0) && g)();', '&& g)()'],
+      // 必ず null を返す形を左辺に置くと、結果は右辺 —— `0 || null` (左辺が偽なら右辺)・`null && g` (左辺が null ならそれ)。
+      ['?? の左辺が 0 || null', 'return (((0 || null) ?? "a") || g)();', '|| g)()'],
+      ['?? の左辺が null && g', 'return (((null && g) ?? "a") || g)();', '|| g)()'],
+    ];
+    const what = (token: string): string => (token.startsWith('?') ? COND_TRUE : token.startsWith('&&') ? AND_LEFT : OR);
+    for (const [name, body, token] of refused) {
+      const src = fn(body, P);
+      expect(compile(src), name).toEqual([at(src, token, DIRECT(what(token)))]);
+    }
+    const accepted: Readonly<Record<string, string>> = {
+      // 片方の枝だけが null の条件の式は「必ず null」ではない —— "a" が返れば真なので、外側の真偽は決まらない。
+      '?? の左辺が片方の枝だけ null の条件の式': 'return (((c ? null : "a") ?? 0) && g)();',
+      // `null ?? a` は a が返る —— 必ず null ではない。
+      '?? の左辺が null ?? a': 'return (((null ?? a) ?? 0) && g)();',
+    };
+    for (const [name, body] of Object.entries(accepted)) expect(compile(fn(body, P)), name).toEqual([]);
+  });
+
   it('★ 結果を置いた const を呼ぶ形も、場所と全文つきで断る (局所・別名・直下)', () => {
     const local = fn('const f = (1 || 2) || g;\n  return f();', P);
     expect(compile(local)).toEqual([at(local, 'f()', PLACED('f', OR))]);
