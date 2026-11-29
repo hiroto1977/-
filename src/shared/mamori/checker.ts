@@ -338,6 +338,22 @@ function operatorResultText(e: Expr): string | undefined {
   return PRIMITIVE_RESULT_OPS.has(op) ? `\`${op}\` の結果` : undefined;
 }
 /**
+ * 関数にならない型の 1 項 (0.65 · MG-105) —— 型の語 (`number` / `string` / `boolean` / `bigint` / `symbol` / `null` / `undefined` / `void`)・
+ * `true` / `false`・数の字面の型 (`1` / `-1` / `0x10` / `1.5` —— 型の綴りは字句を空白で繋ぐので、`-1` は `- 1` と運ばれる)・文字列の字面の型 (`"a"` / `'a'`)。
+ * 型の語は名前にできない (0.38 · T-275) ので、この綴りは必ずその型を指す。
+ */
+const PRIMITIVE_TYPE_ATOM = String.raw`(?:number|string|boolean|bigint|symbol|null|undefined|void|true|false|(?:-\s*)?(?:0[xXoObB][0-9a-fA-F_]+|[0-9][0-9_]*(?:\.[0-9_]+)?)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')`;
+const PRIMITIVE_TYPE = new RegExp(String.raw`^\s*\|?\s*${PRIMITIVE_TYPE_ATOM}(?:\s*\|\s*${PRIMITIVE_TYPE_ATOM})*\s*$`);
+/**
+ * 宣言した型が、どの項も関数にならない型の和なら、その綴り (0.65 · MG-105) —— `number` / `string | null` / `"a" | "b"` / `boolean | undefined`。
+ * この型と宣言した名前を呼ぶ形は、型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。型を書いていない名前・
+ * 項のどれかが名前・関数の型・括弧・配列・物の型なら undefined (分からない —— 今までどおり通す)。
+ */
+function primitiveTypeText(type: TypeRef | null): string | undefined {
+  // 型の綴りは字句を繋いで作るので、前後に空白を持たない (`.trim()` は要らない —— 変異検査が教えた等価な形)。
+  return type !== null && PRIMITIVE_TYPE.test(type.text) ? type.text : undefined;
+}
+/**
  * 字面の真偽が綴りだけで決まるなら、その真偽 (0.61 · MG-101) —— 偽は `false` / `null` / `undefined` / 0 (`0` / `0.0` / `0x0`) / 空の文字列、
  * 真はそれ以外の字面 (0 でない数・空でない文字列・`true`・配列・物・正規表現)。字面でない式 (名前・呼び出し・演算の結果) は「分からない」(undefined)。
  */
@@ -531,7 +547,8 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
       }
       for (const it of module.items) {
         if (it.kind !== 'const') continue;
-        const text = uncallableInitText(it.init, (head) => declared.has(identName(head))) ?? seen.get(identName(it.init));
+        const typed = primitiveTypeText(it.type);
+        const text = uncallableInitText(it.init, (head) => declared.has(identName(head))) ?? seen.get(identName(it.init)) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -1141,6 +1158,12 @@ interface Binding {
    * `const` のこの名前を呼ぶ形 (`const f = Math.PI; f()` / `const f = 1; f()`) は実行時に必ず投げる。`let` は入れ直せるので、読むときに数えない (`constValueField`)。
    */
   readonly valueField?: string;
+  /**
+   * 型を、関数にならない型の和と宣言した名前か (0.65 · MG-105) —— 中身は宣言した型の綴り (`number` / `string | null`)。引数・局所の const / let・直下の let が持つ。
+   * この名前を呼ぶ形 (`fn t(n: number)` の中の `n()`) は型の上で必ず誤り。`let` も数える —— 入れ直しても、入れられるのは宣言した型の値だけ。
+   * 直下の const は `valueField` (module をまたぐ表) が同じことを運ぶので持たない。
+   */
+  readonly declaredPrimitive?: string;
 }
 
 /**
@@ -1360,7 +1383,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     } else if (it.kind === 'const') {
       declare(it.name, { vetted: null, authority: 'local', numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
     } else if (it.kind === 'let') {
-      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), declaredPrimitive: primitiveTypeText(it.type) }, it.pos);
     } else if (it.kind === 'class') {
       declare(it.name, { vetted: null, authority: 'class' }, it.pos);
     } else if (it.kind === 'fn') {
@@ -1605,7 +1628,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     const scope = new Map<string, Binding>();
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], ctx);
     }
     // 本体の直下は引数と同じブロック (0.44 · MG-084) —— 引数と同じ名前の const / let を本体の直下に置けない。
@@ -1649,7 +1672,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     const scope = new Map<string, Binding>();
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], classCtx);
     }
     for (const a of it.superArgs) {
@@ -1749,7 +1772,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 字面 (`1` / `"a"` / `[1]` · 0.58 · MG-098)・関数にならない演算の結果 (`-1` / `a + b` · 0.59 · MG-099) と、それを置いた const の別名 (`const g = f;`)。初期値の無い `let` (null) は何も運ばない。
    */
   function copiedValueField(init: Expr | null, scopes: readonly Map<string, Binding>[]): string | undefined {
-    if (init?.kind === 'ident') return constValueField(lookup(scopes, init.name));
+    if (init?.kind === 'ident') {
+      const b = lookup(scopes, init.name);
+      // 型を関数にならない型と宣言した名前 (`let` も —— 入れられるのは宣言した型の値だけ) を写した const (0.65 · MG-105)。
+      return constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
+    }
     if (init === null) return undefined;
     return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined);
   }
@@ -1888,7 +1915,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         }
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
-        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), ...sharedAlias(s.init, scopes) }, s.pos);
+        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -2206,6 +2233,9 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       const copied = constValueField(b);
       if (copied !== undefined) {
         report('M6', callee.pos, `${callee.name} は呼べません —— ${copied} const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
+      } else if (b?.declaredPrimitive !== undefined) {
+        // 型を関数にならない型と宣言した名前を呼ぶ形 (`fn t(n: number)` の中の `n()` · 0.65 · MG-105) —— 型の上で必ず誤り。
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${b.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
       }
       // 呼べない組み込みを呼ぶ形 (0.51 · MG-091) —— 名前空間 (`Math()`) と、構築するだけの物 (`Map()`)。どちらも実行時に必ず投げる。
       // この module の名前で隠した同じ綴り (b が在る) は組み込みではないので、数えない。
@@ -2518,7 +2548,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
           // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
           // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
           if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-          bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type) }, p.pos);
+          bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
         }
         if (e.kind === 'arrow') {
           refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');

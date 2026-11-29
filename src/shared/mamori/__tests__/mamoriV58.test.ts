@@ -133,12 +133,12 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   'let に置いた数を呼ぶ': ['let f = 1; return f();', '', '', NOT_CALLABLE],
   'let を写した const を呼ぶ': ['let f = 1; const g = f; return g();', '', '', NOT_CALLABLE],
-  '直下の let を呼ぶ': ['return F();', '', 'let F: number = 1;\n', NOT_CALLABLE],
+  // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let を呼ぶ'
   // 演算の結果 (`const f = -1; f()` / `const f = 1 + 1; f()`) は 0.59 (MG-099) で検査器が断るようになった —— `mamoriV59.test.ts` が数える。
   // 字面どうしの条件の式 (`c ? 1 : 2`) を置いて呼ぶ形は 0.60 (MG-100) が断る —— mamoriV60.test.ts。枝が数の名前の形は今も残る。
   '条件の式 (枝が数の名前) を置いた const を呼ぶ': ['const f = c ? 1 : n; return f();', 'c: boolean, n: number', '', NOT_CALLABLE],
-  '数の引数を呼ぶ': ['return n();', 'n: number', '', NOT_CALLABLE],
-  '数の引数を写した const を呼ぶ': ['const f = n; return f();', 'n: number', '', NOT_CALLABLE],
+  // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '数の引数を呼ぶ'
+  // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '数の引数を写した const を呼ぶ'
   '配列の字面の要素を呼ぶ': ['const f = [1][0]; return f();', '', '', NOT_CALLABLE],
   '文字列の字面の length を呼ぶ': ['return "a".length();', '', '', NOT_CALLABLE],
 };
