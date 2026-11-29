@@ -302,9 +302,10 @@ describe('Mamori 0.63: ?? の左辺が辺・枝の値を返す形でも、null �
     expect(compile(right)).toEqual([at(right, '?? nope', DIRECT(NN)), at(right, 'nope', UNDECLARED('nope'))]);
   });
 
-  it('★ 深い入れ子でも 1 回の下りで答える —— 条件の式 28 段・?? を 400 個つないだ形 (0.62 までは選ばれる枝を 2 度読み、28 段で数十秒かかっていた)', () => {
+  it('★ 深い入れ子でも 1 回の下りで答える —— 条件の式 32 段・?? を 400 個つないだ形 (0.62 までは選ばれる枝を 2 度読み、20 段で 97 ms・2 段ごとに 4 倍だった)', () => {
+    // 32 段: 枝を 2 度読む形へ戻すと 2 の 32 乗回の下りになり、この検査の時間切れで落ちる (28 段では速すぎて見分けられなかった —— 対照 S)。
     let deep = '1';
-    for (let i = 0; i < 28; i++) deep = `(true ? ${deep} : g)`;
+    for (let i = 0; i < 32; i++) deep = `(true ? ${deep} : g)`;
     const cond = compile(fn(`return ${deep}();`, P));
     expect(cond).toHaveLength(1);
     expect(cond[0]).toContain(DIRECT(COND_TRUE));
