@@ -222,6 +222,33 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
     for (const [name, body] of Object.entries(accepted)) expect(compile(fn(body, P)), name).toEqual([]);
   });
 
+  it('★ 「必ず null か」は辺・枝ごとに決まる —— 必ず null の左辺を持つ ?? は右辺へ譲り、そうでない左辺は譲らない (変異検査が教えた見本)', () => {
+    const refused: readonly [string, string, string][] = [
+      // 条件の式: どちらの枝も null なら必ず null。
+      ['両枝とも null の条件の式', 'return (((c ? null : undefined) ?? "a") || g)();', '|| g)()'],
+      // &&: 左辺が必ず真なら右辺が返る —— 右辺が null なら必ず null。
+      ['左辺が必ず真の && null', 'return (((1 && null) ?? "a") || g)();', '|| g)()'],
+      // ??: 両辺とも null なら必ず null。
+      ['両辺とも null の ??', 'return (((null ?? undefined) ?? "a") || g)();', '|| g)()'],
+    ];
+    for (const [name, body, token] of refused) {
+      const src = fn(body, P);
+      expect(compile(src), name).toEqual([at(src, token, DIRECT(OR))]);
+    }
+    const accepted: Readonly<Record<string, string>> = {
+      // && の左辺が名前なら、左辺が返るかもしれない —— 必ず null とは言えない。
+      '&& の左辺が名前 (g && "a")': 'return (((g && "a") ?? 0) && h)();',
+      '&& の左辺が名前で右辺が null (g && null)': 'return (((g && null) ?? "a") || h)();',
+      // && の左辺が必ず真でも、右辺が null でなければ必ず null ではない。
+      '&& の右辺が関数 (1 && g)': 'return (((1 && g) ?? 0) && h)();',
+      // || の左辺が偽と決まらなければ、右辺が null でも必ず null ではない。
+      '|| の左辺が名前で右辺が null (g || null)': 'return (((g || null) ?? "a") ? 1 : h)();',
+      // ?? の左辺が偽でも、右辺が真なら真偽は決まらない (左辺が 0 なら 0・null なら右辺)。
+      '?? の左辺が偽で右辺が真 (g && 0 / "a")': 'return (((g && 0) ?? "a") && h)();',
+    };
+    for (const [name, body] of Object.entries(accepted)) expect(compile(fn(body, P)), name).toEqual([]);
+  });
+
   it('★ 結果を置いた const を呼ぶ形も、場所と全文つきで断る (局所・別名・直下)', () => {
     const local = fn('const f = (1 || 2) || g;\n  return f();', P);
     expect(compile(local)).toEqual([at(local, 'f()', PLACED('f', OR))]);

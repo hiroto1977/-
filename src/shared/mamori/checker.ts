@@ -483,6 +483,7 @@ function callFacts(e: Expr): CallFacts {
     }
   }
   const nonFunction = literalText(e) ?? operatorResultText(e);
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— value を持つ式は字面だけで、字面でない式の value は undefined なので、下の比べはどちらも false を返す (等価)。null / undefined の字面を数えることは mamoriV64.test.ts の「必ず null か」の見本が見る
   const nullish = e.kind === 'literal' && (e.value === 'null' || e.value === 'undefined');
   return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy: leafTruthiness(e) };
 }
