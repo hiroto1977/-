@@ -194,7 +194,7 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   // 左辺が辺・枝の値を返す形で、null になり得る (必ず左辺になる `||` を左辺に置いた形は 0.63 · MG-103 が決める —— mamoriV63.test.ts)。
   '?? の左辺が、null になり得る条件の式': ['return ((c ? null : 1) ?? g)();', `${G}, c: boolean`, '', [2349]],
   'let に置いた形を呼ぶ': ['let f = 1 || g; return f();', G, '', [2349]],
-  '直下の let を呼ぶ': ['return F();', '', 'let F: number = 1 || 2;\n', [2349]],
+  // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let を呼ぶ'
 };
 
 describe('Mamori 0.61: 必ず片方の辺・枝になり、それが関数にならない ?? / || / && / 条件の式の結果を呼ばせない (MG-101)', () => {

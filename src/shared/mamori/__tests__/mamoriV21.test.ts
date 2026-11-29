@@ -23,6 +23,8 @@ const go = (body: string, params = 'xs: string[], n: number, m: number, c: boole
   `${PRE}export fn go(${params}) -> unknown {\n${body}\n}\n`;
 const diag = (body: string, params?: string): string[] => compile(go(body, params)).diagnostics;
 const out = (body: string): string => compile(go(body)).output;
+/** 呼ぶ相手 \`f\` を型の名前 (\`Fn\`) で宣言した版 —— 型を数と宣言した名前を呼ぶ形は 0.65 (MG-105) から断るので、型引数の読みを見る検査はこちらで書く。 */
+const outFn = (body: string): string => compile(go(body, 'xs: string[], f: Fn, m: number, c: boolean, raw: string')).output;
 
 describe('0.21: 型引数つきの呼び出し', () => {
   it('f<T>(x) と new C<T>(x) が通り、生成物は型引数をそのまま出す', () => {
@@ -52,7 +54,8 @@ describe('0.21: 型引数つきの呼び出し', () => {
     // T-260: 式の中の `<` の比べは必ず括る (TypeScript が `a < b, c > (d)` を型引数つきの呼び出しと読まないように)
     expect(out('  return n < m && m > n;')).toContain('(n < m) && m > n');
     // `a < b > (c)` は型引数つきの呼び出しと読む (TypeScript と同じ)
-    expect(out('  return n < m > (c);')).toContain('n<m>(c)');
+    // 呼ぶ相手は型を名前にした引数 —— 型を数と宣言した名前を呼ぶ形は 0.65 (MG-105) から断る (\`n<m>(c)\` は n を呼ぶ形)。
+    expect(outFn('  return f < m > (c);')).toContain('f<m>(c)');
   });
 
   it('`>=` は型引数の閉じにならず、比較として読まれる', () => {
@@ -125,6 +128,6 @@ describe('0.21: 型引数つきの呼び出し', () => {
   });
 
   it('引数の並びの中の `a < b, c > (d)` は TypeScript と同じく型引数つきの呼び出しと読む', () => {
-    expect(out('  return fromJson(n < m, c > (raw));')).toContain('fromJson(n<m, c>(raw))');
+    expect(outFn('  return fromJson(f < m, c > (raw));')).toContain('fromJson(f<m, c>(raw))');
   });
 });

@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.64"
+    "version": "0.65"
   },
   "constructs": {
     "class": {
@@ -6023,6 +6023,53 @@
       "report": {
         "pr": 1018,
         "summary": "直す側だけの周 (穴探しは止めたまま)。MG-103 が残した「辺・枝の値を返す形の真偽は、決めない」を閉じた: 左辺・条件が `||` / `&&` / `??` / 条件の式でも、真偽が綴りで決まれば 0.61 と同じ規則 (左辺が必ず真の `||`・必ず偽の `&&`・条件が必ず真 / 偽の条件の式) で決め、それを呼ぶ形を検査器 (M6) が断る。0.63 までは受け取り、生成物を tsc が 2349 で断っていた (守りが 1 層)。判定は 0.63 の 1 回の下り (callFacts) に真偽と「必ず null か」を足した。真偽は値の種類を決めないので、必ず真でも関数かもしれない左辺 (`g || 1`) は今までどおり受け取る。断りの文と 0.58〜0.63 の答えは、0.63 が残した 5 形を除いて変えていない。対照 21 方向 (6 つは見本を足してから鳴った)・変えた行の変異検査 100% (killed 210 —— 1 度目の生存 12 のうち 11 件は見本で殺し、1 件は等価で理由つきの印)・npm test 1385 ファイル / 30,131 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-105",
+      "date": "2026-11-29",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "brief",
+      "briefPick": "probe:language",
+      "version": "0.65",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を関数にならない型と宣言した引数を呼ぶ (`fn t(n: number)` の中の `n()` / `n?: string` / `n: string | null` / `n: \"a\" | \"b\"` / `n: - 1 | 0x10 | 1.5` / `n: bigint` / `n: symbol` / `n: void` / `n: undefined`)。0.64 は受け取り、生成物を tsc が 2349 / 2721 / 2722 で断っていた。0.65 は呼んだ名前の場所で断る (M6)",
+          "result": "refused"
+        },
+        {
+          "tried": "arrow・ブロックの arrow・例外の型の構築子の引数 (`((x: string) => x())(\"a\")` / `super(m())`)・局所の let (`let n: number = 1; n()`)・直下の let (`let N: string = \"a\";` の `N()`)。0.64 は受け取っていた (tsc は 2349)。0.65 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "その名前を写した const・別名の別名 (`const f = n; const g = f; g()`)・let を写した const・型を書いた直下の const (値は外の名前 `HOST`)・それを別の Mamori の module から use で引いた名前と、その別名。0.65 は 0.57 と同じ表 (valueConsts) で運んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "字面や組み込みの値の欄を置いた型つきの const (`const n: number = 1; n()` / `const N: number = Math.PI;`) は、値の言い方で 1 度だけ断る (型の断りを重ねない)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 関数の型・関数を含む和 (`n: number | (() => number)`)・関数を含む和の let を入れ直して呼ぶ形・内側の arrow の引数が外の同じ綴りを隠す形・数の引数のメソッドを呼ぶ形・読む形は今までどおり受け取る (tsc も受け取る)。括った型 (`n: (number)`)・配列 (`n: number[]`)・型の別名 (`type N = number`)・辺や枝が型つきの名前の形 (`(n || 1)()` / `(n ?? 1)()` / `(c ? 1 : n)()`) は検査器が今も受け取り、tsc が断る (測って残した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 15,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": 1019,
+        "summary": "直す側だけの周 (穴探しは止めたまま)。MG-099 が残した「型で数と分かる名前を呼ぶ形は検査器が通す」を閉じた: 型を関数にならない型の和 (型の語・null / undefined / true / false・数と文字列の字面の型) と宣言した名前 —— 引数・局所の const / let・直下の let —— を呼ぶ形と、その名前を写した const・型を書いた直下の const (use で引いた名前も) を呼ぶ形を、検査器 (M6) が断る。0.64 までは受け取り、生成物を tsc が 2349 / 2721 / 2722 で断っていた (守りが 1 層)。関数を含む和・名前の型・型の別名・括弧・配列は今までどおり受け取る。値の断りが在れば先に答える (重ねない)。対照 15 方向・変えた行の変異検査 100% (killed 92 —— 1 度目の生存 1 は等価な .trim() で、消した)・npm test 1386 ファイル / 30,138 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
       }
     }
   ]

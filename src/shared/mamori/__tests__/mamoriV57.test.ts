@@ -117,8 +117,9 @@ const ACCEPTED: Readonly<Record<string, Files>> = {
   '後ろで宣言した直下の名前 (extern) で隠した同じ綴り': [mod('m0', 'const F = Math.max.length;\nextern pure { Math } from "./host";\n' + callFn('F'))],
   '直下の名前 (fn) で隠した同じ綴りから辿って写す': [mod('m0', 'fn Math() -> number {\n  return 1;\n}\nconst F = Math.max.length;\n' + callFn('F'))],
   '互いに写し合う 2 つの module (どちらも値の欄を読まない)': [
-    mod('m1', 'use { B } from "./m2";\nexport const A: number = B;\n'),
-    mod('m2', 'use { A } from "./m1";\nexport const B: number = A;\n' + callFn('B')),
+    // 型は書かない —— 型を数と宣言した const を呼ぶ形は 0.65 (MG-105) から断る。ここで見るのは、互いに写し合う表が止まること。
+    mod('m1', 'use { B } from "./m2";\nexport const A = B;\n'),
+    mod('m2', 'use { A } from "./m1";\nexport const B = A;\n' + callFn('B')),
   ],
 };
 
@@ -146,9 +147,10 @@ describe('Mamori 0.57: 組み込みの値の欄を写した const を、module �
   });
 
   it('対照: 後ろの const の別名は運ばない —— 宣言より前で使う形 (0.46) の断り 1 つだけ', () => {
-    const d = diagnose([mod('m0', 'const G: number = F;\nconst F: number = Math.PI;\n' + callFn('G'))]);
+    // G は型を書かない —— 型を数と宣言した const を呼ぶ形は 0.65 (MG-105) から断るので、ここで見たい「別名を運ばない」が隠れる。
+    const d = diagnose([mod('m0', 'const G = F;\nconst F: number = Math.PI;\n' + callFn('G'))]);
     expect(d).toHaveLength(1);
-    expect(d[0]).toContain('src/x/m0.mamori:1:19: [M6] モジュール直下の名前 F を、宣言より前で使っています');
+    expect(d[0]).toContain('src/x/m0.mamori:1:11: [M6] モジュール直下の名前 F を、宣言より前で使っています');
   });
 
   it('対照: export していない const を引く形は、前の断り (export していない) と、呼ぶ形の断りが 1 度ずつ並ぶ', () => {
