@@ -204,9 +204,10 @@ describe('Mamori 0.60: 辺・枝がどれも関数にならない ?? / || / && /
   });
 
   it('★ 決め手の辺: ?? / || は両辺・&& は右辺・条件の式は両枝 —— 決め手が名前なら受け取り、決め手でない辺は何でもよい', () => {
-    // 関数でないと分かるが、真偽も null かどうかも綴りでは決まらない形 (条件の式) を辺に置く ——
-    // 字面 (`1`) を置くと、必ず片方の辺になる形の断り (0.61 · MG-101 —— `1 ?? g` / `1 || g` · mamoriV61.test.ts) が先に答える。
-    const NON = '(c ? 0 : 1)';
+    // 関数でないと分かるが、真偽も null かどうかも綴りでは決まらない形 (片方の枝が null の条件の式) を辺に置く ——
+    // 字面 (`1`) を置くと、必ず片方の辺になる形の断り (0.61 · MG-101 —— `1 ?? g` / `1 || g` · mamoriV61.test.ts) が先に答え、
+    // null にならない条件の式 (`c ? 0 : 1`) を `??` の左辺に置くと、0.63 · MG-103 の断り (mamoriV63.test.ts) が先に答える。
+    const NON = '(c ? null : 1)';
     const NAME = 'g';
     const params = 'g: unknown, c: boolean';
     const refused = (expr: string): boolean => compile(fn(`return (${expr})();`, params)).length > 0;
