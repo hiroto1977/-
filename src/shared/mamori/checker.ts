@@ -359,6 +359,36 @@ function literalTruthiness(e: Expr): boolean | undefined {
   return undefined;
 }
 /**
+ * 数の字面と、それに付けた `-` / `~` の値が綴りだけで決まるなら、その値 (0.62 · MG-102) —— `-1` / `~0` / `-(-1)` / `~0xFFFFFFFF`。
+ * 桁区切りの `_` は外してから読む (`~4_294_967_295` は 0 —— 外さないと NaN になり、`~NaN` は -1 で真偽が逆になる)。
+ * 数の字面でない相手 (`-a` / `-"a"` / `~[1]`) は「分からない」(undefined)。
+ */
+function staticNumber(e: Expr): number | undefined {
+  if (e.kind === 'number') return Number(e.raw.replaceAll('_', ''));
+  if (e.kind !== 'unary') return undefined;
+  const v = staticNumber(e.operand);
+  if (v === undefined) return undefined;
+  if (e.op === '-') return -v;
+  return e.op === '~' ? ~v : undefined;
+}
+/**
+ * 式の真偽が綴りだけで決まるなら、その真偽 (0.62 · MG-102) —— 字面 (`literalTruthiness`) に加えて、単項の演算で値が決まる形:
+ * - `typeof x`: 必ず真 (結果は必ず空でない文字列 —— 相手が何でも)
+ * - `!x`: 相手の真偽が決まるなら、その逆 (`!0` は真・`!"a"` は偽・`!typeof a` は偽・`!!1` は真)
+ * - `-n` / `~n`: 数の字面に付けた形は、値が 0 かどうか (`-1` は真・`-0` は偽・`~0` は真・`~0xFFFFFFFF` は偽)
+ * 相手が名前・呼び出し・2 項の演算 (`!a` / `-a` / `a + 1`) は型と値が要るので「分からない」(undefined) —— 今までどおり通す側へ倒す。
+ */
+function staticTruthiness(e: Expr): boolean | undefined {
+  if (e.kind !== 'unary') return literalTruthiness(e);
+  if (e.op === 'typeof') return true;
+  if (e.op === '!') {
+    const inner = staticTruthiness(e.operand);
+    return inner === undefined ? undefined : !inner;
+  }
+  const v = staticNumber(e);
+  return v === undefined ? undefined : v !== 0;
+}
+/**
  * 式が、null / undefined にも関数にもならないと綴りだけで分かる形か (0.61 · MG-101) —— `null` / `undefined` でない字面と、関数にならない演算の結果 (数・真偽・文字列)。
  * 辺・枝の値を返す形 (`c ? null : 1`) は null になり得るので、ここでは「分からない」側へ倒す。
  */
@@ -381,18 +411,18 @@ function edgeResultText(e: Expr): string | undefined {
   switch (e.kind) {
     case 'cond': {
       if (nonFunctionText(e.then) !== undefined && nonFunctionText(e.otherwise) !== undefined) return 'どちらの枝も関数にならない条件の式の結果';
-      const truthy = literalTruthiness(e.test);
+      const truthy = staticTruthiness(e.test);
       if (truthy === undefined) return undefined;
       return nonFunctionText(truthy ? e.then : e.otherwise) !== undefined ? `条件が必ず${truthy ? '真' : '偽'}で、選ばれる枝が関数にならない条件の式の結果` : undefined;
     }
     case 'binary':
       if (e.op === '&&') {
         if (nonFunctionText(e.right) !== undefined) return '右辺が関数にならない `&&` の結果';
-        return literalTruthiness(e.left) === false ? '左辺が必ず偽の `&&` の結果' : undefined;
+        return staticTruthiness(e.left) === false ? '左辺が必ず偽の `&&` の結果' : undefined;
       }
       if (e.op !== '??' && e.op !== '||') return undefined;
       if (nonFunctionText(e.left) !== undefined && nonFunctionText(e.right) !== undefined) return `どちらの辺も関数にならない \`${e.op}\` の結果`;
-      if (e.op === '||') return literalTruthiness(e.left) === true ? '左辺が必ず真の `||` の結果' : undefined;
+      if (e.op === '||') return staticTruthiness(e.left) === true ? '左辺が必ず真の `||` の結果' : undefined;
       return neverNullishNonFunction(e.left) ? '左辺が null / undefined にならない `??` の結果' : undefined;
   }
   // 条件の式でも 2 項でもない式は、辺・枝を持たない。
