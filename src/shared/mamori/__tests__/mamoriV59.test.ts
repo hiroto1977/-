@@ -14,6 +14,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * 算術・比べ・ビット・`instanceof` / `in` の 2 項。結果は真偽・数・文字列なので、呼ぶ形は実行時に必ず投げる。
  * 辺の値をそのまま返す `??` / `||` / `&&`・待った先の値になる `await`・条件の式は関数を返し得るので、今までどおり受け取る
  * (`(a ?? b)()` は正しい形 —— この検査の対照が数える)。
+ * ★ 0.60 (MG-100) は、決め手の辺・枝が関数でないと綴りで分かる形 (`c ? 1 : 2` / `1 || 2` / `a && 1`) だけを足して断る —— mamoriV60.test.ts。
  *
  * 運び方は 0.56〜0.58 と同じ 1 つ (`uncallableInitText` → 束縛の `valueField` → project の表 `valueConsts`) なので、
  * 別名・直下の const・別の Mamori の module から `use` で引いた名前も同じ答えになる。
@@ -92,7 +93,7 @@ const PRIMITIVE_BINARY: Readonly<Record<string, readonly [string, string, string
   '/': ['a', 'b', 'a: number, b: number'],
   '%': ['a', 'b', 'a: number, b: number'],
 };
-/** 辺の値をそのまま返す 2 項の演算子 —— 関数を返し得るので、断らない。 */
+/** 辺の値をそのまま返す 2 項の演算子 —— 関数を返し得るので、演算子だけでは断らない (辺が関数でないと分かる形は 0.60 · mamoriV60.test.ts)。 */
 const PASSING_BINARY = ['??', '||', '&&'];
 /** 待った先の値になる単項の演算子 —— 関数を返し得るので、断らない。 */
 const PASSING_UNARY = ['await'];
@@ -161,7 +162,8 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   'let に置いた演算の結果を呼ぶ': ['let f = -1; return f();', '', '', NOT_CALLABLE],
   '直下の let を呼ぶ': ['return F();', '', 'let F: number = 1 + 1;\n', NOT_CALLABLE],
   '数どうしの ?? を置いた const を呼ぶ': ['const f = a ?? 1; return f();', 'a: number | null', '', NOT_CALLABLE],
-  '数どうしの条件の式を置いた const を呼ぶ': ['const f = c ? 1 : 2; return f();', 'c: boolean', '', NOT_CALLABLE],
+  // 字面どうしの条件の式 (`c ? 1 : 2`) を置いて呼ぶ形は 0.60 (MG-100) が断る —— mamoriV60.test.ts。枝が数の名前の形は今も残る。
+  '条件の式 (枝が数の名前) を置いた const を呼ぶ': ['const f = c ? 1 : n; return f();', 'c: boolean, n: number', '', NOT_CALLABLE],
   '数の引数を写した const を呼ぶ': ['const f = n; return f();', 'n: number', '', NOT_CALLABLE],
   '数の引数を呼ぶ': ['return n();', 'n: number', '', NOT_CALLABLE],
   '配列の字面の要素を呼ぶ': ['const f = [1][0]; return f();', '', '', NOT_CALLABLE],
