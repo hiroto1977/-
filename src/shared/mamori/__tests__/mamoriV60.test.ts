@@ -160,11 +160,11 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   'let に置いた条件の式を呼ぶ': ['let f = c ? 1 : 2; return f();', 'c: boolean', '', NOT_CALLABLE],
   // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let を呼ぶ'
-  '?? の左辺が数の名前': ['const f = a ?? 1; return f();', 'a: number | null', '', NOT_CALLABLE],
-  '?? の右辺が数の名前': ['const f = null ?? n; return f();', 'n: number', '', [ALWAYS_NULLISH, 2349]],
-  '|| の左辺が数の名前': ['const f = n || 1; return f();', 'n: number', '', NOT_CALLABLE],
-  '&& の右辺が数の名前': ['const f = a && n; return f();', 'a: boolean, n: number', '', NOT_CALLABLE],
-  '条件の式の枝が数の名前': ['const f = c ? 1 : n; return f();', 'c: boolean, n: number', '', NOT_CALLABLE],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が数の名前'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の右辺が数の名前'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が数の名前'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '&& の右辺が数の名前'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '条件の式の枝が数の名前'
   '条件の式の枝が配列の要素': ['const f = c ? 1 : [2][0]; return f();', 'c: boolean', '', NOT_CALLABLE],
   '条件の式の結果の値の欄を呼ぶ': ['return (c ? "a" : "b").length();', 'c: boolean', '', NOT_CALLABLE],
 };

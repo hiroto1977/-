@@ -115,7 +115,7 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let へ写して呼ぶ'
   // 演算の結果 (`const f = -1; f()`) は 0.59 (MG-099) で検査器が断るようになった —— `mamoriV59.test.ts` が数える。条件の式は今も残る。
   // 字面どうしの条件の式 (`c ? 1 : 2`) を置いて呼ぶ形は 0.60 (MG-100) が断る —— mamoriV60.test.ts。枝が数の名前の形は今も残る。
-  '条件の式 (枝が数の名前) を置いて呼ぶ': ['const f = c ? 1 : n; return f();', 'c: boolean, n: number', '', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '条件の式 (枝が数の名前) を置いて呼ぶ'
   // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '数の引数を呼ぶ'
   '局所の配列の length を写して呼ぶ': ['const f = xs.length; return f();', 'xs: number[]', '', [2349]],
   '文字列の字面の length を写して呼ぶ': ['const f = "x".length; return f();', '', '', [2349]],
