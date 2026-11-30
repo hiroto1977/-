@@ -190,7 +190,7 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   // (字面に付けた `!` / `-` / `~` と `typeof` は 0.62 · MG-102 が決める —— mamoriV62.test.ts)。
   '|| の左辺が、名前に付けた - の結果': ['return (-a || g)();', `${G}, a: number`, '', [2349]],
   '|| の左辺が、名前に付けた ! の結果': ['return (!a || g)();', `${G}, a: number`, '', [2349]],
-  '|| の左辺が数の名前': ['return (n || g)();', `${G}, n: 1`, '', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が数の名前'
   // 左辺が辺・枝の値を返す形で、null になり得る (必ず左辺になる `||` を左辺に置いた形は 0.63 · MG-103 が決める —— mamoriV63.test.ts)。
   '?? の左辺が、null になり得る条件の式': ['return ((c ? null : 1) ?? g)();', `${G}, c: boolean`, '', [2349]],
   'let に置いた形を呼ぶ': ['let f = 1 || g; return f();', G, '', [2349]],

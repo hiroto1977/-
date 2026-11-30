@@ -354,6 +354,39 @@ function primitiveTypeText(type: TypeRef | null): string | undefined {
   return type !== null && PRIMITIVE_TYPE.test(type.text) ? type.text : undefined;
 }
 /**
+ * 名前の型の綴り (`primitiveTypeText` が返した物) を引く関数 (0.66 · MG-106)。名前が関数にならない型と宣言されていなければ undefined。
+ * `callFacts` は束縛の表を持たないので、呼ぶ側がこれを渡す —— 渡さなければ名前は「分からない」側へ倒れる (0.65 までと同じ)。
+ */
+type PrimitiveTypeOf = (name: string) => string | undefined;
+const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
+/** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */
+function primitiveAtomTruthiness(atom: string): boolean | undefined {
+  if (atom === 'true' || atom === 'symbol') return true;
+  if (atom === 'false' || atom === 'null' || atom === 'undefined' || atom === 'void') return false;
+  const quote = atom.charAt(0);
+  if (quote === '"' || quote === "'") return atom.length > 2;
+  // 残りは数の字面の型と、真偽が決まらない型の語 (`number` / `string` / `boolean` / `bigint`) —— 型の語は Number() が NaN を返すので undefined へ倒れる。
+  const v = Number(atom.replaceAll(' ', '').replaceAll('_', ''));
+  return Number.isNaN(v) ? undefined : v !== 0;
+}
+/**
+ * 関数にならない型と宣言した名前について、綴りで分かること (0.66 · MG-106) —— 関数ではない・項に null / undefined / void が無ければ solid・
+ * どの項も null / undefined / void なら必ず null・どの項も同じ真偽なら、その真偽。
+ */
+function primitiveNameFacts(type: string): CallFacts {
+  // 型の綴りは PRIMITIVE_TYPE を通った物なので、項は必ず 1 つ以上在る。
+  const atoms = type.match(PRIMITIVE_TYPE_ATOMS)!;
+  const nullishAtom = (a: string): boolean => a === 'null' || a === 'undefined' || a === 'void';
+  const truths = atoms.map(primitiveAtomTruthiness);
+  const first = truths[0];
+  return {
+    nonFunction: `型を \`${type}\` と宣言した名前`,
+    solid: !atoms.some(nullishAtom),
+    nullish: atoms.every(nullishAtom),
+    truthy: truths.every((t) => t === first) ? first : undefined,
+  };
+}
+/**
  * 字面の真偽が綴りだけで決まるなら、その真偽 (0.61 · MG-101) —— 偽は `false` / `null` / `undefined` / 0 (`0` / `0.0` / `0x0`) / 空の文字列、
  * 真はそれ以外の字面 (0 でない数・空でない文字列・`true`・配列・物・正規表現)。字面でない式 (名前・呼び出し・演算の結果) は「分からない」(undefined)。
  */
@@ -405,11 +438,11 @@ interface CallFacts {
  * - `-n` / `~n`: 数の字面に付けた形は、値が 0 かどうか (`-1` は真・`-0` は偽・`~0` は真・`~0xFFFFFFFF` は偽)
  * 相手が名前・呼び出し・2 項の演算 (`!a` / `-a` / `a + 1`) は型と値が要るので「分からない」(undefined) —— 今までどおり通す側へ倒す。
  */
-function leafTruthiness(e: Expr): boolean | undefined {
+function leafTruthiness(e: Expr, typeOf: PrimitiveTypeOf): boolean | undefined {
   if (e.kind !== 'unary') return literalTruthiness(e);
   if (e.op === 'typeof') return true;
   if (e.op === '!') {
-    const inner = callFacts(e.operand).truthy;
+    const inner = callFacts(e.operand, typeOf).truthy;
     return inner === undefined ? undefined : !inner;
   }
   const v = staticNumber(e);
@@ -445,12 +478,18 @@ function leafTruthiness(e: Expr): boolean | undefined {
  *
  * 決め手の辺・枝が名前・呼び出し・メンバなら型が要るので「分からない」側へ倒し、今までどおり通す (`(a ?? b)()` / `(0 || g)()` / `((g || 1) ?? g)()` は正しい形)。
  */
-function callFacts(e: Expr): CallFacts {
+function callFacts(e: Expr, typeOf: PrimitiveTypeOf): CallFacts {
   switch (e.kind) {
+    case 'ident': {
+      // 関数にならない型と宣言した名前 (0.66 · MG-106) —— 呼ぶ側が渡した型の表で引く。
+      const type = typeOf(e.name);
+      if (type !== undefined) return primitiveNameFacts(type);
+      break;
+    }
     case 'cond': {
-      const test = callFacts(e.test);
-      const then = callFacts(e.then);
-      const otherwise = callFacts(e.otherwise);
+      const test = callFacts(e.test, typeOf);
+      const then = callFacts(e.then, typeOf);
+      const otherwise = callFacts(e.otherwise, typeOf);
       const both = then.nonFunction !== undefined && otherwise.nonFunction !== undefined ? 'どちらの枝も関数にならない条件の式の結果' : undefined;
       if (test.truthy === undefined) {
         return {
@@ -467,8 +506,8 @@ function callFacts(e: Expr): CallFacts {
     case 'binary': {
       // 辺の値をそのまま返す演算子だけがここで答える —— 他の 2 項 (`+` / `===` ほか) は、下の「関数にならない演算の結果」へ。
       if (e.op !== '&&' && e.op !== '||' && e.op !== '??') break;
-      const left = callFacts(e.left);
-      const right = callFacts(e.right);
+      const left = callFacts(e.left, typeOf);
+      const right = callFacts(e.right, typeOf);
       if (e.op === '&&') {
         const leftFalsy = left.truthy === false ? '左辺が必ず偽の `&&` の結果' : undefined;
         return {
@@ -501,14 +540,14 @@ function callFacts(e: Expr): CallFacts {
   const nonFunction = literalText(e) ?? operatorResultText(e);
   // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— value を持つ式は字面だけで、字面でない式の value は undefined なので、下の比べはどちらも false を返す (等価)。null / undefined の字面を数えることは mamoriV64.test.ts の「必ず null か」の見本が見る
   const nullish = e.kind === 'literal' && (e.value === 'null' || e.value === 'undefined');
-  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy: leafTruthiness(e) };
+  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy: leafTruthiness(e, typeOf) };
 }
 /**
  * 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58)・辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (0.60)・
  * 必ず片方の辺・枝になり、それが関数にならない同じ形 (0.61 / 0.63)・関数にならない演算の結果 (0.59)。
  */
-function nonFunctionText(e: Expr): string | undefined {
-  return callFacts(e).nonFunction;
+function nonFunctionText(e: Expr, typeOf: PrimitiveTypeOf): string | undefined {
+  return callFacts(e, typeOf).nonFunction;
 }
 
 /**
@@ -518,9 +557,10 @@ function nonFunctionText(e: Expr): string | undefined {
  * 必ず片方の辺・枝になり、それが関数にならない同じ形 (`1 || g` / `0 && g` / `true ? 1 : g` · 0.61 · MG-101) は「…を置いた」、
  * 隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
  */
-function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean): string | undefined {
-  const placed = nonFunctionText(init);
-  if (placed !== undefined) return `${placed}を置いた`;
+function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean, typeOf: PrimitiveTypeOf): string | undefined {
+  const placed = nonFunctionText(init, typeOf);
+  // 名前そのものを置いた形 (`const F = N;` —— N は型つきの直下の let) は、局所の別名 (`copiedValueField`) と同じく「写した」と言う。
+  if (placed !== undefined) return `${placed}${init.kind === 'ident' ? 'を写した' : 'を置いた'}`;
   const read = builtinValueFieldOf(init, hidden);
   return read === undefined ? undefined : `組み込みの値の欄 (${valueFieldText(read)}) を写した`;
 }
@@ -540,15 +580,25 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
       const declared = declaredNames(module);
       // この module で読める名前 → 運ぶ綴り。`use` で引いた名前は先に全部、const は書いた順に足す (後ろの const は読み込みの時点でまだ無い)。
       const seen = new Map<string | null, string | undefined>();
+      // この module の直下で、型を関数にならない型と宣言した let / const (0.66 · MG-106) —— 辺・枝に置いた名前を「関数ではない」と読むために渡す。
+      // 書いた順に足す (後ろの宣言は読み込みの時点でまだ無い —— 宣言より前で使う形は 0.46 の断りだけが答える)。
+      const primitiveNames = new Map<string, string | undefined>();
       for (const it of module.items) {
         if (it.kind !== 'use') continue;
         const target = found.get(resolveUse(it.from, file));
         for (const n of it.names) seen.set(n.alias ?? n.name, target?.get(n.name));
       }
       for (const it of module.items) {
-        if (it.kind !== 'const') continue;
+        if (it.kind !== 'const' && it.kind !== 'let') continue;
         const typed = primitiveTypeText(it.type);
-        const text = uncallableInitText(it.init, (head) => declared.has(identName(head))) ?? seen.get(identName(it.init)) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
+        // 型が関数にならない型でない名前も載せる (値は undefined —— 引いても「分からない」と同じ)。
+        if (it.kind === 'let') {
+          primitiveNames.set(it.name, typed);
+          continue;
+        }
+        // 別名 (`const G = F;`) は、写した元の値の言い方が先に答える —— 型の言い方を重ねない (0.65 と同じ順序)。
+        const text = seen.get(identName(it.init)) ?? uncallableInitText(it.init, (head) => declared.has(identName(head)), (n) => primitiveNames.get(n)) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
+        primitiveNames.set(it.name, typed);
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -1763,6 +1813,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   }
 
   /** 呼べる束縛でないと分かっている const か —— 組み込みの値の欄を写した const (局所・直下・`use` で引いた名前) の、写した元の綴り (0.56 / 0.57)。`let` は入れ直せるので数えない。 */
+  /** 束縛の表から、関数にならない型と宣言した名前の型の綴りを引く関数 (0.66 · MG-106) —— `callFacts` へ渡す。 */
+  function primitiveTypeIn(scopes: readonly Map<string, Binding>[]): PrimitiveTypeOf {
+    return (name) => lookup(scopes, name)?.declaredPrimitive;
+  }
+
   function constValueField(b: Binding | undefined): string | undefined {
     return b?.mutable === true ? undefined : b?.valueField;
   }
@@ -1778,7 +1833,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       return constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
     }
     if (init === null) return undefined;
-    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined);
+    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined, primitiveTypeIn(scopes));
   }
 
   /**
@@ -2255,7 +2310,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // 辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式をその場で呼ぶ形 (`(c ? 1 : 2)()` / `(a && 1)()` · 0.60 · MG-100)・
     // 必ず片方の辺・枝になり、それが関数にならない同じ形をその場で呼ぶ形 (`(1 || g)()` / `(0 && g)()` / `(true ? 1 : g)()` · 0.61 · MG-101)
     // —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身・演算の辺) はそのまま通す。
-    const nonFunction = nonFunctionText(callee);
+    const nonFunction = nonFunctionText(callee, primitiveTypeIn(scopes));
     if (nonFunction !== undefined) {
       report('M6', callee.pos, `${nonFunction}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
     }

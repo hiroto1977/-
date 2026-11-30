@@ -139,7 +139,7 @@ const SOLID: readonly (readonly [string, readonly number[]])[] = [
 const NOT_SOLID: readonly (readonly [string, readonly number[]])[] = [
   // 名前・null・呼び出し
   ['g', []],
-  ['a', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) ['a', [2349]]
   ['null', [ALWAYS_NULLISH]],
   ['undefined', [ALWAYS_NULLISH]],
   ['g()', [2349]],
@@ -152,7 +152,7 @@ const NOT_SOLID: readonly (readonly [string, readonly number[]])[] = [
   ['false ? 1 : null', [2349]],
   ['true ? g : 1', [2349]],
   // ||: 左辺が名前、または右辺が null か名前
-  ['a || 1', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) ['a || 1', [2349]]
   ['g || 1', []],
   ['0 || null', []],
   ['0 || g', []],
@@ -163,7 +163,7 @@ const NOT_SOLID: readonly (readonly [string, readonly number[]])[] = [
   // &&: 左辺が null になり得る、または (左辺が必ず偽でなく) 右辺が null か名前
   ['null && g', [ALWAYS_FALSY]],
   ['undefined && g', [ALWAYS_FALSY]],
-  ['a && 1', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) ['a && 1', [2349]]
   ['1 && null', []],
   ['1 && g', []],
   ['(a + 1) && null', [2349]],
@@ -175,7 +175,7 @@ const NOT_SOLID: readonly (readonly [string, readonly number[]])[] = [
   ['null ?? null', [ALWAYS_NULLISH]],
   ['(c ? null : 1) ?? g', [2349]],
   ['(c ? null : 1) ?? null', [2349]],
-  ['a ?? 1', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) ['a ?? 1', [2349]]
 ];
 
 /** `(式) ?? g` をその場で呼ぶ本体。 */
@@ -201,9 +201,9 @@ const REFUSED_CONST: Readonly<Record<string, RefusedConst>> = {
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, readonly number[]]>> = {
   // (辺・枝の値を返す形の**真偽**は 0.64 · MG-104 から決める —— `((1 || 2) || g)()` ほか 4 形は mamoriV64.test.ts へ移した)
   // 辺が名前 —— null にも関数にもならないかは型が要る。
-  '?? の左辺が、数の名前を左辺に持つ ||': ['return ((a || 1) ?? g)();', [2349]],
-  '?? の左辺が、数の名前を左辺に持つ &&': ['return ((a && 1) ?? g)();', [2349]],
-  '?? の左辺が、数の名前': ['return (a ?? g)();', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が、数の名前を左辺に持つ ||'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が、数の名前を左辺に持つ &&'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が、数の名前'
 };
 
 describe('Mamori 0.63: ?? の左辺が辺・枝の値を返す形でも、null にも関数にもならないなら結果は必ず左辺として決める (MG-103)', () => {

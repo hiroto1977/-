@@ -116,9 +116,9 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   '配列の型の引数': ['return n();', 'n: number[]', '', [2349]],
   '型の別名の引数': ['return n();', 'n: N', 'type N = number;\n', [2349]],
   // 辺・枝が型を数と宣言した名前 —— 呼ぶ形の判定 (`callFacts`) は束縛を見ない。
-  '|| の左辺が数の引数': ['return (n || 1)();', 'n: number', '', [2349]],
-  '?? の左辺が数か null の引数': ['return (n ?? 1)();', 'n: number | null', '', [2349]],
-  '条件の式の枝が数の引数': ['return (c ? 1 : n)();', 'c: boolean, n: number', '', [2349]],
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が数の引数'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が数か null の引数'
+  // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '条件の式の枝が数の引数'
 };
 
 /** Mamori の本体と同じ形の TypeScript (直下の宣言は TypeScript の綴りへ —— `extern pure { X } from "./h"` は `declare const X: string`)。 */
