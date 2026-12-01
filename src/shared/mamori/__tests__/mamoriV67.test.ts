@@ -97,6 +97,12 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string, string,
   '矢印を置いた局所の const と数の枝': ['const f = () => 1;\n  return (c ? f : 1)();', 'c: boolean', '', '?', COND],
   '関数の型を書いた直下の let と数の枝': ['return (c ? F : 1)();', 'c: boolean', 'let F: (x: string) => number = (x: string) => x.length;\n', '?', COND],
   '引数の型の文字列の字面に括弧が在る関数の型': ['return (c ? f : 1)();', 'c: boolean, f: (a: ")" | "(") => number', '', '?', COND],
+  '引数の型の文字列の字面に逃がした引用符と括弧が在る関数の型': ['return (c ? f : 1)();', `c: boolean, f: (a: "\\")" | ')') => number`, '', '?', COND],
+  '矢印を置いた型の無い局所の let と数の枝 (型は矢印から推論される)': ['let f = () => 1;\n  return (c ? f : 1)();', 'c: boolean', '', '?', COND],
+  'arrow の引数で関数の型を書いた名前と数の枝': ['return ((f: () => number) => (c ? f : 1)())(() => 2);', 'c: boolean', '', '?', COND],
+  '?? の左辺が、0 か null の型の名前を枝に持つ条件の式 (0 が残る)': ['return ((c ? m : g) ?? h)();', `${G}, c: boolean, m: 0 | null`, '', '?? h', OP('??')],
+  'class の構築子の引数で関数の型を書いた名前と数の枝': ['return 1;', '', 'class E extends Error {\n  constructor(f: () => number, c: boolean) {\n    super((c ? f : 1)().toString());\n  }\n}\n', '?', COND],
+  '|| の左辺が必ず偽の項どうしの || で、右辺に数が混ざる (右辺は和に入る)': ['return ((z || m) || (c ? 1 : g))();', `${G}, c: boolean, z: 0, m: 0 | null`, '', '|| (c', OP('||')],
 };
 
 /** 対照 —— 結果の和に関数にならない項が入らない・入るか確かでない・`any` が混ざり得る形。[本体, 引数, 直下の宣言]。TypeScript も呼ぶ形を断らない。 */
@@ -121,6 +127,14 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
   '|| の右辺が型を書いていない const (JSON.parse の結果 = any)': ['const u = JSON.parse("1");\n  return (n || u)();', `${G}, n: number`, ''],
   '条件の枝が型を書いていない const (any)': ['const u = JSON.parse("1");\n  return (c ? u : 1)();', 'c: boolean', ''],
   '|| の左辺が型を書いていない const (any)': ['const u = JSON.parse("1");\n  return (u || 1)();', '', ''],
+  // 和の中の「なり得る」性質は、両枝のどちらかがそうなら立つ —— どちらもそうでなければ他方の辺は和に入らない。
+  '&& の左辺がどちらの枝も null の条件の式 (右辺は和に入らない)': ['return (((c ? null : undefined) && (c ? 1 : g)) ?? h)();', `${G}, c: boolean`, ''],
+  '|| の左辺がどちらの枝も関数の条件の式 (偽にならない)': ['return ((c ? g : h) || (c ? 1 : g))();', `${G}, c: boolean`, ''],
+  '?? の左辺がどちらの枝も関数の条件の式 (null にならない)': ['return ((c ? g : h) ?? (c ? 1 : g))();', `${G}, c: boolean`, ''],
+  '|| の左辺が、必ず偽の項と関数の || (偽にならない)': ['return ((z || g) || (c ? 1 : h))();', `${G}, c: boolean, z: 0`, ''],
+  '&& の左辺が、関数と関数の && (null にならない)': ['return ((g && h) ?? (c ? 1 : g))();', `${G}, c: boolean`, ''],
+  // 型を書いた const は、型が関数でなければ関数の項として数えない (矢印を置いても)。
+  '型を unknown と書いた const の矢印と数の枝': ['const f: unknown = () => 1;\n  return (c ? f : 1)();', 'c: boolean', ''],
 };
 
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る。[本体, 引数, 直下の宣言, TypeScript の番号]。 */
@@ -134,6 +148,12 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   '|| の左辺が省ける関数の引数': ['return (o || 1)();', 'o?: () => number', '', [2349]],
   // 型の別名の関数は辿らない。
   '条件の枝が関数の型の別名の名前': ['return (c ? f : 1)();', 'c: boolean, f: F', 'type F = () => number;\n', [2349]],
+  // 型の綴りが ( で始まらない (総称の型引数の中の関数の型) —— 関数の型とは読まない。
+  '条件の枝が関数の型を型引数に持つ名前': ['return (c ? f : 1)();', 'c: boolean, f: Array<() => number>', '', [2349]],
+  // 型も初期値も無い let は型の分からない項 (TypeScript は代入から型を絞るが、検査器は流れを追わない)。
+  '型も初期値も無い let を枝に': ['let f;\n  f = g;\n  return (c ? f : 1)();', `${G}, c: boolean`, '', [2349]],
+  // 省ける arrow の引数も関数の項として数えない。
+  'arrow の省ける引数で関数の型を書いた名前': ['return ((f?: () => number) => (c ? f : 1)())();', 'c: boolean', '', [2349, 2722]],
   // 結果の和に混ざる形を初期値にした const は運ばない (この周は直に呼ぶ形だけ)。
   '片方の枝が数の条件の式を置いた const': ['const f = c ? 1 : g;\n  return f();', `${G}, c: boolean`, '', [2349]],
 };

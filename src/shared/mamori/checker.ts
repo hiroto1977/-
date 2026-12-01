@@ -362,24 +362,20 @@ type NameTypeOf = (name: string) => NameType | undefined;
  * 名前の型について綴りで分かること —— 関数にならない型と宣言した名前はその綴り (0.66)・関数の型と分かる名前は callable (0.67 · MG-107 ——
  * このモジュールの fn・関数の型 (`( … ) => …`) を書いた引数と変数・矢印を置いた型の無い const)。
  */
-type NameType = { readonly primitive: string } | { readonly callable: true };
+type NameType = { readonly primitive: string } | 'callable';
 /**
  * 型の綴りが関数の型か (0.67 · MG-107) —— 先頭の `(` に対応する `)` の直後が `=>` (`( ) => number` / `( a : string ) => void`)。
  * 括った和 (`( ( ) => void ) | number`)・型の別名・総称の型は「分からない」(false)。引数の型の文字列の字面の中の括弧は数えない。
  */
 function isFunctionType(type: TypeRef | null): boolean {
-  if (type === null || type.text.charAt(0) !== '(') return false;
-  const t = type.text;
+  if (type === null) return false;
+  // 引数の型の文字列の字面は中身を空にしてから括弧を数える (`(a: ")") => number` の `)` は対応に数えない)。
+  const bare = type.text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''");
+  if (!bare.startsWith('(')) return false;
   let depth = 0;
-  let quote = '';
-  for (let i = 0; i < t.length; i++) {
-    const ch = t.charAt(i);
-    if (quote !== '') {
-      if (ch === '\\') i++;
-      else if (ch === quote) quote = '';
-    } else if (ch === '"' || ch === "'") quote = ch;
-    else if (ch === '(') depth++;
-    else if (ch === ')' && --depth === 0) return t.slice(i + 1).trimStart().startsWith('=>');
+  for (const [i, ch] of [...bare].entries()) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0) return bare.slice(i + 1).trimStart().startsWith('=>');
   }
   return false;
 }
@@ -515,11 +511,27 @@ function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallP
   const unknown = l.unknown || right(r.unknown);
   if (op === '&&') {
     // 残るのは左辺の偽の部分 (`0` / `""` / `false` / `null` …) —— 関数にならず、偽になる。
-    return { ncTruthy: right(r.ncTruthy), ncFalsy: l.ncFalsy || right(r.ncFalsy), ncNonNull: right(r.ncNonNull), canTruthy: right(r.canTruthy), canFalsy: l.canFalsy || right(r.canFalsy), canNullish: l.canNullish || right(r.canNullish), unknown };
+    return {
+      ncTruthy: right(r.ncTruthy),
+      ncFalsy: l.ncFalsy || right(r.ncFalsy),
+      ncNonNull: right(r.ncNonNull),
+      canTruthy: right(r.canTruthy),
+      canFalsy: l.canFalsy || right(r.canFalsy),
+      canNullish: l.canNullish || right(r.canNullish),
+      unknown,
+    };
   }
   // `||` は左辺の真になり得る項が残り (真の値は null でない)、`??` は左辺の null でない項が残る。
   const keepNonNull = op === '||' ? l.ncTruthy : l.ncNonNull;
-  return { ncTruthy: l.ncTruthy || right(r.ncTruthy), ncFalsy: right(r.ncFalsy), ncNonNull: keepNonNull || right(r.ncNonNull), canTruthy: l.canTruthy || right(r.canTruthy), canFalsy: right(r.canFalsy), canNullish: right(r.canNullish), unknown };
+  return {
+    ncTruthy: l.ncTruthy || right(r.ncTruthy),
+    ncFalsy: right(r.ncFalsy),
+    ncNonNull: keepNonNull || right(r.ncNonNull),
+    canTruthy: l.canTruthy || right(r.canTruthy),
+    canFalsy: right(r.canFalsy),
+    canNullish: right(r.canNullish),
+    unknown,
+  };
 }
 /**
  * 辺・枝を持たない式の真偽 (0.61 · MG-101 / 0.62 · MG-102) —— 字面 (`literalTruthiness`) に加えて、単項の演算で値が決まる形:
@@ -575,7 +587,7 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
       const type = typeOf(e.name);
       if (type === undefined) break;
       // 関数の型と分かる名前 (0.67 · MG-107) —— 結果の和に呼べない項を足さない。
-      return 'primitive' in type ? primitiveNameFacts(type.primitive) : CALLABLE_FACTS;
+      return type === 'callable' ? CALLABLE_FACTS : primitiveNameFacts(type.primitive);
     }
     case 'arrow':
       return CALLABLE_FACTS;
@@ -1328,7 +1340,7 @@ interface Binding {
    * 直下の const は `valueField` (module をまたぐ表) が同じことを運ぶので持たない。
    */
   readonly declaredPrimitive?: string;
-  /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const。 */
+  /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const / let (型は矢印から推論される)。 */
   readonly declaredCallable?: boolean;
 }
 
@@ -1934,7 +1946,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return (name) => {
       const b = lookup(scopes, name);
       if (b?.declaredPrimitive !== undefined) return { primitive: b.declaredPrimitive };
-      return b?.declaredCallable === true ? { callable: true } : undefined;
+      return b?.declaredCallable === true ? 'callable' : undefined;
     };
   }
 
@@ -2090,7 +2102,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         }
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
-        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), declaredCallable: isFunctionType(s.type) || (!s.mutable && s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
+        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
