@@ -148,9 +148,7 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
 
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る。[本体, 引数, 直下の宣言, TypeScript の番号]。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
-  // ?? は左辺の「null でなく偽になり得る」項 (0) を数えない —— 立てる側は確かな時だけ。
-  '?? の左辺が && の結果 (0 が残る)': ['return ((n && g) ?? h)();', `${G}, n: number`, '', [2349]],
-  '&& の左辺が、数の名前を左辺に持つ ??': ['return ((a ?? 1) && g)();', `${G}, a: number`, '', [2349]],
+  // (0.68 · MG-108 で直した —— ?? / && を越える偽で null でない項 (0) を数える形) '?? の左辺が && の結果 (0 が残る)'・'&& の左辺が、数の名前を左辺に持つ ??' —— mamoriV68.test.ts へ移した。
   // TypeScript は `-(-1)` を number と型付けし (0 が偽の部分になる)、検査器は値で真と読む。
   '&& の左辺が、数の字面に 2 度付けた -': ['return ((-(-1)) && g)();', G, '', [2349]],
   // 省ける引数は undefined を含む —— 関数の項として数えない (|| の右辺が和に入るかを確かめられない)。
