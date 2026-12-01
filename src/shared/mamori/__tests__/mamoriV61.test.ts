@@ -34,6 +34,9 @@ const compile = (source: string): string[] => diagnose([{ path: FILE, source }])
 
 const PLACED = (name: string, what: string): string => `[M6] ${name} は呼べません —— ${what}を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
 const DIRECT = (what: string): string => `[M6] ${what}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
+/** 結果の型に関数にならない値が混ざる形の断り (0.67 · MG-107 —— 条件の式は両枝の和なので、選ばれる枝が関数でも断る)。 */
+const MIXED = (what: string): string => `[M6] ${what}は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`;
+const MIXED_COND = '関数にならない値が混ざる条件の式の結果';
 const UNDECLARED = (name: string): string => `[M6] 宣言していない名前 ${name} —— 外の値は \`use\` / \`extern\` で宣言します (網・記憶・OS へ届く名前は暗黙に使えません)`;
 
 /** 関数 1 つの本体に文を置いた Mamori の module。`top` は関数より前に置く直下の宣言 (行ごと)。 */
@@ -184,15 +187,15 @@ const CALLABLE_SIDE: Readonly<Record<string, readonly [string, string, readonly 
 /** 測って残した形 (Mamori は今も受け取り、TypeScript が断る): 本体・引数・直下の宣言・TypeScript が付ける番号。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   // 選ばれる枝は関数 (実行時には投げない) —— TypeScript は条件の式の型を両枝の合わせで見るので断る。
-  '条件が true で、真の枝が関数': ['return (true ? g : 1)();', G, '', [2349]],
-  '条件が false で、偽の枝が関数': ['return (false ? 1 : g)();', G, '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が true で、真の枝が関数'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が false で、偽の枝が関数'
   // 左辺・条件が、名前に付けた演算の結果・名前 —— 真偽は綴りだけでは決めない
   // (字面に付けた `!` / `-` / `~` と `typeof` は 0.62 · MG-102 が決める —— mamoriV62.test.ts)。
-  '|| の左辺が、名前に付けた - の結果': ['return (-a || g)();', `${G}, a: number`, '', [2349]],
-  '|| の左辺が、名前に付けた ! の結果': ['return (!a || g)();', `${G}, a: number`, '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、名前に付けた - の結果'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、名前に付けた ! の結果'
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が数の名前'
   // 左辺が辺・枝の値を返す形で、null になり得る (必ず左辺になる `||` を左辺に置いた形は 0.63 · MG-103 が決める —— mamoriV63.test.ts)。
-  '?? の左辺が、null になり得る条件の式': ['return ((c ? null : 1) ?? g)();', `${G}, c: boolean`, '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '?? の左辺が、null になり得る条件の式'
   'let に置いた形を呼ぶ': ['let f = 1 || g; return f();', G, '', [2349]],
   // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let を呼ぶ'
 };
@@ -228,20 +231,21 @@ describe('Mamori 0.61: 必ず片方の辺・枝になり、それが関数にな
 
   it('★ 字面の真偽は綴りだけで決まる —— 真の字面は || と条件の式の真の枝、偽の字面は && と偽の枝を決める', () => {
     const refused = (expr: string): string[] => compile(fn(`return (${expr})();`, G));
-    const where = (expr: string, token: string, what: string): string[] => {
+    const where = (expr: string, token: string, what: string, message = DIRECT): string[] => {
       const source = fn(`return (${expr})();`, G);
-      return [at(source, token, DIRECT(what))];
+      return [at(source, token, message(what))];
     };
     for (const lit of TRUTHY) {
       expect(refused(`${lit} || g`), `${lit} || g`).toEqual(where(`${lit} || g`, '|| g', OR));
       expect(refused(`${lit} && g`), `${lit} && g`).toEqual([]);
       expect(refused(`${lit} ? 1 : g`), `${lit} ? 1 : g`).toEqual(where(`${lit} ? 1 : g`, '? 1 : g', COND_TRUE));
-      expect(refused(`${lit} ? g : 1`), `${lit} ? g : 1`).toEqual([]);
+      // 選ばれる枝は関数だが、TypeScript は両枝の和で見る —— 0.67 · MG-107 から断る。
+      expect(refused(`${lit} ? g : 1`), `${lit} ? g : 1`).toEqual(where(`${lit} ? g : 1`, '? g : 1', MIXED_COND, MIXED));
     }
     for (const lit of FALSY) {
       expect(refused(`${lit} || g`), `${lit} || g`).toEqual([]);
       expect(refused(`${lit} && g`), `${lit} && g`).toEqual(where(`${lit} && g`, '&& g', AND_LEFT));
-      expect(refused(`${lit} ? 1 : g`), `${lit} ? 1 : g`).toEqual([]);
+      expect(refused(`${lit} ? 1 : g`), `${lit} ? 1 : g`).toEqual(where(`${lit} ? 1 : g`, '? 1 : g', MIXED_COND, MIXED));
       expect(refused(`${lit} ? g : 1`), `${lit} ? g : 1`).toEqual(where(`${lit} ? g : 1`, '? g : 1', COND_FALSE));
     }
   });
