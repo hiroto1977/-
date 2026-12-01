@@ -370,6 +370,7 @@ type NameType = { readonly primitive: string } | 'callable';
 function isFunctionType(type: TypeRef | null): boolean {
   if (type === null) return false;
   // 引数の型の文字列の字面は中身を空にしてから括弧を数える (`(a: ")") => number` の `)` は対応に数えない)。
+  // Stryker disable next-line StringLiteral: 置き換える字は括弧と引用符を含まなければ何でもよい (`''` でも空でも数える括弧は同じ —— 等価)
   const bare = type.text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''");
   if (!bare.startsWith('(')) return false;
   let depth = 0;
@@ -377,6 +378,7 @@ function isFunctionType(type: TypeRef | null): boolean {
     if (ch === '(') depth++;
     else if (ch === ')' && --depth === 0) return bare.slice(i + 1).trimStart().startsWith('=>');
   }
+  // Stryker disable next-line BooleanLiteral: 到達しない —— 構文解析器は括弧の対応が取れた型の綴りしか作らないので、`(` で始まる綴りは必ずどこかで深さ 0 に戻る
   return false;
 }
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
@@ -658,11 +660,11 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
 /**
  * 呼ぶ形の結果の型に、関数にならない項が**混ざる**と分かるなら、その呼び名 (0.67 · MG-107) —— `(c ? 1 : g)()` / `(n || g)()` (`n: number`) /
  * `(n ?? g)()` (`n: number | null`) / `(n && g)()` (`n: bigint`)。結果の全体が関数でない形 (`nonFunction`) は先に答えるので、ここへ来るのは
- * 辺・枝の値を返す形だけ。型の分からない項が入り得れば (`any` かもしれない) 答えない。
+ * 辺・枝の値を返す形だけ (呼ぶ側が先に分ける)。型の分からない項が入り得れば (`any` かもしれない) 答えない。
  */
 function mixedUncallableText(e: Expr, facts: CallFacts): string | undefined {
   const p = facts.parts;
-  if (facts.nonFunction !== undefined || p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncNonNull)) return undefined;
+  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncNonNull)) return undefined;
   return e.kind === 'binary' ? `関数にならない値が混ざる \`${e.op}\` の結果` : '関数にならない値が混ざる条件の式の結果';
 }
 /**

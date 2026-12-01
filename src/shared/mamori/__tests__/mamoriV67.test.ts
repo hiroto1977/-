@@ -103,6 +103,9 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string, string,
   '?? の左辺が、0 か null の型の名前を枝に持つ条件の式 (0 が残る)': ['return ((c ? m : g) ?? h)();', `${G}, c: boolean, m: 0 | null`, '', '?? h', OP('??')],
   'class の構築子の引数で関数の型を書いた名前と数の枝': ['return 1;', '', 'class E extends Error {\n  constructor(f: () => number, c: boolean) {\n    super((c ? f : 1)().toString());\n  }\n}\n', '?', COND],
   '|| の左辺が必ず偽の項どうしの || で、右辺に数が混ざる (右辺は和に入る)': ['return ((z || m) || (c ? 1 : g))();', `${G}, c: boolean, z: 0, m: 0 | null`, '', '|| (c', OP('||')],
+  '引数の型の 2 字以上の文字列の字面に括弧が在る関数の型 (どちらの引用符も)': ['return (c ? f : 1)();', `c: boolean, f: (a: "x)" | 'y)') => number`, '', '?', COND],
+  '|| の左辺が数の名前と関数の && (0 が偽で残り、右辺が和に入る)': ['return ((n && g) || (c ? 1 : h))();', `${G}, c: boolean, n: number`, '', '|| (c', OP('||')],
+  '&& の左辺が、必ず偽の項と関数の || (関数が真なので右辺が和に入る)': ['return ((z || g) && (c ? 1 : h))();', `${G}, c: boolean, z: 0`, '', '&& (c', OP('&&')],
 };
 
 /** 対照 —— 結果の和に関数にならない項が入らない・入るか確かでない・`any` が混ざり得る形。[本体, 引数, 直下の宣言]。TypeScript も呼ぶ形を断らない。 */
@@ -135,6 +138,12 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
   '&& の左辺が、関数と関数の && (null にならない)': ['return ((g && h) ?? (c ? 1 : g))();', `${G}, c: boolean`, ''],
   // 型を書いた const は、型が関数でなければ関数の項として数えない (矢印を置いても)。
   '型を unknown と書いた const の矢印と数の枝': ['const f: unknown = () => 1;\n  return (c ? f : 1)();', 'c: boolean', ''],
+  // && の左辺が偽になり得ない (関数どうし) —— || の右辺は和に入らない。
+  '|| の左辺が、関数と関数の && (偽にならない)': ['return ((g && h) || (c ? 1 : g))();', `${G}, c: boolean`, ''],
+  // || の左辺が真になり得ない (必ず偽の項どうし) —— その && の右辺 (1) は和に入らず、外の || は g を返す。
+  '|| の左辺が、真になり得ない || を左辺に持つ && (右辺の 1 は和に入らない)': ['return (((z || y) && 1) || g)();', `${G}, z: 0, y: ""`, ''],
+  // 型の分からない名前の ?? は必ず null とは言えない —— 外の ?? の真偽は決まらず、&& は左辺が必ず偽とは言えない。
+  '&& の左辺が、型の分からない名前の ?? を左辺に持つ ?? (必ず偽とは言えない)': ['const u = JSON.parse("1");\n  return (((u ?? null) ?? 0) && g)();', G, ''],
 };
 
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る。[本体, 引数, 直下の宣言, TypeScript の番号]。 */
@@ -156,6 +165,10 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   'arrow の省ける引数で関数の型を書いた名前': ['return ((f?: () => number) => (c ? f : 1)())();', 'c: boolean', '', [2349, 2722]],
   // 結果の和に混ざる形を初期値にした const は運ばない (この周は直に呼ぶ形だけ)。
   '片方の枝が数の条件の式を置いた const': ['const f = c ? 1 : g;\n  return f();', `${G}, c: boolean`, '', [2349]],
+  // 括った関数の型の和 —— 外の括弧の後ろは `=>` ではないので関数の型とは読まない (内の `)` の後ろの `=>` で決めない)。
+  '条件の枝が、括った関数の型と string の和の名前': ['return (c ? f : 1)();', 'c: boolean, f: (() => number) | string', '', [2349]],
+  // 省ける class の構築子の引数も関数の項として数えない。
+  'class の構築子の省ける引数で関数の型を書いた名前': ['return 1;', '', 'class E extends Error {\n  constructor(c: boolean, f?: () => number) {\n    super((c ? f : 1)().toString());\n  }\n}\n', [2349, 2722]],
 };
 
 /** 差分の母集団 —— 字面・演算の結果・型つきの名前・関数・型の分からない名前を、7 つの形に置く。 */
