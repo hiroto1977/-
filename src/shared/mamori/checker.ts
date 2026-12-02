@@ -354,6 +354,29 @@ function primitiveTypeText(type: TypeRef | null): string | undefined {
   return type !== null && PRIMITIVE_TYPE.test(type.text) ? type.text : undefined;
 }
 /**
+ * 型を書かずに字面を置いた const に、TypeScript が付ける型の綴り (0.69 · MG-109) —— `const n = 1;` は `1`・`const s = "a";` は `"a"`・
+ * `const t = true;` は `true`・`const z = null;` は `null`・`const n = -1;` は `-1` (数の字面に直に付けた `-` だけ —— `~0` / `-(-1)` は
+ * TypeScript が `number` へ広げるので、ここでは分からない側へ倒す)。const は入れ直せず、絞り込んでもこの型は変わらない
+ * (`if (n)` の中でも `1`) ので、型の絞り込みを追わずに読める。字面でない初期値・綴りに起こせない数 (`100000000000000000000000` は `1e+23`) は undefined。
+ */
+function literalTypeText(init: Expr | null): string | undefined {
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— null は下の switch のどの枝にも当たらず undefined へ届く (等価)
+  if (init === null) return undefined;
+  switch (init.kind) {
+    case 'literal':
+      return init.value;
+    case 'string':
+      return init.raw;
+    case 'number':
+    case 'unary': {
+      if (init.kind === 'unary' && (init.op !== '-' || init.operand.kind !== 'number')) return undefined;
+      const text = String(staticNumber(init));
+      return PRIMITIVE_TYPE.test(text) ? text : undefined;
+    }
+  }
+  return undefined;
+}
+/**
  * 名前の型の綴り (`primitiveTypeText` が返した物) を引く関数 (0.66 · MG-106)。名前が関数にならない型と宣言されていなければ undefined。
  * `callFacts` は束縛の表を持たないので、呼ぶ側がこれを渡す —— 渡さなければ名前は「分からない」側へ倒れる (0.65 までと同じ)。
  */
@@ -361,8 +384,9 @@ type NameTypeOf = (name: string) => NameType | undefined;
 /**
  * 名前の型について綴りで分かること —— 関数にならない型と宣言した名前はその綴り (0.66)・関数の型と分かる名前は callable (0.67 · MG-107 ——
  * このモジュールの fn・関数の型 (`( … ) => …`) を書いた引数と変数・矢印を置いた型の無い const)。
+ * `inferred` は、型を書かずに字面を置いた const (0.69 · MG-109 —— `const n = 1;`) —— TypeScript はその字面の型 (`1`) を付ける。
  */
-type NameType = { readonly primitive: string } | 'callable';
+type NameType = { readonly primitive: string; readonly inferred?: boolean } | 'callable';
 /**
  * 型の綴りが関数の型か (0.67 · MG-107) —— 先頭の `(` に対応する `)` の直後が `=>` (`( ) => number` / `( a : string ) => void`)。
  * 括った和 (`( ( ) => void ) | number`)・型の別名・総称の型は「分からない」(false)。引数の型の文字列の字面の中の括弧は数えない。
@@ -396,7 +420,7 @@ function primitiveAtomTruthiness(atom: string): boolean | undefined {
  * 関数にならない型と宣言した名前について、綴りで分かること (0.66 · MG-106) —— 関数ではない・項に null / undefined / void が無ければ solid・
  * どの項も null / undefined / void なら必ず null・どの項も同じ真偽なら、その真偽。
  */
-function primitiveNameFacts(type: string): CallFacts {
+function primitiveNameFacts(type: string, inferred = false): CallFacts {
   // 型の綴りは PRIMITIVE_TYPE を通った物なので、項は必ず 1 つ以上在る。
   const atoms = type.match(PRIMITIVE_TYPE_ATOMS)!;
   const nullishAtom = (a: string): boolean => a === 'null' || a === 'undefined' || a === 'void';
@@ -407,7 +431,7 @@ function primitiveNameFacts(type: string): CallFacts {
   const truthy = truths.every((t) => t === first) ? first : undefined;
   // 偽で null でない項 (0.68) —— null / undefined / void でなく、必ず真ではない項 (`number` の 0・`string` の ""・`false`・`0n`)。
   const falsyNonNull = atoms.some((a, i) => !nullishAtom(a) && truths[i] !== true);
-  return { nonFunction: `型を \`${type}\` と宣言した名前`, solid, nullish, truthy, parts: knownParts(truthy, !solid, falsyNonNull) };
+  return { nonFunction: inferred ? `字面 \`${type}\` を置いた const` : `型を \`${type}\` と宣言した名前`, solid, nullish, truthy, parts: knownParts(truthy, !solid, falsyNonNull) };
 }
 /**
  * 字面の真偽が綴りだけで決まるなら、その真偽 (0.61 · MG-101) —— 偽は `false` / `null` / `undefined` / 0 (`0` / `0.0` / `0x0`) / 空の文字列、
@@ -598,7 +622,7 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
       const type = typeOf(e.name);
       if (type === undefined) break;
       // 関数の型と分かる名前 (0.67 · MG-107) —— 結果の和に呼べない項を足さない。
-      return type === 'callable' ? CALLABLE_FACTS : primitiveNameFacts(type.primitive);
+      return type === 'callable' ? CALLABLE_FACTS : primitiveNameFacts(type.primitive, type.inferred);
     }
     case 'arrow':
       return CALLABLE_FACTS;
@@ -735,7 +759,8 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
           const typedName = primitiveNames.get(n);
           return typedName === undefined ? undefined : { primitive: typedName };
         }) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
-        primitiveNames.set(it.name, typed);
+        // 型を書かずに字面を置いた const と、その別名 (0.69 · MG-109) —— 後ろの const の初期値で辺・枝に置いた名前を読むために。
+        primitiveNames.set(it.name, typed ?? (it.type === null ? literalTypeText(it.init) ?? primitiveNames.get(identName(it.init) ?? '') : undefined));
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -1351,6 +1376,11 @@ interface Binding {
    * 直下の const は `valueField` (module をまたぐ表) が同じことを運ぶので持たない。
    */
   readonly declaredPrimitive?: string;
+  /**
+   * 型を書かずに字面を置いた const に TypeScript が付ける型の綴り (0.69 · MG-109 · `literalTypeText`) と、それ (か、型を関数にならない型と宣言した名前) を
+   * 写した const の型。辺・枝に置いた名前を「関数ではない」と読むためだけに使う —— 名前を直に呼ぶ形は `valueField` が先に答える。
+   */
+  readonly inferredPrimitive?: string;
   /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const / let (型は矢印から推論される)。 */
   readonly declaredCallable?: boolean;
 }
@@ -1570,7 +1600,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
     } else if (it.kind === 'let') {
       declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), declaredPrimitive: primitiveTypeText(it.type), declaredCallable: isFunctionType(it.type) }, it.pos);
     } else if (it.kind === 'class') {
@@ -1957,8 +1987,19 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return (name) => {
       const b = lookup(scopes, name);
       if (b?.declaredPrimitive !== undefined) return { primitive: b.declaredPrimitive };
+      if (b?.inferredPrimitive !== undefined) return { primitive: b.inferredPrimitive, inferred: true };
       return b?.declaredCallable === true ? 'callable' : undefined;
     };
+  }
+
+  /**
+   * 型を書いていない const の初期値から、TypeScript が付ける関数にならない型の綴り (0.69 · MG-109) —— 字面 (`literalTypeText`) か、
+   * 型を関数にならない型と宣言した名前・字面を置いた const を写した形 (`const m = n;` —— TypeScript は n の型をそのまま付ける)。
+   */
+  function inferredConstType(init: Expr | null, scopes: readonly Map<string, Binding>[]): string | undefined {
+    if (init?.kind !== 'ident') return literalTypeText(init);
+    const b = lookup(scopes, init.name);
+    return b?.declaredPrimitive ?? b?.inferredPrimitive;
   }
 
   function constValueField(b: Binding | undefined): string | undefined {
@@ -2113,7 +2154,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         }
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
-        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
+        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), inferredPrimitive: s.mutable || s.type !== null ? undefined : inferredConstType(s.init, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
