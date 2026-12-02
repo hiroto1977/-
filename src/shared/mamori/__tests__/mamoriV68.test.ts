@@ -66,6 +66,7 @@ const TS_UNCALLABLE: readonly number[] = [2349, 2721, 2722];
 
 
 const MIXED = (op: string): string => `[M6] 関数にならない値が混ざる \`${op}\` の結果は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`;
+const MIXED_COND = '[M6] 関数にならない値が混ざる条件の式の結果は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)';
 const G = 'g: () => number, h: () => number';
 const U = 'const u = JSON.parse("1");\n  ';
 
@@ -86,6 +87,16 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string, string]
   '|| の右辺が数で、左辺が 0 か null の名前を左辺に持つ ?? (0 が残り偽になり得るので右辺が和に入る)': ['return ((m ?? g) || 1)();', `${G}, m: 0 | null`, '|| 1', '||'],
 };
 
+/**
+ * 偽の項が null / undefined だけの形 —— 偽で null でない項の印 (`ncFalsyNonNull`) は立たず、偽になり得る項の印 (`ncFalsy`) だけが運ぶ。
+ * 0.67 から断っている形だが、0.68 で印を足したので、`ncFalsy` が要ることをここで留める。[本体, 引数, 断りの場所, 断り]。TypeScript は 2721 / 2722。
+ */
+const REFUSED_NULLISH: Readonly<Record<string, readonly [string, string, string, string]>> = {
+  '条件の一方の枝が null で、他方が関数': ['return (c ? null : g)();', `${G}, c: boolean`, '?', MIXED_COND],
+  '条件の他方の枝が undefined で、一方が関数': ['return (c ? g : undefined)();', `${G}, c: boolean`, '?', MIXED_COND],
+  '&& の左辺が、null か関数の条件の式 (null が残る)': ['return ((c ? null : g) && h)();', `${G}, c: boolean`, '&& h', MIXED('&&')],
+};
+
 /** 対照 —— TypeScript も呼ぶ形を断らない。[本体, 引数]。 */
 const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
   // true | null の偽の項は null だけ —— && で残っても ?? が除く。
@@ -99,6 +110,8 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
   '|| の右辺が型の分からない名前で、左辺が 0 か null の名前を左辺に持つ ??': [`${U}return ((m ?? 0) || u)();`, `${G}, m: 0 | null`],
   '&& の右辺が型の分からない名前で、左辺が数を左辺に持つ ??': [`${U}return ((a ?? 1) && u)();`, `${G}, a: number`],
   '?? の右辺が型の分からない名前で、左辺が && (null になり得る)': [`${U}return ((m && g) ?? u)();`, `${G}, m: 0 | null`],
+  // || は左辺の偽の項 (0 も) を除く —— 偽で null でない項は || を越えない。
+  '|| の左辺が、数の名前と関数の && (0 は || が除く)': ['return ((n && g) || h)();', `${G}, n: number`],
   // 必ず真の項だけの && は偽の項を残さない。
   '?? の左辺が、関数と関数の &&': ['return ((g && h) ?? 1)();', G],
 };
@@ -125,6 +138,15 @@ describe('Mamori 0.68: ?? / && を越える偽で null でない項を数える 
   it('断る形はどれも、TypeScript も 2349 で「呼べない」と言う', () => {
     const codes = tsCodesByName(Object.fromEntries(Object.entries(REFUSED).map(([name, [body, params]]) => [name, tsFn(body, params)])));
     for (const name of Object.keys(REFUSED)) expect(codes[name], name).toContain(2349);
+  });
+
+  it('★ 偽の項が null / undefined だけの形は、偽になり得る項として断る (TypeScript は 2721 / 2722)', () => {
+    for (const [name, [body, params, token, message]] of Object.entries(REFUSED_NULLISH)) {
+      const src = fn(body, params);
+      expect(compile(src), name).toEqual([at(src, token, message)]);
+    }
+    const codes = tsCodesByName(Object.fromEntries(Object.entries(REFUSED_NULLISH).map(([name, [body, params]]) => [name, tsFn(body, params)])));
+    for (const name of Object.keys(REFUSED_NULLISH)) expect((codes[name] ?? []).some((c) => TS_UNCALLABLE.includes(c)), `${name}: ${JSON.stringify(codes[name])}`).toBe(true);
   });
 
   it('★ 対照: 偽の項が null だけの形・|| が除く形・型の分からない項が入り得る形は受け取る (TypeScript も呼ぶ形を断らない)', () => {

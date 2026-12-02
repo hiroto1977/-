@@ -407,7 +407,7 @@ function primitiveNameFacts(type: string): CallFacts {
   const truthy = truths.every((t) => t === first) ? first : undefined;
   // 偽で null でない項 (0.68) —— null / undefined / void でなく、必ず真ではない項 (`number` の 0・`string` の ""・`false`・`0n`)。
   const falsyNonNull = atoms.some((a, i) => !nullishAtom(a) && truths[i] !== true);
-  return { nonFunction: `型を \`${type}\` と宣言した名前`, solid, nullish, truthy, parts: knownParts(truthy, nullish, !solid, falsyNonNull) };
+  return { nonFunction: `型を \`${type}\` と宣言した名前`, solid, nullish, truthy, parts: knownParts(truthy, !solid, falsyNonNull) };
 }
 /**
  * 字面の真偽が綴りだけで決まるなら、その真偽 (0.61 · MG-101) —— 偽は `false` / `null` / `undefined` / 0 (`0` / `0.0` / `0x0`) / 空の文字列、
@@ -462,19 +462,21 @@ interface CallFacts {
  * (左辺が真になり得れば) 右辺の和、`a ?? b` は左辺から null / undefined を除いた物と (左辺が null になり得れば) 右辺の和とする
  * —— 和に呼べない項が 1 つでも入れば、呼ぶ形を 2349 で断る (実測)。
  *
- * - `ncTruthy` / `ncFalsy` / `ncNonNull`: 関数にならない項 (字面・演算の結果・関数にならない型と宣言した名前) が入ると**確かに**分かり、
- *   その項が真になり得る / 偽になり得る / null でない。確かな時だけ立てる (立て過ぎると TypeScript が通す形まで断る)。
+ * - `ncTruthy` / `ncFalsy`: 関数にならない項 (字面・演算の結果・関数にならない型と宣言した名前) が入ると**確かに**分かり、
+ *   その項が真になり得る / 偽になり得る。確かな時だけ立てる (立て過ぎると TypeScript が通す形まで断る)。
+ *   null でない関数にならない項は、真になり得る (`ncTruthy`) か、偽で null でない (`ncFalsyNonNull`) かのどちらかに必ず入るので、
+ *   「null でない」を別に持たない (0.67 は `ncNonNull` を持っていたが、0.68 で `ncFalsyNonNull` を足して要らなくなった —— 同じ事実を 2 か所で持たない)。
  * - `canTruthy` / `canFalsy` / `canNullish`: 型の分かる項のどれかが真 / 偽 / null になり得ると**確かに**分かる —— 他方の辺が和に入るかを決める。
  * - `ncFalsyNonNull`: 偽で null でない項 (`0` / `""` / `false` / `0n`) が入ると**確かに**分かる (0.68 · MG-108) —— 偽の値は関数にならないので、
  *   入れば関数にならない項でもある (断る判定はこれも見る)。`&&` は左辺の偽の部分を残し (`0` は null でないので `??` を越える)、`??` は左辺の
- *   null でない部分を残す (`0` は偽なので `&&` で残る)。`ncFalsy` / `ncNonNull` はこの項を運ばない —— 運ぶのはこの 1 つだけにする (同じ事実を 2 か所で持たない)。
+ *   null でない部分を残す (`0` は偽なので `&&` で残る)。`ncFalsy` はこの項を運ばない —— 運ぶのはこの 1 つだけにする (`ncFalsy` が運ぶのは
+ *   `null` / `undefined` の偽の項 —— `(c ? null : g)()`)。
  * - `unknown`: 型の分からない項 (型を書いていない名前・呼び出し・メンバ) が入り得る。その項が `any` なら和は `any` になり TypeScript は通す
  *   (実測: `(n || u)()` は u が any なら通る) ので、立っていれば断らない。迷えば立てる側へ倒す。
  */
 interface CallParts {
   readonly ncTruthy: boolean;
   readonly ncFalsy: boolean;
-  readonly ncNonNull: boolean;
   readonly ncFalsyNonNull: boolean;
   readonly canTruthy: boolean;
   readonly canFalsy: boolean;
@@ -482,27 +484,26 @@ interface CallParts {
   readonly unknown: boolean;
 }
 /** 型の分からない項 1 つ (0.67)。 */
-const UNKNOWN_PARTS: CallParts = { ncTruthy: false, ncFalsy: false, ncNonNull: false, ncFalsyNonNull: false, canTruthy: false, canFalsy: false, canNullish: false, unknown: true };
+const UNKNOWN_PARTS: CallParts = { ncTruthy: false, ncFalsy: false, ncFalsyNonNull: false, canTruthy: false, canFalsy: false, canNullish: false, unknown: true };
 /** 関数の型と分かる項 1 つ (0.67) —— 関数は必ず真で null でない。 */
 const CALLABLE_FACTS: CallFacts = {
   nonFunction: undefined,
   solid: false,
   nullish: false,
   truthy: undefined,
-  parts: { ncTruthy: false, ncFalsy: false, ncNonNull: false, ncFalsyNonNull: false, canTruthy: true, canFalsy: false, canNullish: false, unknown: false },
+  parts: { ncTruthy: false, ncFalsy: false, ncFalsyNonNull: false, canTruthy: true, canFalsy: false, canNullish: false, unknown: false },
 };
-/** 関数にならない項 (0.67) —— 真偽 (決まらなければ undefined)・どれも null か・どれかが null になり得るか・偽で null でない項が在るか (0.68) から。 */
-function knownParts(truthy: boolean | undefined, allNullish: boolean, someNullish: boolean, falsyNonNull: boolean): CallParts {
+/** 関数にならない項 (0.67) —— 真偽 (決まらなければ undefined)・どれかが null になり得るか・偽で null でない項が在るか (0.68) から。 */
+function knownParts(truthy: boolean | undefined, someNullish: boolean, falsyNonNull: boolean): CallParts {
   const canTruthy = truthy !== false;
   const canFalsy = truthy !== true;
-  return { ncTruthy: canTruthy, ncFalsy: canFalsy, ncNonNull: !allNullish, ncFalsyNonNull: falsyNonNull, canTruthy, canFalsy, canNullish: someNullish, unknown: false };
+  return { ncTruthy: canTruthy, ncFalsy: canFalsy, ncFalsyNonNull: falsyNonNull, canTruthy, canFalsy, canNullish: someNullish, unknown: false };
 }
 /** 2 つの和 (条件の式の両枝 · 0.67)。 */
 function unionParts(a: CallParts, b: CallParts): CallParts {
   return {
     ncTruthy: a.ncTruthy || b.ncTruthy,
     ncFalsy: a.ncFalsy || b.ncFalsy,
-    ncNonNull: a.ncNonNull || b.ncNonNull,
     ncFalsyNonNull: a.ncFalsyNonNull || b.ncFalsyNonNull,
     canTruthy: a.canTruthy || b.canTruthy,
     canFalsy: a.canFalsy || b.canFalsy,
@@ -523,7 +524,6 @@ function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallP
     return {
       ncTruthy: right(r.ncTruthy),
       ncFalsy: l.ncFalsy || right(r.ncFalsy),
-      ncNonNull: right(r.ncNonNull),
       ncFalsyNonNull: l.ncFalsyNonNull || right(r.ncFalsyNonNull),
       canTruthy: right(r.canTruthy),
       canFalsy: l.canFalsy || right(r.canFalsy),
@@ -531,14 +531,12 @@ function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallP
       unknown,
     };
   }
-  // `||` は左辺の真になり得る項が残り (真の値は null でない)、`??` は左辺の null でない項が残る —— その中の偽で null でない項
+  // `||` は左辺の真になり得る項が残り、`??` は左辺の null でない項 (真になり得る項と、偽で null でない項) が残る —— 偽で null でない項
   // (`0` / `""` / `false`) は偽になる (0.68 · `((a ?? 1) && g)()` の `0`・`((a ?? 1) || u)()` で右辺の u が和に入る)。
-  const keepNonNull = op === '||' ? l.ncTruthy : l.ncNonNull;
   const keepFalsyNonNull = op === '??' && l.ncFalsyNonNull;
   return {
     ncTruthy: l.ncTruthy || right(r.ncTruthy),
     ncFalsy: right(r.ncFalsy),
-    ncNonNull: keepNonNull || right(r.ncNonNull),
     ncFalsyNonNull: keepFalsyNonNull || right(r.ncFalsyNonNull),
     canTruthy: l.canTruthy || right(r.canTruthy),
     canFalsy: keepFalsyNonNull || right(r.canFalsy),
@@ -666,7 +664,7 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
   // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— value を持つ式は字面だけで、字面でない式の value は undefined なので、下の比べはどちらも false を返す (等価)。null / undefined の字面を数えることは mamoriV64.test.ts の「必ず null か」の見本が見る
   const nullish = e.kind === 'literal' && (e.value === 'null' || e.value === 'undefined');
   const truthy = leafTruthiness(e, typeOf);
-  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy, parts: nonFunction === undefined ? UNKNOWN_PARTS : knownParts(truthy, nullish, nullish, truthy !== true && !nullish) };
+  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy, parts: nonFunction === undefined ? UNKNOWN_PARTS : knownParts(truthy, nullish, truthy !== true && !nullish) };
 }
 /**
  * 呼ぶ形の結果の型に、関数にならない項が**混ざる**と分かるなら、その呼び名 (0.67 · MG-107) —— `(c ? 1 : g)()` / `(n || g)()` (`n: number`) /
@@ -675,7 +673,7 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
  */
 function mixedUncallableText(e: Expr, facts: CallFacts): string | undefined {
   const p = facts.parts;
-  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncNonNull || p.ncFalsyNonNull)) return undefined;
+  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncFalsyNonNull)) return undefined;
   return e.kind === 'binary' ? `関数にならない値が混ざる \`${e.op}\` の結果` : '関数にならない値が混ざる条件の式の結果';
 }
 /**
