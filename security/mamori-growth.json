@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.68"
+    "version": "0.69"
   },
   "constructs": {
     "class": {
@@ -6211,6 +6211,50 @@
       "report": {
         "pr": 1023,
         "summary": "直す側だけの周 (穴探しは止めたまま・利用者の依頼「Mamori の残りを進めて」)。MG-107 が残した「?? / && の左辺の null でなく偽になり得る項は数えない」を閉じた: CallParts に偽で null でない項の印 (ncFalsyNonNull) を足し、&& / ?? は左辺の印を残し、|| は除く。((n && g) ?? h)() / ((a ?? 1) && g)() を検査器 (M6) が断る。あわせて 0.67 の誤り —— ((a ?? 1) || u)() (u は any) を断っていた —— を直した (新しい差分の母集団 330 形で 0.67 は 19 形を誤って断っていた)。要らなくなった ncNonNull を消した。対照 14 方向・変えた行の変異検査 100% (killed 164)・npm test 1389 ファイル / 30,157 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-109",
+      "date": "2026-12-02",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」(穴を探して試す作業は止める) なので、MG-106 が測って残した直す側の 1 つ (型を書いていない const を辺に置く形) を選んだ",
+      "version": "0.69",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を書かずに字面を置いた const を辺・枝に置く形 (`const n = 1; (n || 1)()` / `(n ?? 1)()` / `(n || g)()` / `const s = \"\"; (s ?? g)()` / `const f = false; (f && g)()` / `(c ? n : s)()` / `(c ? n : g)()`)。0.68 は受け取り、生成物を tsc が 2349 で断っていた。0.69 は M6 で断る",
+          "result": "refused"
+        },
+        {
+          "tried": "その別名 (`const m = n;`)・型を数と宣言した名前の別名 (`const m = a;` · `a: number`)・直下の const (`const N = 1;`) を関数の中の辺に置く形・後ろの const の初期値の辺に置く形 (`const F = (N || 2); F()`)・直下の別名を関数の中の辺に置く形。0.69 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 字面を置いた const とその別名 12 個を辺・枝に置いた 204 形 (17 × 12) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 結果が関数に決まる形 (`const n = 0; (n || g)()` / `const n = 1; (n && g)()` / `const z = null; (z ?? g)()`) は受け取る (tsc も受け取る)。TypeScript が広げる初期値 (`~0` / `-(-1)`)・綴りに起こせない数・let・型を書いた const (`const n: unknown = 1;`) は字面の型を推さない (分からない側 —— 今までどおり tsc に任せる・測って残した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 8,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周 (穴探しは止めたまま)。MG-106 が残した「型を書いていない const を辺に置く形」を閉じた: 型を書かずに字面を置いた const (とその別名・直下の const) に TypeScript が付ける字面の型を型の表へ足し、`const n = 1; (n || 1)()` などを検査器 (M6) が断る。const は入れ直せず字面の型は絞り込みで変わらないので、型の絞り込みを追わない検査器のままで正しい。対照 8 方向・変えた行の変異検査 100% (killed 102)。穴ではないので脅威台帳には載せていない。"
       }
     }
   ]
