@@ -81,6 +81,8 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string, string]
   '&& の左辺が、数か null の名前を左辺に持つ ?? (0 が残る)': ['return ((nn ?? 1) && g)();', `${G}, nn: number | null`, '&& g', '&&'],
   '&& の左辺が、"" の字面を右辺に持つ ?? (左辺が数か null)': ['return ((nn ?? "") && g)();', `${G}, nn: number | null`, '&& g', '&&'],
   '&& の左辺が、偽の項を残す && を左辺に持つ ??': ['return (((n && g) ?? h) && g)();', `${G}, n: number`, '&& g', '&&'],
+  '?? の左辺が、他方の枝に偽の項を残す && を持つ条件の式': ['return ((c ? g : (n && g)) ?? h)();', `${G}, c: boolean, n: number`, '?? h', '??'],
+  '?? の左辺が、一方の枝に偽の項を残す && を持つ条件の式': ['return ((c ? (n && g) : g) ?? h)();', `${G}, c: boolean, n: number`, '?? h', '??'],
   '|| の右辺が数で、左辺が 0 か null の名前を左辺に持つ ?? (0 が残り偽になり得るので右辺が和に入る)': ['return ((m ?? g) || 1)();', `${G}, m: 0 | null`, '|| 1', '||'],
 };
 

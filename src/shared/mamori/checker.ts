@@ -466,7 +466,8 @@ interface CallFacts {
  *   その項が真になり得る / 偽になり得る / null でない。確かな時だけ立てる (立て過ぎると TypeScript が通す形まで断る)。
  * - `canTruthy` / `canFalsy` / `canNullish`: 型の分かる項のどれかが真 / 偽 / null になり得ると**確かに**分かる —— 他方の辺が和に入るかを決める。
  * - `ncFalsyNonNull`: 偽で null でない項 (`0` / `""` / `false` / `0n`) が入ると**確かに**分かる (0.68 · MG-108) —— 偽の値は関数にならないので、
- *   入れば関数にならない項でもある。`&&` は左辺の偽の部分を残し (`0` は null でないので `??` を越える)、`??` は左辺の null でない部分を残す (`0` は偽なので `&&` で残る)。
+ *   入れば関数にならない項でもある (断る判定はこれも見る)。`&&` は左辺の偽の部分を残し (`0` は null でないので `??` を越える)、`??` は左辺の
+ *   null でない部分を残す (`0` は偽なので `&&` で残る)。`ncFalsy` / `ncNonNull` はこの項を運ばない —— 運ぶのはこの 1 つだけにする (同じ事実を 2 か所で持たない)。
  * - `unknown`: 型の分からない項 (型を書いていない名前・呼び出し・メンバ) が入り得る。その項が `any` なら和は `any` になり TypeScript は通す
  *   (実測: `(n || u)()` は u が any なら通る) ので、立っていれば断らない。迷えば立てる側へ倒す。
  */
@@ -522,7 +523,7 @@ function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallP
     return {
       ncTruthy: right(r.ncTruthy),
       ncFalsy: l.ncFalsy || right(r.ncFalsy),
-      ncNonNull: l.ncFalsyNonNull || right(r.ncNonNull),
+      ncNonNull: right(r.ncNonNull),
       ncFalsyNonNull: l.ncFalsyNonNull || right(r.ncFalsyNonNull),
       canTruthy: right(r.canTruthy),
       canFalsy: l.canFalsy || right(r.canFalsy),
@@ -536,7 +537,7 @@ function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallP
   const keepFalsyNonNull = op === '??' && l.ncFalsyNonNull;
   return {
     ncTruthy: l.ncTruthy || right(r.ncTruthy),
-    ncFalsy: keepFalsyNonNull || right(r.ncFalsy),
+    ncFalsy: right(r.ncFalsy),
     ncNonNull: keepNonNull || right(r.ncNonNull),
     ncFalsyNonNull: keepFalsyNonNull || right(r.ncFalsyNonNull),
     canTruthy: l.canTruthy || right(r.canTruthy),
@@ -674,7 +675,7 @@ function callFacts(e: Expr, typeOf: NameTypeOf): CallFacts {
  */
 function mixedUncallableText(e: Expr, facts: CallFacts): string | undefined {
   const p = facts.parts;
-  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncNonNull)) return undefined;
+  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncNonNull || p.ncFalsyNonNull)) return undefined;
   return e.kind === 'binary' ? `関数にならない値が混ざる \`${e.op}\` の結果` : '関数にならない値が混ざる条件の式の結果';
 }
 /**
