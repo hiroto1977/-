@@ -138,8 +138,21 @@ describe('Mamori 0.69: 型を書かずに字面を置いた const を、辺・�
     expect(compile(inFn)).toEqual([at(inFn, '|| 2', NF('どちらの辺も関数にならない `||` '))]);
     const inInit = 'const N = 1;\nconst M = N;\nconst F = (M || 2);\nexport fn t() -> unknown {\n  return F();\n}\n';
     expect(compile(inInit)).toEqual([at(inInit, 'F()', '[M6] F は呼べません —— どちらの辺も関数にならない `||` の結果を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)')]);
+    // 直下の別名 (`const M = N;`) を関数の中の辺に置く形も読む。
+    const alias = 'const N = 1;\nconst M = N;\nexport fn t() -> unknown {\n  return (M || 2)();\n}\n';
+    expect(compile(alias)).toEqual([at(alias, '|| 2', NF('どちらの辺も関数にならない `||` '))]);
     const zero = 'const N = 0;\nexport fn t(g: () => number) -> unknown {\n  return (N || g)();\n}\n';
     expect(compile(zero)).toEqual([]);
+  });
+
+  it('★ 型を書いた const は、宣言した型で読む —— 字面の型を推さない (局所・直下・直下の初期値)', () => {
+    // 宣言した型が関数にならない型の和でなければ (unknown・関数を含む和)、字面を置いても「分からない」側のまま (今までどおり tsc に任せる)。
+    expect(compile(fn('const n: unknown = 1; return (n || 2)();'))).toEqual([]);
+    expect(compile(fn('const n: number | (() => number) = 1; return (n || 2)();'))).toEqual([]);
+    expect(compile('const N: unknown = 1;\nexport fn t() -> unknown {\n  return (N || 2)();\n}\n')).toEqual([]);
+    expect(compile('const N: unknown = 1;\nconst F = (N || 2);\nexport fn t() -> unknown {\n  return F();\n}\n')).toEqual([]);
+    // 対照: 型を書かなければ同じ形を断る (上の 4 つが通るのは、型を書いたから)。
+    expect(compile(fn('const n = 1; return (n || 2)();'))).not.toEqual([]);
   });
 
   it('★ 差分: 字面を置いた const とその別名を辺・枝に置いた母集団で、Mamori が断る形は TypeScript もすべて「呼べない」と言う', () => {
