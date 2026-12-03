@@ -412,6 +412,19 @@ function untypedInitType(init: Expr): string | undefined {
   return literalTypeText(init) ?? operatorResultType(init);
 }
 /**
+ * 型を書かずに初期値を置いた局所の let に、TypeScript が付ける関数にならない型の綴り (0.72 · MG-112) —— let は字面の型を広げる:
+ * `let n = 1;` / `let n = -1;` は `number`・`let s = "a";` は `string`。演算の結果は const と同じ (`let n = ~0;` / `let n = a - b;` は数・
+ * `let t = typeof a;` は文字列の字面の和 —— typeof の型は広がらない)。どれも和ではないか、どの項も同じ真偽なので、入れ直し・絞り込みで
+ * 読み方が変わらない (`n = 0` の後も `number`)。**答えない**初期値: `true` / `false` と比べの結果 (`boolean` は入れた値で絞られる ——
+ * `let t = false; (t || g)()` を TypeScript は通す)・`null` / `undefined` (型は入れた値で育つ)・名前 (写した元の型を広げる規則が要る)・`!` / `+`。
+ */
+function untypedLetType(init: Expr): string | undefined {
+  if (init.kind === 'string') return 'string';
+  if (init.kind === 'number' || (init.kind === 'unary' && init.op === '-' && init.operand.kind === 'number')) return 'number';
+  const result = operatorResultType(init);
+  return result === 'boolean' ? undefined : result;
+}
+/**
  * 宣言した型が和か (0.70 · MG-110) —— 項が 2 つ以上か、`boolean` (= `true | false`) を含む。TypeScript は、和の型と宣言した変数を
  * 初期値で絞る (`const b: boolean = true;` の後の b は `true`・`const T: number | null = null;` の後の T は `null`)。
  */
@@ -1447,6 +1460,7 @@ interface Binding {
   /**
    * 型を書かずに字面を置いた const に TypeScript が付ける型の綴り (0.69 · MG-109 · `literalTypeText`) と、それ (か、型を関数にならない型と宣言した名前) を
    * 写した const の型。辺・枝に置いた名前を「関数ではない」と読むためだけに使う —— 名前を直に呼ぶ形は `valueField` が先に答える。
+   * 型を書かない局所の let も持つ (0.72 · MG-112 · `untypedLetType`) —— let は `valueField` を使えない (入れ直せる) ので、直に呼ぶ形もこの欄で断る。
    */
   readonly inferredPrimitive?: string;
   /**
@@ -2091,6 +2105,17 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return edgePrimitive(init.name, lookup(scopes, init.name), scopes);
   }
 
+  /** 型を書かない局所の let の、初期値から決まる型の綴り (0.72 · MG-112 · `untypedLetType`)。初期値の無い let (null) は分からない。 */
+  function letInitType(init: Expr | null): string | undefined {
+    return init === null ? undefined : untypedLetType(init);
+  }
+
+  /** 型を書かずに関数にならない値を置いた let か (0.72 · MG-112) —— 中身は TypeScript が付ける型の綴り。const の同じ欄は `valueField` が先に答えるので数えない。 */
+  function letPrimitive(b: Binding | undefined): string | undefined {
+    // Stryker disable next-line ConditionalExpression: const の同じ欄 (`inferredPrimitive`) は、直に呼ぶ形でも写す形でも `valueField` が必ず先に答える (字面・演算の結果・別名のどれも値の言い方を持つ) ので、条件を真に倒しても答えが変わらない (等価)。let だけを数えることは `=== true` の向きの変異が見る
+    return b?.mutable === true ? b.inferredPrimitive : undefined;
+  }
+
   function constValueField(b: Binding | undefined): string | undefined {
     return b?.mutable === true ? undefined : b?.valueField;
   }
@@ -2103,7 +2128,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     if (init?.kind === 'ident') {
       const b = lookup(scopes, init.name);
       // 型を関数にならない型と宣言した名前 (`let` も —— 入れられるのは宣言した型の値だけ) を写した const (0.65 · MG-105)。
-      return constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
+      const declared = constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
+      // 型を書かずに関数にならない値を置いた let を写した const (0.72 · MG-112) —— let を入れ直しても、型は初期値で決まったまま。
+      const viaLet = letPrimitive(b);
+      return declared ?? (viaLet === undefined ? undefined : `\`${viaLet}\` の値を置いた let を写した`);
     }
     if (init === null) return undefined;
     return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined, primitiveTypeIn(scopes));
@@ -2244,7 +2272,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
         bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
-        ...declaredPrimitiveOf(s.type, s.init!, s.mutable), inferredPrimitive: s.mutable || s.type !== null ? undefined : inferredConstType(s.init!, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
+        ...declaredPrimitiveOf(s.type, s.init!, s.mutable), inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -2565,6 +2593,9 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       } else if (b?.declaredPrimitive !== undefined) {
         // 型を関数にならない型と宣言した名前を呼ぶ形 (`fn t(n: number)` の中の `n()` · 0.65 · MG-105) —— 型の上で必ず誤り。
         report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${b.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
+      } else if (letPrimitive(b) !== undefined) {
+        // 型を書かずに関数にならない値を置いた let を呼ぶ形 (`let n = 1; n()` · 0.72 · MG-112) —— 入れ直せるのは同じ型の値だけなので、型の上で必ず誤り。
+        report('M6', callee.pos, `${callee.name} は呼べません —— \`${letPrimitive(b)}\` の値を置いた let で、関数ではありません (TypeScript も断ります)`);
       }
       // 呼べない組み込みを呼ぶ形 (0.51 · MG-091) —— 名前空間 (`Math()`) と、構築するだけの物 (`Map()`)。どちらも実行時に必ず投げる。
       // この module の名前で隠した同じ綴り (b が在る) は組み込みではないので、数えない。

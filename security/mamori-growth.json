@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.71"
+    "version": "0.72"
   },
   "constructs": {
     "class": {
@@ -6343,6 +6343,54 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。MG-109 が残した「TypeScript が number へ広げる初期値」を閉じた: 型を書かずに演算の結果を置いた const (`const n = ~0;` / `const n = a - b;` / `const lt = a < b;` / `const ty = typeof a;`) を、TypeScript が付ける型で辺・枝に読む。先に tsc で 37 の初期値 × 8 つの形を測り、相手の型で結果が分かれる `!` と `+` は読まないと決めた。対照 10 方向・変えた行の変異検査 100%。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-112",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-111 の節が残した「演算の結果を入れた let」と MG-098 / MG-099 が残した「let に置いた数を呼ぶ」(`let n = 1; (n || g)()` / `let n = 1; n()` を検査器が通し、tsc が 2349 で断る) を選んだ",
+      "version": "0.72",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を書かずに数・文字列の字面、数になる演算の結果、typeof の結果を置いた局所の let を辺・枝に置く形 (`let n = 1; (n || g)()` / `let s = \"a\"; (s && g)()` / `let n = ~0; (n || g)()` / `let ty = typeof a; (ty || g)()`)・入れ直した後・中の arrow・写した const。0.71 は受け取り、tsc は 2349。0.72 は TypeScript が let に付ける型 (number / string / 文字列の字面の和) で読んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "その let を直に呼ぶ形 (`let n = 1; n()` / `let s = \"a\"; s()` / `let n = -a; n()`) と、写した const を呼ぶ形 (`const m = n; m()`)。0.58 / 0.59 から測って残した形。0.72 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 入れた値で絞られる let (`let tf = false; (tf || g)()` / `let tt = true; (tt && g)()` / `let z = null; (z ?? g)()` / `lt = false` の後の `(lt || g)()`)・typeof の結果が左辺の &&。0.72 は受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "読まない形: boolean になる初期値 (比べ・true)・`!` / `+` の結果・名前を写した let・初期値の無い let。分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 型を書かない let 17 個・それを写した const 3 個と関数・字面を辺・枝に置いた 286 形 (22 × 13) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 11,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。MG-111 が残した「演算の結果を入れた let」と、MG-098 / MG-099 が残した「let に置いた数を呼ぶ」を閉じた: 型を書かずに数・文字列の字面、数になる演算の結果、typeof の結果を置いた局所の let を、TypeScript が付ける型で辺・枝と直に呼ぶ形に読む。先に tsc で 41 形を測り、let の型は初期値で決まって入れ直しでは変わらないこと、boolean と null / undefined だけが入れた値で変わることを確かめ、その 2 つは読まないと決めた。対照 12 方向 (11 が鳴り、1 は等価と確かめて理由を書いた)・変えた行の変異検査 100% (初回は 97.06% —— 生存 2 件に検査を足した)。穴ではないので脅威台帳には載せていない。"
       }
     }
   ]
