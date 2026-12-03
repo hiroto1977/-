@@ -7,6 +7,22 @@
 >
 > 大幅な変更を加えた時は **このファイルも合わせて更新** してください。
 
+## 直近の作業 (2026-12-03) — MG-112: 型を書かずに関数にならない値を置いた let を TypeScript が付ける型で読む · Mamori 0.72
+
+- **直す側だけ**の周。利用者の「進めて」で、MG-111 の節が残した「演算の結果を入れた let」と、MG-098 / MG-099 が残した「let に置いた数を呼ぶ」を選んだ (pickedBy manual)。
+  `let n = 1; return (n || g)();` も `let n = 1; return n();` も Mamori は受け取り、tsc が 2349 で断っていた。
+- 先に tsc で 41 形を測った: 型を書かない let の型は**初期値で決まり、入れ直しでは変わらない** —— 数・文字列の字面は広げて `number` / `string`
+  (`n = 0` の後も、`if (n)` / `if (!n)` の中も、中の arrow も同じ)・数になる演算の結果は `number`・`typeof` は広がらず必ず真の文字列の和。
+  `boolean` (`let t = false; (t || g)()` を TypeScript は通す) と `null` / `undefined` だけが入れた値で変わるので、この 2 つと名前を写した let は読まない。
+- 直し (`checker.ts`): `untypedLetType` (初期値 → let に付く型の綴り) を置き、局所の let の束縛が `inferredPrimitive` に持つ (0.71 までは const だけ)。
+  辺・枝は今までの読み方 (`edgePrimitive`) がそのまま読む。直に呼ぶ形 (`n()`) と写した const (`const m = n; m()`) は `letPrimitive` で断る —— let は値の言い方の表 (`valueField`) を使えないため。
+- 検査 `mamoriV72.test.ts` (断る 23 形・対照 10 形・読まない 7 形・型を書いた let の対照・286 形の差分 —— どれも tsc と突き合わせる)。
+  `mamoriV58` / `V59` / `V69` / `V71` が「let は読まない」と留めていた 5 形は断る側へ移した。
+- 変異検査は初回 **97.06% (生存 2)** —— `untypedLetType` の「数の字面に直に付けた `-`」の条件で、`!0` / `typeof 0` (単項だが `-` でない) と `-a` (相手が字面でない) を
+  見分ける検査が無かった。検査を 4 件足して **100% (68 件)**。対照 12 方向のうち 11 が鳴り、鳴らない 1 つ (`letPrimitive` が let かを見ない) は
+  「const は `valueField` が必ず先に答える」ことを 8 形で確かめて等価とし、理由つきの pragma を置いた。
+- 検証: `npm test` __NPMTEST__・`verify:all` の 39 ゲート 0 件落ち・整合性チェーン #571。出荷物は測っていない (Mamori の検査器は出荷物に入らない)。
+
 ## 直近の作業 (2026-12-03) — MG-111: 型を書かずに演算の結果を置いた const を TypeScript が付ける型で読む · Mamori 0.71
 
 - **直す側だけ**の周。利用者の「進めて」で、MG-109 の節が残した「TypeScript が `number` へ広げる初期値」(`const n = ~0; (n || g)()` —— tsc は 2349・Mamori は受け取っていた) を選んだ (pickedBy manual)。

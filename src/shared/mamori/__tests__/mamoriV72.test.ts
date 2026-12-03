@@ -93,6 +93,8 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   '文字列を置いた let を直に呼ぶ': ['let s = "a"; return s();', 's()', LET_CALL('s', 'string')],
   '演算の結果を置いた let を直に呼ぶ': ['let n = a - b; return n();', 'n()', LET_CALL('n', 'number | bigint')],
   'typeof の結果を置いた let を直に呼ぶ': ['let ty = typeof a; return ty();', 'ty()', LET_CALL('ty', TYPEOF)],
+  '名前に付けた - の結果を置いた let を直に呼ぶ (字面に付けた - と違い、bigint かもしれない)': ['let n = -a; return n();', 'n()', LET_CALL('n', 'number | bigint')],
+  '数の字面に付けた ~ の結果を置いた let を直に呼ぶ (字面の型ではなく、演算の結果の型)': ['let n = ~0; return n();', 'n()', LET_CALL('n', 'number | bigint')],
   '入れ直した後に直に呼ぶ': ['let n = 1; n = 2; return n();', 'n()', LET_CALL('n', 'number')],
   'その let を写した const を呼ぶ': ['let n = 1; const m = n; return m();', 'm()', LET_COPY_CALL('m', 'number')],
 };
@@ -107,6 +109,8 @@ const ACCEPTED: Readonly<Record<string, string>> = {
   'null を置いた let が左辺の ?? (必ず右辺)': 'let z = null; return (z ?? g)();',
   '比べの結果を置いた let へ false を入れ直した後の || (絞られて false)': 'let lt = a < b; lt = false; return (lt || g)();',
   '関数を置いた let を呼ぶ': 'let f = g; return f();',
+  '数の字面に付けた ! の結果を置いた let (boolean —— false へ絞られて、|| は必ず右辺)': 'let nf = !1; return (nf || g)();',
+  '数の字面に付けた typeof の結果を置いた let が左辺の && (数ではなく、必ず真の文字列)': 'let ty = typeof 0; return (ty && g)();',
 };
 
 /** まだ読まない形 (受け取る —— 生成物を tsc が断る)。どれも、入れた値で型が変わるか、写した元の型を広げる規則が要る。 */
