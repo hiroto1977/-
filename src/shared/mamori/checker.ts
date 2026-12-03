@@ -385,6 +385,33 @@ function literalTypeText(init: Expr): string | undefined {
   return undefined;
 }
 /**
+ * `typeof x` の結果に TypeScript が付ける型 (0.71 · MG-111) —— 8 つの文字列の字面の和。どの項も空でない文字列なので、必ず真で null にならない。
+ */
+const TYPEOF_RESULT_TYPE = '"string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"';
+/** 結果が数 (相手が bigint なら bigint) になる演算子 (0.71) —— 単項の `-` / `~` と、`+` を除く算術・ビットの 2 項。相手が `any` でも結果は数。 */
+const NUMERIC_RESULT_OPS: ReadonlySet<string> = new Set(['-', '~', '|', '^', '&', '<<', '>>', '>>>', '*', '/', '%']);
+/** 結果が真偽になる演算子 (0.71) —— 比べと `instanceof` / `in`。TypeScript は比べを畳まない (`1 < 2` も `boolean`)。 */
+const BOOLEAN_RESULT_OPS: ReadonlySet<string> = new Set(['===', '!==', '<', '>', '<=', '>=', 'instanceof', 'in']);
+/**
+ * 型を書かずに演算の結果を置いた const に、TypeScript が付ける型の綴り (0.71 · MG-111) —— `const n = ~0;` / `const n = a - b;` は `number` (bigint かもしれない)、
+ * `const b = a < c;` は `boolean`、`const t = typeof a;` は文字列の字面の和。TypeScript は演算の結果を**値ではなく型で**読む (`~0` は -1 だが型は `number` ——
+ * 0 かもしれない) ので、辺・枝に置いた名前もこの型で読む。**答えない**演算子: `!` (相手の型で `true` / `false` / `boolean` に分かれる —— `![]` は `false`)・
+ * `+` (相手が `any` なら `any`・文字列なら `string`)・辺の値を返す `??` / `||` / `&&`・`await`。数の字面に直に付けた `-` は字面の型
+ * (`literalTypeText` —— 綴りに起こせない `-100000000000000000000000` も TypeScript は字面の型で読むので、ここでは答えない)。
+ */
+function operatorResultType(init: Expr): string | undefined {
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— 演算子の節でない式は op を持たず、下の比べと 2 つの表の has(undefined) はどれも false を返す (等価)。単項・2 項のどちらも数えることは mamoriV71.test.ts が演算子ごとに見る
+  if (init.kind !== 'unary' && init.kind !== 'binary') return undefined;
+  if (init.op === 'typeof') return TYPEOF_RESULT_TYPE;
+  if (BOOLEAN_RESULT_OPS.has(init.op)) return 'boolean';
+  if (init.kind === 'unary' && init.op === '-' && init.operand.kind === 'number') return undefined;
+  return NUMERIC_RESULT_OPS.has(init.op) ? 'number | bigint' : undefined;
+}
+/** 型を書いていない const の、名前でない初期値から TypeScript が付ける関数にならない型の綴り —— 字面 (0.69) か、演算の結果 (0.71)。 */
+function untypedInitType(init: Expr): string | undefined {
+  return literalTypeText(init) ?? operatorResultType(init);
+}
+/**
  * 宣言した型が和か (0.70 · MG-110) —— 項が 2 つ以上か、`boolean` (= `true | false`) を含む。TypeScript は、和の型と宣言した変数を
  * 初期値で絞る (`const b: boolean = true;` の後の b は `true`・`const T: number | null = null;` の後の T は `null`)。
  */
@@ -800,8 +827,8 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
           const typedName = primitiveNames.get(n);
           return typedName === undefined ? undefined : { primitive: typedName };
         }) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
-        // 型を書かずに字面を置いた const と、その別名 (0.69 · MG-109) —— 後ろの const の初期値で辺・枝に置いた名前を読むために。
-        primitiveNames.set(it.name, union ? narrowedByInit(typed, it.init) ?? typed : typed ?? (it.type === null ? literalTypeText(it.init) ?? primitiveNames.get(identName(it.init)) : undefined));
+        // 型を書かずに字面・演算の結果 (0.71 · MG-111) を置いた const と、その別名 (0.69 · MG-109) —— 後ろの const の初期値で辺・枝に置いた名前を読むために。
+        primitiveNames.set(it.name, union ? narrowedByInit(typed, it.init) ?? typed : typed ?? (it.type === null ? untypedInitType(it.init) ?? primitiveNames.get(identName(it.init)) : undefined));
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -2056,11 +2083,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   }
 
   /**
-   * 型を書いていない const の初期値から、TypeScript が付ける関数にならない型の綴り (0.69 · MG-109) —— 字面 (`literalTypeText`) か、
+   * 型を書いていない const の初期値から、TypeScript が付ける関数にならない型の綴り (0.69 · MG-109) —— 字面 (`literalTypeText`)・演算の結果 (0.71 · `operatorResultType`) か、
    * 型を関数にならない型と宣言した名前・字面を置いた const を写した形 (`const m = n;` —— TypeScript は n の型をそのまま付ける)。
    */
   function inferredConstType(init: Expr, scopes: readonly Map<string, Binding>[]): string | undefined {
-    if (init.kind !== 'ident') return literalTypeText(init);
+    if (init.kind !== 'ident') return untypedInitType(init);
     return edgePrimitive(init.name, lookup(scopes, init.name), scopes);
   }
 
