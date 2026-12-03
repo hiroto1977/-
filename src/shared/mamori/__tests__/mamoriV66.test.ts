@@ -140,8 +140,7 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   // 型の綴りが関数にならない型だけでない —— 括弧・型の別名 (0.65 と同じ)。
   '括った型の名前を辺に': ['return (n || 1)();', 'n: (number)', '', [2349]],
   '型の別名の名前を辺に': ['return (n || 1)();', 'n: N', 'type N = number;\n', [2349]],
-  // 型を書いていない const —— 値の言い方 (0.58) は運ぶが、辺に置いた形は値を辿らない。
-  '型を書いていない const を辺に': ['const n = 1;\n  return (n || 1)();', '', '', [2349]],
+  // (0.69 · MG-109 で閉じた) 型を書いていない const を辺に置く形 (`const n = 1; (n || 1)()`) は mamoriV69.test.ts が断る形として留める。
 };
 
 describe('Mamori 0.66: 型を関数にならない型と宣言した名前を、辺・枝に置いた形も呼ばせない (MG-106)', () => {
@@ -194,7 +193,7 @@ describe('Mamori 0.66: 型を関数にならない型と宣言した名前を、
     for (const name of Object.keys(ACCEPTED)) expect(codes[name], name).toEqual([]);
   });
 
-  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型・型の別名・型を書いていない const は、Mamori は今も受け取り、TypeScript が断る', () => {
+  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型・型の別名は、Mamori は今も受け取り、TypeScript が断る', () => {
     for (const [name, [body, params, top]] of Object.entries(LEFT_TO_TSC)) expect(compile(fn(body, params, top)), name).toEqual([]);
     const codes = tsCodesByName(Object.fromEntries(Object.entries(LEFT_TO_TSC).map(([name, [body, params, top]]) => [name, tsOf(body, params, top)])));
     for (const [name, [, , , expected]] of Object.entries(LEFT_TO_TSC)) expect([...(codes[name] ?? [])].sort(), name).toEqual([...expected].sort());
