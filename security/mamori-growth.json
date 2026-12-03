@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.72"
+    "version": "0.73"
   },
   "constructs": {
     "class": {
@@ -6391,6 +6391,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。MG-111 が残した「演算の結果を入れた let」と、MG-098 / MG-099 が残した「let に置いた数を呼ぶ」を閉じた: 型を書かずに数・文字列の字面、数になる演算の結果、typeof の結果を置いた局所の let を、TypeScript が付ける型で辺・枝と直に呼ぶ形に読む。先に tsc で 41 形を測り、let の型は初期値で決まって入れ直しでは変わらないこと、boolean と null / undefined だけが入れた値で変わることを確かめ、その 2 つは読まないと決めた。対照 12 方向 (11 が鳴り、1 は等価と確かめて理由を書いた)・変えた行の変異検査 100% (初回は 97.06% —— 生存 2 件に検査を足した)。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-113",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-108 の節が残した「型の絞り込みを追わない」(TypeScript が絞って通す形 —— `if (a === 0) { return (a || g)(); }` —— を検査器が 0.67 から誤って断る) を選んだ",
+      "version": "0.73",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "条件を通った先で絞られる名前を辺・枝に置く形 55 形 (`if (a === 0) { return (a || g)(); }` / 抜ける if の後 / while / switch と case / 条件の式の枝 / `&&` `||` `??` の右辺 / asserts の関数を呼んだ後 / 和の型の名前への代入の後 / 条件を写した const)。0.72 は断り、tsc は通す。0.73 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 条件に現れない名前・条件より前の位置・条件より前に作った arrow・関数の型の名前・直に呼ぶ形 (`a()`)・項目をまたぐ形・直下の const の初期値 (`const F = N === 0 ? N : 1; F()`) の 27 形ほか。0.73 も今までどおり断り、tsc も断る",
+          "result": "refused"
+        },
+        {
+          "tried": "読まなくなった形 14 形 (抜けない if の後・絞っても number のままの条件・枝に名前そのものを置く形・写した const を比べる条件・型の述語やメンバを文として呼んだ後 ほか)。分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 条件 25 × 文・式の形 14 × 呼ぶ形 8 の母集団 2,596 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 494 → 0。tsc が断る 2,070 形のうち検査器も断るのは 2,002 → 504)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 29,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。MG-108 が残した「型の絞り込みを追わない」を閉じた: 条件 (if / while / switch と case・条件の式・&& / || / ?? の左辺)・文として呼んだ関数の引数・和の型の名前への代入に現れた名前を、その先で宣言した型で読まない (絞った後の型は追わず、分からない側へ倒す)。先に tsc で 90 形を測り、TypeScript が通す 51 形を 0.72 が断っていたことを確かめた。差分の母集団 2,596 形で誤って断る形は 494 → 0。代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-113 の節に残した。"
       }
     }
   ]
