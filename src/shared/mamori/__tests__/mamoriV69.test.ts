@@ -12,7 +12,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * 0.69 は、型を書かずに字面を置いた const に TypeScript が付ける型 (`1` / `""` / `true` / `null` / `-1`) を型の表へ足す。その別名
  * (`const m = n;`) と、型を関数にならない型と宣言した名前の別名も同じ型を持つ。const は入れ直せず、絞り込んでもこの型は変わらない
  * (`if (n)` の中でも `1`) ので、型の絞り込みを追わない検査器のままでも、TypeScript が通す形を断らない。
- * `~0` / `-(-1)` は TypeScript が `number` へ広げるので読まない (分からない側 —— 断らずに今までどおり tsc に任せる)。`let` も読まない (広げられる)。
+ * `~0` / `-(-1)` は TypeScript が `number` へ広げるので、0.69 は読まなかった (0.71 · MG-111 から `number` として読んで断る —— mamoriV71.test.ts)。`let` は読まない (広げられる)。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -92,7 +92,6 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
   'undefined を置いた const が左辺の ??': ['const z = undefined; return (z ?? g)();', G],
   '空の文字列を置いた const が左辺の || (必ず右辺)': ['const s = ""; return (s || g)();', G],
   '関数を写した const が左辺の ||': ['const f = g; return (f || h)();', G],
-  // TypeScript は `~0` を number へ広げる —— 検査器は読まない (分からない側 —— 型の分からない項として通す。tsc は断る)。
   // `let` は入れ直せる (TypeScript は number へ広げる) —— 検査器は読まない。
   'let に字面を入れた名前が左辺の || (型の分からない項として通す)': ['let n = 1; n = 1; return (n || g)();', G],
 };
@@ -126,11 +125,12 @@ describe('Mamori 0.69: 型を書かずに字面を置いた const を、辺・�
     for (const name of Object.keys(tsAccepts)) expect((codes[name] ?? []).some((c) => TS_UNCALLABLE.includes(c)), `${name}: ${JSON.stringify(codes[name])}`).toBe(false);
   });
 
-  it('★ 型の分からない側へ倒す形 (~0 / -(-1) / 巨大な数) は、検査器が読まない', () => {
-    expect(compile(fn('const n = ~0; return (n || g)();', G))).toEqual([]);
-    expect(compile(fn('const n = -(-1); return (n || g)();', G))).toEqual([]);
-    // 綴りに起こせない数 (`100000000000000000000000` は `1e+23`) も読まない。
+  it('★ 綴りに起こせない数は、検査器が読まない (~0 / -(-1) は 0.71 · MG-111 から number として読んで断る)', () => {
+    // 綴りに起こせない数 (`100000000000000000000000` は `1e+23`) は読まない (分からない側 —— 型の分からない項として通す)。
     expect(compile(fn('const n = 100000000000000000000000; return (n || g)();', G))).toEqual([]);
+    // 0.69 は `~0` / `-(-1)` も読まなかった —— TypeScript は number へ広げ、0.71 はその型で読む (0 かもしれないので、`||` の結果に関数にならない値が混ざる)。
+    expect(compile(fn('const n = ~0; return (n || g)();', G))).not.toEqual([]);
+    expect(compile(fn('const n = -(-1); return (n || g)();', G))).not.toEqual([]);
   });
 
   it('★ 直下の const も読む —— 関数の中の辺と、後ろの const の初期値', () => {
