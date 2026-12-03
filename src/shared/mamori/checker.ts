@@ -401,6 +401,7 @@ function narrowedByInit(type: string, init: Expr): string | undefined {
   const lit = literalTypeText(init);
   if (lit === undefined) return undefined;
   const kept = type.match(PRIMITIVE_TYPE_ATOMS)!.flatMap((a) => (a === 'boolean' ? ['true', 'false'] : [a])).filter((a) => literalFits(lit, a));
+  // Stryker disable next-line StringLiteral: 区切りの綴りは、この綴りを読む primitiveNameFacts が項を 1 つずつ正規表現で拾うので答えを変えない (数の項どうしが繋がる `1 | 2` → `12` は、1 つの字面の型が 2 つの数の項に入ることが無いので起こらない —— 等価)
   return kept.length === 0 ? undefined : kept.join(' | ');
 }
 /** 字面の型の綴り (`literalTypeText` の返り値) が、型の 1 項に入るか (0.70) —— 同じ綴り・`undefined` は `void` へ・文字列は `string` へ・数は `number` と同じ値の数の項へ。 */

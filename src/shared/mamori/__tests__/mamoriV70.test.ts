@@ -90,6 +90,12 @@ const STILL_REFUSED: Readonly<Record<string, readonly [string, string, string, s
   'boolean の引数が左辺の && (引数は絞らない)': ['return (p && g)();', `${G}, p: boolean`, '&& g', MIXED('&&')],
   '絞った boolean の const を直に呼ぶ (どの項も関数にならない)': ['const b: boolean = true; return b();', G, 'b()', '[M6] b は呼べません —— true の字面を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)'],
   'true を入れた boolean の const が左辺の || (絞ると true —— 必ず左辺)': ['const b: boolean = true; return (b || g)();', G, '|| g', NF('左辺が必ず真の `||` ')],
+  "'a' (単引用符) を入れた string | null の const が左辺の || (絞ると string)": ["const T: string | null = 'a'; return (T || g)();", G, '|| g', MIXED('||')],
+  'false を入れた boolean の const が左辺の && (絞ると false —— 必ず左辺)': ['const b: boolean = false; return (b && g)();', G, '&& g', NF('左辺が必ず偽の `&&` ')],
+  'undefined を入れた void | number の const が右辺の && (絞ると void)': ['const T: void | number = undefined; return (g && T)();', G, '&& T', NF('右辺が関数にならない `&&` ')],
+  '-1 を入れた -1 | null の const が左辺の ?? (型の綴りの数は `- 1` —— 空白を外して比べる)': ['const T: -1 | null = -1; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
+  '1000 を入れた 1_000 | null の const が左辺の ?? (桁区切りを外して比べる)': ['const T: 1_000 | null = 1000; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
+  '1 を入れた number | null の const が左辺の ?? (絞ると number —— null の項は残さない)': ['const T: number | null = 1; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
   'null を入れた number | null の const が右辺の && (右辺が関数でない)': ['const T: number | null = null; return (g && T)();', G, '&& T', NF('右辺が関数にならない `&&` ')],
 };
 
@@ -104,6 +110,15 @@ const MODULE_CASES: Readonly<Record<string, readonly [string, string, string | n
   '直下の number | null の const を fn の中の arrow の辺に置く (fn の中なので宣言した型)': [
     'const T: number | null = null;\nexport fn t(g: () => number) -> unknown {\n  const f = () => (T ?? g)();\n  return f;\n}\n',
     'const T: number | null = null;\nexport function t(g: () => number): unknown { const f = () => (T ?? g)(); return f; }', '?? g', MIXED('??')],
+  '直下の boolean の const をクラスの構築子の super の引数の辺に置く (構築子の中では絞らない —— 宣言した型)': [
+    'const T: boolean = true;\nexport class E extends Error {\n  constructor(g: () => string) {\n    super((T && g)());\n  }\n}\n',
+    'const T: boolean = true;\nexport class E extends Error { constructor(g: () => string) { super((T && g)()); } }', '&& g', MIXED('&&')],
+  '直下の number | null の const を直下の arrow の辺に置く (直下では 1 で絞って number —— 断る)': [
+    'const V: number | null = 1;\nfn h() -> number { return 1; }\nexport const b = () => (V ?? h)();\n',
+    'const V: number | null = 1;\nfunction h(): number { return 1; }\nexport const b = () => (V ?? h)();', '?? h', NF('左辺が null / undefined にならない `??` ')],
+  '直下の boolean の let を直下の arrow で入れ直してから辺に置く (初期値で絞ると誤る —— 受け取る)': [
+    'let U: boolean = true;\nfn h() -> number { return 1; }\nexport const a = () => {\n  U = false;\n  return (U || h)();\n};\n',
+    'let U: boolean = true;\nfunction h(): number { return 1; }\nexport const a = () => { U = false; return (U || h)(); };', null, ''],
   '型を数と書いた直下の const を fn の中の辺に置く (0.69 まで分からない側)': [
     'const T: number = 2;\nexport fn t() -> unknown {\n  return (T || 1)();\n}\n',
     'const T: number = 2;\nexport function t(): unknown { return (T || 1)(); }', '|| 1', NF('どちらの辺も関数にならない `||` ')],
