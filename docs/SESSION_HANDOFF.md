@@ -7,6 +7,19 @@
 >
 > 大幅な変更を加えた時は **このファイルも合わせて更新** してください。
 
+## 直近の作業 (2026-12-03) — MG-110: 和の型と宣言した const / let を初期値で絞って読む · Mamori 0.70
+
+- **直す側だけ**の周。利用者の「進めて」で、MG-109 の節の残り (`use` で引いた const ほか) を測っている途中で、**0.66 から在った厳しすぎる誤り**が出た:
+  `const b: boolean = true; return (b && g)();` を Mamori は「関数にならない値が混ざる」と断るが、TypeScript は b を初期値で `true` へ絞って通す。
+- 先に tsc で絞り方を測った: 局所の const は中の arrow からも絞る・直下の const も直下の arrow からは絞る・**fn (巻き上げられる関数) の本体の中では外の名前を絞らない**・
+  引数は絞らない・`number | null` に `0` を入れると字面ではなく `number` へ絞る・let は入れ直しで変わる。
+- 直し (`checker.ts`): `isUnionTypeText` / `narrowedByInit` / `literalFits` / `declaredPrimitiveOf`、`Binding.narrowsByInit` / `narrowedPrimitive`、
+  fn とクラスの構築子の本体を `fnBodyScopes` に入れ、辺・枝の名前を読む `edgePrimitive` が「直下の名前を fn の本体の中から読むか」で絞りを使い分ける。
+  あわせて型を書いた直下の const に `declaredPrimitive` を持たせた (fn の中の `(T || 1)()` を断る —— 0.69 まで分からない側)。
+- `collectValueConsts` の表 (関数にならないと**決まる**初期値を探す表) は宣言した型のままでも誤らない (関数にならない型の和は絞っても同じ) —— 1 度 let を分からない側へ倒したら
+  対照が鳴らず、そう気付いて戻した (宣言した型で読むほうが断る形が多く、どれも正しい)。
+- 検査 `mamoriV70.test.ts` (0.69 まで断っていた 9 形・今も断る 6 形・直下の 12 形・208 形の差分 —— どれも tsc と突き合わせる)。対照 11 方向すべて鳴る。
+
 ## 直近の作業 (2026-12-02) — MG-109: 型を書かずに字面を置いた const を辺・枝で読む · Mamori 0.69
 
 - **直す側だけ**の周。利用者の「進めて」で、輪の案内 (brief) が出す唯一の候補は「穴探し」(止めている) だったので、`docs/REMAINING_WORK.md` の

@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.69"
+    "version": "0.70"
   },
   "constructs": {
     "class": {
@@ -6255,6 +6255,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周 (穴探しは止めたまま)。MG-106 が残した「型を書いていない const を辺に置く形」を閉じた: 型を書かずに字面を置いた const (とその別名・直下の const) に TypeScript が付ける字面の型を型の表へ足し、`const n = 1; (n || 1)()` などを検査器 (M6) が断る。const は入れ直せず字面の型は絞り込みで変わらないので、型の絞り込みを追わない検査器のままで正しい。対照 8 方向・変えた行の変異検査 100% (killed 102)。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-110",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-109 の残りを測る途中で出た 0.66 からの厳しすぎる誤り (和の型の const / let を初期値で絞らずに断る) を直した",
+      "version": "0.70",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "和の型の局所の const を初期値で絞ると結果が関数に決まる形 (`const b: boolean = true; (b && g)()` / `const T: number | null = null; (T ?? g)()`)・その別名・中の arrow。0.69 は誤って断り、tsc は通す。0.70 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "絞っても関数にならない形 (`const T: number | null = 0; (T || g)()` は number へ絞る)・引数 (`p: boolean`)・直に呼ぶ形・直下の名前を fn の本体とクラスの構築子の中の辺に置く形 (tsc は絞らない)・型を書いた直下の const を fn の中の辺に置く形。0.70 は断る (tsc も 2349)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 和の型の const / let とその別名 16 個を辺・枝に置いた 208 形 (16 × 13) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 局所の let・入れ直した let・字面でない初期値の和の const は分からない側 (断らずに tsc に任せる)。直下の初期値の表は宣言した型のままでも誤らない (関数にならない型の和は絞っても同じ)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 11,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.66 から在った厳しすぎる誤りを直した: TypeScript は和の型 (boolean / number | null ほか) と宣言した変数を初期値で絞るのに、検査器は宣言した型で読み、`const b: boolean = true; (b && g)()` などの正しい形を断っていた。tsc の絞り方 (fn と構築子の本体の中では外の名前を絞らない・let は入れ直しで変わる) を測ってから合わせた。対照 11 方向・変えた行の変異検査 100%。穴ではないので脅威台帳には載せていない。"
       }
     }
   ]
