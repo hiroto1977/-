@@ -95,6 +95,7 @@ const STILL_REFUSED: Readonly<Record<string, readonly [string, string, string, s
   'undefined を入れた void | number の const が右辺の && (絞ると void)': ['const T: void | number = undefined; return (g && T)();', G, '&& T', NF('右辺が関数にならない `&&` ')],
   '-1 を入れた -1 | null の const が左辺の ?? (型の綴りの数は `- 1` —— 空白を外して比べる)': ['const T: -1 | null = -1; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
   '1000 を入れた 1_000 | null の const が左辺の ?? (桁区切りを外して比べる)': ['const T: 1_000 | null = 1000; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
+  '1 を入れた void | number の const が左辺の ?? (絞ると number —— void の項は undefined だけが入る)': ['const T: void | number = 1; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
   '1 を入れた number | null の const が左辺の ?? (絞ると number —— null の項は残さない)': ['const T: number | null = 1; return (T ?? g)();', G, '?? g', NF('左辺が null / undefined にならない `??` ')],
   'null を入れた number | null の const が右辺の && (右辺が関数でない)': ['const T: number | null = null; return (g && T)();', G, '&& T', NF('右辺が関数にならない `&&` ')],
 };
