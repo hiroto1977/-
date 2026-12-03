@@ -159,7 +159,7 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
 
 /** 測って残した形 (Mamori は今も受け取り、TypeScript が断る): 本体・引数・直下の宣言・TypeScript が付ける番号。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
-  'let に置いた演算の結果を呼ぶ': ['let f = -1; return f();', '', '', NOT_CALLABLE],
+  // (0.72 · MG-112 で直した —— 型を書かずに数を置いた let を呼ぶ形は mamoriV72.test.ts へ) 'let に置いた演算の結果を呼ぶ'
   // (0.65 · MG-105 で直した —— 型を数と宣言した名前を呼ぶ形は mamoriV65.test.ts へ) '直下の let を呼ぶ'
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '数どうしの ?? を置いた const を呼ぶ'
   // 字面どうしの条件の式 (`c ? 1 : 2`) を置いて呼ぶ形は 0.60 (MG-100) が断る —— mamoriV60.test.ts。枝が数の名前の形は今も残る。

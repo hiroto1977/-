@@ -14,7 +14,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * - 比べ (`===` / `!==` / `<` / `>` / `<=` / `>=`) と `instanceof` / `in` → `boolean` (TypeScript は比べを畳まない)。
  * - `typeof x` → 8 つの文字列の字面の和 (どれも空でない —— 必ず真)。
  * 0.71 はこの型を、型を書かない const (局所・直下・その別名) に付けて辺・枝で読む。**読まない**物: `!` (相手の型で `true` / `false` / `boolean` に分かれる)・
- * `+` (相手が `any` なら `any`)・数の字面に直に付けた `-` (字面の型 —— 0.69)・`let` (入れ直せる)。
+ * `+` (相手が `any` なら `any`)・数の字面に直に付けた `-` (字面の型 —— 0.69)・`let` (0.71 は読まなかった —— 0.72 · MG-112 から同じ型で読む)。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -98,7 +98,6 @@ const ACCEPTED: Readonly<Record<string, string>> = {
 const NOT_READ: Readonly<Record<string, string>> = {
   '! の結果を置いた const': 'const n = !a; return (n || g)();',
   '+ の結果を置いた const': 'const n = a + b; return (n || g)();',
-  '演算の結果を入れた let (入れ直せる)': 'let n = ~0; return (n || g)();',
   '辺の値を返す 2 項 (??) の結果を置いた const': 'const n = a ?? b; return (n || g)();',
 };
 
@@ -141,8 +140,10 @@ describe('Mamori 0.71: 型を書かずに演算の結果を置いた const を�
     for (const [init, c] of Object.entries(codes)) expect(c.some((x) => TS_UNCALLABLE.includes(x)), `${init}: ${JSON.stringify(c)}`).toBe(true);
   });
 
-  it('★ まだ読まない形 (! / + / let / 辺の値を返す 2 項) は、分からない側へ倒す (断らずに tsc に任せる)', () => {
+  it('★ まだ読まない形 (! / + / 辺の値を返す 2 項) は、分からない側へ倒す (断らずに tsc に任せる)', () => {
     for (const [name, body] of Object.entries(NOT_READ)) expect(compile(fn(body, P)), name).toEqual([]);
+    // 0.71 は演算の結果を入れた let も読まなかった —— 0.72 (MG-112) は let にも同じ型を付けて断る (mamoriV72.test.ts)。
+    expect(compile(fn('let n = ~0; return (n || g)();', P))).not.toEqual([]);
     // 対照: 同じ形でも、読む演算子なら断る。
     expect(compile(fn('const n = a - b; return (n || g)();', P))).not.toEqual([]);
   });

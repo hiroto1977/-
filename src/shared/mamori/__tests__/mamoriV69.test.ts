@@ -12,7 +12,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * 0.69 は、型を書かずに字面を置いた const に TypeScript が付ける型 (`1` / `""` / `true` / `null` / `-1`) を型の表へ足す。その別名
  * (`const m = n;`) と、型を関数にならない型と宣言した名前の別名も同じ型を持つ。const は入れ直せず、絞り込んでもこの型は変わらない
  * (`if (n)` の中でも `1`) ので、型の絞り込みを追わない検査器のままでも、TypeScript が通す形を断らない。
- * `~0` / `-(-1)` は TypeScript が `number` へ広げるので、0.69 は読まなかった (0.71 · MG-111 から `number` として読んで断る —— mamoriV71.test.ts)。`let` は読まない (広げられる)。
+ * `~0` / `-(-1)` は TypeScript が `number` へ広げるので、0.69 は読まなかった (0.71 · MG-111 から `number` として読んで断る —— mamoriV71.test.ts)。`let` は 0.69 では読まなかった (0.72 · MG-112 から、広げた型 `number` / `string` で読んで断る —— mamoriV72.test.ts)。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -92,8 +92,7 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string]>> = {
   'undefined を置いた const が左辺の ??': ['const z = undefined; return (z ?? g)();', G],
   '空の文字列を置いた const が左辺の || (必ず右辺)': ['const s = ""; return (s || g)();', G],
   '関数を写した const が左辺の ||': ['const f = g; return (f || h)();', G],
-  // `let` は入れ直せる (TypeScript は number へ広げる) —— 検査器は読まない。
-  'let に字面を入れた名前が左辺の || (型の分からない項として通す)': ['let n = 1; n = 1; return (n || g)();', G],
+  // (0.72 · MG-112 で直した —— 型を書かずに数を置いた let は、TypeScript が広げた型 `number` で読んで断る · mamoriV72.test.ts) 'let に字面を入れた名前が左辺の ||'
 };
 
 /** 差分の母集団 —— 型を書かずに字面を置いた const と、その別名を辺・枝に置く。 */
@@ -118,11 +117,12 @@ describe('Mamori 0.69: 型を書かずに字面を置いた const を、辺・�
     for (const name of Object.keys(REFUSED)) expect((codes[name] ?? []).some((c) => TS_UNCALLABLE.includes(c)), `${name}: ${JSON.stringify(codes[name])}`).toBe(true);
   });
 
-  it('★ 対照: 結果が関数に決まる形・null を置いた const・let は受け取る (TypeScript も呼ぶ形を断らない —— let 以外)', () => {
+  it('★ 対照: 結果が関数に決まる形・null を置いた const は受け取る (TypeScript も呼ぶ形を断らない)', () => {
     for (const [name, [body, params]] of Object.entries(ACCEPTED)) expect(compile(fn(body, params)), name).toEqual([]);
-    const tsAccepts = Object.fromEntries(Object.entries(ACCEPTED).filter(([name]) => !name.startsWith('let')));
-    const codes = tsCodesByName(Object.fromEntries(Object.entries(tsAccepts).map(([name, [body, params]]) => [name, tsFn(body, params)])));
-    for (const name of Object.keys(tsAccepts)) expect((codes[name] ?? []).some((c) => TS_UNCALLABLE.includes(c)), `${name}: ${JSON.stringify(codes[name])}`).toBe(false);
+    const codes = tsCodesByName(Object.fromEntries(Object.entries(ACCEPTED).map(([name, [body, params]]) => [name, tsFn(body, params)])));
+    for (const name of Object.keys(ACCEPTED)) expect((codes[name] ?? []).some((c) => TS_UNCALLABLE.includes(c)), `${name}: ${JSON.stringify(codes[name])}`).toBe(false);
+    // 0.69 は let を読まなかった (入れ直せる) —— TypeScript は let の字面を `number` へ広げ、入れ直しても型を変えない。0.72 (MG-112) はその型で読んで断る。
+    expect(compile(fn('let n = 1; n = 1; return (n || g)();', G))).not.toEqual([]);
   });
 
   it('★ 綴りに起こせない数は、検査器が読まない (~0 / -(-1) は 0.71 · MG-111 から number として読んで断る)', () => {
