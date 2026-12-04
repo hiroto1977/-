@@ -202,7 +202,7 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
 const NOT_READ: Readonly<Record<string, string>> = {
   'メンバを呼ぶ形 (述語でない)': 'if (o.h(a)) { return (a || g)(); } return 0;',
   'メンバを文として呼んだ後 (述語でない)': 'o.h(a); return (a || g)();',
-  '型の別名で書いた、述語でない関数': 'if (np(a)) { return (a || g)(); } return 0;',
+  // 「型の別名で書いた、述語でない関数」(`if (np(a)) { return (a || g)(); }`) は 0.78 (MG-118) から断る —— このモジュールの型の別名は右辺を引く (mamoriV78.test.ts)。
   'この項目のどこかで値として使った呼ぶ相手': 'const q = h2; if (h2(a)) { return (a || g)(); } return q;',
   '型を書かない const へ写した、述語でない関数': 'const q = h2; if (q(a)) { return (a || g)(); } return 0;',
   '呼び出しの結果と名前そのものを比べる (名前は呼び出しの外にも現れる)': 'if (h2(a) === a) { return (a || g)(); } return 0;',

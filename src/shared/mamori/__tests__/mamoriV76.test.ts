@@ -226,7 +226,7 @@ const NOT_READ: Readonly<Record<string, string>> = {
   '直に呼ぶ形でない呼ぶ相手の式の中に置いた名前': 'const r = (d ? h2 : g)(1); if (h2(a)) { return a(); } return r;',
   '型を書かない const へ写した、述語でない関数': 'const q = h2; if (q(a)) { return a(); } return 0;',
   'メンバを呼ぶ形 (述語でない)': 'if (o.h(a)) { return a(); } return 0;',
-  '型の別名で書いた、述語でない関数': 'if (np(a)) { return a(); } return 0;',
+  // 「型の別名で書いた、述語でない関数」(`if (np(a)) { return a(); }`) は 0.78 (MG-118) から断る —— このモジュールの型の別名は右辺を引く (mamoriV78.test.ts)。
   '述語を置いた const を、述語でない関数に渡す': 'const ok = isF(a); if (notP(ok)) { return a(); } return 0;',
   '文として呼んだ関数の、引数の式の中の述語 (条件と同じに読む)': 'h2(isF(a) ? 1 : 0); return a();',
   // 辺・枝に置いた名前を型で読むか (0.73) の側も、0.77 · MG-117 から呼ぶ相手の型の綴りを読む —— 断る形は mamoriV77.test.ts へ移した。
