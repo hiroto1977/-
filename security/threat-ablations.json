@@ -2689,8 +2689,8 @@
       "why": "どの arrow の引数にも印を名乗らせ、中で印を運ばせる —— 呼ぶ側の引数は検めないので、any を印を受ける関数へ運べる (直す前の形)",
       "edits": [
         {
-          "find": "        const toHost = hostCallbacks.has(e);\n",
-          "replace": "        const toHost = true;\n"
+          "find": "    const toHost = hostCallbacks.has(e);\n",
+          "replace": "    const toHost = true;\n"
         }
       ]
     },
