@@ -506,6 +506,34 @@ function callNames(node: unknown, out: Set<string>): void {
   if ((node as { readonly kind?: unknown }).kind === 'call') exprNames(node, out);
   else for (const v of Object.values(node)) callNames(v, out);
 }
+/** 名前から `.` だけで辿る連なりの綴り (`Math.max.length`)。頭が名前でない連なり (呼び出し・添字・字面から始まる) は null。`?.` と `.` は同じ綴りに畳む。 */
+function memberChainText(e: Expr): string | null {
+  if (e.kind === 'ident') return e.name;
+  if (e.kind !== 'member') return null;
+  const object = memberChainText(e.object);
+  return object === null ? null : `${object}.${e.prop}`;
+}
+/**
+ * 構文木の中の、名前から `.` だけで辿る連なりの綴りを `out` へ足す (0.75 · MG-115)。足すのはいちばん長い所だけ (`Math.max.length` の手前の `Math.max` は足さない)。
+ * 名前だけの式の綴り (`a`) も入るが、引く側 (`mayBeChainNarrowed`) が答えを変えるのは値の欄を読む連なりだけ —— 名前の絞り込みは `exprNames` の側が持つ。
+ */
+function exprChains(node: unknown, out: Set<string | null>): void {
+  if (typeof node !== 'object' || node === null) return;
+  // 式でない節 (型・引数・場所) は `kind` が ident でも member でもないので、綴りは null。
+  const text = memberChainText(node as Expr);
+  if (text === null) for (const v of Object.values(node)) exprChains(v, out);
+  else out.add(text);
+}
+/**
+ * 構文木の中の**呼び出しの中**に現れる連なりの綴りを `out` へ足す (0.75 · MG-115 —— `callNames` の、連なりの側)。
+ * 型の述語・asserts の関数は、名前だけでなく連なりも関数の型へ絞る (`if (isF(Math.PI)) { Math.PI(); }` を TypeScript は通す · 実測)。
+ * 絞られるのは渡した連なりそのものだけ (`isF(Math.E)` は `Math.PI` を絞らない) なので、綴りで持つ。呼ぶ相手の型は、名前の側と同じく見ない。
+ */
+function callChains(node: unknown, out: Set<string | null>): void {
+  if (typeof node !== 'object' || node === null) return;
+  if ((node as { readonly kind?: unknown }).kind === 'call') exprChains(node, out);
+  else for (const v of Object.values(node)) callChains(v, out);
+}
 /**
  * 名前の型について綴りで分かること —— 関数にならない型と宣言した名前はその綴り (0.66)・関数の型と分かる名前は callable (0.67 · MG-107 ——
  * このモジュールの fn・関数の型 (`( … ) => …`) を書いた引数と変数・矢印を置いた型の無い const)。
@@ -1576,6 +1604,14 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   let callNarrowable = new Set<string>();
   const callNarrowedInExpr: ReadonlySet<string>[] = [];
+  /**
+   * 呼び出しに渡した、名前から `.` だけで辿る**連なり**の綴り (0.75 · MG-115 · `callChains`) —— ここまでの文の分と、いま中に居る式の分。
+   * 型の述語・asserts の関数は連なりも関数の型へ絞るので、その連なりは組み込みの値の欄 (`Math.PI` · 0.54 / 0.55) でも呼ぶ形・写した const を呼ぶ形を断らない。
+   * 名前の側と違い、条件を置いた const (`const ok = isF(Math.PI);`) からは辿らず、値として置く arrow の本体へは持ち込まない
+   * (TypeScript がどちらも絞らない · 実測 —— その場で呼ぶ arrow の本体は絞ったまま読む)。鍵は `memberChainText` の結果 (連なりでなければ null) でそのまま引ける型で持つ。
+   */
+  let chainNarrowable = new Set<string | null>();
+  const chainNarrowedInExpr: ReadonlySet<string | null>[] = [];
 
   /**
    * 型引数 `f<T>(…)` (0.21)。**型引数に印の型を置く形は断る** —— `fromJson<VettedUrl>(raw)` のように、型を引数に取る関数
@@ -1938,6 +1974,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // 絞り込みは項目をまたがない (0.73 · MG-113) —— fn は巻き上げられ、直下の初期値は 1 つの式。
     narrowable = new Set<string>();
     callNarrowable = new Set<string>();
+    chainNarrowable = new Set<string | null>();
     // 定数の初期値は役割を持たない。role は 'sink' / 'gate' との比べにしか使われないので、'plain' の綴りや
     // 器そのものを替えても答えは変わらない (等価) —— 答えは「定数の初期値からも参照できない」(M2) と
     // 「定数の初期値の奥 (配列の中)」が留める。
@@ -2153,9 +2190,12 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return undefined;
   }
 
-  /** `builtinValueFieldOf` を、いまの束縛で引く (連なりの頭の名前に束縛が在れば、隠した同じ綴り)。 */
+  /**
+   * `builtinValueFieldOf` を、いまの束縛と絞り込みで引く —— 連なりの頭の名前に束縛が在れば、隠した同じ綴り。
+   * 型の述語・asserts の関数に渡した連なりは、関数の型へ絞られ得るので値の欄として読まない (0.75 · MG-115)。
+   */
   function builtinValueField(e: Expr, scopes: readonly Map<string, Binding>[]): ValueFieldRead | undefined {
-    return builtinValueFieldOf(e, (head) => bindingOf(head, scopes) !== undefined);
+    return mayBeChainNarrowed(e) ? undefined : builtinValueFieldOf(e, (head) => bindingOf(head, scopes) !== undefined);
   }
 
   /** 呼べる束縛でないと分かっている const か —— 組み込みの値の欄を写した const (局所・直下・`use` で引いた名前) の、写した元の綴り (0.56 / 0.57)。`let` は入れ直せるので数えない。 */
@@ -2191,6 +2231,22 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return callNarrowable.has(name) || callNarrowedInExpr.some((names) => names.has(name));
   }
 
+  /** いまの位置で、型の述語・asserts の関数が関数の型へ絞り込んでいるかもしれない連なりか (0.75 · MG-115) —— ここまでの文か、いま中に居る式の条件の、呼び出しの中に同じ綴りで現れた。 */
+  function mayBeChainNarrowed(e: Expr): boolean {
+    const text = memberChainText(e);
+    return chainNarrowable.has(text) || chainNarrowedInExpr.some((chains) => chains.has(text));
+  }
+
+  /** 値として置く arrow の本体と引数の既定値を検める間は、連なりの絞り込みを持ち込まない (0.75 · MG-115) —— TypeScript は、後で呼ばれる関数の中では連なりの絞り込みを捨てる (実測)。 */
+  function withoutChainNarrowing(run: () => void): void {
+    const outer = chainNarrowable;
+    const outerInExpr = chainNarrowedInExpr.splice(0);
+    chainNarrowable = new Set<string | null>();
+    run();
+    chainNarrowable = outer;
+    chainNarrowedInExpr.push(...outerInExpr);
+  }
+
   /** 条件 `test` の呼び出しが絞り込み得る名前 (0.74 · MG-114) —— 呼び出しの中に現れる名前 (`callNames`) と、条件に現れる const の初期値の呼び出しの中の名前 (`aliasOfCall`)。 */
   function callConditionNames(test: Expr, scopes: readonly Map<string, Binding>[]): Set<string> {
     const names = new Set<string>();
@@ -2205,6 +2261,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   function narrowAfter(test: Expr, scopes: readonly Map<string, Binding>[]): void {
     for (const name of conditionNames(test, scopes)) narrowable.add(name);
     for (const name of callConditionNames(test, scopes)) callNarrowable.add(name);
+    callChains(test, chainNarrowable);
   }
 
   /** 文として呼んだ関数へ渡した式 `passed` (引数・メンバを呼ぶ形の受け手) の名前は、その後の文で型で読まず、直に呼ぶ形も断らない (0.73 / 0.74 —— asserts の関数は関数の型へも絞れる)。 */
@@ -2213,15 +2270,20 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       narrowable.add(name);
       callNarrowable.add(name);
     }
+    exprChains(passed, chainNarrowable);
   }
 
   /** 条件 `test` に現れた名前を型で読まない間に `run` を走らせる (0.73 · MG-113) —— 条件の式の枝・`&&` / `||` / `??` の右辺。 */
   function whileNarrowed(test: Expr, scopes: readonly Map<string, Binding>[], run: () => void): void {
+    const chains = new Set<string | null>();
+    callChains(test, chains);
     narrowedInExpr.push(conditionNames(test, scopes));
     callNarrowedInExpr.push(callConditionNames(test, scopes));
+    chainNarrowedInExpr.push(chains);
     run();
     narrowedInExpr.pop();
     callNarrowedInExpr.pop();
+    chainNarrowedInExpr.pop();
   }
 
   /**
@@ -2275,7 +2337,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       return declared ?? (viaLet === undefined ? undefined : `\`${viaLet}\` の値を置いた let を写した`);
     }
     if (init === null) return undefined;
-    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined, primitiveTypeIn(scopes));
+    // 型の述語・asserts の関数に渡した連なりを写した const は、関数の型へ絞られた型を持ち得る (0.75 · MG-115 —— `if (isF(Math.PI)) { const f = Math.PI; f(); }` を TypeScript は通す)。
+    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined || mayBeChainNarrowed(init), primitiveTypeIn(scopes));
   }
 
   /**
@@ -2825,6 +2888,42 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     }
   }
 
+  /** arrow (`(…) => 式` / `(…) => { … }`) の引数と本体を検める。 */
+  function checkArrow(e: Extract<Expr, { readonly kind: 'arrow' | 'arrow-block' }>, scopes: readonly Map<string, Binding>[]): void {
+    const inner = new Map<string, Binding>();
+    // arrow の本体は、外側が gate / sink 関数でも **plain の役**で検める (0.9 · T-245)。0.8 まで本体は外側の役を引き継いでおり、
+    // sink 関数が危ない口を包んだ閉包を値として返せ、gate の中の arrow で mint も通った。
+    // Stryker disable next-line ObjectLiteral,StringLiteral: 役を比べるのは 'gate' / 'sink' だけで 'plain' と比べる所は無く、plain の他の 2 欄は gate / sink の枝の中でしか読まれない (等価)
+    const plain: Ctx = { role: 'plain', returnVetted: null, destVetted: null };
+    // その場で呼ぶ arrow (`(() => b)()`) の本体と引数の既定値は、呼んだ所で走る —— モジュール直下の初期値の中で呼ぶなら、
+    // まだ作られていない直下の名前を本体でも断る (0.47 · MG-087)。値として置くだけの arrow は登録が無く、今までどおり何も持たない。
+    const body: Ctx = { ...plain, notYetLoaded: runsInPlace.get(e) };
+    // 引数への代入は arrow の本体 (式) では書けない。ブロックの本体では書けるが、'local' / mutable でない束縛へは代入を断る。
+    // Stryker disable next-line StringLiteral: 引数の権限は代入の判定にしか効かず、引数は let ではないので mutable の門が先に断る (等価)
+    checkOptionalParams(e.params as readonly Param[]);
+    // 引数が印を名乗れるのは、外の module の関数へ直に渡す呼び戻しだけ (0.32 · T-261)。0.31 まではどの arrow の引数も型の綴りだけで印を運び、
+    // arrow を呼ぶ側の引数は検めていなかった (名前つきの fn は呼び出しごとに来歴を検め、値として持ち出せない) —— `((v: V) => need(v))(JSON.parse(raw))` や
+    // `Promise.resolve(JSON.parse(raw)).then((v: V) => need(v))` で、関門を通っていない値 (`tsc` は any を印の型へ通す) が印を受ける関数へ届いた。
+    const toHost = hostCallbacks.has(e);
+    // 引数は左から順に作られる (0.48 · MG-088): 既定値を検める間、自分と右の引数は「これから宣言する名前」として持ち、既定値を検めた後で束ねる。
+    // 0.47 までは全部の引数を先に束ねていたので、既定値が自分・右の引数を読む形 (`(a = b, b = 1) => …`) が通り、生成物を `tsc` が断っていた (2372 / 2373)。
+    declaresLater.set(inner, new Map((e.params as readonly Param[]).map((p) => [p.name, usedBeforeParam(p.name)])));
+    for (const p of e.params as readonly Param[]) {
+      const mark = carriedMark(p.type, table.vetted);
+      if (mark !== null && !toHost) report('M4', p.pos, `arrow の引数 ${p.name} は印 ${mark} を名乗れません —— arrow は値なので、呼ぶ側 (即時の呼び出し・別名・\`.then\` / \`.map\` の呼び戻し) の引数は検められず、関門を通っていない値を印を受ける関数へ運べます (印を受けるのは名前つきの fn か、Mamori の外の module から use で引いた関数へ直に渡す呼び戻しだけ)`);
+      // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
+      // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
+      if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
+      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type) }, p.pos);
+    }
+    if (e.kind === 'arrow') {
+      refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
+      checkExpr(e.body, [...scopes, inner], body);
+    }
+    // ブロックの本体の直下は引数と同じブロック (0.44 · MG-084)。
+    else checkBlock(e.body, [...scopes], body, inner);
+  }
+
   function checkExpr(e: Expr, scopes: readonly Map<string, Binding>[], ctx: Ctx): void {
     switch (e.kind) {
       case 'ident': {
@@ -3058,38 +3157,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         return;
       case 'arrow':
       case 'arrow-block': {
-        const inner = new Map<string, Binding>();
-        // arrow の本体は、外側が gate / sink 関数でも **plain の役**で検める (0.9 · T-245)。0.8 まで本体は外側の役を引き継いでおり、
-        // sink 関数が危ない口を包んだ閉包を値として返せ、gate の中の arrow で mint も通った。
-        // Stryker disable next-line ObjectLiteral,StringLiteral: 役を比べるのは 'gate' / 'sink' だけで 'plain' と比べる所は無く、plain の他の 2 欄は gate / sink の枝の中でしか読まれない (等価)
-        const plain: Ctx = { role: 'plain', returnVetted: null, destVetted: null };
-        // その場で呼ぶ arrow (`(() => b)()`) の本体と引数の既定値は、呼んだ所で走る —— モジュール直下の初期値の中で呼ぶなら、
-        // まだ作られていない直下の名前を本体でも断る (0.47 · MG-087)。値として置くだけの arrow は登録が無く、今までどおり何も持たない。
-        const body: Ctx = { ...plain, notYetLoaded: runsInPlace.get(e) };
-        // 引数への代入は arrow の本体 (式) では書けない。ブロックの本体では書けるが、'local' / mutable でない束縛へは代入を断る。
-        // Stryker disable next-line StringLiteral: 引数の権限は代入の判定にしか効かず、引数は let ではないので mutable の門が先に断る (等価)
-        checkOptionalParams(e.params as readonly Param[]);
-        // 引数が印を名乗れるのは、外の module の関数へ直に渡す呼び戻しだけ (0.32 · T-261)。0.31 まではどの arrow の引数も型の綴りだけで印を運び、
-        // arrow を呼ぶ側の引数は検めていなかった (名前つきの fn は呼び出しごとに来歴を検め、値として持ち出せない) —— `((v: V) => need(v))(JSON.parse(raw))` や
-        // `Promise.resolve(JSON.parse(raw)).then((v: V) => need(v))` で、関門を通っていない値 (`tsc` は any を印の型へ通す) が印を受ける関数へ届いた。
-        const toHost = hostCallbacks.has(e);
-        // 引数は左から順に作られる (0.48 · MG-088): 既定値を検める間、自分と右の引数は「これから宣言する名前」として持ち、既定値を検めた後で束ねる。
-        // 0.47 までは全部の引数を先に束ねていたので、既定値が自分・右の引数を読む形 (`(a = b, b = 1) => …`) が通り、生成物を `tsc` が断っていた (2372 / 2373)。
-        declaresLater.set(inner, new Map((e.params as readonly Param[]).map((p) => [p.name, usedBeforeParam(p.name)])));
-        for (const p of e.params as readonly Param[]) {
-          const mark = carriedMark(p.type, table.vetted);
-          if (mark !== null && !toHost) report('M4', p.pos, `arrow の引数 ${p.name} は印 ${mark} を名乗れません —— arrow は値なので、呼ぶ側 (即時の呼び出し・別名・\`.then\` / \`.map\` の呼び戻し) の引数は検められず、関門を通っていない値を印を受ける関数へ運べます (印を受けるのは名前つきの fn か、Mamori の外の module から use で引いた関数へ直に渡す呼び戻しだけ)`);
-          // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
-          // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
-          if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-          bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type) }, p.pos);
-        }
-        if (e.kind === 'arrow') {
-          refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
-          checkExpr(e.body, [...scopes, inner], body);
-        }
-        // ブロックの本体の直下は引数と同じブロック (0.44 · MG-084)。
-        else checkBlock(e.body, [...scopes], body, inner);
+        // その場で呼ぶ arrow (`(() => Math.PI())()`) の本体は、呼んだ所の流れで読まれる —— 連なりの絞り込みはそのまま。
+        // 値として置く arrow は後で呼ばれるので、本体と引数の既定値へ連なりの絞り込みを持ち込まない (0.75 · MG-115)。
+        if (runsInPlace.has(e)) checkArrow(e, scopes);
+        else withoutChainNarrowing(() => checkArrow(e, scopes));
         return;
       }
       case 'mint': {
