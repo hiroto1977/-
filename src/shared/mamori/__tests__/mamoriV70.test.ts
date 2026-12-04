@@ -182,6 +182,14 @@ describe('Mamori 0.70: 和の型と宣言した const / let を、TypeScript と
     }
   });
 
+  it('★ 直下の let は初期値で絞らない —— 入れ直せるので分からない側 (断らずに tsc に任せる)', () => {
+    const top = (decl: string): string => `${decl} T: boolean = false;\nfn h() -> number { return 1; }\nexport const a = () => (T && h)();\n`;
+    // 初期値 (false) で絞って読むと `false && h` で断ることになるが、let は絞らない (TypeScript は arrow の中で宣言した型 boolean に戻して断る —— 生成物を tsc が断る)。
+    expect(compile(top('let'))).toEqual([]);
+    // 対照: const は直下で初期値に絞って読む —— 同じ形を断る。
+    expect(compile(top('const'))).not.toEqual([]);
+  });
+
   it('★ 初期値が字面でない和の型の const は、分からない側へ倒す (断らずに tsc に任せる)', () => {
     expect(compile(fn('const T: number | null = g(); return (T ?? g)();', G))).toEqual([]);
     // 宣言した型のどの項にも入らない初期値 (TypeScript は宣言を断る) も、分からない側。
