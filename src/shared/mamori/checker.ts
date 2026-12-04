@@ -520,18 +520,13 @@ function memberChainText(e: Expr): string | null {
  * 絞られるのは渡した連なりそのものだけ (`isF(Math.E)` は `Math.PI` を絞らない) なので、連なりは綴りで持つ。足すのはいちばん長い所だけ
  * (`Math.max.length` の手前の `Math.max` は足さない)。名前だけの式の綴り (`a`) も `chains` に入るが、引く側 (`mayBeChainNarrowed`) が答えを変えるのは
  * 値の欄を読む連なりだけ —— 名前の絞り込みは `names` の側が持つ。
- * **入れ子の呼び出しの中は数えない** (0.76 · MG-116) —— そこに渡した式は、その呼び出しの決まり (`callNarrowed`) で数える
+ * **数えるのは、渡した式そのものが名前か連なりのときだけ** (0.76 · MG-116) —— 演算・配列・条件の式・呼び出しの結果を渡しても、TypeScript は中の名前を絞らない
+ * (`isF(a + 0)` / `isF(c ? a : a)` / `isF([a])` の後の `a()` は TypeScript も断る · 実測)。入れ子の呼び出しに渡した式は、その呼び出しの決まり (`callNarrowed`) で数える
  * (`isF(h2(a))` の a は h2 に渡した値で、isF は絞らない · 実測)。
  */
-function passedRefs(node: unknown, names: Set<string>, chains: Set<string | null>): void {
-  if (typeof node !== 'object' || node === null) return;
-  const e = node as Expr;
-  if (e.kind === 'call') return;
+function passedRefs(e: Expr, names: Set<string>, chains: Set<string | null>): void {
   const text = memberChainText(e);
-  if (text === null) {
-    for (const v of Object.values(node)) passedRefs(v, names, chains);
-    return;
-  }
+  if (text === null) return;
   chains.add(text);
   // 連なりの中の名前は頭の 1 つだけ (`Math.PI` の `Math`)。
   exprNames(e, names);
@@ -567,14 +562,19 @@ function fnTypeSplit(type: TypeRef | null): { readonly params: string; readonly 
 function isFunctionType(type: TypeRef | null): boolean {
   return fnTypeSplit(type) !== undefined;
 }
-/** いちばん内側の括弧の対 (`( … )` / `[ … ]` / `{ … }` / `< … >`) —— 引数の並びを深さ 0 の `,` で切るために、内側から消していく。 */
-const INNERMOST_BRACKETS = /[([{<][^()[\]{}<>]*[)\]}>]/g;
-/** 関数の型の引数の並びの綴り (`v: unknown, m: Map<string, number>`) から、引数の名前を順に (0.76 · MG-116)。`this` の注釈は引数ではないので除く。 */
+/**
+ * 関数の型の引数の並びの綴り (`v: unknown, m: Map<string, number>`) から、引数の名前を順に (0.76 · MG-116)。`this` の注釈は引数ではないので除く。
+ * 括弧 (`( … )` / `[ … ]` / `{ … }` / `< … >`) の外の字だけを残してから `,` で切る —— `=>` の `>` は括弧を閉じない。
+ */
 function fnTypeParamNames(params: string): readonly (string | undefined)[] {
-  // `=>` の `>` は括弧ではない (先に消す)。
-  let flat = params.replaceAll('=>', '');
-  for (let next = flat.replace(INNERMOST_BRACKETS, ''); next !== flat; next = flat.replace(INNERMOST_BRACKETS, '')) flat = next;
-  return flat.split(',').map((param) => /[\w$]+/.exec(param)?.[0]).filter((name) => name !== 'this');
+  let depth = 0;
+  let outside = '';
+  for (const [i, ch] of params.split('').entries()) {
+    if ('([{<'.includes(ch)) depth++;
+    else if (')]}'.includes(ch) || (ch === '>' && params[i - 1] !== '=')) depth--;
+    else if (depth === 0) outside += ch;
+  }
+  return outside.split(',').map((param) => /[\w$]+/.exec(param)?.[0]).filter((name) => name !== 'this');
 }
 /** 関数の型の綴りのうち、呼んだときの絞り込みを読むのに要る所 (0.76 · MG-116) —— 引数の名前の並び (`this` の注釈は除く) と、戻りの綴り。 */
 interface FnSpelling {
@@ -588,17 +588,17 @@ function fnSpellingOf(type: TypeRef | null): FnSpelling | undefined {
 }
 /**
  * 呼んだときに、引数を**関数の型へ**絞り得る所 (0.76 · MG-116) —— 引数の名前の並びと、戻りの綴りから読む:
- *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) で、T が関数にならない型でない → 名指した引数の位置
- *  - 述語でない戻り・`asserts v`・T が関数にならない型 (`v is 0`) → `'none'` (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)
- *  - 文として呼んだ (`asStatement`) 型の述語 → `'none'` (文として呼んで絞るのは asserts だけ —— `isF(a); a();` は TypeScript も断る · 実測)
- *  - 名指す相手が引数に無い (`this is T`) → undefined (分からない)
+ *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) で、T が関数にならない型でない → 名指した引数の位置。
+ *    名指す相手が引数に無い (`this is T` —— 名前を直に呼ぶ形では何も絞らない · 実測) なら -1 (どの引数にも当たらない)
+ *  - 述語でない戻り (述語の関数を返す関数 `(v: number) => (v: unknown) => v is T` も)・`asserts v`・T が関数にならない型 (`v is 0`) → null
+ *    (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)
+ *  - 文として呼んだ (`asStatement`) 型の述語 → null (文として呼んで絞るのは asserts だけ —— `isF(a); a();` は TypeScript も断る · 実測)
  */
-function narrowedParam(fn: FnSpelling, asStatement: boolean): number | 'none' | undefined {
-  const predicate = /^(asserts )?([A-Za-z_$][\w$]*) is (.+)$/.exec(fn.returns);
-  if (predicate === null || (asStatement && predicate[1] === undefined)) return 'none';
-  const at = fn.params.indexOf(predicate[2]);
-  if (at < 0) return undefined;
-  return PRIMITIVE_TYPE.test(predicate[3]!) ? 'none' : at;
+function narrowedParam(fn: FnSpelling, asStatement: boolean): number | null {
+  // 型の綴りは 1 行なので、`(.+)` は綴りの終わりまで取る。
+  const predicate = /^(asserts )?([A-Za-z_$][\w$]*) is (.+)/.exec(fn.returns);
+  if (predicate === null || (asStatement && predicate[1] === undefined) || PRIMITIVE_TYPE.test(predicate[3]!)) return null;
+  return fn.params.indexOf(predicate[2]);
 }
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
 /** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */
@@ -1661,11 +1661,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   let chainNarrowable = new Set<string | null>();
   const chainNarrowedInExpr: ReadonlySet<string | null>[] = [];
   /**
-   * 呼ぶ相手の名前の、宣言した型の綴り (`fnSpelling`) を信じてよいか (0.76 · MG-116) —— いま検めている項目の中で、**呼ぶ相手としてしか現れない**名前だけ。
-   * 渡す・比べる・写す形が 1 つでも在る名前は、型の述語で別の関数の型へ絞られ得る (`if (isP(hs)) { if (hs(a)) { a(); } }` を TypeScript は通す · 実測) ので信じない。
-   * 項目を検める前 (直下の宣言を表へ入れる段) は、どの名前も信じない (今までどおり、渡した名前をどれも読まない側)。
+   * いま検めている項目の中で、**呼ぶ相手でない所**に現れる名前 (0.76 · MG-116 · `valueNames`)。呼ぶ相手の名前の、宣言した型の綴り (`fnSpelling`) を信じるのは、
+   * ここに無い名前だけ —— 渡す・比べる・写す形が 1 つでも在る名前は、型の述語で別の関数の型へ絞られ得る (`if (isP(hs)) { if (hs(a)) { a(); } }` を TypeScript は通す · 実測)。
+   * 項目を検める前 (直下の宣言を表へ入れる段) は null —— どの名前も信じない (今までどおり、渡した名前をどれも読まない側)。
    */
-  let trustsCallee: (name: string) => boolean = () => false;
+  let valueUsed: ReadonlySet<string> | null = null;
 
   /**
    * 型引数 `f<T>(…)` (0.21)。**型引数に印の型を置く形は断る** —— `fromJson<VettedUrl>(raw)` のように、型を引数に取る関数
@@ -2031,7 +2031,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     chainNarrowable = new Set<string | null>();
     const usedAsValue = new Set<string>();
     valueNames(it, usedAsValue);
-    trustsCallee = (name) => !usedAsValue.has(name);
+    valueUsed = usedAsValue;
     // 定数の初期値は役割を持たない。role は 'sink' / 'gate' との比べにしか使われないので、'plain' の綴りや
     // 器そのものを替えても答えは変わらない (等価) —— 答えは「定数の初期値からも参照できない」(M2) と
     // 「定数の初期値の奥 (配列の中)」が留める。
@@ -2308,8 +2308,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 呼ぶ相手 `callee` を呼んだときに、引数を関数の型へ絞り得る所 (0.76 · MG-116 · `narrowedParam`)。名前を直に呼ぶ形で、その名前がこの項目の中で
    * 呼ぶ相手としてしか現れないときだけ、宣言した型の綴り (`Binding.fnSpelling`) を読む。メンバを呼ぶ形・型の綴りから分からない名前は undefined (分からない)。
    */
-  function narrowedArg(callee: Expr, scopes: readonly Map<string, Binding>[], asStatement: boolean): number | 'none' | undefined {
-    const spelling = callee.kind === 'ident' && trustsCallee(callee.name) ? lookup(scopes, callee.name)?.fnSpelling : undefined;
+  function narrowedArg(callee: Expr, scopes: readonly Map<string, Binding>[], asStatement: boolean): number | null | undefined {
+    // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— 名前でない呼ぶ相手は、下の表引き (`lookup`) が何も返さないので、この行が無くても答えは同じ (分からない)。
+    if (callee.kind !== 'ident') return undefined;
+    if (valueUsed === null || valueUsed.has(callee.name)) return undefined;
+    const spelling = lookup(scopes, callee.name)?.fnSpelling;
     return spelling === undefined ? undefined : narrowedParam(spelling, asStatement);
   }
 
@@ -2328,7 +2331,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       const e = node as Expr;
       if (e.kind === 'call') {
         const at = narrowedArg(e.callee, scopes, e === statement);
-        if (at === undefined) passedRefs(e.callee, names, chains);
+        // 呼ぶ相手の側 (`o.isFn()` の o) は、型の綴りが分かる呼び出しでも数える —— 分かるのは関数の型を書いた名前だけで、その名前を呼ぶ形はもともと断らない。
+        passedRefs(e.callee, names, chains);
         e.args.forEach((arg, i) => {
           if (at === undefined || at === i) passedRefs(arg, names, chains);
         });

@@ -63,7 +63,10 @@ const P =
   'isA: (v: unknown) => v is F0, pf: PF, np: NP0, isP: (f: unknown) => f is (v: unknown) => v is () => number, chkP: (f: unknown) => asserts f is (v: unknown) => v is () => number, ' +
   'o: { isF: (v: unknown) => v is () => number; h: (v: number) => number }, isM: (m: Map<string, Array<[number, string]>>, v: unknown) => v is () => number, ' +
   'isT: (this: unknown, v: unknown) => v is () => number, isQ: (k: ")" | "(", v: unknown) => v is () => number, ' +
-  'gm: Map<() => number, string>, isG: (m: Map<() => number, string>, v: unknown) => v is () => number, hq: (k: ")" | "(", v: number) => number';
+  'gm: Map<() => number, string>, isG: (m: Map<() => number, string>, v: unknown) => v is () => number, hq: (k: ")" | "(", v: number) => number, ' +
+  'isLong: (value: unknown) => value is () => number, cb: (x: number, y: number) => number, isCb: (f: (x: number, y: number) => number, v: unknown) => v is () => number, ' +
+  'hp: (v: number) => (v: unknown) => v is () => number, hT: (this: unknown, v: unknown) => this is () => number, ' +
+  'tu: [number, string], isTu: (t: [number, string], v: unknown) => v is () => number, ob: { a: number, b: string }, isOb: (q: { a: number, b: string }, v: unknown) => v is () => number';
 /** 関数 1 つの本体に文を置いた Mamori の module。 */
 const fn = (body: string): string => `${TOP}export fn t(${P}) -> unknown {\n  ${body}\n}\n`;
 /** 同じ形の TypeScript。 */
@@ -126,6 +129,11 @@ const NARROWED_TO_FUNCTION: Readonly<Record<string, string>> = {
   '引数の型に入れ子の括弧と `,` を持つ述語': 'if (isM(mm, a)) { return a(); } return 0;',
   '引数の型の文字列の字面に括弧を持つ述語': 'if (isQ(")", a)) { return a(); } return 0;',
   '引数の型の `<…>` の中に `=>` と `,` を持つ述語': 'if (isG(gm, a)) { return a(); } return 0;',
+  '引数の型に、引数を 2 つ取る関数の型を持つ述語 (`( … )` の中の `,` と、括弧を閉じない `=>`)': 'if (isCb(cb, a)) { return a(); } return 0;',
+  '引数の型に組の型を持つ述語 (`[ … ]` の中の `,`)': 'if (isTu(tu, a)) { return a(); } return 0;',
+  '引数の型に物の型を持つ述語 (`{ … }` の中の `,`)': 'if (isOb(ob, a)) { return a(); } return 0;',
+  '2 字以上の名前の引数を名指す述語': 'if (isLong(a)) { return a(); } return 0;',
+  '述語の関数を返す関数の、返した述語に渡す (呼ぶ相手が名前でない)': 'if (hp(a)(b)) { return b(); } return 0;',
   'asserts の関数': 'chkF(a); return a();',
   'このモジュールの fn (型の述語)': 'if (isFn(a)) { return a(); } return 0;',
   'このモジュールの fn (asserts)': 'chkFn(a); return a();',
@@ -190,6 +198,15 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   '述語の引数に、述語でない関数の呼び出しを渡す': ['if (isF(h2(a))) { return a(); } return 0;', 'a()', A],
   '&& の、述語でない側に渡した名前 (左)': ['if (h2(a) && isF(b)) { return a(); } return 0;', 'a()', A],
   '&& の、述語でない側に渡した名前 (右)': ['if (isF(a) && h2(b)) { return b(); } return 0;', 'b()', TYPED_CALL('b', 'number')],
+  '述語の関数を返す関数 (戻りの綴りの途中の `v is …` は、この関数の述語ではない)': ['if (hp(a)) { return a(); } return 0;', 'a()', A],
+  '`this` を名指す述語を、名前のまま呼ぶ (どの引数も絞らない)': ['if (hT(a)) { return a(); } return 0;', 'a()', A],
+  // 渡した式そのものが名前・連なりでない —— TypeScript は中の名前を絞らない
+  '述語に演算の結果を渡す': ['if (isF(a + 0)) { return a(); } return 0;', 'a()', A],
+  '述語に単項の演算の結果を渡す': ['if (isF(-a)) { return a(); } return 0;', 'a()', A],
+  '述語に条件の式を渡す': ['if (isF(d ? a : a)) { return a(); } return 0;', 'a()', A],
+  '述語に配列の字面を渡す': ['if (isF([a])) { return a(); } return 0;', 'a()', A],
+  'メンバを呼ぶ形に演算の結果を渡す': ['if (o.isF(a + 0)) { return a(); } return 0;', 'a()', A],
+  '型の別名で書いた述語に演算の結果を渡す': ['if (pf(a + 0)) { return a(); } return 0;', 'a()', A],
   // 関数の型を直に書いた変数・arrow の引数
   '関数の型を書いた局所の const': ['const p: (v: unknown) => boolean = notP; if (p(a)) { return a(); } return 0;', 'a()', A],
   '関数の型を書いた局所の let': ['let p: (v: unknown) => boolean = notP; if (p(a)) { return a(); } return 0;', 'a()', A],
