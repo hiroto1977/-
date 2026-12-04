@@ -62,7 +62,8 @@ const P =
   'isF: (v: unknown) => v is () => number, chkF: (v: unknown) => asserts v is () => number, is2: (x: unknown, y: unknown) => y is () => number, isO: (v?: unknown) => v is () => number, ' +
   'isA: (v: unknown) => v is F0, pf: PF, np: NP0, isP: (f: unknown) => f is (v: unknown) => v is () => number, chkP: (f: unknown) => asserts f is (v: unknown) => v is () => number, ' +
   'o: { isF: (v: unknown) => v is () => number; h: (v: number) => number }, isM: (m: Map<string, Array<[number, string]>>, v: unknown) => v is () => number, ' +
-  'isT: (this: unknown, v: unknown) => v is () => number, isQ: (k: ")" | "(", v: unknown) => v is () => number';
+  'isT: (this: unknown, v: unknown) => v is () => number, isQ: (k: ")" | "(", v: unknown) => v is () => number, ' +
+  'gm: Map<() => number, string>, isG: (m: Map<() => number, string>, v: unknown) => v is () => number, hq: (k: ")" | "(", v: number) => number';
 /** 関数 1 つの本体に文を置いた Mamori の module。 */
 const fn = (body: string): string => `${TOP}export fn t(${P}) -> unknown {\n  ${body}\n}\n`;
 /** 同じ形の TypeScript。 */
@@ -124,6 +125,7 @@ const NARROWED_TO_FUNCTION: Readonly<Record<string, string>> = {
   '`this` の注釈の後ろの引数 (`this` は引数に数えない)': 'if (isT(a)) { return a(); } return 0;',
   '引数の型に入れ子の括弧と `,` を持つ述語': 'if (isM(mm, a)) { return a(); } return 0;',
   '引数の型の文字列の字面に括弧を持つ述語': 'if (isQ(")", a)) { return a(); } return 0;',
+  '引数の型の `<…>` の中に `=>` と `,` を持つ述語': 'if (isG(gm, a)) { return a(); } return 0;',
   'asserts の関数': 'chkF(a); return a();',
   'このモジュールの fn (型の述語)': 'if (isFn(a)) { return a(); } return 0;',
   'このモジュールの fn (asserts)': 'chkFn(a); return a();',
@@ -166,6 +168,7 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   'このモジュールの fn (述語でない)': ['if (notP(a)) { return a(); } return 0;', 'a()', A],
   '直下の let を、述語でない関数に渡す': ['if (h2(M)) { return M(); } return 0;', 'M()', TYPED_CALL('M', 'number')],
   '直下の const を、述語でない fn に渡す': ['if (notP(N)) { return N(); } return 0;', 'N()', LITERAL_CALL('N', '数の字面')],
+  '引数の型の文字列の字面に括弧を持つ、述語でない関数': ['if (hq(")", a)) { return a(); } return 0;', 'a()', A],
   // 関数にならない型へ絞る述語・asserts
   '0 へ絞る述語': ['if (isZ(a)) { return a(); } return 0;', 'a()', A],
   '0 へ絞る述語 (条件の式の枝)': ['return isZ(a) ? a() : 0;', 'a()', A],
@@ -203,11 +206,15 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
 const NOT_READ: Readonly<Record<string, string>> = {
   '値として渡した呼ぶ相手 (TypeScript は、先に合う元の型で呼ぶ)': 'if (isP(h2)) { if (h2(a)) { return a(); } } return 0;',
   'この項目のどこかで値として使った呼ぶ相手': 'const q = h2; if (h2(a)) { return a(); } return q;',
+  '直に呼ぶ形でない呼ぶ相手の式の中に置いた名前': 'const r = (d ? h2 : g)(1); if (h2(a)) { return a(); } return r;',
   '型を書かない const へ写した、述語でない関数': 'const q = h2; if (q(a)) { return a(); } return 0;',
   'メンバを呼ぶ形 (述語でない)': 'if (o.h(a)) { return a(); } return 0;',
   '型の別名で書いた、述語でない関数': 'if (np(a)) { return a(); } return 0;',
   '述語を置いた const を、述語でない関数に渡す': 'const ok = isF(a); if (notP(ok)) { return a(); } return 0;',
   '文として呼んだ関数の、引数の式の中の述語 (条件と同じに読む)': 'h2(isF(a) ? 1 : 0); return a();',
+  // 辺・枝に置いた名前を型で読むか (0.73) の側は、呼ぶ相手の型を見ないまま
+  '述語でない関数の条件の先で、辺に置く': 'if (h2(a) === 0) { return (a || g)(); } return 0;',
+  '述語でない関数を文として呼んだ後で、辺に置く': 'h2(a); return (a || g)();',
 };
 
 /** 差分の母集団 —— [呼ぶ名前・連なり, その条件] × 文・式の形。 */
@@ -234,7 +241,7 @@ describe('Mamori 0.76: 呼ぶ相手の型の綴りを読んで、述語でない
     for (const [name, body] of Object.entries(NARROWED_TO_FUNCTION)) expect(compile(fn(body)), name).toEqual([]);
     const refused = tsUncallable(Object.values(NARROWED_TO_FUNCTION));
     expect([...refused]).toEqual([]);
-    expect(Object.keys(NARROWED_TO_FUNCTION).length).toBeGreaterThanOrEqual(29);
+    expect(Object.keys(NARROWED_TO_FUNCTION).length).toBeGreaterThanOrEqual(30);
   });
 
   it('★ 述語でない関数・関数にならない型へ絞る述語と asserts・述語が名指さない引数に渡した形は、場所と全文つきで断る (TypeScript もどれも「呼べない」と言う · 0.75 までは受け取っていた)', () => {
@@ -244,7 +251,7 @@ describe('Mamori 0.76: 呼ぶ相手の型の綴りを読んで、述語でない
     }
     const refused = tsUncallable(Object.values(REFUSED).map(([body]) => body));
     for (const [name, [body]] of Object.entries(REFUSED)) expect(refused.has(body), name).toBe(true);
-    expect(Object.keys(REFUSED).length).toBeGreaterThanOrEqual(37);
+    expect(Object.keys(REFUSED).length).toBeGreaterThanOrEqual(38);
   });
 
   it('★ 型の綴りを信じるのは項目ごと —— 値として使った項目では読まず、呼ぶだけの項目では読む', () => {
@@ -266,6 +273,21 @@ describe('Mamori 0.76: 呼ぶ相手の型の綴りを読んで、述語でない
     const src = fn(outer);
     expect(compile(src)).toEqual([at(src, 'a()', A)]);
     expect(tsUncallable([outer]).has(outer)).toBe(true);
+  });
+
+  it('★ 関数の型を直に書いた名前は、どこで宣言しても読む (直下の const / let・クラスの constructor の引数)', () => {
+    const top = (decl: string): string => `${decl}\nexport fn t(a: number) -> unknown {\n  if (H(a)) { return a(); }\n  return 0;\n}\n`;
+    const viaConst = top('const H: (v: number) => number = (v: number) => v;');
+    expect(compile(viaConst)).toEqual([at(viaConst, 'a()', A)]);
+    const viaLet = top('let H: (v: number) => number = (v: number) => v;');
+    expect(compile(viaLet)).toEqual([at(viaLet, 'a()', A)]);
+    // 対照: 型の述語と書いた直下の const は、名指した引数を数える。
+    expect(compile(top('const H: (v: unknown) => v is () => number = (v: unknown) => typeof v === "function";'))).toEqual([]);
+    // クラスの constructor の引数 (super の引数の、条件の式の枝)。
+    const ctor = (type: string): string => `class E extends Error {\n  constructor(h: ${type}, a: number) {\n    super(h(a) ? String(a()) : 'x');\n  }\n}\nexport fn go(h: ${type}) -> unknown {\n  return new E(h, 1);\n}\n`;
+    const plain = ctor('(v: number) => number');
+    expect(compile(plain)).toEqual([at(plain, 'a()', A)]);
+    expect(compile(ctor('(v: unknown) => v is () => number'))).toEqual([]);
   });
 
   it('★ 直下の宣言を表へ入れる段では、どの呼ぶ相手の型も信じない (今までどおり、渡した名前を読まない側)', () => {
