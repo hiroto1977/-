@@ -191,7 +191,7 @@ const NOT_READ: Readonly<Record<string, string>> = {
   '代入した後に作った arrow の本体 (TypeScript は中で絞り込みを解く)': 'T = true; const f = () => (T && g)(); return f();',
   '抜けない if の中の代入の後': 'if (d) { T = true; } return (T && g)();',
   '抜けない if の中で asserts の関数を呼んだ後': 'if (d) { chk(a); } return (a || g)();',
-  '型の述語を文として呼んだ後 (絞るのは asserts の関数だけ)': 'isZ(a); return (a || g)();',
+  // 型の述語を文として呼んだ後 (`isZ(a); return (a || g)();`) は、0.77 · MG-117 から断る —— mamoriV77.test.ts へ移した。
   'メンバを文として呼んだ後 (受け手を絞るのは `asserts this is T` のメソッドだけ)': 'a.toFixed(); return (a || g)();',
   '条件の中の arrow の本体に現れた名前 (条件にはならない)': 'if ([1].some((v) => v === a)) { return (a || g)(); } return 0;',
   '絞った先で、両辺とも関数にならない || を置いた const を呼ぶ': 'if (a === 0) { const f = a || 1; return f(); } return 0;',
