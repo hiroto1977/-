@@ -18,6 +18,8 @@ import { compileProject, formatDiagnostic } from '../compile';
  * 0.73 は、絞った後の型を追わずに、**絞り込まれ得る名前を「分からない」側へ倒す**: 条件 (`if` / `while` / `switch` と `case`・条件の式・`&&` / `||` / `??` の左辺) に
  * 現れた名前、文として呼んだ関数の引数 (`asserts v is 0` の関数を呼ぶと絞られる)、和の型の名前への代入の後では、その名前を宣言した型で読まない。
  * 関数の型の名前は隠さない (絞っても関数のまま)。直に呼ぶ形 (`a()`) は今までどおり断る (どう絞っても数は関数にならない)。
+ * ★ 0.74 (MG-114) で訂正: 最後の 1 文は偽だった —— 型の述語・asserts の関数は、数の名前を関数との交差へ絞れる (`if (isF(a)) { a(); }` を TypeScript は通す)。
+ * 呼び出しに渡した名前は、直に呼ぶ形も断らない (`mamoriV74.test.ts`)。呼び出しの外の条件 (`a === 0` ほか) だけに現れた名前は、今も断る。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -173,7 +175,6 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   // 直に呼ぶ形は、どう絞っても関数にならない
   '絞った先で直に呼ぶ': ['if (a === 0) { return a(); } return 0;', 'a()', TYPED_CALL('a', 'number')],
   'never まで絞った先で直に呼ぶ': ["if (typeof a === 'function') { return a(); } return 0;", 'a()', TYPED_CALL('a', 'number')],
-  'asserts の関数を呼んだ後に直に呼ぶ': ['chk(a); return a();', 'a()', TYPED_CALL('a', 'number')],
   '絞られた名前を写した const を直に呼ぶ': ['if (a === 0) { const m = a; return m(); } return 0;', 'm()', COPY_CALL('m', 'number')],
 };
 
@@ -193,6 +194,8 @@ const NOT_READ: Readonly<Record<string, string>> = {
   'メンバを文として呼んだ後 (受け手を絞るのは `asserts this is T` のメソッドだけ)': 'a.toFixed(); return (a || g)();',
   '条件の中の arrow の本体に現れた名前 (条件にはならない)': 'if ([1].some((v) => v === a)) { return (a || g)(); } return 0;',
   '絞った先で、両辺とも関数にならない || を置いた const を呼ぶ': 'if (a === 0) { const f = a || 1; return f(); } return 0;',
+  // 0.74 (MG-114) から: 呼び出しに渡した名前は直に呼ぶ形も読まない (asserts の関数は関数の型へも絞れる —— 呼ぶ相手の型は見ない)。0.73 は断っていた。
+  'asserts の関数を呼んだ後に直に呼ぶ (0 へ絞る asserts —— 0.74 から読まない)': 'chk(a); return a();',
 };
 
 /** 差分の母集団 —— [絞る名前, その条件] × 文・式の形 × 呼ぶ形。 */

@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.73"
+    "version": "0.74"
   },
   "constructs": {
     "class": {
@@ -6435,6 +6435,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。MG-108 が残した「型の絞り込みを追わない」を閉じた: 条件 (if / while / switch と case・条件の式・&& / || / ?? の左辺)・文として呼んだ関数の引数・和の型の名前への代入に現れた名前を、その先で宣言した型で読まない (絞った後の型は追わず、分からない側へ倒す)。先に tsc で 90 形を測り、TypeScript が通す 51 形を 0.72 が断っていたことを確かめた。差分の母集団 2,596 形で誤って断る形は 494 → 0。代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-113 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-114",
+      "date": "2026-12-04",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-113 の残りを測る途中で見つけた厳しすぎる側の誤り (型の述語・asserts の関数が関数の型へ絞った名前を直に呼ぶ形 —— `if (isF(a)) { return a(); }` —— を検査器が 0.65 から誤って断る) を選んだ",
+      "version": "0.74",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型の述語・asserts の関数に渡した名前を直に呼ぶ形・写した const を呼ぶ形 25 形 (`if (isF(a)) { return a(); }` / 抜ける if の後 / while / switch (true) の case / 条件の式の枝 / `&&` `||` の右辺 / 条件を置いた const (2 段も) / `chkF(a); return a();` / 字面を置いた const・型を書かない let・直下の名前)。0.73 は断り、tsc は通す (a は `number & (() => number)`)。0.74 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 呼び出しの外の条件だけに現れた名前を直に呼ぶ形 (`if (a === 0) { return a(); }` / typeof / 真偽)・別の名前を渡した述語・条件より手前・条件より手前で写した const・式を抜けた後・let に置いた条件・項目をまたぐ形の 15 形ほか。0.74 も今までどおり断り、tsc も断る",
+          "result": "refused"
+        },
+        {
+          "tried": "読まなくなった形 8 形 (述語の偽の側・抜けない if の後・関数にならない型へ絞る述語と asserts・述語でない関数に渡した名前・入れ直せる直下の let・メンバを文として呼んだ受け手)。呼ぶ相手の型を見ないので分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 条件 14 × 文・式の形 21 × 呼ぶ形 6 の母集団 1,474 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 108 → 0。tsc が断る 1,133 形のうち検査器も断るのは 618 → 538)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 21,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.65 からの厳しすぎる誤りを閉じた: 型の述語 (`v is () => number`) と asserts の関数は数の名前を関数との交差へ絞れる (`if (isF(a)) { return a(); }` を TypeScript は通す) のに、検査器は直に呼ぶ形を「関数ではありません」と断っていた (0.73 の文書の「どう絞っても数は関数にならない」は偽だった)。条件・文として呼んだ関数の呼び出しの中に現れた名前を別に持ち、直に呼ぶ形と写した const を呼ぶ形でも宣言した型で読まない。先に tsc で測り、差分の母集団 1,474 形で誤って断る形は 108 → 0。呼ぶ相手の型は見ないので、代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-114 の節に残した。"
       }
     }
   ]
