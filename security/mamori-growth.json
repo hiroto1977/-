@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.66"
+    "version": "0.75"
   },
   "constructs": {
     "class": {
@@ -6117,6 +6117,412 @@
       "report": {
         "pr": 1020,
         "summary": "直す側だけの周 (穴探しは止めたまま)。MG-105 が残した「辺・枝が型つきの名前の形は、呼ぶ形の判定 (callFacts) が束縛を見ない」を閉じた: callFacts に型の表を引く関数を渡し、型を関数にならない型と宣言した名前を、関数ではない・null にならないか・必ず null か・真偽が決まるかで読む。辺・枝に置いた形 ((n || 1)() ほか)・型で真偽 / null が決まる左辺と条件・その式を置いた局所 / 直下の const (use で引いた名前も) を検査器 (M6) が断る。0.65 までは受け取り、生成物を tsc が 2349 で断っていた (守りが 1 層)。結果が関数の側に決まる形・関数の型は今までどおり受け取る。対照 21 方向・変えた行の変異検査 100% (killed 132 —— 1 度目 88.39% の生存は大半が等価で、形ごと消した)・npm test 1387 ファイル / 30,146 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-107",
+      "date": "2026-12-01",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "brief",
+      "briefPick": "probe:language",
+      "version": "0.67",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "片方の枝が関数にならない条件の式を呼ぶ (`(c ? 1 : g)()` / `(true ? g : 1)()` / `(false ? 1 : g)()` / `(n ? 1 : g)()` · `n: false` / `(c ? [1] : g)()`)。0.66 は受け取り、生成物を tsc が 2349 で断っていた (TypeScript は条件の型で枝を絞らず、両枝の和で見る)。0.67 は条件の `?` の場所で断る (M6)",
+          "result": "refused"
+        },
+        {
+          "tried": "真偽が決まらない左辺と関数の右辺 (`(n || g)()` · `n: number` / `1 | 0` / `(n ?? g)()` · `number | null` / `0 | null` / `(n && g)()` · `bigint` / `string` / `(!a || g)()` / `(!a && g)()`)。0.66 は受け取っていた (tsc は 2349)。0.67 は演算子の場所で断る",
+          "result": "refused"
+        },
+        {
+          "tried": "混ざる式を辺に置いた形 (`((c ? 1 : g) || h)()` / `(g && (c ? 1 : h))()` / `((c ? 0 : g) || 1)()` / `((n && g) || (c ? 1 : h))()` / `((z || g) && (c ? 1 : h))()` / `((c ? m : g) ?? h)()` · `m: 0 | null`)・関数の項として数える名前 (このモジュールの fn・関数の型を書いた引数 (fn / class の構築子 / arrow) と局所・直下の let・矢印を置いた型の無い const / let・引数の型の文字列の字面に括弧を持つ関数の型)。0.67 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "型の分からない項 (`JSON.parse` の結果 = any) が入り得る形 (`(n || u)()` / `(c ? u : 1)()` / `(((u ?? null) ?? 0) && g)()`)。和は any になり得るので断らない (tsc も受け取る)。約 520 形 × tsc の差分の検査で、Mamori が断る形は tsc もすべて呼べないと言う",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 必ず偽で除かれる項・関数の右辺・関数どうし (`(n || g)()` · `n: 0` / `null` / `\"\"` / `((g && h) || (c ? 1 : g))()` / `(((z || y) && 1) || g)()` / `(n && g)()` · `n: true` / `symbol`) は今までどおり受け取る (tsc も受け取る)。混ざる式を置いた const・省ける関数の引数 (fn / arrow / class の構築子)・関数の型の別名・括った関数の型の和・`??` の左辺の null でなく偽になり得る項は検査器が今も受け取り、tsc が断る (測って残した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 17,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": 1022,
+        "summary": "直す側だけの周 (穴探しは止めたまま)。MG-104 / MG-106 が残した「片方の辺・枝が関数の形は、検査器が通す」を閉じた: callFacts が呼ぶ形の結果の型の和に入る項 (CallParts) を数え、条件の式は両枝の和、|| / && / ?? は TypeScript の規則で組む。関数にならない値が確かに混ざる形 ((c ? 1 : g)() / (n || g)() ほか) を検査器 (M6) が断る。型の分からない項が入り得る形は断らない。0.66 までは受け取り、生成物を tsc が 2349 で断っていた (守りが 1 層)。対照 17 方向・変えた行の変異検査 100% (killed 448 —— 1 度目 88.54%・2 度目 94.83% の生存は見本の不足で、見本を足して殺した)・npm test 1388 ファイル / 30,152 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-108",
+      "date": "2026-12-02",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」(穴を探して試す作業は止める) なので、利用者の依頼「Mamori の残りを進めて」に沿って MG-107 が測って残した直す側の 1 つを選んだ",
+      "version": "0.68",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "&& が残した偽で null でない値が ?? を越える形 (`((n && g) ?? h)()` · `n: number` / `string` / `boolean` / `bigint` / `0 | null`・`(((a + 1) && g) ?? h)()`・条件の式のどちらかの枝に置いた形)。0.67 は受け取り、生成物を tsc が 2349 で断っていた。0.68 は `??` の場所で断る (M6)",
+          "result": "refused"
+        },
+        {
+          "tried": "?? が残した偽で null でない値が && で残る形 (`((a ?? 1) && g)()` · `a: number` / `((nn ?? 1) && g)()` · `nn: number | null` / `((nn ?? \"\") && g)()` / `(((n && g) ?? h) && g)()` / `(((null ?? a) ?? 0) && g)()`)・?? の結果が偽になり得て || の右辺の数が和に入る形 (`((m ?? g) || 1)()` · `m: 0 | null`)。0.68 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "0.67 の誤り: ?? の結果は偽にならないと読み、|| の右辺の型の分からない値を和に入れずに断っていた (`((a ?? 1) || u)()` —— u は any・tsc は通す)。0.68 の差分の検査 (?? / && / || を 2 段に入れ子にし、型の分からない値を辺に置いた 330 形 × tsc) を 0.67 の検査器に当てると 19 形を誤って断っていた。0.68 は 0 形",
+          "result": "refused"
+        },
+        {
+          "tried": "偽の項が null / undefined だけの形 (`(c ? null : g)()` / `(c ? g : undefined)()` / `((c ? null : g) && h)()` —— tsc は 2721 / 2722) は、偽になり得る項として今までどおり断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 偽の項が null だけの形 (`((tn && g) ?? h)()` · `tn: true | null`)・|| が 0 を除く形 (`((n && g) || h)()`)・\"\" を || が除く形・型の分からない値が入り得る形は受け取る (tsc も受け取る)。型の絞り込み (if の中で型が狭まる形) を追わないので、絞り込まれた中で書いた形を断り得る (厳しすぎる側 · 0.67 から在る · 測って残した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 14,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": 1023,
+        "summary": "直す側だけの周 (穴探しは止めたまま・利用者の依頼「Mamori の残りを進めて」)。MG-107 が残した「?? / && の左辺の null でなく偽になり得る項は数えない」を閉じた: CallParts に偽で null でない項の印 (ncFalsyNonNull) を足し、&& / ?? は左辺の印を残し、|| は除く。((n && g) ?? h)() / ((a ?? 1) && g)() を検査器 (M6) が断る。あわせて 0.67 の誤り —— ((a ?? 1) || u)() (u は any) を断っていた —— を直した (新しい差分の母集団 330 形で 0.67 は 19 形を誤って断っていた)。要らなくなった ncNonNull を消した。対照 14 方向・変えた行の変異検査 100% (killed 164)・npm test 1389 ファイル / 30,157 件・門 39 / 39。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-109",
+      "date": "2026-12-02",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」(穴を探して試す作業は止める) なので、MG-106 が測って残した直す側の 1 つ (型を書いていない const を辺に置く形) を選んだ",
+      "version": "0.69",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を書かずに字面を置いた const を辺・枝に置く形 (`const n = 1; (n || 1)()` / `(n ?? 1)()` / `(n || g)()` / `const s = \"\"; (s ?? g)()` / `const f = false; (f && g)()` / `(c ? n : s)()` / `(c ? n : g)()`)。0.68 は受け取り、生成物を tsc が 2349 で断っていた。0.69 は M6 で断る",
+          "result": "refused"
+        },
+        {
+          "tried": "その別名 (`const m = n;`)・型を数と宣言した名前の別名 (`const m = a;` · `a: number`)・直下の const (`const N = 1;`) を関数の中の辺に置く形・後ろの const の初期値の辺に置く形 (`const F = (N || 2); F()`)・直下の別名を関数の中の辺に置く形。0.69 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 字面を置いた const とその別名 12 個を辺・枝に置いた 204 形 (17 × 12) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 結果が関数に決まる形 (`const n = 0; (n || g)()` / `const n = 1; (n && g)()` / `const z = null; (z ?? g)()`) は受け取る (tsc も受け取る)。TypeScript が広げる初期値 (`~0` / `-(-1)`)・綴りに起こせない数・let・型を書いた const (`const n: unknown = 1;`) は字面の型を推さない (分からない側 —— 今までどおり tsc に任せる・測って残した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 8,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周 (穴探しは止めたまま)。MG-106 が残した「型を書いていない const を辺に置く形」を閉じた: 型を書かずに字面を置いた const (とその別名・直下の const) に TypeScript が付ける字面の型を型の表へ足し、`const n = 1; (n || 1)()` などを検査器 (M6) が断る。const は入れ直せず字面の型は絞り込みで変わらないので、型の絞り込みを追わない検査器のままで正しい。対照 8 方向・変えた行の変異検査 100% (killed 102)。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-110",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-109 の残りを測る途中で出た 0.66 からの厳しすぎる誤り (和の型の const / let を初期値で絞らずに断る) を直した",
+      "version": "0.70",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "和の型の局所の const を初期値で絞ると結果が関数に決まる形 (`const b: boolean = true; (b && g)()` / `const T: number | null = null; (T ?? g)()`)・その別名・中の arrow。0.69 は誤って断り、tsc は通す。0.70 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "絞っても関数にならない形 (`const T: number | null = 0; (T || g)()` は number へ絞る)・引数 (`p: boolean`)・直に呼ぶ形・直下の名前を fn の本体とクラスの構築子の中の辺に置く形 (tsc は絞らない)・型を書いた直下の const を fn の中の辺に置く形。0.70 は断る (tsc も 2349)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 和の型の const / let とその別名 16 個を辺・枝に置いた 208 形 (16 × 13) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 局所の let・入れ直した let・字面でない初期値の和の const は分からない側 (断らずに tsc に任せる)。直下の初期値の表は宣言した型のままでも誤らない (関数にならない型の和は絞っても同じ)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 11,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.66 から在った厳しすぎる誤りを直した: TypeScript は和の型 (boolean / number | null ほか) と宣言した変数を初期値で絞るのに、検査器は宣言した型で読み、`const b: boolean = true; (b && g)()` などの正しい形を断っていた。tsc の絞り方 (fn と構築子の本体の中では外の名前を絞らない・let は入れ直しで変わる) を測ってから合わせた。対照 11 方向・変えた行の変異検査 100%。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-111",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-109 の節が残した「TypeScript が number へ広げる初期値」(`const n = ~0; (n || g)()` を検査器が通し、tsc が 2349 で断る) を選んだ",
+      "version": "0.71",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を書かずに演算の結果を置いた const を辺・枝に置く形 (`const n = ~0; (n || g)()` / `const n = a - b; (n && g)()` / `const lt = a < b; (lt || g)()` / `const ty = typeof a; (ty || g)()`)・その別名・中の arrow・直下の const。0.70 は受け取り、tsc は 2349。0.71 は TypeScript が付ける型 (number / boolean / 文字列の字面の和) で読んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: typeof の結果が左辺の && (必ず真 —— 必ず右辺)・綴りに起こせない数に直に付けた - (字面の型)・左辺が関数の ||。0.71 は受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "読まない形: `!` の結果 (相手の型で true / false / boolean に分かれる)・`+` の結果 (相手が any なら any)・let・辺の値を返す 2 項。分からない側 (断らずに tsc に任せる)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 演算の結果を置いた const・その別名・let の 18 個と関数・字面を辺・枝に置いた 273 形 (21 × 13) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 10,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。MG-109 が残した「TypeScript が number へ広げる初期値」を閉じた: 型を書かずに演算の結果を置いた const (`const n = ~0;` / `const n = a - b;` / `const lt = a < b;` / `const ty = typeof a;`) を、TypeScript が付ける型で辺・枝に読む。先に tsc で 37 の初期値 × 8 つの形を測り、相手の型で結果が分かれる `!` と `+` は読まないと決めた。対照 10 方向・変えた行の変異検査 100%。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-112",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-111 の節が残した「演算の結果を入れた let」と MG-098 / MG-099 が残した「let に置いた数を呼ぶ」(`let n = 1; (n || g)()` / `let n = 1; n()` を検査器が通し、tsc が 2349 で断る) を選んだ",
+      "version": "0.72",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型を書かずに数・文字列の字面、数になる演算の結果、typeof の結果を置いた局所の let を辺・枝に置く形 (`let n = 1; (n || g)()` / `let s = \"a\"; (s && g)()` / `let n = ~0; (n || g)()` / `let ty = typeof a; (ty || g)()`)・入れ直した後・中の arrow・写した const。0.71 は受け取り、tsc は 2349。0.72 は TypeScript が let に付ける型 (number / string / 文字列の字面の和) で読んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "その let を直に呼ぶ形 (`let n = 1; n()` / `let s = \"a\"; s()` / `let n = -a; n()`) と、写した const を呼ぶ形 (`const m = n; m()`)。0.58 / 0.59 から測って残した形。0.72 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 入れた値で絞られる let (`let tf = false; (tf || g)()` / `let tt = true; (tt && g)()` / `let z = null; (z ?? g)()` / `lt = false` の後の `(lt || g)()`)・typeof の結果が左辺の &&。0.72 は受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "読まない形: boolean になる初期値 (比べ・true)・`!` / `+` の結果・名前を写した let・初期値の無い let。分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 型を書かない let 17 個・それを写した const 3 個と関数・字面を辺・枝に置いた 286 形 (22 × 13) × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 0)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 11,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。MG-111 が残した「演算の結果を入れた let」と、MG-098 / MG-099 が残した「let に置いた数を呼ぶ」を閉じた: 型を書かずに数・文字列の字面、数になる演算の結果、typeof の結果を置いた局所の let を、TypeScript が付ける型で辺・枝と直に呼ぶ形に読む。先に tsc で 41 形を測り、let の型は初期値で決まって入れ直しでは変わらないこと、boolean と null / undefined だけが入れた値で変わることを確かめ、その 2 つは読まないと決めた。対照 12 方向 (11 が鳴り、1 は等価と確かめて理由を書いた)・変えた行の変異検査 100% (初回は 97.06% —— 生存 2 件に検査を足した)。穴ではないので脅威台帳には載せていない。"
+      }
+    },
+    {
+      "id": "MG-113",
+      "date": "2026-12-03",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-108 の節が残した「型の絞り込みを追わない」(TypeScript が絞って通す形 —— `if (a === 0) { return (a || g)(); }` —— を検査器が 0.67 から誤って断る) を選んだ",
+      "version": "0.73",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "条件を通った先で絞られる名前を辺・枝に置く形 55 形 (`if (a === 0) { return (a || g)(); }` / 抜ける if の後 / while / switch と case / 条件の式の枝 / `&&` `||` `??` の右辺 / asserts の関数を呼んだ後 / 和の型の名前への代入の後 / 条件を写した const)。0.72 は断り、tsc は通す。0.73 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 条件に現れない名前・条件より前の位置・条件より前に作った arrow・関数の型の名前・直に呼ぶ形 (`a()`)・項目をまたぐ形・直下の const の初期値 (`const F = N === 0 ? N : 1; F()`) の 27 形ほか。0.73 も今までどおり断り、tsc も断る",
+          "result": "refused"
+        },
+        {
+          "tried": "読まなくなった形 14 形 (抜けない if の後・絞っても number のままの条件・枝に名前そのものを置く形・写した const を比べる条件・型の述語やメンバを文として呼んだ後 ほか)。分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 条件 25 × 文・式の形 14 × 呼ぶ形 8 の母集団 2,596 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 494 → 0。tsc が断る 2,070 形のうち検査器も断るのは 2,002 → 504)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 29,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。MG-108 が残した「型の絞り込みを追わない」を閉じた: 条件 (if / while / switch と case・条件の式・&& / || / ?? の左辺)・文として呼んだ関数の引数・和の型の名前への代入に現れた名前を、その先で宣言した型で読まない (絞った後の型は追わず、分からない側へ倒す)。先に tsc で 90 形を測り、TypeScript が通す 51 形を 0.72 が断っていたことを確かめた。差分の母集団 2,596 形で誤って断る形は 494 → 0。代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-113 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-114",
+      "date": "2026-12-04",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-113 の残りを測る途中で見つけた厳しすぎる側の誤り (型の述語・asserts の関数が関数の型へ絞った名前を直に呼ぶ形 —— `if (isF(a)) { return a(); }` —— を検査器が 0.65 から誤って断る) を選んだ",
+      "version": "0.74",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型の述語・asserts の関数に渡した名前を直に呼ぶ形・写した const を呼ぶ形 25 形 (`if (isF(a)) { return a(); }` / 抜ける if の後 / while / switch (true) の case / 条件の式の枝 / `&&` `||` の右辺 / 条件を置いた const (2 段も) / `chkF(a); return a();` / 字面を置いた const・型を書かない let・直下の名前)。0.73 は断り、tsc は通す (a は `number & (() => number)`)。0.74 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 呼び出しの外の条件だけに現れた名前を直に呼ぶ形 (`if (a === 0) { return a(); }` / typeof / 真偽)・別の名前を渡した述語・条件より手前・条件より手前で写した const・式を抜けた後・let に置いた条件・項目をまたぐ形の 15 形ほか。0.74 も今までどおり断り、tsc も断る",
+          "result": "refused"
+        },
+        {
+          "tried": "読まなくなった形 8 形 (述語の偽の側・抜けない if の後・関数にならない型へ絞る述語と asserts・述語でない関数に渡した名前・入れ直せる直下の let・メンバを文として呼んだ受け手)。呼ぶ相手の型を見ないので分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 条件 14 × 文・式の形 21 × 呼ぶ形 6 の母集団 1,474 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 108 → 0。tsc が断る 1,133 形のうち検査器も断るのは 618 → 538)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 21,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.65 からの厳しすぎる誤りを閉じた: 型の述語 (`v is () => number`) と asserts の関数は数の名前を関数との交差へ絞れる (`if (isF(a)) { return a(); }` を TypeScript は通す) のに、検査器は直に呼ぶ形を「関数ではありません」と断っていた (0.73 の文書の「どう絞っても数は関数にならない」は偽だった)。条件・文として呼んだ関数の呼び出しの中に現れた名前を別に持ち、直に呼ぶ形と写した const を呼ぶ形でも宣言した型で読まない。先に tsc で測り、差分の母集団 1,474 形で誤って断る形は 108 → 0。呼ぶ相手の型は見ないので、代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-114 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-115",
+      "date": "2026-12-04",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-114 が測って残した厳しすぎる側の誤り (型の述語・asserts の関数が関数の型へ絞った連なりを呼ぶ形 —— `if (isF(Math.PI)) { return Math.PI(); }` —— を検査器が 0.54 から誤って断る) を選んだ",
+      "version": "0.75",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "型の述語・asserts の関数に渡した連なりを呼ぶ形・写した const を呼ぶ形 28 形 (`if (isF(Math.PI)) { return Math.PI(); }` / Number の定数 / 関数である組み込みの length / 辿った先の length・name / 抜ける if の後 / while / switch (true) の case / 条件の式の枝 / `&&` `||` の右辺 / `chkF(Math.PI); return Math.PI();` / 写した const とその別名 / その場で呼ぶ arrow の本体と引数の既定値 / 値として置く arrow の後)。0.74 は断り、tsc は通す (連なりは `number & (() => number)`)。0.75 は受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 渡していない連なり (別の欄・手前の連なり・先の連なり・隣の欄・名前を渡した述語)・呼び出しの外の条件・条件より手前・条件より手前で写した const・式を抜けた後・条件を置いた const を通した先・値として置く arrow の本体と引数の既定値・項目をまたぐ形の 19 形ほか。0.75 も今までどおり断り、tsc も断る",
+          "result": "refused"
+        },
+        {
+          "tried": "読まなくなった形 6 形 (述語でない関数に渡した連なり・述語の偽の側・抜ける if の後の偽の側・抜けない if の後・条件が || の if・引数の式の奥に現れた連なり)。呼ぶ相手の型と流れの合流を見ないので分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 組み込みの値の欄 6 × 文・式・arrow の形 50 の母集団 300 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形 138 → 0。tsc が断る 138 形のうち検査器も断るのは 120 → 96)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 21,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.54 からの厳しすぎる誤りを閉じた: 型の述語 (`v is () => number`) と asserts の関数は、名前だけでなく連なり (`Math.PI` / `Math.max.length`) も関数との交差へ絞る (`if (isF(Math.PI)) { return Math.PI(); }` を TypeScript は通す) のに、検査器は「組み込みの値の欄で、関数ではありません」と断っていた (0.74 が直したのは名前の側だけ)。呼び出しの中に現れた連なりを綴りで持ち、同じ綴りの連なりを値の欄として読まない。名前の側と違い、条件を置いた const からは辿らず、値として置く arrow の本体へは持ち込まない (どちらも tsc で測った)。差分の母集団 300 形で誤って断る形は 138 → 0。呼ぶ相手の型は見ないので、代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-115 の節に残した。"
       }
     }
   ]

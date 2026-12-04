@@ -32,6 +32,10 @@ const compile = (source: string): string[] => diagnose([{ path: FILE, source }])
 
 const PLACED = (name: string, what: string): string => `[M6] ${name} は呼べません —— ${what}を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
 const DIRECT = (what: string): string => `[M6] ${what}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
+/** 結果の型に関数にならない値が混ざる形の断り (0.67 · MG-107)。 */
+const MIXED = (what: string): string => `[M6] ${what}は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`;
+const MIXED_COND = '関数にならない値が混ざる条件の式の結果';
+const MIXED_OP = (op: string): string => `関数にならない値が混ざる \`${op}\` の結果`;
 const UNDECLARED = (name: string): string => `[M6] 宣言していない名前 ${name} —— 外の値は \`use\` / \`extern\` で宣言します (網・記憶・OS へ届く名前は暗黙に使えません)`;
 
 /** 関数 1 つの本体に文を置いた Mamori の module。`top` は関数より前に置く直下の宣言 (行ごと)。 */
@@ -118,7 +122,7 @@ const ACCEPTED: Readonly<Record<string, readonly [string, readonly number[]]>> =
   '??: 左辺が 0 || null (必ず null)': ['return ((0 || null) ?? g)();', []],
   '??: 左辺が null && g (必ず null)': ['return ((null && g) ?? g)();', [2873]],
   '||: 左辺が名前を左辺に持つ ??': ['return ((g ?? 1) || g)();', []],
-  '条件が必ず真で、選ばれる枝が関数': ['return ((1 || 2) ? g : 1)();', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が必ず真で、選ばれる枝が関数'
 };
 
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る (守りは tsc の 1 層のまま)。 */
@@ -128,9 +132,9 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, readonly number[]]>
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が、数の名前'
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が、数の名前を左辺に持つ || (必ず真だが数かもしれない)'
   // 条件の式の片方の枝が関数 —— 真偽は決まらない (関数は真だが、検査器は値の種類から真偽を読まない)。実行時は 1 か g が返る。
-  '|| の左辺が、片方の枝が関数の条件の式': ['return ((c ? 1 : g) || g)();', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、片方の枝が関数の条件の式'
   // 2 項の演算の左辺 —— 畳み込みはしない。
-  '|| の左辺が、字面どうしの + ': ['return ((1 + 1) || g)();', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、字面どうしの + '
 };
 
 describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決める (MG-104)', () => {
@@ -160,9 +164,16 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
       // 偽の値は || の左辺では右辺の関数を返すので、呼べる。
       expect(compile(fn(`return ((${x}) || g)();`, P)), `${x} || g`).toEqual([]);
     }
+    // 真偽が決まらない形は「左辺が必ず真 / 偽」では断らない。0.67 · MG-107 からは、結果の型に関数にならない値が混ざる形だけを別の言い方で断る
+    // (`a || 0` は数・`g && 1` は 1 を返し得る —— 結果の型に数が混ざる)。名前の辺が関数で残る形 (`g || 0` / `g ?? 1`) は今までどおり受け取る。
+    const mixedOr = UNKNOWN.filter((x) => !['g || 0', 'g ?? 1'].includes(x));
+    // `a ?? 1` は a (数) を返し、その 0 は偽で null でない —— && で残る (0.68 · MG-108)。
+    const mixedAnd = ['a || 0', 'a && 1', 'c ? 1 : 0', '0 || a', '1 && a', '!(a || 0)', 'a ?? 1', 'a ?? 0'];
     for (const x of UNKNOWN) {
-      expect(compile(fn(`return ((${x}) || g)();`, P)), `${x} || g`).toEqual([]);
-      expect(compile(fn(`return ((${x}) && g)();`, P)), `${x} && g`).toEqual([]);
+      for (const [op, mixed] of [['||', mixedOr], ['&&', mixedAnd]] as const) {
+        const src = fn(`return ((${x}) ${op} g)();`, P);
+        expect(compile(src), `${x} ${op} g`).toEqual(mixed.includes(x) ? [at(src, `${op} g)()`, MIXED(MIXED_OP(op)))] : []);
+      }
     }
   });
 
@@ -170,14 +181,20 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
     for (const x of TRUTHY) {
       const src = fn(`return ((${x}) ? 1 : g)();`, P);
       expect(compile(src), x).toEqual([at(src, '? 1 : g', DIRECT(COND_TRUE))]);
-      expect(compile(fn(`return ((${x}) ? g : 1)();`, P)), `${x} ? g : 1`).toEqual([]);
+      // 選ばれる枝は関数だが、TypeScript は両枝の和で見る —— 0.67 · MG-107 から断る。
+      const other = fn(`return ((${x}) ? g : 1)();`, P);
+      expect(compile(other), `${x} ? g : 1`).toEqual([at(other, '? g : 1', MIXED(MIXED_COND))]);
     }
     for (const x of FALSY) {
       const src = fn(`return ((${x}) ? g : 1)();`, P);
       expect(compile(src), x).toEqual([at(src, '? g : 1', DIRECT(COND_FALSE))]);
-      expect(compile(fn(`return ((${x}) ? 1 : g)();`, P)), `${x} ? 1 : g`).toEqual([]);
+      const other = fn(`return ((${x}) ? 1 : g)();`, P);
+      expect(compile(other), `${x} ? 1 : g`).toEqual([at(other, '? 1 : g', MIXED(MIXED_COND))]);
     }
-    for (const x of UNKNOWN) expect(compile(fn(`return ((${x}) ? 1 : g)();`, P)), x).toEqual([]);
+    for (const x of UNKNOWN) {
+      const src = fn(`return ((${x}) ? 1 : g)();`, P);
+      expect(compile(src), x).toEqual([at(src, '? 1 : g', MIXED(MIXED_COND))]);
+    }
   });
 
   it('★ 対照: 結果が関数の側に決まる形・真でも関数かもしれない形は、今までどおり受け取る', () => {
@@ -194,8 +211,9 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
     // ?? の左辺に置くと、必ず null の形は右辺へ譲る —— 右辺が null にも関数にもならなければ外側も決まる。
     const n = fn('return (((c ? null : undefined) ?? 1) ?? g)();', P);
     expect(compile(n)).toEqual([at(n, '?? g)()', DIRECT(NN))]);
-    // 対照: 片方の枝だけが null の左辺は、真偽が決まらない。
-    expect(compile(fn('return (((c ? null : 1) ?? 0) || g)();', P))).toEqual([]);
+    // 対照: 片方の枝だけが null の左辺は、真偽が決まらない —— 「左辺が必ず真」では断らず、結果の型に数が混ざる形として断る (0.67 · MG-107)。
+    const mixed = fn('return (((c ? null : 1) ?? 0) || g)();', P);
+    expect(compile(mixed)).toEqual([at(mixed, '|| g)()', MIXED(MIXED_OP('||')))]);
   });
 
   it('★ ?? の真偽は、左辺が null にならないとき・必ず null のとき・分からないときで分けて答える (対照 J / K / N〜Q が教えた見本)', () => {
@@ -213,13 +231,14 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
       const src = fn(body, P);
       expect(compile(src), name).toEqual([at(src, token, DIRECT(what(token)))]);
     }
-    const accepted: Readonly<Record<string, string>> = {
-      // 片方の枝だけが null の条件の式は「必ず null」ではない —— "a" が返れば真なので、外側の真偽は決まらない。
-      '?? の左辺が片方の枝だけ null の条件の式': 'return (((c ? null : "a") ?? 0) && g)();',
-      // `null ?? a` は a が返る —— 必ず null ではない。
-      '?? の左辺が null ?? a': 'return (((null ?? a) ?? 0) && g)();',
-    };
-    for (const [name, body] of Object.entries(accepted)) expect(compile(fn(body, P)), name).toEqual([]);
+    // 片方の枝だけが null の条件の式は「必ず null」ではない —— "a" が返れば真なので、外側の真偽は決まらない
+    // (「左辺が必ず偽」では断らず、結果の型に 0 が混ざる形として断る —— 0.67 · MG-107)。
+    const halfNull = fn('return (((c ? null : "a") ?? 0) && g)();', P);
+    expect(compile(halfNull)).toEqual([at(halfNull, '&& g)()', MIXED(MIXED_OP('&&')))]);
+    // `null ?? a` は a が返る —— 必ず null ではないので「必ず偽」では断らない。a の 0 は偽で null でないので外の ?? を越え、
+    // && で残る —— 0.68 · MG-108 からは結果の型に 0 が混ざる形として断る (TypeScript も 2349)。
+    const notNull = fn('return (((null ?? a) ?? 0) && g)();', P);
+    expect(compile(notNull)).toEqual([at(notNull, '&& g)()', MIXED(MIXED_OP('&&')))]);
   });
 
   it('★ 「必ず null か」は辺・枝ごとに決まる —— 必ず null の左辺を持つ ?? は右辺へ譲り、そうでない左辺は譲らない (変異検査が教えた見本)', () => {
@@ -238,15 +257,24 @@ describe('Mamori 0.64: 辺・枝の値を返す形の真偽も、綴りで決め
     const accepted: Readonly<Record<string, string>> = {
       // && の左辺が名前なら、左辺が返るかもしれない —— 必ず null とは言えない。
       '&& の左辺が名前 (g && "a")': 'return (((g && "a") ?? 0) && h)();',
-      '&& の左辺が名前で右辺が null (g && null)': 'return (((g && null) ?? "a") || h)();',
       // && の左辺が必ず真でも、右辺が null でなければ必ず null ではない。
       '&& の右辺が関数 (1 && g)': 'return (((1 && g) ?? 0) && h)();',
-      // || の左辺が偽と決まらなければ、右辺が null でも必ず null ではない。
-      '|| の左辺が名前で右辺が null (g || null)': 'return (((g || null) ?? "a") ? 1 : h)();',
-      // ?? の左辺が偽でも、右辺が真なら真偽は決まらない (左辺が 0 なら 0・null なら右辺)。
-      '?? の左辺が偽で右辺が真 (g && 0 / "a")': 'return (((g && 0) ?? "a") && h)();',
     };
     for (const [name, body] of Object.entries(accepted)) expect(compile(fn(body, P)), name).toEqual([]);
+    // 必ず null とは言えない形 —— 「必ず真 / 偽」では断らず、結果の型に関数にならない値が混ざる形として断る (0.67 · MG-107)。
+    const mixed: readonly [string, string, string, string][] = [
+      // && の左辺が名前なら、左辺が返るかもしれない —— 必ず null とは言えないので、外の || は "a" (か g) を返し得る。
+      ['&& の左辺が名前で右辺が null (g && null)', 'return (((g && null) ?? "a") || h)();', '|| h)()', MIXED_OP('||')],
+      // || の左辺が偽と決まらなければ、右辺が null でも必ず null ではない —— 条件は決まらず、枝の 1 が混ざる。
+      ['|| の左辺が名前で右辺が null (g || null)', 'return (((g || null) ?? "a") ? 1 : h)();', '? 1 : h', MIXED_COND],
+      // ?? の左辺が偽でも、右辺が真なら真偽は決まらない (左辺が 0 なら 0・null なら右辺) —— 「必ず偽」では断らない。
+      // 0 は偽で null でないので ?? を越えて && で残る (0.68 · MG-108 —— TypeScript も 2349)。
+      ['?? の左辺が偽で右辺が真 (g && 0 / "a")', 'return (((g && 0) ?? "a") && h)();', '&& h)()', MIXED_OP('&&')],
+    ];
+    for (const [name, body, token, what] of mixed) {
+      const src = fn(body, P);
+      expect(compile(src), name).toEqual([at(src, token, MIXED(what))]);
+    }
   });
 
   it('★ 結果を置いた const を呼ぶ形も、場所と全文つきで断る (局所・別名・直下)', () => {

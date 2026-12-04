@@ -127,21 +127,20 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る。[本体, 引数, 直下の宣言, TypeScript の番号]。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
   // 真偽が決まらない型の左辺と、関数の右辺 —— 結果は数か関数で、検査器は型の合わせを持たない。
-  '|| の左辺が数の型 (右辺は関数)': ['return (n || g)();', 'n: number, g: () => number', '', [2349]],
-  '?? の左辺が数か null の型 (右辺は関数)': ['return (n ?? g)();', 'n: number | null, g: () => number', '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が数の型 (右辺は関数)'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '?? の左辺が数か null の型 (右辺は関数)'
   // 項の 1 つが null の型は、必ず null ではない —— `n ?? 1` は 0 になり得るので、外の `||` の真偽は決まらない。
-  '|| の左辺が、数か null の型を左辺に持つ ??': ['return ((n ?? 1) || g)();', 'n: number | null, g: () => number', '', [2349]],
-  '?? の左辺が数か undefined の型 (右辺は関数)': ['return (n ?? g)();', 'n: number | undefined, g: () => number', '', [2349]],
-  '?? の左辺が数か void の型 (右辺は関数)': ['return (n ?? g)();', 'n: number | void, g: () => number', '', [2349]],
-  '|| の左辺が真偽の分かれる字面の型の和 (右辺は関数)': ['return (n || g)();', 'n: 1 | 0, g: () => number', '', [2349]],
-  '&& の左辺が bigint の型 (右辺は関数)': ['return (n && g)();', 'n: bigint, g: () => number', '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、数か null の型を左辺に持つ ??'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '?? の左辺が数か undefined の型 (右辺は関数)'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '?? の左辺が数か void の型 (右辺は関数)'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が真偽の分かれる字面の型の和 (右辺は関数)'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '&& の左辺が bigint の型 (右辺は関数)'
   // 条件が必ず偽の型で、選ばれる枝が関数 —— 実行時は g が返るが、TypeScript は条件の型で枝を絞らず、両枝の合わせで断る (0.61 の字面の条件と同じ)。
-  '条件が必ず偽の型 (選ばれる枝が関数)': ['return (n ? 1 : g)();', 'n: false, g: () => number', '', [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が必ず偽の型 (選ばれる枝が関数)'
   // 型の綴りが関数にならない型だけでない —— 括弧・型の別名 (0.65 と同じ)。
   '括った型の名前を辺に': ['return (n || 1)();', 'n: (number)', '', [2349]],
   '型の別名の名前を辺に': ['return (n || 1)();', 'n: N', 'type N = number;\n', [2349]],
-  // 型を書いていない const —— 値の言い方 (0.58) は運ぶが、辺に置いた形は値を辿らない。
-  '型を書いていない const を辺に': ['const n = 1;\n  return (n || 1)();', '', '', [2349]],
+  // (0.69 · MG-109 で閉じた) 型を書いていない const を辺に置く形 (`const n = 1; (n || 1)()`) は mamoriV69.test.ts が断る形として留める。
 };
 
 describe('Mamori 0.66: 型を関数にならない型と宣言した名前を、辺・枝に置いた形も呼ばせない (MG-106)', () => {
@@ -194,7 +193,7 @@ describe('Mamori 0.66: 型を関数にならない型と宣言した名前を、
     for (const name of Object.keys(ACCEPTED)) expect(codes[name], name).toEqual([]);
   });
 
-  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型・型の別名・型を書いていない const は、Mamori は今も受け取り、TypeScript が断る', () => {
+  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型・型の別名は、Mamori は今も受け取り、TypeScript が断る', () => {
     for (const [name, [body, params, top]] of Object.entries(LEFT_TO_TSC)) expect(compile(fn(body, params, top)), name).toEqual([]);
     const codes = tsCodesByName(Object.fromEntries(Object.entries(LEFT_TO_TSC).map(([name, [body, params, top]]) => [name, tsOf(body, params, top)])));
     for (const [name, [, , , expected]] of Object.entries(LEFT_TO_TSC)) expect([...(codes[name] ?? [])].sort(), name).toEqual([...expected].sort());

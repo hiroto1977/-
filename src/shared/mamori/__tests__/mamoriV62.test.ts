@@ -29,6 +29,10 @@ const compile = (source: string): string[] => diagnose([{ path: FILE, source }])
 
 const PLACED = (name: string, what: string): string => `[M6] ${name} は呼べません —— ${what}を置いた const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
 const DIRECT = (what: string): string => `[M6] ${what}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
+/** 結果の型に関数にならない値が混ざる形の断り (0.67 · MG-107)。 */
+const MIXED = (what: string): string => `[M6] ${what}は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`;
+const MIXED_COND = '関数にならない値が混ざる条件の式の結果';
+const MIXED_OP = (op: string): string => `関数にならない値が混ざる \`${op}\` の結果`;
 const UNDECLARED = (name: string): string => `[M6] 宣言していない名前 ${name} —— 外の値は \`use\` / \`extern\` で宣言します (網・記憶・OS へ届く名前は暗黙に使えません)`;
 
 /** 関数 1 つの本体に文を置いた Mamori の module。`top` は関数より前に置く直下の宣言 (行ごと)。 */
@@ -167,13 +171,13 @@ const CALLABLE_SIDE: Readonly<Record<string, readonly [string, string, readonly 
 /** 測って残した形 (Mamori は今も受け取り、TypeScript が断る): 本体・引数・TypeScript が付ける番号。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, readonly number[]]>> = {
   // 相手が名前 —— 型と値が要る。
-  '|| の左辺が、名前に付けた !': ['return (!a || g)();', GA, [2349]],
-  '|| の左辺が、名前に付けた -': ['return (-a || g)();', GA, [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、名前に付けた !'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、名前に付けた -'
   // 相手が数の字面でない `-` —— 文字列・配列を数へ直す規則は写していない。
-  '|| の左辺が、文字列に付けた -': ['return (-"a" || g)();', G, [2349]],
-  '|| の左辺が、配列に付けた -': ['return (-[1] || g)();', G, [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、文字列に付けた -'
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '|| の左辺が、配列に付けた -'
   // 選ばれる枝は関数 (実行時には投げない) —— TypeScript は条件の式の型を両枝の合わせで見るので断る。
-  '条件が !0 で、真の枝が関数': ['return (!0 ? g : 1)();', G, [2349]],
+  // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が !0 で、真の枝が関数'
   // 左辺が、名前を辺に持つ形 —— null にも関数にもならないかは型が要る (必ず左辺になる `||` を左辺に置いた形は 0.63 · MG-103 が決める —— mamoriV63.test.ts)。
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が、名前を左辺に持つ ||'
 };
@@ -209,14 +213,17 @@ describe('Mamori 0.62: 単項の演算で真偽が決まる左辺・条件も、
 
   /** 真偽が決まる式 1 つを、4 つの形 (`||` / `&&` / 条件の式の真の枝 / 偽の枝) に置いて、断りを全文で比べる。 */
   function expectTruthiness(expr: string, truthy: boolean): void {
-    const run = (shape: string, token: string, what: string | undefined): void => {
+    const run = (shape: string, token: string, what: string | undefined, message = DIRECT): void => {
       const source = fn(`return (${shape})();`, GA);
-      expect(compile(source), shape).toEqual(what === undefined ? [] : [at(source, token, DIRECT(what))]);
+      expect(compile(source), shape).toEqual(what === undefined ? [] : [at(source, token, message(what))]);
     };
     run(`${expr} || g`, '|| g', truthy ? OR : undefined);
     run(`${expr} && g`, '&& g', truthy ? undefined : AND_LEFT);
-    run(`${expr} ? 1 : g`, '? 1 : g', truthy ? COND_TRUE : undefined);
-    run(`${expr} ? g : 1`, '? g : 1', truthy ? undefined : COND_FALSE);
+    // 選ばれない枝が関数でない条件の式も、TypeScript は両枝の和で見る —— 0.67 · MG-107 から断る。
+    if (truthy) run(`${expr} ? 1 : g`, '? 1 : g', COND_TRUE);
+    else run(`${expr} ? 1 : g`, '? 1 : g', MIXED_COND, MIXED);
+    if (truthy) run(`${expr} ? g : 1`, '? g : 1', MIXED_COND, MIXED);
+    else run(`${expr} ? g : 1`, '? g : 1', COND_FALSE);
   }
 
   it('★ 単項の演算の真偽は綴りだけで決まる —— typeof は必ず真、-n / ~n は値が 0 かどうか、! はその逆', () => {
@@ -235,10 +242,16 @@ describe('Mamori 0.62: 単項の演算で真偽が決まる左辺・条件も、
     }
   });
 
-  it('対照: 相手が名前・文字列・配列・真偽の - / ~ と、名前の ! は真偽を決めない —— 4 つの形のどれも今までどおり受け取る', () => {
+  it('相手が名前・文字列・配列・真偽の - / ~ と、名前の ! は真偽を決めない —— 0.67 · MG-107 からは、結果の型に関数にならない値が混ざるので 4 つの形とも断る', () => {
     for (const expr of UNKNOWN) {
-      for (const shape of [`${expr} || g`, `${expr} && g`, `${expr} ? 1 : g`, `${expr} ? g : 1`]) {
-        expect(compile(fn(`return (${shape})();`, GA)), shape).toEqual([]);
+      for (const [shape, token, what] of [
+        [`${expr} || g`, '|| g', MIXED_OP('||')],
+        [`${expr} && g`, '&& g', MIXED_OP('&&')],
+        [`${expr} ? 1 : g`, '? 1 : g', MIXED_COND],
+        [`${expr} ? g : 1`, '? g : 1', MIXED_COND],
+      ] as const) {
+        const source = fn(`return (${shape})();`, GA);
+        expect(compile(source), shape).toEqual([at(source, token, MIXED(what))]);
       }
     }
   });

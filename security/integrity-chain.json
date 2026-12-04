@@ -4756,6 +4756,78 @@
       "leafCount": 225,
       "note": "update checker.ts",
       "hash": "69dca1ee09f51024c0cc4ce37a5974f913969702ca4b65358548d1de73bdeb96"
+    },
+    {
+      "index": 566,
+      "prevHash": "69dca1ee09f51024c0cc4ce37a5974f913969702ca4b65358548d1de73bdeb96",
+      "merkleRoot": "a0e62652a5d865c8a861f59d456f93c225499bd47ca4f405bba8de738a7c798c",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "242d0388e604e8a5cd79e65b0bd739428800b9e348a516977898907814c767f8"
+    },
+    {
+      "index": 567,
+      "prevHash": "242d0388e604e8a5cd79e65b0bd739428800b9e348a516977898907814c767f8",
+      "merkleRoot": "63305ab5fa5e98747f2e9103eb756de43f61ece6db9bf99114164addc816e473",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "562a37cd968c5cd9985af259ab8301ad4edbf25ca07ffdb17b8a371c0de8c94c"
+    },
+    {
+      "index": 568,
+      "prevHash": "562a37cd968c5cd9985af259ab8301ad4edbf25ca07ffdb17b8a371c0de8c94c",
+      "merkleRoot": "5045eb40f5cf369bbaf26f795d4704c43abaabaaf172c7b776b1a2ebc7b8a25f",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "96467fd80a352ea49e782e5c2cf92aa6c3f821e45ff257e82aa9468057e6e137"
+    },
+    {
+      "index": 569,
+      "prevHash": "96467fd80a352ea49e782e5c2cf92aa6c3f821e45ff257e82aa9468057e6e137",
+      "merkleRoot": "108060eacf63f77502ee38ffd16617f1bda4003cf50b4812ba974bc3254623e3",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "bded0a38a26e3fd2d91afcaa03f6bdac8a153ce2b8000d5228281e201ca3eb2b"
+    },
+    {
+      "index": 570,
+      "prevHash": "bded0a38a26e3fd2d91afcaa03f6bdac8a153ce2b8000d5228281e201ca3eb2b",
+      "merkleRoot": "5c0d01f750e41385a65b167b0931a5470848c98af21539b66a6522c287dedd96",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "b467b937f123154349bfb7bf499e7d6c04f6e8b8b2d9c92162f63c098d29531d"
+    },
+    {
+      "index": 571,
+      "prevHash": "b467b937f123154349bfb7bf499e7d6c04f6e8b8b2d9c92162f63c098d29531d",
+      "merkleRoot": "9974fb2f0013a989aeabaed2dda024f1412b8544150e3ca84e169a1478c9dc4c",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "473abd871e77a083651c66eab6f77d4135262bd579beb209afd786a3f50f1d87"
+    },
+    {
+      "index": 572,
+      "prevHash": "473abd871e77a083651c66eab6f77d4135262bd579beb209afd786a3f50f1d87",
+      "merkleRoot": "7642599e0464bb27fbe7bae1b11fee2e8f6cbbb013fcae5be42df87e7fcbe675",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "ea5bfd5709ab3e70e0beafaa0227a30ccf837a30c148e81fe6cab6ad22567d00"
+    },
+    {
+      "index": 573,
+      "prevHash": "ea5bfd5709ab3e70e0beafaa0227a30ccf837a30c148e81fe6cab6ad22567d00",
+      "merkleRoot": "d58739ee9e0324e52451171a551eda5c864e2f434b5989a09b47b83a72874c18",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "c0f724787a6d9a94dcffa419045271f254be25df2f0bc10c574b931ae5f1656e"
+    },
+    {
+      "index": 574,
+      "prevHash": "c0f724787a6d9a94dcffa419045271f254be25df2f0bc10c574b931ae5f1656e",
+      "merkleRoot": "e7b73d02ef46f2aa1688d6fdf76054a06841e029104b472ef965634b2a1e2ed5",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "38d9d3d200ba082a22d2b37b31fd5f8bfb50d7733c301cf57da5720acd8922e7"
     }
   ],
   "tipManifest": {
@@ -4941,7 +5013,7 @@
     "src/shared/lookup.ts": "59d9cc9880667ad419dae2c5039b53e078a4ad8f2c2ed704f8dde67e771d3534",
     "src/shared/mamori/ast.ts": "6ef25c15b28ae03b53aba44d3ec83b19086323a129f31e32c236e8c1c8118cb1",
     "src/shared/mamori/capabilities.ts": "a62f4a2bee3099bb4ced100b86aad254126f18ba52de5fe5dc4e224fea904462",
-    "src/shared/mamori/checker.ts": "f9dca6ce94d7c71d8fa7137d84074a74fe9155b1628ee7e17971446aa5ef3c11",
+    "src/shared/mamori/checker.ts": "ba377bc3ef0b3c224c43ba1203c82d8395bda5c665227d3f372f8c948900826b",
     "src/shared/mamori/compile.ts": "a21bed94095d71f5f3384d4813ed55de86eea7434117617bfba6dc135def875a",
     "src/shared/mamori/emit.ts": "d9dd5d78e2d894c553c8dba560bdf02b70f798a1611f91e7948334a0b94108f0",
     "src/shared/mamori/parser.ts": "6ca1aeefce6f266bbb4016efbfba29381cf73282da59814a5a6d8f3d259c1b65",

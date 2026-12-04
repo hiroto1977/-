@@ -354,10 +354,210 @@ function primitiveTypeText(type: TypeRef | null): string | undefined {
   return type !== null && PRIMITIVE_TYPE.test(type.text) ? type.text : undefined;
 }
 /**
- * 名前の型の綴り (`primitiveTypeText` が返した物) を引く関数 (0.66 · MG-106)。名前が関数にならない型と宣言されていなければ undefined。
- * `callFacts` は束縛の表を持たないので、呼ぶ側がこれを渡す —— 渡さなければ名前は「分からない」側へ倒れる (0.65 までと同じ)。
+ * 宣言した型の束縛の欄 (0.70 · MG-110) —— 関数にならない型の綴り (`declaredPrimitive`) と、和の型なら初期値で絞ることの印と絞った型 (const だけ)。
+ * 型を書いていない・関数にならない型でない名前は何も持たない。
  */
-type PrimitiveTypeOf = (name: string) => string | undefined;
+function declaredPrimitiveOf(type: TypeRef | null, init: Expr | null, mutable: boolean): Pick<Binding, 'declaredPrimitive' | 'narrowsByInit' | 'narrowedPrimitive'> {
+  const declaredPrimitive = primitiveTypeText(type);
+  if (declaredPrimitive === undefined || !isUnionTypeText(declaredPrimitive)) return { declaredPrimitive };
+  // const は必ず初期値を持つ (構文解析器が断る) ので、`mutable` でなければ init は null にならない。
+  return { declaredPrimitive, narrowsByInit: true, narrowedPrimitive: mutable ? undefined : narrowedByInit(declaredPrimitive, init!) };
+}
+/**
+ * 型を書かずに字面を置いた const に、TypeScript が付ける型の綴り (0.69 · MG-109) —— `const n = 1;` は `1`・`const s = "a";` は `"a"`・
+ * `const t = true;` は `true`・`const z = null;` は `null`・`const n = -1;` は `-1` (数の字面に直に付けた `-` だけ —— `~0` / `-(-1)` は
+ * TypeScript が `number` へ広げるので、ここでは分からない側へ倒す)。const は入れ直せず、絞り込んでもこの型は変わらない
+ * (`if (n)` の中でも `1`) ので、型の絞り込みを追わずに読める。字面でない初期値・綴りに起こせない数 (`100000000000000000000000` は `1e+23`) は undefined。
+ */
+function literalTypeText(init: Expr): string | undefined {
+  switch (init.kind) {
+    case 'literal':
+      return init.value;
+    case 'string':
+      return init.raw;
+    case 'number':
+    case 'unary': {
+      if (init.kind === 'unary' && (init.op !== '-' || init.operand.kind !== 'number')) return undefined;
+      const text = String(staticNumber(init));
+      return PRIMITIVE_TYPE.test(text) ? text : undefined;
+    }
+  }
+  return undefined;
+}
+/**
+ * `typeof x` の結果に TypeScript が付ける型 (0.71 · MG-111) —— 8 つの文字列の字面の和。どの項も空でない文字列なので、必ず真で null にならない。
+ */
+const TYPEOF_RESULT_TYPE = '"string" | "number" | "bigint" | "boolean" | "symbol" | "undefined" | "object" | "function"';
+/** 結果が数 (相手が bigint なら bigint) になる演算子 (0.71) —— 単項の `-` / `~` と、`+` を除く算術・ビットの 2 項。相手が `any` でも結果は数。 */
+const NUMERIC_RESULT_OPS: ReadonlySet<string> = new Set(['-', '~', '|', '^', '&', '<<', '>>', '>>>', '*', '/', '%']);
+/** 結果が真偽になる演算子 (0.71) —— 比べと `instanceof` / `in`。TypeScript は比べを畳まない (`1 < 2` も `boolean`)。 */
+const BOOLEAN_RESULT_OPS: ReadonlySet<string> = new Set(['===', '!==', '<', '>', '<=', '>=', 'instanceof', 'in']);
+/**
+ * 型を書かずに演算の結果を置いた const に、TypeScript が付ける型の綴り (0.71 · MG-111) —— `const n = ~0;` / `const n = a - b;` は `number` (bigint かもしれない)、
+ * `const b = a < c;` は `boolean`、`const t = typeof a;` は文字列の字面の和。TypeScript は演算の結果を**値ではなく型で**読む (`~0` は -1 だが型は `number` ——
+ * 0 かもしれない) ので、辺・枝に置いた名前もこの型で読む。**答えない**演算子: `!` (相手の型で `true` / `false` / `boolean` に分かれる —— `![]` は `false`)・
+ * `+` (相手が `any` なら `any`・文字列なら `string`)・辺の値を返す `??` / `||` / `&&`・`await`。数の字面に直に付けた `-` は字面の型
+ * (`literalTypeText` —— 綴りに起こせない `-100000000000000000000000` も TypeScript は字面の型で読むので、ここでは答えない)。
+ */
+function operatorResultType(init: Expr): string | undefined {
+  // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— 演算子の節でない式は op を持たず、下の比べと 2 つの表の has(undefined) はどれも false を返す (等価)。単項・2 項のどちらも数えることは mamoriV71.test.ts が演算子ごとに見る
+  if (init.kind !== 'unary' && init.kind !== 'binary') return undefined;
+  if (init.op === 'typeof') return TYPEOF_RESULT_TYPE;
+  if (BOOLEAN_RESULT_OPS.has(init.op)) return 'boolean';
+  if (init.kind === 'unary' && init.op === '-' && init.operand.kind === 'number') return undefined;
+  return NUMERIC_RESULT_OPS.has(init.op) ? 'number | bigint' : undefined;
+}
+/** 型を書いていない const の、名前でない初期値から TypeScript が付ける関数にならない型の綴り —— 字面 (0.69) か、演算の結果 (0.71)。 */
+function untypedInitType(init: Expr): string | undefined {
+  return literalTypeText(init) ?? operatorResultType(init);
+}
+/**
+ * 型を書かずに初期値を置いた局所の let に、TypeScript が付ける関数にならない型の綴り (0.72 · MG-112) —— let は字面の型を広げる:
+ * `let n = 1;` / `let n = -1;` は `number`・`let s = "a";` は `string`。演算の結果は const と同じ (`let n = ~0;` / `let n = a - b;` は数・
+ * `let t = typeof a;` は文字列の字面の和 —— typeof の型は広がらない)。どれも和ではないか、どの項も同じ真偽なので、入れ直し・絞り込みで
+ * 読み方が変わらない (`n = 0` の後も `number`)。**答えない**初期値: `true` / `false` と比べの結果 (`boolean` は入れた値で絞られる ——
+ * `let t = false; (t || g)()` を TypeScript は通す)・`null` / `undefined` (型は入れた値で育つ)・名前 (写した元の型を広げる規則が要る)・`!` / `+`。
+ */
+function untypedLetType(init: Expr): string | undefined {
+  if (init.kind === 'string') return 'string';
+  if (init.kind === 'number' || (init.kind === 'unary' && init.op === '-' && init.operand.kind === 'number')) return 'number';
+  const result = operatorResultType(init);
+  return result === 'boolean' ? undefined : result;
+}
+/**
+ * 宣言した型が和か (0.70 · MG-110) —— 項が 2 つ以上か、`boolean` (= `true | false`) を含む。TypeScript は、和の型と宣言した変数を
+ * 初期値で絞る (`const b: boolean = true;` の後の b は `true`・`const T: number | null = null;` の後の T は `null`)。
+ */
+function isUnionTypeText(type: string): boolean {
+  const atoms = type.match(PRIMITIVE_TYPE_ATOMS)!;
+  return atoms.length > 1 || atoms[0] === 'boolean';
+}
+/**
+ * 和の型と宣言した const を初期値で絞った型の綴り (0.70 · MG-110) —— 宣言した型の項のうち、初期値の字面の型が入る項だけを残す
+ * (`number | null` に `0` を入れれば `number`・`null` を入れれば `null`・`boolean` に `true` を入れれば `true`)。
+ * 初期値が字面でない・どの項にも入らない (TypeScript は宣言を断る) なら undefined (分からない —— 断らずに tsc に任せる)。
+ */
+function narrowedByInit(type: string, init: Expr): string | undefined {
+  const lit = literalTypeText(init);
+  if (lit === undefined) return undefined;
+  const kept = type.match(PRIMITIVE_TYPE_ATOMS)!.flatMap((a) => (a === 'boolean' ? ['true', 'false'] : [a])).filter((a) => literalFits(lit, a));
+  // Stryker disable next-line StringLiteral: 区切りの綴りは、この綴りを読む primitiveNameFacts が項を 1 つずつ正規表現で拾うので答えを変えない (数の項どうしが繋がる `1 | 2` → `12` は、1 つの字面の型が 2 つの数の項に入ることが無いので起こらない —— 等価)
+  return kept.length === 0 ? undefined : kept.join(' | ');
+}
+/** 字面の型の綴り (`literalTypeText` の返り値) が、型の 1 項に入るか (0.70) —— 同じ綴り・`undefined` は `void` へ・文字列は `string` へ・数は `number` と同じ値の数の項へ。 */
+function literalFits(lit: string, atom: string): boolean {
+  if (lit === atom || (lit === 'undefined' && atom === 'void')) return true;
+  const quote = lit.charAt(0);
+  if (quote === '"' || quote === "'") return atom === 'string';
+  const v = Number(lit);
+  // 字面の型の残りは数 (`literalTypeText` は数を String(…) で綴る) と true / false / null / undefined —— 後の 4 つは Number が NaN か数を返しても、上の同じ綴りの比べが先に答える。
+  return !Number.isNaN(v) && (atom === 'number' || Number(atom.replaceAll(' ', '').replaceAll('_', '')) === v);
+}
+/**
+ * 名前の型を引く表 (0.66 · MG-106 / 0.73 · MG-113)。`callFacts` は束縛の表を持たないので、呼ぶ側がこれを渡す。
+ * - `typeOf`: 名前の型の綴り (`primitiveTypeText` が返した物) を引く。関数にならない型・関数の型と宣言されていなければ undefined (「分からない」側 —— 0.65 までと同じ)。
+ * - `narrowedBy`: 条件 `test` を通った先 (条件の式の枝) で、TypeScript が型を絞り込み得る名前 (0.73) —— 条件に現れる名前と、
+ *   そこに現れる const の初期値に現れる名前 (TypeScript は条件に置いた const を、初期値の条件として読む)。
+ */
+interface NameTypes {
+  readonly typeOf: (name: string) => NameType | undefined;
+  readonly narrowedBy: (test: Expr) => ReadonlySet<string>;
+}
+/**
+ * 絞り込まれ得る名前の型 (0.73 · MG-113) —— 関数にならない型は「分からない」側へ倒し、関数の型はそのまま返す。
+ * 関数の型は絞っても関数のまま (か、どこへも届かない `never` —— 呼ぶ形は TypeScript が断る) なので、隠す理由が無い。
+ * 関数にならない型は、絞ると真偽・null かどうかが変わる (`number` が `0` に・`boolean` が `true` に・`number | null` が `null` に)。
+ */
+function narrowedType(type: NameType | undefined): NameType | undefined {
+  return type === 'callable' ? type : undefined;
+}
+/**
+ * 条件 `test` を通った先で読む表 (0.73 · MG-113) —— 絞り込まれ得る名前を「分からない」側へ倒す (`narrowedType`)。
+ * TypeScript は条件の式の枝の中で名前の型を絞る (`a === 0 ? (a || g) : g` の枝の `a` は `0` —— `0 || g` は g) ので、宣言した型のまま読むと、
+ * TypeScript が通す形まで断る (0.67 から在った誤り)。絞った後の型は追わない —— 隠すだけなら、断る形が減るだけで済む (減った分は tsc が断る)。
+ */
+function afterTest(types: NameTypes, test: Expr): NameTypes {
+  const hidden = types.narrowedBy(test);
+  return { typeOf: (name) => (hidden.has(name) ? narrowedType(types.typeOf(name)) : types.typeOf(name)), narrowedBy: types.narrowedBy };
+}
+/** 絞り込み得る名前が無い (0.73 · MG-113)。 */
+const NO_NAMES: ReadonlySet<string> = new Set<string>();
+/**
+ * 構文木の中に現れる名前 (`ident`) を `out` へ足す (0.73 · MG-113) —— 条件が絞り込み得る名前の母集団。式の種類を並べずに、節の欄を全部辿る:
+ * 種類を並べると、式の種類を足した日にその中の名前が黙って落ちる (落ちると、TypeScript が通す形を断る側へ倒れる)。
+ * 足し過ぎる側 (arrow の本体の中の名前も拾う) は、断る形が減るだけで済む。
+ */
+function exprNames(node: unknown, out: Set<string>): void {
+  if (typeof node !== 'object' || node === null) return;
+  // `kind` が ident の節は名前の式だけで、名前は必ず文字列。
+  const n = node as { readonly kind?: unknown; readonly name: string };
+  if (n.kind === 'ident') out.add(n.name);
+  for (const v of Object.values(node)) exprNames(v, out);
+}
+/**
+ * 構文木の中の**呼び出しの中** (呼ぶ相手と引数) に現れる名前を `out` へ足す (0.74 · MG-114)。型の述語 (`(v: unknown) => v is () => number`) と
+ * asserts の関数は、渡した名前を**関数の型へも**絞れる (`if (isF(a)) { a(); }` の a は `number & (() => number)` —— TypeScript は呼ぶ形を通す · 実測)。
+ * 比べ・真偽・`typeof` は関数にならない型を関数へ絞らない (届かない `never` になるだけ) ので、呼び出しの外の名前は数えない。
+ * 呼ぶ相手の型 (述語か・何へ絞るか) は見ない —— 足し過ぎる側 (述語でない関数に渡した名前も拾う) は、断る形が減るだけで済む。
+ */
+function callNames(node: unknown, out: Set<string>): void {
+  if (typeof node !== 'object' || node === null) return;
+  // `kind` が call の節は呼び出しの式だけ。
+  if ((node as { readonly kind?: unknown }).kind === 'call') exprNames(node, out);
+  else for (const v of Object.values(node)) callNames(v, out);
+}
+/** 名前から `.` だけで辿る連なりの綴り (`Math.max.length`)。頭が名前でない連なり (呼び出し・添字・字面から始まる) は null。`?.` と `.` は同じ綴りに畳む。 */
+function memberChainText(e: Expr): string | null {
+  if (e.kind === 'ident') return e.name;
+  if (e.kind !== 'member') return null;
+  const object = memberChainText(e.object);
+  return object === null ? null : `${object}.${e.prop}`;
+}
+/**
+ * 構文木の中の、名前から `.` だけで辿る連なりの綴りを `out` へ足す (0.75 · MG-115)。足すのはいちばん長い所だけ (`Math.max.length` の手前の `Math.max` は足さない)。
+ * 名前だけの式の綴り (`a`) も入るが、引く側 (`mayBeChainNarrowed`) が答えを変えるのは値の欄を読む連なりだけ —— 名前の絞り込みは `exprNames` の側が持つ。
+ */
+function exprChains(node: unknown, out: Set<string | null>): void {
+  if (typeof node !== 'object' || node === null) return;
+  // 式でない節 (型・引数・場所) は `kind` が ident でも member でもないので、綴りは null。
+  const text = memberChainText(node as Expr);
+  if (text === null) for (const v of Object.values(node)) exprChains(v, out);
+  else out.add(text);
+}
+/**
+ * 構文木の中の**呼び出しの中**に現れる連なりの綴りを `out` へ足す (0.75 · MG-115 —— `callNames` の、連なりの側)。
+ * 型の述語・asserts の関数は、名前だけでなく連なりも関数の型へ絞る (`if (isF(Math.PI)) { Math.PI(); }` を TypeScript は通す · 実測)。
+ * 絞られるのは渡した連なりそのものだけ (`isF(Math.E)` は `Math.PI` を絞らない) なので、綴りで持つ。呼ぶ相手の型は、名前の側と同じく見ない。
+ */
+function callChains(node: unknown, out: Set<string | null>): void {
+  if (typeof node !== 'object' || node === null) return;
+  if ((node as { readonly kind?: unknown }).kind === 'call') exprChains(node, out);
+  else for (const v of Object.values(node)) callChains(v, out);
+}
+/**
+ * 名前の型について綴りで分かること —— 関数にならない型と宣言した名前はその綴り (0.66)・関数の型と分かる名前は callable (0.67 · MG-107 ——
+ * このモジュールの fn・関数の型 (`( … ) => …`) を書いた引数と変数・矢印を置いた型の無い const)。
+ * 型を書かずに字面を置いた const (0.69 · MG-109 —— `const n = 1;`) は、TypeScript が付ける字面の型 (`1`) を primitive に持つ。
+ */
+type NameType = { readonly primitive: string } | 'callable';
+/**
+ * 型の綴りが関数の型か (0.67 · MG-107) —— 先頭の `(` に対応する `)` の直後が `=>` (`( ) => number` / `( a : string ) => void`)。
+ * 括った和 (`( ( ) => void ) | number`)・型の別名・総称の型は「分からない」(false)。引数の型の文字列の字面の中の括弧は数えない。
+ */
+function isFunctionType(type: TypeRef | null): boolean {
+  if (type === null) return false;
+  // 引数の型の文字列の字面は中身を空にしてから括弧を数える (`(a: ")") => number` の `)` は対応に数えない)。
+  // Stryker disable next-line StringLiteral: 置き換える字は括弧と引用符を含まなければ何でもよい (`''` でも空でも数える括弧は同じ —— 等価)
+  const bare = type.text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''");
+  if (!bare.startsWith('(')) return false;
+  let depth = 0;
+  for (const [i, ch] of [...bare].entries()) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0) return bare.slice(i + 1).trimStart().startsWith('=>');
+  }
+  // Stryker disable next-line BooleanLiteral: 到達しない —— 構文解析器は括弧の対応が取れた型の綴りしか作らないので、`(` で始まる綴りは必ずどこかで深さ 0 に戻る
+  return false;
+}
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
 /** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */
 function primitiveAtomTruthiness(atom: string): boolean | undefined {
@@ -379,12 +579,12 @@ function primitiveNameFacts(type: string): CallFacts {
   const nullishAtom = (a: string): boolean => a === 'null' || a === 'undefined' || a === 'void';
   const truths = atoms.map(primitiveAtomTruthiness);
   const first = truths[0];
-  return {
-    nonFunction: `型を \`${type}\` と宣言した名前`,
-    solid: !atoms.some(nullishAtom),
-    nullish: atoms.every(nullishAtom),
-    truthy: truths.every((t) => t === first) ? first : undefined,
-  };
+  const solid = !atoms.some(nullishAtom);
+  const nullish = atoms.every(nullishAtom);
+  const truthy = truths.every((t) => t === first) ? first : undefined;
+  // 偽で null でない項 (0.68) —— null / undefined / void でなく、必ず真ではない項 (`number` の 0・`string` の ""・`false`・`0n`)。
+  const falsyNonNull = atoms.some((a, i) => !nullishAtom(a) && truths[i] !== true);
+  return { nonFunction: `型を \`${type}\` と宣言した名前`, solid, nullish, truthy, parts: knownParts(truthy, !solid, falsyNonNull) };
 }
 /**
  * 字面の真偽が綴りだけで決まるなら、その真偽 (0.61 · MG-101) —— 偽は `false` / `null` / `undefined` / 0 (`0` / `0.0` / `0x0`) / 空の文字列、
@@ -430,6 +630,96 @@ interface CallFacts {
   readonly nullish: boolean;
   /** 真偽が綴りだけで決まるなら、その真偽 (0.62 は字面と単項だけ · 0.64 は辺・枝の値を返す形も)。分からなければ undefined。 */
   readonly truthy: boolean | undefined;
+  /** 結果の型に入り得る項について分かること (0.67 · MG-107 —— `CallParts`)。 */
+  readonly parts: CallParts;
+}
+/**
+ * 式の結果の型 (TypeScript が付ける和) に入る項について、綴りで分かること (0.67 · MG-107)。TypeScript は条件の式の型を**両方の枝の和**とし
+ * (条件の型で枝を絞らない)、`a || b` は左辺から必ず偽の項を除いた物と (左辺が偽になり得れば) 右辺の和、`a && b` は左辺の偽の部分と
+ * (左辺が真になり得れば) 右辺の和、`a ?? b` は左辺から null / undefined を除いた物と (左辺が null になり得れば) 右辺の和とする
+ * —— 和に呼べない項が 1 つでも入れば、呼ぶ形を 2349 で断る (実測)。
+ *
+ * - `ncTruthy` / `ncFalsy`: 関数にならない項 (字面・演算の結果・関数にならない型と宣言した名前) が入ると**確かに**分かり、
+ *   その項が真になり得る / 偽になり得る。確かな時だけ立てる (立て過ぎると TypeScript が通す形まで断る)。
+ *   null でない関数にならない項は、真になり得る (`ncTruthy`) か、偽で null でない (`ncFalsyNonNull`) かのどちらかに必ず入るので、
+ *   「null でない」を別に持たない (0.67 は `ncNonNull` を持っていたが、0.68 で `ncFalsyNonNull` を足して要らなくなった —— 同じ事実を 2 か所で持たない)。
+ * - `canTruthy` / `canFalsy` / `canNullish`: 型の分かる項のどれかが真 / 偽 / null になり得ると**確かに**分かる —— 他方の辺が和に入るかを決める。
+ * - `ncFalsyNonNull`: 偽で null でない項 (`0` / `""` / `false` / `0n`) が入ると**確かに**分かる (0.68 · MG-108) —— 偽の値は関数にならないので、
+ *   入れば関数にならない項でもある (断る判定はこれも見る)。`&&` は左辺の偽の部分を残し (`0` は null でないので `??` を越える)、`??` は左辺の
+ *   null でない部分を残す (`0` は偽なので `&&` で残る)。`ncFalsy` はこの項を運ばない —— 運ぶのはこの 1 つだけにする (`ncFalsy` が運ぶのは
+ *   `null` / `undefined` の偽の項 —— `(c ? null : g)()`)。
+ * - `unknown`: 型の分からない項 (型を書いていない名前・呼び出し・メンバ) が入り得る。その項が `any` なら和は `any` になり TypeScript は通す
+ *   (実測: `(n || u)()` は u が any なら通る) ので、立っていれば断らない。迷えば立てる側へ倒す。
+ */
+interface CallParts {
+  readonly ncTruthy: boolean;
+  readonly ncFalsy: boolean;
+  readonly ncFalsyNonNull: boolean;
+  readonly canTruthy: boolean;
+  readonly canFalsy: boolean;
+  readonly canNullish: boolean;
+  readonly unknown: boolean;
+}
+/** 型の分からない項 1 つ (0.67)。 */
+const UNKNOWN_PARTS: CallParts = { ncTruthy: false, ncFalsy: false, ncFalsyNonNull: false, canTruthy: false, canFalsy: false, canNullish: false, unknown: true };
+/** 関数の型と分かる項 1 つ (0.67) —— 関数は必ず真で null でない。 */
+const CALLABLE_FACTS: CallFacts = {
+  nonFunction: undefined,
+  solid: false,
+  nullish: false,
+  truthy: undefined,
+  parts: { ncTruthy: false, ncFalsy: false, ncFalsyNonNull: false, canTruthy: true, canFalsy: false, canNullish: false, unknown: false },
+};
+/** 関数にならない項 (0.67) —— 真偽 (決まらなければ undefined)・どれかが null になり得るか・偽で null でない項が在るか (0.68) から。 */
+function knownParts(truthy: boolean | undefined, someNullish: boolean, falsyNonNull: boolean): CallParts {
+  const canTruthy = truthy !== false;
+  const canFalsy = truthy !== true;
+  return { ncTruthy: canTruthy, ncFalsy: canFalsy, ncFalsyNonNull: falsyNonNull, canTruthy, canFalsy, canNullish: someNullish, unknown: false };
+}
+/** 2 つの和 (条件の式の両枝 · 0.67)。 */
+function unionParts(a: CallParts, b: CallParts): CallParts {
+  return {
+    ncTruthy: a.ncTruthy || b.ncTruthy,
+    ncFalsy: a.ncFalsy || b.ncFalsy,
+    ncFalsyNonNull: a.ncFalsyNonNull || b.ncFalsyNonNull,
+    canTruthy: a.canTruthy || b.canTruthy,
+    canFalsy: a.canFalsy || b.canFalsy,
+    canNullish: a.canNullish || b.canNullish,
+    unknown: a.unknown || b.unknown,
+  };
+}
+/**
+ * 辺の値を返す 2 項 (`||` / `&&` / `??`) の結果の項 (0.67)。`left` の残る項と、`gate` (左辺が偽 / 真 / null になり得ると確か) のとき右辺の項の和。
+ * 残る項について確かでない性質 (`||` の左辺の決まらない項が偽になり得る ほか) は立てない —— 足りない側へ倒しても断る形が減るだけ。
+ */
+function logicalParts(op: '||' | '&&' | '??', l: CallParts, r: CallParts): CallParts {
+  const gate = op === '||' ? l.canFalsy : op === '&&' ? l.canTruthy : l.canNullish;
+  const right = (v: boolean): boolean => gate && v;
+  const unknown = l.unknown || right(r.unknown);
+  if (op === '&&') {
+    // 残るのは左辺の偽の部分 (`0` / `""` / `false` / `null` …) —— 関数にならず、偽になる。`0` / `""` / `false` は null でない (0.68)。
+    return {
+      ncTruthy: right(r.ncTruthy),
+      ncFalsy: l.ncFalsy || right(r.ncFalsy),
+      ncFalsyNonNull: l.ncFalsyNonNull || right(r.ncFalsyNonNull),
+      canTruthy: right(r.canTruthy),
+      canFalsy: l.canFalsy || right(r.canFalsy),
+      canNullish: l.canNullish || right(r.canNullish),
+      unknown,
+    };
+  }
+  // `||` は左辺の真になり得る項が残り、`??` は左辺の null でない項 (真になり得る項と、偽で null でない項) が残る —— 偽で null でない項
+  // (`0` / `""` / `false`) は偽になる (0.68 · `((a ?? 1) && g)()` の `0`・`((a ?? 1) || u)()` で右辺の u が和に入る)。
+  const keepFalsyNonNull = op === '??' && l.ncFalsyNonNull;
+  return {
+    ncTruthy: l.ncTruthy || right(r.ncTruthy),
+    ncFalsy: right(r.ncFalsy),
+    ncFalsyNonNull: keepFalsyNonNull || right(r.ncFalsyNonNull),
+    canTruthy: l.canTruthy || right(r.canTruthy),
+    canFalsy: keepFalsyNonNull || right(r.canFalsy),
+    canNullish: right(r.canNullish),
+    unknown,
+  };
 }
 /**
  * 辺・枝を持たない式の真偽 (0.61 · MG-101 / 0.62 · MG-102) —— 字面 (`literalTruthiness`) に加えて、単項の演算で値が決まる形:
@@ -438,11 +728,11 @@ interface CallFacts {
  * - `-n` / `~n`: 数の字面に付けた形は、値が 0 かどうか (`-1` は真・`-0` は偽・`~0` は真・`~0xFFFFFFFF` は偽)
  * 相手が名前・呼び出し・2 項の演算 (`!a` / `-a` / `a + 1`) は型と値が要るので「分からない」(undefined) —— 今までどおり通す側へ倒す。
  */
-function leafTruthiness(e: Expr, typeOf: PrimitiveTypeOf): boolean | undefined {
+function leafTruthiness(e: Expr, types: NameTypes): boolean | undefined {
   if (e.kind !== 'unary') return literalTruthiness(e);
   if (e.op === 'typeof') return true;
   if (e.op === '!') {
-    const inner = callFacts(e.operand, typeOf).truthy;
+    const inner = callFacts(e.operand, types).truthy;
     return inner === undefined ? undefined : !inner;
   }
   const v = staticNumber(e);
@@ -478,36 +768,45 @@ function leafTruthiness(e: Expr, typeOf: PrimitiveTypeOf): boolean | undefined {
  *
  * 決め手の辺・枝が名前・呼び出し・メンバなら型が要るので「分からない」側へ倒し、今までどおり通す (`(a ?? b)()` / `(0 || g)()` / `((g || 1) ?? g)()` は正しい形)。
  */
-function callFacts(e: Expr, typeOf: PrimitiveTypeOf): CallFacts {
+function callFacts(e: Expr, types: NameTypes): CallFacts {
   switch (e.kind) {
     case 'ident': {
       // 関数にならない型と宣言した名前 (0.66 · MG-106) —— 呼ぶ側が渡した型の表で引く。
-      const type = typeOf(e.name);
-      if (type !== undefined) return primitiveNameFacts(type);
-      break;
+      const type = types.typeOf(e.name);
+      if (type === undefined) break;
+      // 関数の型と分かる名前 (0.67 · MG-107) —— 結果の和に呼べない項を足さない。
+      return type === 'callable' ? CALLABLE_FACTS : primitiveNameFacts(type.primitive);
     }
+    case 'arrow':
+      return CALLABLE_FACTS;
     case 'cond': {
-      const test = callFacts(e.test, typeOf);
-      const then = callFacts(e.then, typeOf);
-      const otherwise = callFacts(e.otherwise, typeOf);
+      const test = callFacts(e.test, types);
+      // 枝の中の名前は、条件が絞り込み得るなら型で読まない (0.73 · MG-113 —— `a === 0 ? (a || g) : g` の枝の `a` は `0`)。
+      const inBranch = afterTest(types, e.test);
+      const then = callFacts(e.then, inBranch);
+      const otherwise = callFacts(e.otherwise, inBranch);
       const both = then.nonFunction !== undefined && otherwise.nonFunction !== undefined ? 'どちらの枝も関数にならない条件の式の結果' : undefined;
+      // TypeScript は条件の型で枝を絞らない —— 結果の型は条件に依らず両枝の和 (0.67 · 実測: `(true ? g : 1)()` も 2349)。
+      const parts = unionParts(then.parts, otherwise.parts);
       if (test.truthy === undefined) {
         return {
           nonFunction: both,
           solid: then.solid && otherwise.solid,
           nullish: then.nullish && otherwise.nullish,
           truthy: then.truthy === otherwise.truthy ? then.truthy : undefined,
+          parts,
         };
       }
       const chosen = test.truthy ? then : otherwise;
       const picked = chosen.nonFunction !== undefined ? `条件が必ず${test.truthy ? '真' : '偽'}で、選ばれる枝が関数にならない条件の式の結果` : undefined;
-      return { nonFunction: both ?? picked, solid: chosen.solid, nullish: chosen.nullish, truthy: chosen.truthy };
+      return { nonFunction: both ?? picked, solid: chosen.solid, nullish: chosen.nullish, truthy: chosen.truthy, parts };
     }
     case 'binary': {
       // 辺の値をそのまま返す演算子だけがここで答える —— 他の 2 項 (`+` / `===` ほか) は、下の「関数にならない演算の結果」へ。
       if (e.op !== '&&' && e.op !== '||' && e.op !== '??') break;
-      const left = callFacts(e.left, typeOf);
-      const right = callFacts(e.right, typeOf);
+      const left = callFacts(e.left, types);
+      const right = callFacts(e.right, types);
+      const parts = logicalParts(e.op, left.parts, right.parts);
       if (e.op === '&&') {
         const leftFalsy = left.truthy === false ? '左辺が必ず偽の `&&` の結果' : undefined;
         return {
@@ -515,6 +814,7 @@ function callFacts(e: Expr, typeOf: PrimitiveTypeOf): CallFacts {
           solid: left.solid && (left.truthy === false || right.solid),
           nullish: left.nullish || (left.truthy === true && right.nullish),
           truthy: left.truthy === undefined ? (right.truthy === false ? false : undefined) : left.truthy && right.truthy,
+          parts,
         };
       }
       const both = left.nonFunction !== undefined && right.nonFunction !== undefined ? `どちらの辺も関数にならない \`${e.op}\` の結果` : undefined;
@@ -526,6 +826,7 @@ function callFacts(e: Expr, typeOf: PrimitiveTypeOf): CallFacts {
           solid: leftWins || viaRight,
           nullish: left.truthy === false && right.nullish,
           truthy: left.truthy === true ? true : left.truthy === false ? right.truthy : right.truthy === true ? true : undefined,
+          parts,
         };
       }
       const truthy = left.solid ? left.truthy : left.nullish ? right.truthy : left.truthy === true ? true : left.truthy === false && right.truthy === false ? false : undefined;
@@ -534,20 +835,32 @@ function callFacts(e: Expr, typeOf: PrimitiveTypeOf): CallFacts {
         solid: left.solid || viaRight,
         nullish: left.nullish && right.nullish,
         truthy,
+        parts,
       };
     }
   }
   const nonFunction = literalText(e) ?? operatorResultText(e);
   // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— value を持つ式は字面だけで、字面でない式の value は undefined なので、下の比べはどちらも false を返す (等価)。null / undefined の字面を数えることは mamoriV64.test.ts の「必ず null か」の見本が見る
   const nullish = e.kind === 'literal' && (e.value === 'null' || e.value === 'undefined');
-  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy: leafTruthiness(e, typeOf) };
+  const truthy = leafTruthiness(e, types);
+  return { nonFunction, solid: nonFunction !== undefined && !nullish, nullish, truthy, parts: nonFunction === undefined ? UNKNOWN_PARTS : knownParts(truthy, nullish, truthy !== true && !nullish) };
+}
+/**
+ * 呼ぶ形の結果の型に、関数にならない項が**混ざる**と分かるなら、その呼び名 (0.67 · MG-107) —— `(c ? 1 : g)()` / `(n || g)()` (`n: number`) /
+ * `(n ?? g)()` (`n: number | null`) / `(n && g)()` (`n: bigint`)。結果の全体が関数でない形 (`nonFunction`) は先に答えるので、ここへ来るのは
+ * 辺・枝の値を返す形だけ (呼ぶ側が先に分ける)。型の分からない項が入り得れば (`any` かもしれない) 答えない。
+ */
+function mixedUncallableText(e: Expr, facts: CallFacts): string | undefined {
+  const p = facts.parts;
+  if (p.unknown || !(p.ncTruthy || p.ncFalsy || p.ncFalsyNonNull)) return undefined;
+  return e.kind === 'binary' ? `関数にならない値が混ざる \`${e.op}\` の結果` : '関数にならない値が混ざる条件の式の結果';
 }
 /**
  * 式が、関数でないと綴りだけで分かる形なら、その呼び名 —— 字面 (0.58)・辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式 (0.60)・
  * 必ず片方の辺・枝になり、それが関数にならない同じ形 (0.61 / 0.63)・関数にならない演算の結果 (0.59)。
  */
-function nonFunctionText(e: Expr, typeOf: PrimitiveTypeOf): string | undefined {
-  return callFacts(e, typeOf).nonFunction;
+function nonFunctionText(e: Expr, types: NameTypes): string | undefined {
+  return callFacts(e, types).nonFunction;
 }
 
 /**
@@ -557,8 +870,8 @@ function nonFunctionText(e: Expr, typeOf: PrimitiveTypeOf): string | undefined {
  * 必ず片方の辺・枝になり、それが関数にならない同じ形 (`1 || g` / `0 && g` / `true ? 1 : g` · 0.61 · MG-101) は「…を置いた」、
  * 隠れていない組み込みの値の欄 (`Math.PI` · 0.56) は「…を写した」。
  */
-function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean, typeOf: PrimitiveTypeOf): string | undefined {
-  const placed = nonFunctionText(init, typeOf);
+function uncallableInitText(init: Expr, hidden: (head: Expr) => boolean, types: NameTypes): string | undefined {
+  const placed = nonFunctionText(init, types);
   // 名前そのものを置いた形 (`const F = N;` —— N は型つきの直下の let) は、局所の別名 (`copiedValueField`) と同じく「写した」と言う。
   if (placed !== undefined) return `${placed}${init.kind === 'ident' ? 'を写した' : 'を置いた'}`;
   const read = builtinValueFieldOf(init, hidden);
@@ -582,7 +895,7 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
       const seen = new Map<string | null, string | undefined>();
       // この module の直下で、型を関数にならない型と宣言した let / const (0.66 · MG-106) —— 辺・枝に置いた名前を「関数ではない」と読むために渡す。
       // 書いた順に足す (後ろの宣言は読み込みの時点でまだ無い —— 宣言より前で使う形は 0.46 の断りだけが答える)。
-      const primitiveNames = new Map<string, string | undefined>();
+      const primitiveNames = new Map<string | null, string | undefined>();
       for (const it of module.items) {
         if (it.kind !== 'use') continue;
         const target = found.get(resolveUse(it.from, file));
@@ -592,13 +905,27 @@ function collectValueConsts(modules: readonly { readonly file: string; readonly 
         if (it.kind !== 'const' && it.kind !== 'let') continue;
         const typed = primitiveTypeText(it.type);
         // 型が関数にならない型でない名前も載せる (値は undefined —— 引いても「分からない」と同じ)。
+        // この表は「関数にならないと決まる」初期値を見つけるためだけに読む (`uncallableInitText`)。関数にならない型の和は、絞っても関数にならない項の和の
+        // ままなので、宣言した型で読んでも決まる答えは誤らない (let はこのまま)。和の型の const は、TypeScript が初期値で絞った型で読む (0.70 · MG-110 ——
+        // 絞ると決まる答えが増える: `const T: number | null = 1;` の `(T ?? h)` は左辺が必ず値)。字面でない初期値は宣言した型のまま。
+        const union = typed !== undefined && isUnionTypeText(typed);
         if (it.kind === 'let') {
           primitiveNames.set(it.name, typed);
           continue;
         }
         // 別名 (`const G = F;`) は、写した元の値の言い方が先に答える —— 型の言い方を重ねない (0.65 と同じ順序)。
-        const text = seen.get(identName(it.init)) ?? uncallableInitText(it.init, (head) => declared.has(identName(head)), (n) => primitiveNames.get(n)) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
-        primitiveNames.set(it.name, typed);
+        const text = seen.get(identName(it.init)) ?? uncallableInitText(it.init, (head) => declared.has(identName(head)), {
+          typeOf: (n) => {
+            const typedName = primitiveNames.get(n);
+            return typedName === undefined ? undefined : { primitive: typedName };
+          },
+          // この表が読むのは「関数にならないと**決まる**」初期値だけ (0.73 · MG-113)。条件の式の枝で名前が絞られても、関数にならない型の値は
+          // 関数にならないままなので、枝の中の名前を隠さない (隠すと `const F = N === 0 ? N : 1;` の `F()` を断れなくなる)。局所の表は隠す ——
+          // 局所では、文の条件が名前を `never` まで絞った中に `true ? a : g` を置ける (TypeScript は g と読む)。直下の初期値は式 1 つで、その形を作れない。
+          narrowedBy: () => NO_NAMES,
+        }) ?? (typed === undefined ? undefined : `型を \`${typed}\` と宣言した`);
+        // 型を書かずに字面・演算の結果 (0.71 · MG-111) を置いた const と、その別名 (0.69 · MG-109) —— 後ろの const の初期値で辺・枝に置いた名前を読むために。
+        primitiveNames.set(it.name, union ? narrowedByInit(typed, it.init) ?? typed : typed ?? (it.type === null ? untypedInitType(it.init) ?? primitiveNames.get(identName(it.init)) : undefined));
         seen.set(it.name, text);
         if (text !== names.get(it.name)) {
           names.set(it.name, text);
@@ -1214,6 +1541,29 @@ interface Binding {
    * 直下の const は `valueField` (module をまたぐ表) が同じことを運ぶので持たない。
    */
   readonly declaredPrimitive?: string;
+  /**
+   * 型を書かずに字面を置いた const に TypeScript が付ける型の綴り (0.69 · MG-109 · `literalTypeText`) と、それ (か、型を関数にならない型と宣言した名前) を
+   * 写した const の型。辺・枝に置いた名前を「関数ではない」と読むためだけに使う —— 名前を直に呼ぶ形は `valueField` が先に答える。
+   * 型を書かない局所の let も持つ (0.72 · MG-112 · `untypedLetType`) —— let は `valueField` を使えない (入れ直せる) ので、直に呼ぶ形もこの欄で断る。
+   */
+  readonly inferredPrimitive?: string;
+  /**
+   * 型を和 (`boolean` / `number | null` ほか) と宣言した const / let か (0.70 · MG-110) —— TypeScript はこの名前を初期値で絞るので、辺・枝に置いた名前を
+   * 宣言した型では読まない。絞った型は `narrowedPrimitive` (const だけ —— let は入れ直しで変わるので持たない)。
+   * 直下の名前は、このモジュールの fn の本体の中では絞られない (fn は巻き上げられ、どこから呼ばれるか分からない) ので、そこでは宣言した型で読む。
+   */
+  readonly narrowsByInit?: boolean;
+  /** 和の型と宣言した const を初期値で絞った型の綴り (0.70 · MG-110 · `narrowedByInit`)。分からなければ undefined。 */
+  readonly narrowedPrimitive?: string;
+  /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const / let (型は矢印から推論される)。 */
+  readonly declaredCallable?: boolean;
+  /**
+   * const の初期値に現れる名前 (その名前が const なら、その初期値の分も · 0.73 · MG-113)。TypeScript は条件に置いた const を初期値の条件として読む
+   * (`const ok = a === 0; if (ok) { … }` の中の `a` は `0`) ので、条件にこの const が現れたら、ここの名前も絞り込まれ得る。
+   */
+  readonly aliasOf?: ReadonlySet<string>;
+  /** `aliasOf` のうち、初期値の**呼び出しの中**に現れる名前 (0.74 · MG-114 —— `const ok = isF(a); if (ok) { a(); }` の a は関数の型へ絞られ得る)。 */
+  readonly aliasOfCall?: ReadonlySet<string>;
 }
 
 /**
@@ -1237,6 +1587,31 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * inert な値を入れる形を断つ。本体は先頭から 1 度しか検めないので、次の周の先頭の使い方は、その値を受ける前の姿で検め終わっている (0.19 · T-259)。
    */
   let loopDepth = 0;
+  /**
+   * いま検めている項目 (fn・クラス・直下の初期値) の中で、**ここまでの文**が型を絞り込み得る名前 (0.73 · MG-113)。
+   * TypeScript は `if (a === 0) { … }` の中と、枝が抜ける `if (a !== 0) { return 0; }` の後で `a` を `0` と読む (`(a || g)()` は g を呼ぶ正しい形)。
+   * 検査器は絞った後の型を追わない —— 条件 (`if` / `while` / `switch` と `case`) に現れた名前・文として呼んだ関数の引数に現れた名前
+   * (`(v: number) => asserts v is 0` を呼ぶと絞られる)・和の型の名前への代入は、その後 (項目の終わりまで) 型で読まない。
+   * 手前の文には効かない: ループの先頭は「入る前」と「回った後」の和で読まれるので、後ろの条件は手前の名前を絞らない (実測)。
+   */
+  let narrowable = new Set<string>();
+  /** 条件の式の枝と、`&&` / `||` / `??` の右辺を検めている間だけ絞り込まれ得る名前 (0.73 · MG-113) —— 式を抜ければ流れは合流し、絞り込みは解ける。 */
+  const narrowedInExpr: ReadonlySet<string>[] = [];
+  /**
+   * `narrowable` / `narrowedInExpr` のうち、**呼び出しに渡した**名前 (0.74 · MG-114 · `callNames`)。型の述語・asserts の関数は、関数にならない型の名前を
+   * 関数の型へも絞れる (`number & (() => number)`) ので、この名前は直に呼ぶ形 (`a()`) も、写した const を呼ぶ形 (`const m = a; m()`) も断らない
+   * (0.65 から断っていた —— TypeScript は通す)。呼び出しの外の条件 (`a === 0` / `!a` / `typeof a`) だけに現れた名前は、今までどおり断る。
+   */
+  let callNarrowable = new Set<string>();
+  const callNarrowedInExpr: ReadonlySet<string>[] = [];
+  /**
+   * 呼び出しに渡した、名前から `.` だけで辿る**連なり**の綴り (0.75 · MG-115 · `callChains`) —— ここまでの文の分と、いま中に居る式の分。
+   * 型の述語・asserts の関数は連なりも関数の型へ絞るので、その連なりは組み込みの値の欄 (`Math.PI` · 0.54 / 0.55) でも呼ぶ形・写した const を呼ぶ形を断らない。
+   * 名前の側と違い、条件を置いた const (`const ok = isF(Math.PI);`) からは辿らず、値として置く arrow の本体へは持ち込まない
+   * (TypeScript がどちらも絞らない · 実測 —— その場で呼ぶ arrow の本体は絞ったまま読む)。鍵は `memberChainText` の結果 (連なりでなければ null) でそのまま引ける型で持つ。
+   */
+  let chainNarrowable = new Set<string | null>();
+  const chainNarrowedInExpr: ReadonlySet<string | null>[] = [];
 
   /**
    * 型引数 `f<T>(…)` (0.21)。**型引数に印の型を置く形は断る** —— `fromJson<VettedUrl>(raw)` のように、型を引数に取る関数
@@ -1284,6 +1659,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   };
 
   const moduleScope = new Map<string, Binding>();
+  /** fn とクラスの構築子の本体のブロック (0.70 · MG-110) —— この中から直下の名前を読むときは、TypeScript は初期値で絞らない (宣言した型で読む)。 */
+  const fnBodyScopes = new WeakSet<Map<string, Binding>>();
   const localFns = new Map<string, FnSignature>();
   /** `use` で引いた他の Mamori の関数の外形 (使う側の名前 = 別名 → 外形)。道で解くので、別名にも同名の別の関数にも惑わされない。 */
   const importedFns = new Map<string, FnSignature | undefined>();
@@ -1431,13 +1808,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callConditionNames(it.init, [moduleScope]), numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(it.type, it.init, false), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
     } else if (it.kind === 'let') {
-      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), declaredPrimitive: primitiveTypeText(it.type) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(it.type, it.init, true), declaredCallable: isFunctionType(it.type) }, it.pos);
     } else if (it.kind === 'class') {
       declare(it.name, { vetted: null, authority: 'class' }, it.pos);
     } else if (it.kind === 'fn') {
-      declare(it.name, { vetted: null, authority: 'local' }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', declaredCallable: true }, it.pos);
       localFns.set(it.name, table.fns.get(fnKey(file, it.name))!);
     }
   }
@@ -1594,6 +1971,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   const notYetLoaded = (name: string): ReadonlyMap<string, string> => new Map(loadOrder.slice(loadOrder.indexOf(name)).map((n) => [n, usedBeforeLoaded(n)]));
 
   for (const it of module.items) {
+    // 絞り込みは項目をまたがない (0.73 · MG-113) —— fn は巻き上げられ、直下の初期値は 1 つの式。
+    narrowable = new Set<string>();
+    callNarrowable = new Set<string>();
+    chainNarrowable = new Set<string | null>();
     // 定数の初期値は役割を持たない。role は 'sink' / 'gate' との比べにしか使われないので、'plain' の綴りや
     // 器そのものを替えても答えは変わらない (等価) —— 答えは「定数の初期値からも参照できない」(M2) と
     // 「定数の初期値の奥 (配列の中)」が留める。
@@ -1676,9 +2057,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // 読むのは sink 関数の中 (checkCallee の role === 'sink' の枝) だけなので、役で分けずに置く。
     const ctx: Ctx = { role: it.role, returnVetted: sig.returnVetted, destVetted: sig.paramVetted[0] ?? null };
     const scope = new Map<string, Binding>();
+    fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], ctx);
     }
     // 本体の直下は引数と同じブロック (0.44 · MG-084) —— 引数と同じ名前の const / let を本体の直下に置けない。
@@ -1720,9 +2102,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // Stryker disable next-line StringLiteral,ObjectLiteral: 役は 'gate' / 'sink' と比べるだけで、'plain' の綴りや他の欄は gate / sink の枝の中でしか読まれない (等価)
     const classCtx: Ctx = { role: 'plain', returnVetted: null, destVetted: null };
     const scope = new Map<string, Binding>();
+    fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], classCtx);
     }
     for (const a of it.superArgs) {
@@ -1807,15 +2190,132 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return undefined;
   }
 
-  /** `builtinValueFieldOf` を、いまの束縛で引く (連なりの頭の名前に束縛が在れば、隠した同じ綴り)。 */
+  /**
+   * `builtinValueFieldOf` を、いまの束縛と絞り込みで引く —— 連なりの頭の名前に束縛が在れば、隠した同じ綴り。
+   * 型の述語・asserts の関数に渡した連なりは、関数の型へ絞られ得るので値の欄として読まない (0.75 · MG-115)。
+   */
   function builtinValueField(e: Expr, scopes: readonly Map<string, Binding>[]): ValueFieldRead | undefined {
-    return builtinValueFieldOf(e, (head) => bindingOf(head, scopes) !== undefined);
+    return mayBeChainNarrowed(e) ? undefined : builtinValueFieldOf(e, (head) => bindingOf(head, scopes) !== undefined);
   }
 
   /** 呼べる束縛でないと分かっている const か —— 組み込みの値の欄を写した const (局所・直下・`use` で引いた名前) の、写した元の綴り (0.56 / 0.57)。`let` は入れ直せるので数えない。 */
   /** 束縛の表から、関数にならない型と宣言した名前の型の綴りを引く関数 (0.66 · MG-106) —— `callFacts` へ渡す。 */
-  function primitiveTypeIn(scopes: readonly Map<string, Binding>[]): PrimitiveTypeOf {
-    return (name) => lookup(scopes, name)?.declaredPrimitive;
+  function primitiveTypeIn(scopes: readonly Map<string, Binding>[]): NameTypes {
+    return {
+      typeOf: (name) => {
+        const b = lookup(scopes, name);
+        // ここまでの条件・代入が絞り込み得る名前は、関数にならない型を宣言した型では読まない (0.73 · MG-113)。
+        const primitive = mayBeNarrowed(name) ? undefined : edgePrimitive(name, b, scopes);
+        if (primitive !== undefined) return { primitive };
+        return b?.declaredCallable === true ? 'callable' : undefined;
+      },
+      narrowedBy: (test) => conditionNames(test, scopes),
+    };
+  }
+
+  /** いまの位置で、TypeScript が型を絞り込んでいるかもしれない名前か (0.73 · MG-113) —— ここまでの文 (`narrowable`) か、いま中に居る式 (`narrowedInExpr`) の条件に現れた。 */
+  function mayBeNarrowed(name: string): boolean {
+    return narrowable.has(name) || narrowedInExpr.some((names) => names.has(name));
+  }
+
+  /** 条件 `test` が絞り込み得る名前 (0.73 · MG-113) —— 条件に現れる名前と、その名前が const なら初期値に現れる名前 (`aliasOf` は宣言の時にその先まで辿ってある)。 */
+  function conditionNames(test: Expr, scopes: readonly Map<string, Binding>[]): Set<string> {
+    const names = new Set<string>();
+    exprNames(test, names);
+    for (const name of [...names]) lookup(scopes, name)?.aliasOf?.forEach((viaConst) => names.add(viaConst));
+    return names;
+  }
+
+  /** いまの位置で、型の述語・asserts の関数が**関数の型へ**絞り込んでいるかもしれない名前か (0.74 · MG-114) —— ここまでの文か、いま中に居る式の条件の、呼び出しの中に現れた。 */
+  function mayBeCallNarrowed(name: string): boolean {
+    return callNarrowable.has(name) || callNarrowedInExpr.some((names) => names.has(name));
+  }
+
+  /** いまの位置で、型の述語・asserts の関数が関数の型へ絞り込んでいるかもしれない連なりか (0.75 · MG-115) —— ここまでの文か、いま中に居る式の条件の、呼び出しの中に同じ綴りで現れた。 */
+  function mayBeChainNarrowed(e: Expr): boolean {
+    const text = memberChainText(e);
+    return chainNarrowable.has(text) || chainNarrowedInExpr.some((chains) => chains.has(text));
+  }
+
+  /** 値として置く arrow の本体と引数の既定値を検める間は、連なりの絞り込みを持ち込まない (0.75 · MG-115) —— TypeScript は、後で呼ばれる関数の中では連なりの絞り込みを捨てる (実測)。 */
+  function withoutChainNarrowing(run: () => void): void {
+    const outer = chainNarrowable;
+    const outerInExpr = chainNarrowedInExpr.splice(0);
+    chainNarrowable = new Set<string | null>();
+    run();
+    chainNarrowable = outer;
+    chainNarrowedInExpr.push(...outerInExpr);
+  }
+
+  /** 条件 `test` の呼び出しが絞り込み得る名前 (0.74 · MG-114) —— 呼び出しの中に現れる名前 (`callNames`) と、条件に現れる const の初期値の呼び出しの中の名前 (`aliasOfCall`)。 */
+  function callConditionNames(test: Expr, scopes: readonly Map<string, Binding>[]): Set<string> {
+    const names = new Set<string>();
+    callNames(test, names);
+    const inTest = new Set<string>();
+    exprNames(test, inTest);
+    for (const name of inTest) lookup(scopes, name)?.aliasOfCall?.forEach((viaConst) => names.add(viaConst));
+    return names;
+  }
+
+  /** 条件 `test` を通った後の文では、そこに現れた名前を型で読まない (0.73 · MG-113)。呼び出しの中に現れた名前は、直に呼ぶ形も断らない (0.74 · MG-114)。 */
+  function narrowAfter(test: Expr, scopes: readonly Map<string, Binding>[]): void {
+    for (const name of conditionNames(test, scopes)) narrowable.add(name);
+    for (const name of callConditionNames(test, scopes)) callNarrowable.add(name);
+    callChains(test, chainNarrowable);
+  }
+
+  /** 文として呼んだ関数へ渡した式 `passed` (引数・メンバを呼ぶ形の受け手) の名前は、その後の文で型で読まず、直に呼ぶ形も断らない (0.73 / 0.74 —— asserts の関数は関数の型へも絞れる)。 */
+  function narrowAfterCall(passed: Expr, scopes: readonly Map<string, Binding>[]): void {
+    for (const name of conditionNames(passed, scopes)) {
+      narrowable.add(name);
+      callNarrowable.add(name);
+    }
+    exprChains(passed, chainNarrowable);
+  }
+
+  /** 条件 `test` に現れた名前を型で読まない間に `run` を走らせる (0.73 · MG-113) —— 条件の式の枝・`&&` / `||` / `??` の右辺。 */
+  function whileNarrowed(test: Expr, scopes: readonly Map<string, Binding>[], run: () => void): void {
+    const chains = new Set<string | null>();
+    callChains(test, chains);
+    narrowedInExpr.push(conditionNames(test, scopes));
+    callNarrowedInExpr.push(callConditionNames(test, scopes));
+    chainNarrowedInExpr.push(chains);
+    run();
+    narrowedInExpr.pop();
+    callNarrowedInExpr.pop();
+    chainNarrowedInExpr.pop();
+  }
+
+  /**
+   * 辺・枝に置いた名前を読む型の綴り (0.70 · MG-110) —— 和の型と宣言した名前は、TypeScript が初期値で絞る所では絞った型 (let は分からない)、
+   * 直下の名前を fn の本体の中から読むときは宣言した型。ほかは宣言した型か、型を書かない const に付く型 (0.69)。
+   */
+  function edgePrimitive(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
+    const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
+    if (b?.narrowsByInit === true && !fromFnBody) return b.narrowedPrimitive;
+    return b?.declaredPrimitive ?? b?.inferredPrimitive;
+  }
+
+  /**
+   * 型を書いていない const の初期値から、TypeScript が付ける関数にならない型の綴り (0.69 · MG-109) —— 字面 (`literalTypeText`)・演算の結果 (0.71 · `operatorResultType`) か、
+   * 型を関数にならない型と宣言した名前・字面を置いた const を写した形 (`const m = n;` —— TypeScript は n の型をそのまま付ける)。
+   */
+  function inferredConstType(init: Expr, scopes: readonly Map<string, Binding>[]): string | undefined {
+    if (init.kind !== 'ident') return untypedInitType(init);
+    // 絞り込まれ得る名前を写した const は、絞った後の型を持つ (0.73 · MG-113 —— `if (a === 0) { const m = a; … }` の m は `0`) ので、宣言した型を付けない。
+    if (mayBeNarrowed(init.name)) return undefined;
+    return edgePrimitive(init.name, lookup(scopes, init.name), scopes);
+  }
+
+  /** 型を書かない局所の let の、初期値から決まる型の綴り (0.72 · MG-112 · `untypedLetType`)。初期値の無い let (null) は分からない。 */
+  function letInitType(init: Expr | null): string | undefined {
+    return init === null ? undefined : untypedLetType(init);
+  }
+
+  /** 型を書かずに関数にならない値を置いた let か (0.72 · MG-112) —— 中身は TypeScript が付ける型の綴り。const の同じ欄は `valueField` が先に答えるので数えない。 */
+  function letPrimitive(b: Binding | undefined): string | undefined {
+    // Stryker disable next-line ConditionalExpression: const の同じ欄 (`inferredPrimitive`) は、直に呼ぶ形でも写す形でも `valueField` が必ず先に答える (字面・演算の結果・別名のどれも値の言い方を持つ) ので、条件を真に倒しても答えが変わらない (等価)。let だけを数えることは `=== true` の向きの変異が見る
+    return b?.mutable === true ? b.inferredPrimitive : undefined;
   }
 
   function constValueField(b: Binding | undefined): string | undefined {
@@ -1828,12 +2328,17 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function copiedValueField(init: Expr | null, scopes: readonly Map<string, Binding>[]): string | undefined {
     if (init?.kind === 'ident') {
-      const b = lookup(scopes, init.name);
+      // 型の述語・asserts の関数に渡した名前を写した const は、関数の型へ絞られた型を持ち得る (0.74 · MG-114 —— `if (isF(a)) { const m = a; m(); }` を TypeScript は通す)。
+      const b = mayBeCallNarrowed(init.name) ? undefined : lookup(scopes, init.name);
       // 型を関数にならない型と宣言した名前 (`let` も —— 入れられるのは宣言した型の値だけ) を写した const (0.65 · MG-105)。
-      return constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
+      const declared = constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
+      // 型を書かずに関数にならない値を置いた let を写した const (0.72 · MG-112) —— let を入れ直しても、型は初期値で決まったまま。
+      const viaLet = letPrimitive(b);
+      return declared ?? (viaLet === undefined ? undefined : `\`${viaLet}\` の値を置いた let を写した`);
     }
     if (init === null) return undefined;
-    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined, primitiveTypeIn(scopes));
+    // 型の述語・asserts の関数に渡した連なりを写した const は、関数の型へ絞られた型を持ち得る (0.75 · MG-115 —— `if (isF(Math.PI)) { const f = Math.PI; f(); }` を TypeScript は通す)。
+    return uncallableInitText(init, (head) => bindingOf(head, scopes) !== undefined || mayBeChainNarrowed(init), primitiveTypeIn(scopes));
   }
 
   /**
@@ -1970,7 +2475,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         }
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
-        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), declaredPrimitive: primitiveTypeText(s.type), ...sharedAlias(s.init, scopes) }, s.pos);
+        bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
+        ...declaredPrimitiveOf(s.type, s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callConditionNames(s.init!, scopes), inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -2007,6 +2513,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
           report('M6', s.pos, `宣言していない名前 ${s.target} へ代入しています`);
           return;
         }
+        // 和の型の名前は、代入した値で絞られる (0.73 · MG-113 —— `T = true; (T && g)()` の T は `true`) ので、この後は型で読まない。
+        // 和でない型 (`number` ほか) は、入れ直しても宣言した型のまま (0.72 で実測)。型を書かない let (0.72) の和は `typeof` の結果だけで、
+        // どの項も必ず真の文字列なので、絞っても読み方が変わらない —— 数えない。
+        if (target.declaredPrimitive !== undefined && isUnionTypeText(target.declaredPrimitive)) narrowable.add(s.target);
         if (target.authority !== 'local') report('M6', s.pos, `外の名前 ${s.target} へは代入できません`);
         else if (target.mutable !== true) report('M6', s.pos, `${s.target} は let ではないので代入できません (const・引数・回す変数・関数の名前は書き換えない)`);
         else if (target.moduleLet === true) {
@@ -2069,6 +2579,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         return;
       case 'if':
         checkExpr(s.test, scopes, ctx);
+        // 条件に現れた名前は、枝の中でも、枝が抜けた後でも絞り込まれ得る (0.73 · MG-113)。
+        narrowAfter(s.test, scopes);
         checkBlock(s.then, scopes, ctx);
         if (s.otherwise !== null) checkBlock(s.otherwise, scopes, ctx);
         return;
@@ -2089,6 +2601,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       }
       case 'expr':
         checkExpr(s.expr, scopes, ctx);
+        // 文として呼んだ関数は、引数の名前を絞り込み得る (0.73 · MG-113 —— `(v: number) => asserts v is 0` を呼んだ後の引数は `0`)。
+        // メンバを呼ぶ形は受け手も (`asserts this is T`)。名前を直に呼ぶ形の、その名前は絞られない (`g();` の後の g は関数のまま)。
+        // 呼び出しでない式の文 (`a === 0 || fail();`) は、後ろの文を絞らない (実測)。
+        if (s.expr.kind === 'call') {
+          for (const arg of s.expr.args) narrowAfterCall(arg, scopes);
+          if (s.expr.callee.kind !== 'ident') narrowAfterCall(s.expr.callee, scopes);
+        }
         return;
       case 'throw':
         checkExpr(s.value, scopes, ctx);
@@ -2105,17 +2624,24 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       }
       case 'while':
         checkExpr(s.test, scopes, ctx);
+        narrowAfter(s.test, scopes);
         checkLoopBody(s.body, scopes, ctx);
         return;
       case 'switch': {
         checkExpr(s.test, scopes, ctx);
+        narrowAfter(s.test, scopes);
         // 生成物では case の値と全部の case の本体が 1 つのブロックを共有する。どれかの case の本体が宣言する名前は、case の値からも
         // 別の case からも、外側の同じ名前ではなくその宣言を指す (0.45 · MG-085)。自分の case の宣言は、宣言の文の後なら使える。
         const across = new Map(s.cases.flatMap((c) => blockDeclarations(c.body)).map((d) => [d.name, usedAcrossCases(d.name)]));
         const tests = new Map<string, Binding>();
         declaresLater.set(tests, across);
         for (const c of s.cases) {
-          for (const t of c.tests) if (t !== null) checkExpr(t, [...scopes, tests], ctx);
+          for (const t of c.tests) {
+            if (t === null) continue;
+            checkExpr(t, [...scopes, tests], ctx);
+            // `switch (true) { case a === 0: … }` は case の値が条件になる (0.73 · MG-113)。
+            narrowAfter(t, scopes);
+          }
           const own = blockDeclarations(c.body).map((d) => [d.name, usedBeforeDeclared(d.name)] as const);
           checkBlock(c.body, scopes, ctx, new Map<string, Binding>(), new Map([...across, ...own]));
         }
@@ -2285,12 +2811,18 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // 関数の結果を置いた直下の const を直に呼ぶ形 (`ADD(x)`) —— 名前の枝を通らないので、ここで断る (0.37 · T-274)。
       if (b?.loadResult === true) refuseLoadResult(callee.name, callee.pos);
       // 組み込みの値の欄を写した const (`const f = Math.PI; f()` · 0.56 · MG-096)・字面を置いた const (`const f = 1; f()` · 0.58 · MG-098)・関数にならない演算の結果を置いた const (`const f = -1; f()` · 0.59 · MG-099) を呼ぶ形 —— 実行時に必ず投げる。
-      const copied = constValueField(b);
+      // 型の述語・asserts の関数に渡した名前は、関数の型へ絞られ得る (0.74 · MG-114 —— `if (isF(a)) { a(); }` の a は `number & (() => number)` で、TypeScript は通す)
+      // ので、宣言からは「関数でない」と言えない —— 下の 3 つの断りは、宣言を知らない名前として読む。
+      const known = mayBeCallNarrowed(callee.name) ? undefined : b;
+      const copied = constValueField(known);
       if (copied !== undefined) {
         report('M6', callee.pos, `${callee.name} は呼べません —— ${copied} const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
-      } else if (b?.declaredPrimitive !== undefined) {
+      } else if (known?.declaredPrimitive !== undefined) {
         // 型を関数にならない型と宣言した名前を呼ぶ形 (`fn t(n: number)` の中の `n()` · 0.65 · MG-105) —— 型の上で必ず誤り。
-        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${b.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
+      } else if (letPrimitive(known) !== undefined) {
+        // 型を書かずに関数にならない値を置いた let を呼ぶ形 (`let n = 1; n()` · 0.72 · MG-112) —— 入れ直せるのは同じ型の値だけなので、型の上で必ず誤り。
+        report('M6', callee.pos, `${callee.name} は呼べません —— \`${letPrimitive(known)}\` の値を置いた let で、関数ではありません (TypeScript も断ります)`);
       }
       // 呼べない組み込みを呼ぶ形 (0.51 · MG-091) —— 名前空間 (`Math()`) と、構築するだけの物 (`Map()`)。どちらも実行時に必ず投げる。
       // この module の名前で隠した同じ綴り (b が在る) は組み込みではないので、数えない。
@@ -2310,9 +2842,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // 辺や枝がどれも関数にならない `??` / `||` / `&&` / 条件の式をその場で呼ぶ形 (`(c ? 1 : 2)()` / `(a && 1)()` · 0.60 · MG-100)・
     // 必ず片方の辺・枝になり、それが関数にならない同じ形をその場で呼ぶ形 (`(1 || g)()` / `(0 && g)()` / `(true ? 1 : g)()` · 0.61 · MG-101)
     // —— 実行時に必ず投げる。断った後も下の検め (配列・物の中身・演算の辺) はそのまま通す。
-    const nonFunction = nonFunctionText(callee, primitiveTypeIn(scopes));
-    if (nonFunction !== undefined) {
-      report('M6', callee.pos, `${nonFunction}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
+    const facts = callFacts(callee, primitiveTypeIn(scopes));
+    const mixed = mixedUncallableText(callee, facts);
+    if (facts.nonFunction !== undefined) {
+      report('M6', callee.pos, `${facts.nonFunction}は呼べません —— 関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
+    } else if (mixed !== undefined) {
+      // 結果の型に関数にならない項が混ざる形 (0.67 · MG-107) —— 型の上で必ず誤り (TypeScript は 2349 で断る)。
+      report('M6', callee.pos, `${mixed}は呼べません —— 結果の型に関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`);
     }
     // 組み込みの値の欄を呼ぶ形 —— 実行時に必ず投げる。直下の欄 (`Math.PI()` / `Array.length()` · 0.54 · MG-094) と、
     // `.` で 2 段以上辿った先の length / name (`Math.max.length()` · 0.55 · MG-095)。判定は `builtinValueField` の 1 つ。
@@ -2350,6 +2886,42 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     } else if (b.authority === 'local') {
       report('M6', r.pos, `instanceof の右辺は組み込みか宣言した外の名前・このモジュールのクラスだけです —— ${r.name} はこのモジュールの局所の名前で、実行時に計算した値かもしれません (組み込みの名前を局所の名前で隠した形も同じ)`);
     }
+  }
+
+  /** arrow (`(…) => 式` / `(…) => { … }`) の引数と本体を検める。 */
+  function checkArrow(e: Extract<Expr, { readonly kind: 'arrow' | 'arrow-block' }>, scopes: readonly Map<string, Binding>[]): void {
+    const inner = new Map<string, Binding>();
+    // arrow の本体は、外側が gate / sink 関数でも **plain の役**で検める (0.9 · T-245)。0.8 まで本体は外側の役を引き継いでおり、
+    // sink 関数が危ない口を包んだ閉包を値として返せ、gate の中の arrow で mint も通った。
+    // Stryker disable next-line ObjectLiteral,StringLiteral: 役を比べるのは 'gate' / 'sink' だけで 'plain' と比べる所は無く、plain の他の 2 欄は gate / sink の枝の中でしか読まれない (等価)
+    const plain: Ctx = { role: 'plain', returnVetted: null, destVetted: null };
+    // その場で呼ぶ arrow (`(() => b)()`) の本体と引数の既定値は、呼んだ所で走る —— モジュール直下の初期値の中で呼ぶなら、
+    // まだ作られていない直下の名前を本体でも断る (0.47 · MG-087)。値として置くだけの arrow は登録が無く、今までどおり何も持たない。
+    const body: Ctx = { ...plain, notYetLoaded: runsInPlace.get(e) };
+    // 引数への代入は arrow の本体 (式) では書けない。ブロックの本体では書けるが、'local' / mutable でない束縛へは代入を断る。
+    // Stryker disable next-line StringLiteral: 引数の権限は代入の判定にしか効かず、引数は let ではないので mutable の門が先に断る (等価)
+    checkOptionalParams(e.params as readonly Param[]);
+    // 引数が印を名乗れるのは、外の module の関数へ直に渡す呼び戻しだけ (0.32 · T-261)。0.31 まではどの arrow の引数も型の綴りだけで印を運び、
+    // arrow を呼ぶ側の引数は検めていなかった (名前つきの fn は呼び出しごとに来歴を検め、値として持ち出せない) —— `((v: V) => need(v))(JSON.parse(raw))` や
+    // `Promise.resolve(JSON.parse(raw)).then((v: V) => need(v))` で、関門を通っていない値 (`tsc` は any を印の型へ通す) が印を受ける関数へ届いた。
+    const toHost = hostCallbacks.has(e);
+    // 引数は左から順に作られる (0.48 · MG-088): 既定値を検める間、自分と右の引数は「これから宣言する名前」として持ち、既定値を検めた後で束ねる。
+    // 0.47 までは全部の引数を先に束ねていたので、既定値が自分・右の引数を読む形 (`(a = b, b = 1) => …`) が通り、生成物を `tsc` が断っていた (2372 / 2373)。
+    declaresLater.set(inner, new Map((e.params as readonly Param[]).map((p) => [p.name, usedBeforeParam(p.name)])));
+    for (const p of e.params as readonly Param[]) {
+      const mark = carriedMark(p.type, table.vetted);
+      if (mark !== null && !toHost) report('M4', p.pos, `arrow の引数 ${p.name} は印 ${mark} を名乗れません —— arrow は値なので、呼ぶ側 (即時の呼び出し・別名・\`.then\` / \`.map\` の呼び戻し) の引数は検められず、関門を通っていない値を印を受ける関数へ運べます (印を受けるのは名前つきの fn か、Mamori の外の module から use で引いた関数へ直に渡す呼び戻しだけ)`);
+      // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
+      // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
+      if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
+      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type) }, p.pos);
+    }
+    if (e.kind === 'arrow') {
+      refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
+      checkExpr(e.body, [...scopes, inner], body);
+    }
+    // ブロックの本体の直下は引数と同じブロック (0.44 · MG-084)。
+    else checkBlock(e.body, [...scopes], body, inner);
   }
 
   function checkExpr(e: Expr, scopes: readonly Map<string, Binding>[], ctx: Ctx): void {
@@ -2470,8 +3042,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         return;
       case 'cond':
         checkExpr(e.test, scopes, ctx);
-        checkExpr(e.then, scopes, ctx);
-        checkExpr(e.otherwise, scopes, ctx);
+        // 枝の中では、条件に現れた名前が絞り込まれ得る (0.73 · MG-113 —— `a === 0 ? (a || g)() : 0`)。
+        whileNarrowed(e.test, scopes, () => {
+          checkExpr(e.then, scopes, ctx);
+          checkExpr(e.otherwise, scopes, ctx);
+        });
         return;
       case 'unary':
         checkExpr(e.operand, scopes, ctx);
@@ -2479,7 +3054,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       case 'binary':
         checkExpr(e.left, scopes, ctx);
         if (e.op === 'instanceof') checkInstanceofRight(e.right, scopes, ctx);
-        else {
+        else if (e.op === '&&' || e.op === '||' || e.op === '??') {
+          // 右辺は、左辺の真偽・null かどうかが決まった先でだけ走る —— 左辺に現れた名前が絞り込まれ得る (0.73 · MG-113 —— `a === 0 && (a || g)()`)。
+          whileNarrowed(e.left, scopes, () => checkExpr(e.right, scopes, ctx));
+        } else {
           // `'k' in x` (0.29 · MG-060): 計算した鍵の結果 (inert) を右辺にして、選んだ物の鍵の在否を探らせない。右辺の値そのものは式の外へ出ない (結果は真偽)。
           if (e.op === 'in') refuseInert(e.right, scopes, '`in` の右辺');
           checkExpr(e.right, scopes, ctx);
@@ -2579,38 +3157,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         return;
       case 'arrow':
       case 'arrow-block': {
-        const inner = new Map<string, Binding>();
-        // arrow の本体は、外側が gate / sink 関数でも **plain の役**で検める (0.9 · T-245)。0.8 まで本体は外側の役を引き継いでおり、
-        // sink 関数が危ない口を包んだ閉包を値として返せ、gate の中の arrow で mint も通った。
-        // Stryker disable next-line ObjectLiteral,StringLiteral: 役を比べるのは 'gate' / 'sink' だけで 'plain' と比べる所は無く、plain の他の 2 欄は gate / sink の枝の中でしか読まれない (等価)
-        const plain: Ctx = { role: 'plain', returnVetted: null, destVetted: null };
-        // その場で呼ぶ arrow (`(() => b)()`) の本体と引数の既定値は、呼んだ所で走る —— モジュール直下の初期値の中で呼ぶなら、
-        // まだ作られていない直下の名前を本体でも断る (0.47 · MG-087)。値として置くだけの arrow は登録が無く、今までどおり何も持たない。
-        const body: Ctx = { ...plain, notYetLoaded: runsInPlace.get(e) };
-        // 引数への代入は arrow の本体 (式) では書けない。ブロックの本体では書けるが、'local' / mutable でない束縛へは代入を断る。
-        // Stryker disable next-line StringLiteral: 引数の権限は代入の判定にしか効かず、引数は let ではないので mutable の門が先に断る (等価)
-        checkOptionalParams(e.params as readonly Param[]);
-        // 引数が印を名乗れるのは、外の module の関数へ直に渡す呼び戻しだけ (0.32 · T-261)。0.31 まではどの arrow の引数も型の綴りだけで印を運び、
-        // arrow を呼ぶ側の引数は検めていなかった (名前つきの fn は呼び出しごとに来歴を検め、値として持ち出せない) —— `((v: V) => need(v))(JSON.parse(raw))` や
-        // `Promise.resolve(JSON.parse(raw)).then((v: V) => need(v))` で、関門を通っていない値 (`tsc` は any を印の型へ通す) が印を受ける関数へ届いた。
-        const toHost = hostCallbacks.has(e);
-        // 引数は左から順に作られる (0.48 · MG-088): 既定値を検める間、自分と右の引数は「これから宣言する名前」として持ち、既定値を検めた後で束ねる。
-        // 0.47 までは全部の引数を先に束ねていたので、既定値が自分・右の引数を読む形 (`(a = b, b = 1) => …`) が通り、生成物を `tsc` が断っていた (2372 / 2373)。
-        declaresLater.set(inner, new Map((e.params as readonly Param[]).map((p) => [p.name, usedBeforeParam(p.name)])));
-        for (const p of e.params as readonly Param[]) {
-          const mark = carriedMark(p.type, table.vetted);
-          if (mark !== null && !toHost) report('M4', p.pos, `arrow の引数 ${p.name} は印 ${mark} を名乗れません —— arrow は値なので、呼ぶ側 (即時の呼び出し・別名・\`.then\` / \`.map\` の呼び戻し) の引数は検められず、関門を通っていない値を印を受ける関数へ運べます (印を受けるのは名前つきの fn か、Mamori の外の module から use で引いた関数へ直に渡す呼び戻しだけ)`);
-          // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
-          // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
-          if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-          bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type) }, p.pos);
-        }
-        if (e.kind === 'arrow') {
-          refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
-          checkExpr(e.body, [...scopes, inner], body);
-        }
-        // ブロックの本体の直下は引数と同じブロック (0.44 · MG-084)。
-        else checkBlock(e.body, [...scopes], body, inner);
+        // その場で呼ぶ arrow (`(() => Math.PI())()`) の本体は、呼んだ所の流れで読まれる —— 連なりの絞り込みはそのまま。
+        // 値として置く arrow は後で呼ばれるので、本体と引数の既定値へ連なりの絞り込みを持ち込まない (0.75 · MG-115)。
+        if (runsInPlace.has(e)) checkArrow(e, scopes);
+        else withoutChainNarrowing(() => checkArrow(e, scopes));
         return;
       }
       case 'mint': {

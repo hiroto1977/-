@@ -4,9 +4,9 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 566
+- ブロック数: 575
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `69dca1ee09f51024c0cc4ce37a5974f913969702ca4b65358548d1de73bdeb96`
+- 末尾(tip)ハッシュ: `38d9d3d200ba082a22d2b37b31fd5f8bfb50d7733c301cf57da5720acd8922e7`
 - 保護対象: 225 ファイル
 
 ## ブロック
@@ -579,6 +579,15 @@
 | 563 | `e4c63324921783a2` | `a8d0644de02ce32b` | `0538c308eb257f24` | update checker.ts |
 | 564 | `ee408f1bad99a7bc` | `0538c308eb257f24` | `15cd34ed45884395` | update checker.ts |
 | 565 | `2f76b689a76e1c3f` | `15cd34ed45884395` | `69dca1ee09f51024` | update checker.ts |
+| 566 | `a0e62652a5d865c8` | `69dca1ee09f51024` | `242d0388e604e8a5` | update checker.ts |
+| 567 | `63305ab5fa5e9874` | `242d0388e604e8a5` | `562a37cd968c5cd9` | update checker.ts |
+| 568 | `5045eb40f5cf369b` | `562a37cd968c5cd9` | `96467fd80a352ea4` | update checker.ts |
+| 569 | `108060eacf63f775` | `96467fd80a352ea4` | `bded0a38a26e3fd2` | update checker.ts |
+| 570 | `5c0d01f750e41385` | `bded0a38a26e3fd2` | `b467b937f1231543` | update checker.ts |
+| 571 | `9974fb2f0013a989` | `b467b937f1231543` | `473abd871e77a083` | update checker.ts |
+| 572 | `7642599e0464bb27` | `473abd871e77a083` | `ea5bfd5709ab3e70` | update checker.ts |
+| 573 | `d58739ee9e0324e5` | `ea5bfd5709ab3e70` | `c0f724787a6d9a94` | update checker.ts |
+| 574 | `e7b73d02ef46f2aa` | `c0f724787a6d9a94` | `38d9d3d200ba082a` | update checker.ts |
 
 ## 保護対象ファイル
 
