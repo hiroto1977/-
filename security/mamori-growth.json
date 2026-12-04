@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.75"
+    "version": "0.76"
   },
   "constructs": {
     "class": {
@@ -6523,6 +6523,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.54 からの厳しすぎる誤りを閉じた: 型の述語 (`v is () => number`) と asserts の関数は、名前だけでなく連なり (`Math.PI` / `Math.max.length`) も関数との交差へ絞る (`if (isF(Math.PI)) { return Math.PI(); }` を TypeScript は通す) のに、検査器は「組み込みの値の欄で、関数ではありません」と断っていた (0.74 が直したのは名前の側だけ)。呼び出しの中に現れた連なりを綴りで持ち、同じ綴りの連なりを値の欄として読まない。名前の側と違い、条件を置いた const からは辿らず、値として置く arrow の本体へは持ち込まない (どちらも tsc で測った)。差分の母集団 300 形で誤って断る形は 138 → 0。呼ぶ相手の型は見ないので、代わりに検査器が断らなくなった形 (生成物を tsc が断る) は docs/REMAINING_WORK.md の MG-115 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-116",
+      "date": "2026-12-04",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-114 / MG-115 が測って残した「呼ぶ相手の型は見ていない」(述語でない関数・関数にならない型へ絞る述語に渡した名前・連なりを呼ぶ形 —— `if (h2(a) === 0) { return a(); }` —— を検査器が受け取り、生成物を tsc が断る) を選んだ",
+      "version": "0.76",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "述語でない関数・関数にならない型へ絞る述語と asserts・`asserts v`・文として呼んだ型の述語・述語が名指さない引数・述語の関数を返す関数・`this` を名指す述語・演算や条件の式や配列の字面を渡した形の 46 形 (`if (h2(a) === 0) { return a(); }` / `if (isZ(a)) { return a(); }` / `isF(a); return a();` / `if (is2(a, b)) { return a(); }` / `if (isF(a + 0)) { return a(); }` / 連なり `if (h2(Math.PI) === 0) { return Math.PI(); }` ほか)。0.75 は受け取り、tsc は断る。0.76 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 述語・asserts が名指す引数に渡した名前・連なり、型の綴りから分からない呼ぶ相手 (型の別名・型を書かない arrow・メンバ・写した const) に渡した名前、値として渡した呼ぶ相手 (`if (isP(hs)) { if (hs(a)) { return a(); } }`)、引数の型に入れ子の括弧・`,`・`=>`・文字列の字面の括弧を持つ述語の 35 形。0.76 も受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "読まない形 10 形 (値として使った呼ぶ相手・型を書かない const へ写した述語でない関数・メンバを呼ぶ形・型の別名で書いた述語でない関数・述語を置いた const を述語でない関数に渡す形・文として呼んだ関数の引数の式の中の述語 ほか)。型の綴りから決まらないので分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 呼ぶ相手の型 × 渡し方 × 文・式の形の母集団 686 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形は前も後も 0。tsc が断る 406 形のうち検査器も断るのは 21 → 361)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 39,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.74 / 0.75 が tsc の 1 層に預けていた形を、構文の段でも断る: 呼ぶ相手が関数の型を直に書いた名前かこのモジュールの fn で、その項目の中で呼ぶ相手としてしか現れないとき、戻りの綴りを読む —— 型の述語・asserts が名指す引数に渡した名前・連なりそのものだけを「関数の型へ絞り得る」と数え、述語でない戻り・`v is 0`・`asserts v`・文として呼んだ型の述語・述語の関数を返す関数は何も数えない (どれも tsc で測った)。演算の結果を渡した形は、どの呼ぶ相手でも中の名前を数えない。差分の母集団 686 形で、tsc が断る 406 形のうち検査器も断るのは 21 → 361 形、誤って断る形は 0 のまま。型の綴りから分からない呼ぶ相手 (型の別名・メンバ・値として使った名前) は今までどおりで、docs/REMAINING_WORK.md の MG-116 の節に残した。"
       }
     }
   ]
