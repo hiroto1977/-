@@ -587,43 +587,38 @@ function fnSpellingOf(type: TypeRef | null): FnSpelling | undefined {
   return split === undefined ? undefined : { params: fnTypeParamNames(split.params), returns: split.returns };
 }
 /**
- * 関数の型の戻りの綴りが型の述語・asserts なら、その中身 (0.76 · MG-116 / 0.77 · MG-117) —— `asserts` が付くか・名指す相手・絞る先の型の綴り
- * (`asserts v` は絞る先を書かないので null)。述語でない戻り (`number` / `boolean` / 述語の関数を返す関数の `( … ) => …`) は null。
+ * 呼んだときに効く型の述語・asserts (0.76 · MG-116 / 0.77 · MG-117) —— 関数の型の戻りの綴りから読む: 名指す相手 (`name`) と、絞る先の型の綴り
+ * (`type` —— `asserts v` は絞る先を書かないので null)。効かない形は null:
+ *  - 述語でない戻り (`number` / 型の別名 / 述語の関数を返す関数 `(v: number) => (v: unknown) => v is T` —— 綴りの途中の `v is …` は、この関数の述語ではない)
+ *  - 文として呼んだ (`asStatement`) 型の述語 (文として呼んで絞るのは asserts だけ —— `isF(a); a();` も `isZ(a); (a || g)();` も TypeScript は断る · 実測)
  */
-function predicateOf(returns: string): { readonly asserts: boolean; readonly name: string; readonly type: string | null } | null {
-  // 型の綴りは 1 行なので、`(.+)` は綴りの終わりまで取る。
-  const m = /^(asserts )?([A-Za-z_$][\w$]*)(?: is (.+))?$/.exec(returns);
-  if (m === null) return null;
-  const asserts = m[1] !== undefined;
-  const type = m[3] ?? null;
-  // `asserts` も `is` も無い 1 語 (`number` / 型の別名) は、述語ではなくただの戻りの型。
-  return !asserts && type === null ? null : { asserts, name: m[2]!, type };
+function calledPredicate(fn: FnSpelling, asStatement: boolean): { readonly name: string; readonly type: string | null } | null {
+  // 1 つ目は `v is T` / `asserts v is T` (型の綴りは 1 行なので、`(.+)` は綴りの終わりまで取る)、2 つ目は絞る先を書かない `asserts v`。
+  // どちらでもない 1 語 (`number` / 型の別名) は、述語ではなくただの戻りの型 —— 同じ名前の引数が在っても、何も絞らない。
+  const m = /^(asserts )?([A-Za-z_$][\w$]*) is (.+)/.exec(fn.returns) ?? /^(asserts )([A-Za-z_$][\w$]*)/.exec(fn.returns);
+  if (m === null || (asStatement && m[1] === undefined)) return null;
+  return { name: m[2]!, type: m[3] ?? null };
 }
 /**
- * 呼んだときに、引数を**関数の型へ**絞り得る所 (0.76 · MG-116) —— 引数の名前の並びと、戻りの綴りから読む:
- *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) で、T が関数にならない型でない → 名指した引数の位置。
- *    名指す相手が引数に無い (`this is T` —— 名前を直に呼ぶ形では何も絞らない · 実測) なら -1 (どの引数にも当たらない)
- *  - 述語でない戻り (述語の関数を返す関数 `(v: number) => (v: unknown) => v is T` も)・`asserts v`・T が関数にならない型 (`v is 0`) → null
- *    (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)
- *  - 文として呼んだ (`asStatement`) 型の述語 → null (文として呼んで絞るのは asserts だけ —— `isF(a); a();` は TypeScript も断る · 実測)
+ * 呼んだときに、引数を**関数の型へ**絞り得る所 (0.76 · MG-116) —— 効く述語・asserts (`calledPredicate`) が名指した引数の位置。
+ * 絞る先が関数にならない型 (`v is 0`) と、絞る先を書かない `asserts v` (真偽で絞るだけ —— 関数にならない型と同じに読む) は null
+ * (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)。
+ * 名指す相手が引数に無い (`this is T` —— 名前を直に呼ぶ形では何も絞らない · 実測) なら -1 (どの引数にも当たらない)。
  */
 function narrowedParam(fn: FnSpelling, asStatement: boolean): number | null {
-  const predicate = predicateOf(fn.returns);
-  if (predicate === null || predicate.type === null || (asStatement && !predicate.asserts) || PRIMITIVE_TYPE.test(predicate.type)) return null;
-  return fn.params.indexOf(predicate.name);
+  const predicate = calledPredicate(fn, asStatement);
+  return predicate === null || PRIMITIVE_TYPE.test(predicate.type ?? 'void') ? null : fn.params.indexOf(predicate.name);
 }
 /**
- * 呼んだときに、引数の型を (関数にならない型へも) 絞り得る所 (0.77 · MG-117) —— 引数の名前の並びと、戻りの綴りから読む:
- *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) → 名指した引数の位置 (`at`)。そこに渡した**名前そのもの**が T へ絞られる
- *  - `asserts v` → 名指した引数の位置で、渡した式を**条件として**読む (`asCondition` —— `chkT(a === 0);` の後の a は 0 · 実測)
- *  - 述語でない戻り → null (どの引数も絞らない —— `if (h2(a) === 0) { (a || g)(); }` は TypeScript も断る · 実測)
- *  - 文として呼んだ (`asStatement`) 型の述語 → null (文として呼んで絞るのは asserts だけ —— `isZ(a); (a || g)();` は TypeScript も断る · 実測)
- * 名指す相手が引数に無い (`this is T`) なら `at` は -1 (どの引数にも当たらない)。
+ * 呼んだときに、引数の型を (関数にならない型へも) 絞り得る所 (0.77 · MG-117) —— 効く述語・asserts (`calledPredicate`) が名指した引数の位置 (`at`)。
+ *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) → そこに渡した**名前そのもの**が T へ絞られる (`v is 0` は 0 へ)
+ *  - `asserts v` → そこに渡した式を**条件として**読む (`asCondition` —— `chkT(a === 0);` の後の a は 0 · 実測)
+ * 効く述語が無い呼び出し (述語でない戻り・文として呼んだ型の述語) は null —— どの引数も絞らない
+ * (`if (h2(a) === 0) { (a || g)(); }` は TypeScript も断る · 実測)。名指す相手が引数に無い (`this is T`) なら `at` は -1。
  */
 function narrowingOf(fn: FnSpelling, asStatement: boolean): { readonly at: number; readonly asCondition: boolean } | null {
-  const predicate = predicateOf(fn.returns);
-  if (predicate === null || (asStatement && !predicate.asserts)) return null;
-  return { at: fn.params.indexOf(predicate.name), asCondition: predicate.type === null };
+  const predicate = calledPredicate(fn, asStatement);
+  return predicate === null ? null : { at: fn.params.indexOf(predicate.name), asCondition: predicate.type === null };
 }
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
 /** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */

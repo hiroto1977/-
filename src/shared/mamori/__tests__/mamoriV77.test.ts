@@ -35,6 +35,8 @@ const TOP = `let M: number = 0;
 const N: number = 1;
 type PZ = (v: number) => v is 0;
 type NP0 = (v: unknown) => boolean;
+type R = number;
+type CZ = (v: number) => asserts v is 0;
 fn notP(v: unknown) -> boolean {
   return v === 1;
 }
@@ -46,7 +48,7 @@ fn chkZero(v: unknown) -> asserts v is 0 {
 }
 `;
 const TS_TOP =
-  'let M: number = 0; const N: number = 1; type PZ = (v: number) => v is 0; type NP0 = (v: unknown) => boolean; ' +
+  'let M: number = 0; const N: number = 1; type PZ = (v: number) => v is 0; type NP0 = (v: unknown) => boolean; type R = number; type CZ = (v: number) => asserts v is 0; ' +
   'function notP(v: unknown): boolean { return v === 1; } function isZero(v: unknown): v is 0 { return v === 0; } ' +
   'function chkZero(v: unknown): asserts v is 0 { if (v !== 0) { throw new Error("x"); } }';
 const P =
@@ -55,7 +57,7 @@ const P =
   'isNul: (v: unknown) => v is null, isF: (v: unknown) => v is () => number, chkF: (v: unknown) => asserts v is () => number, pz: PZ, np: NP0, ' +
   'isPz: (f: unknown) => f is (v: number) => v is 0, o: { isZ: (v: number) => v is 0; h: (v: number) => number }, ' +
   'hp: (v: number) => (v: number) => v is 0, hT: (this: unknown, v: unknown) => this is 0, isQ: (k: ")" | "(", v: number) => v is 0, hq: (k: ")" | "(", v: number) => number, ' +
-  'chk2: (x: unknown, y: unknown) => asserts y, isLong: (value: number) => value is 0';
+  'chk2: (x: unknown, y: unknown) => asserts y, isLong: (value: number) => value is 0, hr: (R: number) => R, cz: CZ, chkLong: (value: unknown) => asserts value, ha: (w: boolean) => (w: unknown) => asserts w';
 /** 関数 1 つの本体に文を置いた Mamori の module。 */
 const fn = (body: string): string => `${TOP}export fn t(${P}) -> unknown {\n  ${body}\n}\n`;
 /** 同じ形の TypeScript。 */
@@ -132,6 +134,7 @@ const NARROWED: Readonly<Record<string, string>> = {
   '`asserts v` に、述語でない呼び出しと比べの && を渡す': 'chkT(h2(a) === 0 && a === 0); return (a || g)();',
   '`asserts v` に、比べを置いた const を渡す': 'const ok = a === 0; chkT(ok); return (a || g)();',
   '`asserts v` が名指す引数 (2 つ目) に比べを渡す': 'chk2(b, a === 0); return (a || g)();',
+  '2 字以上の名前の引数を名指す `asserts v`': 'chkLong(a === 0); return (a || g)();',
   // 述語でない関数と並べても、呼び出しの外の条件と述語に渡した名前は数える
   '述語でない関数の呼び出しと、比べの &&': 'if (h2(a) === 0 && a === 0) { return (a || g)(); } return 0;',
   '述語でない関数の条件の中で、述語に渡す': 'if (h2(a) === 0) { if (isZ(a)) { return (a || g)(); } } return 0;',
@@ -142,6 +145,7 @@ const NARROWED: Readonly<Record<string, string>> = {
   '型の別名で書いた述語': 'if (pz(a)) { return (a || g)(); } return 0;',
   'メンバを呼ぶ形': 'if (o.isZ(a)) { return (a || g)(); } return 0;',
   '型を書かない const へ写した述語': 'const q = isZ; if (q(a)) { return (a || g)(); } return 0;',
+  '型の別名で書いた asserts を文として呼ぶ (渡した名前は、今までどおり数える)': 'cz(a); return (a || g)();',
   // 値として渡した呼ぶ相手は、述語で別の関数の型へ絞られ得る —— 宣言した型の綴りを信じない
   '述語で絞った呼ぶ相手 (入れ子の if)': 'if (isPz(hs)) { if (hs(a)) { return (a || g)(); } } return 0;',
   '述語で絞った呼ぶ相手 (&&)': 'if (isPz(hs) && hs(a)) { return (a || g)(); } return 0;',
@@ -180,6 +184,8 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   '&& の、述語でない側に渡した名前': ['if (h2(a) && isZ(b)) { return (a || g)(); } return 0;', '|| g', OR],
   '述語の関数を返す関数 (戻りの綴りの途中の `v is …` は、この関数の述語ではない)': ['if (hp(a)) { return (a || g)(); } return 0;', '|| g', OR],
   '`this` を名指す述語を、名前のまま呼ぶ (どの引数も絞らない)': ['if (hT(a)) { return (a || g)(); } return 0;', '|| g', OR],
+  '戻りの型と同じ名前の引数を持つ、述語でない関数 (1 語の戻りは述語ではない)': ['if (hr(a)) { return (a || g)(); } return 0;', '|| g', OR],
+  '`asserts v` の関数を返す関数 (戻りの綴りの途中の `asserts w` は、この関数の asserts ではない)': ['ha(a === 0); return (a || g)();', '|| g', OR],
   '`asserts v` が名指さない引数に比べを渡す': ['chk2(a === 0, b); return (a || g)();', '|| g', OR],
   '`asserts v` に、述語でない呼び出しを渡す': ['chkT(h2(a)); return (a || g)();', '|| g', OR],
   // 渡した式そのものが名前でない —— TypeScript は中の名前を絞らない
@@ -229,7 +235,7 @@ describe('Mamori 0.77: 述語でない関数に渡しただけの名前を、辺
     for (const [name, body] of Object.entries(NARROWED)) expect(compile(fn(body)), name).toEqual([]);
     const refused = tsUncallable(Object.values(NARROWED));
     expect([...refused]).toEqual([]);
-    expect(Object.keys(NARROWED).length).toBeGreaterThanOrEqual(30);
+    expect(Object.keys(NARROWED).length).toBeGreaterThanOrEqual(32);
   });
 
   it('★ 述語でない関数・文として呼んだ型の述語・述語が名指さない引数に渡しただけの名前は、辺・枝に置くと場所と全文つきで断る (TypeScript もどれも「呼べない」と言う · 0.76 までは受け取っていた)', () => {
@@ -239,7 +245,7 @@ describe('Mamori 0.77: 述語でない関数に渡しただけの名前を、辺
     }
     const refused = tsUncallable(Object.values(REFUSED).map(([body]) => body));
     for (const [name, [body]] of Object.entries(REFUSED)) expect(refused.has(body), name).toBe(true);
-    expect(Object.keys(REFUSED).length).toBeGreaterThanOrEqual(34);
+    expect(Object.keys(REFUSED).length).toBeGreaterThanOrEqual(36);
   });
 
   it('★ 型の綴りを信じるのは項目ごと —— 値として使った項目では読まず、呼ぶだけの項目では読む', () => {
@@ -266,6 +272,9 @@ describe('Mamori 0.77: 述語でない関数に渡しただけの名前を、辺
     expect(compile(src)).toEqual([at(src, 'a();', '[M6] a は呼べません —— 型を `number` と宣言した名前で、関数ではありません (TypeScript も断ります)'), at(src, '|| g', OR)]);
     // 対照: 型の分からない呼ぶ相手 (メンバ) に渡した名前は、今までどおり数える。
     expect(compile(fn('o.h(a); return (a || g)();'))).toEqual([]);
+    // 対照: 条件の中で呼んだ、型の分からない名前は、今までどおり数える (0.73 のまま —— 断るのは a(b) だけ)。
+    const inCondition = fn('if (a(b)) { return (a || g)(); } return 0;');
+    expect(compile(inCondition)).toEqual([at(inCondition, 'a(b)', '[M6] a は呼べません —— 型を `number` と宣言した名前で、関数ではありません (TypeScript も断ります)')]);
   });
 
   it('★ 直下の宣言を表へ入れる段では、どの呼ぶ相手の型も信じない (今までどおり、渡した名前を読まない側)', () => {
