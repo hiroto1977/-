@@ -141,12 +141,10 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
 
 /** 呼ぶ相手の型を見ないので読まなくなった形 (受け取る —— 生成物を tsc が断る)。 */
 const NOT_READ: Readonly<Record<string, string>> = {
+  // 呼ぶ相手の型の綴りを読むようになって断る形 (0.76 · MG-116 —— 述語でない関数・関数にならない型へ絞る述語と asserts に渡した形) は、mamoriV76.test.ts へ移した。
   '述語の偽の側': 'if (!isF(a)) { return a(); } return 0;',
   '抜ける if の後 (偽の側)': 'if (isF(a)) { return 0; } return a();',
   '抜けない if の後 (流れが合流して、型は元へ戻る)': 'if (isF(a)) { g(); } return a();',
-  '関数にならない型へ絞る述語': 'if (isZ(a)) { return a(); } return 0;',
-  '関数にならない型へ絞る asserts の関数': 'chk(a); return a();',
-  '述語でない関数に渡した名前': 'if (h2(a) === 0) { return a(); } return 0;',
   '入れ直せる直下の let を、const に置いた条件で絞る (TypeScript は辿らない)': 'const ok = isF(M); if (ok) { return M(); } return 0;',
   'メンバを文として呼んだ受け手': 'a.toFixed(); return a();',
 };
