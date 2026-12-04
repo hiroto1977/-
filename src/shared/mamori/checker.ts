@@ -587,18 +587,38 @@ function fnSpellingOf(type: TypeRef | null): FnSpelling | undefined {
   return split === undefined ? undefined : { params: fnTypeParamNames(split.params), returns: split.returns };
 }
 /**
- * 呼んだときに、引数を**関数の型へ**絞り得る所 (0.76 · MG-116) —— 引数の名前の並びと、戻りの綴りから読む:
- *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) で、T が関数にならない型でない → 名指した引数の位置。
- *    名指す相手が引数に無い (`this is T` —— 名前を直に呼ぶ形では何も絞らない · 実測) なら -1 (どの引数にも当たらない)
- *  - 述語でない戻り (述語の関数を返す関数 `(v: number) => (v: unknown) => v is T` も)・`asserts v`・T が関数にならない型 (`v is 0`) → null
- *    (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)
- *  - 文として呼んだ (`asStatement`) 型の述語 → null (文として呼んで絞るのは asserts だけ —— `isF(a); a();` は TypeScript も断る · 実測)
+ * 呼んだときに効く型の述語・asserts (0.76 · MG-116 / 0.77 · MG-117) —— 関数の型の戻りの綴りから読む: 名指す相手 (`name`) と、絞る先の型の綴り
+ * (`type` —— `asserts v` は絞る先を書かないので null)。効かない形は null:
+ *  - 述語でない戻り (`number` / 型の別名 / 述語の関数を返す関数 `(v: number) => (v: unknown) => v is T` —— 綴りの途中の `v is …` は、この関数の述語ではない)
+ *  - 文として呼んだ (`asStatement`) 型の述語 (文として呼んで絞るのは asserts だけ —— `isF(a); a();` も `isZ(a); (a || g)();` も TypeScript は断る · 実測)
+ */
+function calledPredicate(fn: FnSpelling, asStatement: boolean): { readonly name: string; readonly type: string | null } | null {
+  // 1 つ目は `v is T` / `asserts v is T` (型の綴りは 1 行なので、`(.+)` は綴りの終わりまで取る)、2 つ目は絞る先を書かない `asserts v`。
+  // どちらでもない 1 語 (`number` / 型の別名) は、述語ではなくただの戻りの型 —— 同じ名前の引数が在っても、何も絞らない。
+  const m = /^(asserts )?([A-Za-z_$][\w$]*) is (.+)/.exec(fn.returns) ?? /^(asserts )([A-Za-z_$][\w$]*)/.exec(fn.returns);
+  if (m === null || (asStatement && m[1] === undefined)) return null;
+  return { name: m[2]!, type: m[3] ?? null };
+}
+/**
+ * 呼んだときに、引数を**関数の型へ**絞り得る所 (0.76 · MG-116) —— 効く述語・asserts (`calledPredicate`) が名指した引数の位置。
+ * 絞る先が関数にならない型 (`v is 0`) と、絞る先を書かない `asserts v` (真偽で絞るだけ —— 関数にならない型と同じに読む) は null
+ * (どの引数も関数の型へは絞らない · 実測 —— 渡した名前を呼ぶ形は TypeScript も断る)。
+ * 名指す相手が引数に無い (`this is T` —— 名前を直に呼ぶ形では何も絞らない · 実測) なら -1 (どの引数にも当たらない)。
  */
 function narrowedParam(fn: FnSpelling, asStatement: boolean): number | null {
-  // 型の綴りは 1 行なので、`(.+)` は綴りの終わりまで取る。
-  const predicate = /^(asserts )?([A-Za-z_$][\w$]*) is (.+)/.exec(fn.returns);
-  if (predicate === null || (asStatement && predicate[1] === undefined) || PRIMITIVE_TYPE.test(predicate[3]!)) return null;
-  return fn.params.indexOf(predicate[2]);
+  const predicate = calledPredicate(fn, asStatement);
+  return predicate === null || PRIMITIVE_TYPE.test(predicate.type ?? 'void') ? null : fn.params.indexOf(predicate.name);
+}
+/**
+ * 呼んだときに、引数の型を (関数にならない型へも) 絞り得る所 (0.77 · MG-117) —— 効く述語・asserts (`calledPredicate`) が名指した引数の位置 (`at`)。
+ *  - 型の述語 (`v is T`)・asserts (`asserts v is T`) → そこに渡した**名前そのもの**が T へ絞られる (`v is 0` は 0 へ)
+ *  - `asserts v` → そこに渡した式を**条件として**読む (`asCondition` —— `chkT(a === 0);` の後の a は 0 · 実測)
+ * 効く述語が無い呼び出し (述語でない戻り・文として呼んだ型の述語) は null —— どの引数も絞らない
+ * (`if (h2(a) === 0) { (a || g)(); }` は TypeScript も断る · 実測)。名指す相手が引数に無い (`this is T`) なら `at` は -1。
+ */
+function narrowingOf(fn: FnSpelling, asStatement: boolean): { readonly at: number; readonly asCondition: boolean } | null {
+  const predicate = calledPredicate(fn, asStatement);
+  return predicate === null ? null : { at: fn.params.indexOf(predicate.name), asCondition: predicate.type === null };
 }
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
 /** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */
@@ -1666,6 +1686,23 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 項目を検める前 (直下の宣言を表へ入れる段) は null —— どの名前も信じない (今までどおり、渡した名前をどれも読まない側)。
    */
   let valueUsed: ReadonlySet<string> | null = null;
+  /**
+   * このモジュールの型の別名 (`type 名前 = 右辺;`) —— 名前 → 右辺の綴り (0.78 · MG-118)。型の別名は総称にできず (型引数を持たない)、型は巻き上げられるので、書いた順に依らない。
+   */
+  const typeAliases = new Map(module.items.filter((it): it is Extract<Item, { readonly kind: 'type' }> => it.kind === 'type').map((it) => [it.name, it.type] as const));
+  /**
+   * 宣言した型の綴りから読む `FnSpelling` (0.78 · MG-118) —— 関数の型を直に書いた綴り (`fnSpellingOf`) か、**このモジュールの型の別名**で、右辺を辿った先が
+   * 関数の型を直に書いた綴りのもの (`np: NP0` · `type NP0 = (v: unknown) => boolean;` —— 別名の別名も辿る)。TypeScript は別名を右辺と同じ型として読む
+   * (`if (np(a)) { a(); }` を断り、`type PF = (v: unknown) => v is () => number;` の `if (pf(a)) { a(); }` を通す · 実測)。
+   * 辿れない綴り (別の module から引いた名前・括った和・物の型・自分へ戻る別名) は undefined (分からない —— 今までどおり、渡した名前をどれも読まない側)。
+   * fn の型引数が別名と同じ名前でも右辺を引く —— 型引数は制約を書けないので、その型の値を呼ぶ形は TypeScript がどれも断り (何も絞らない · 実測)、右辺を
+   * 述語でないと読んで断っても、述語と読んで受け取っても、TypeScript が通す形を断ることにはならない。
+   */
+  function declaredFnSpelling(type: TypeRef | null, seen: ReadonlySet<string> = new Set<string>()): FnSpelling | undefined {
+    const direct = fnSpellingOf(type);
+    if (direct !== undefined || type === null || seen.has(type.text)) return direct;
+    return declaredFnSpelling(typeAliases.get(type.text) ?? null, new Set([...seen, type.text]));
+  }
 
   /**
    * 型引数 `f<T>(…)` (0.21)。**型引数に印の型を置く形は断る** —— `fromJson<VettedUrl>(raw)` のように、型を引数に取る関数
@@ -1862,9 +1899,9 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(it.type, it.init, false), fnSpelling: fnSpellingOf(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(it.type, it.init, false), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
     } else if (it.kind === 'let') {
-      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(it.type, it.init, true), declaredCallable: isFunctionType(it.type), fnSpelling: fnSpellingOf(it.type) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(it.type, it.init, true), declaredCallable: isFunctionType(it.type), fnSpelling: declaredFnSpelling(it.type) }, it.pos);
     } else if (it.kind === 'class') {
       declare(it.name, { vetted: null, authority: 'class' }, it.pos);
     } else if (it.kind === 'fn') {
@@ -2117,7 +2154,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: fnSpellingOf(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], ctx);
     }
     // 本体の直下は引数と同じブロック (0.44 · MG-084) —— 引数と同じ名前の const / let を本体の直下に置けない。
@@ -2162,7 +2199,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: fnSpellingOf(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], classCtx);
     }
     for (const a of it.superArgs) {
@@ -2275,10 +2312,37 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return narrowable.has(name) || narrowedInExpr.some((names) => names.has(name));
   }
 
-  /** 条件 `test` が絞り込み得る名前 (0.73 · MG-113) —— 条件に現れる名前と、その名前が const なら初期値に現れる名前 (`aliasOf` は宣言の時にその先まで辿ってある)。 */
-  function conditionNames(test: Expr, scopes: readonly Map<string, Binding>[]): Set<string> {
+  /**
+   * 条件 `test` が絞り込み得る名前 (0.73 · MG-113) —— 条件に現れる名前と、その名前が const なら初期値に現れる名前 (`aliasOf` は宣言の時にその先まで辿ってある)。
+   * 呼ぶ相手の型の綴りが分かる呼び出し (`calleeSpelling`) は、その呼び出しが絞り得る所だけを数える (0.77 · MG-117 · `narrowingOf`) —— 型の述語・asserts が
+   * 名指す引数に渡した名前そのものと、`asserts v` に渡した式の中の条件。述語でない関数に渡した式は数えない
+   * (`if (h2(a) === 0) { (a || g)(); }` の a は number のまま —— TypeScript も断る · 実測)。分からない呼び出しは、呼ぶ相手と引数のどれも数える (0.73 のまま)。
+   * `statement` は、文として呼んだ呼び出しそのもの (条件なら null) —— 名前を直に呼ぶ形の、その名前は絞られない (`g();` の後の g は関数のまま)。
+   */
+  function conditionNames(test: Expr, scopes: readonly Map<string, Binding>[], statement: Expr | null = null): Set<string> {
     const names = new Set<string>();
-    exprNames(test, names);
+    const visit = (node: unknown): void => {
+      if (typeof node !== 'object' || node === null) return;
+      const e = node as Expr;
+      if (e.kind === 'ident') names.add(e.name);
+      if (e.kind === 'call') {
+        const spelling = calleeSpelling(e.callee, scopes);
+        if (spelling !== undefined) {
+          const narrowing = narrowingOf(spelling, e === statement);
+          // 名指す相手が引数に無い (`at` が -1)・その位置に何も渡していない呼び出しは、何も絞らない。
+          const passed = narrowing === null ? undefined : e.args[narrowing.at];
+          if (narrowing?.asCondition === true) visit(passed);
+          else if (passed?.kind === 'ident') names.add(passed.name);
+          return;
+        }
+        if (e === statement && e.callee.kind === 'ident') {
+          e.args.forEach(visit);
+          return;
+        }
+      }
+      for (const v of Object.values(node)) visit(v);
+    };
+    visit(test);
     for (const name of [...names]) lookup(scopes, name)?.aliasOf?.forEach((viaConst) => names.add(viaConst));
     return names;
   }
@@ -2305,15 +2369,14 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   }
 
   /**
-   * 呼ぶ相手 `callee` を呼んだときに、引数を関数の型へ絞り得る所 (0.76 · MG-116 · `narrowedParam`)。名前を直に呼ぶ形で、その名前がこの項目の中で
-   * 呼ぶ相手としてしか現れないときだけ、宣言した型の綴り (`Binding.fnSpelling`) を読む。メンバを呼ぶ形・型の綴りから分からない名前は undefined (分からない)。
+   * 呼ぶ相手 `callee` の、宣言した関数の型の綴り (0.76 · MG-116 · `Binding.fnSpelling`)。名前を直に呼ぶ形で、その名前がこの項目の中で
+   * 呼ぶ相手としてしか現れないときだけ読む。メンバを呼ぶ形・型の綴りから分からない名前は undefined (分からない)。
    */
-  function narrowedArg(callee: Expr, scopes: readonly Map<string, Binding>[], asStatement: boolean): number | null | undefined {
+  function calleeSpelling(callee: Expr, scopes: readonly Map<string, Binding>[]): FnSpelling | undefined {
     // Stryker disable next-line ConditionalExpression: 型の絞り込みのためだけに在る —— 名前でない呼ぶ相手は、下の表引き (`lookup`) が何も返さないので、この行が無くても答えは同じ (分からない)。
     if (callee.kind !== 'ident') return undefined;
     if (valueUsed === null || valueUsed.has(callee.name)) return undefined;
-    const spelling = lookup(scopes, callee.name)?.fnSpelling;
-    return spelling === undefined ? undefined : narrowedParam(spelling, asStatement);
+    return lookup(scopes, callee.name)?.fnSpelling;
   }
 
   /**
@@ -2330,7 +2393,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       if (typeof node !== 'object' || node === null) return;
       const e = node as Expr;
       if (e.kind === 'call') {
-        const at = narrowedArg(e.callee, scopes, e === statement);
+        const spelling = calleeSpelling(e.callee, scopes);
+        const at = spelling === undefined ? undefined : narrowedParam(spelling, e === statement);
         // 呼ぶ相手の側 (`o.isFn()` の o) は、型の綴りが分かる呼び出しでも数える —— 分かるのは関数の型を書いた名前だけで、その名前を呼ぶ形はもともと断らない。
         passedRefs(e.callee, names, chains);
         e.args.forEach((arg, i) => {
@@ -2360,8 +2424,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * asserts の関数は関数の型へも絞れるので、関数の型へ絞り得る名前・連なり (`callNarrowed`) は直に呼ぶ形も断らない (0.74 / 0.75)。
    */
   function narrowAfterCall(call: Extract<Expr, { readonly kind: 'call' }>, scopes: readonly Map<string, Binding>[]): void {
-    const passed = call.callee.kind === 'ident' ? call.args : [...call.args, call.callee];
-    for (const expr of passed) for (const name of conditionNames(expr, scopes)) narrowable.add(name);
+    for (const name of conditionNames(call, scopes, call)) narrowable.add(name);
     const called = callNarrowed(call, scopes, call);
     for (const name of called.names) callNarrowable.add(name);
     for (const chain of called.chains) chainNarrowable.add(chain);
@@ -2569,7 +2632,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
         bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
-        ...declaredPrimitiveOf(s.type, s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: fnSpellingOf(s.type), ...sharedAlias(s.init, scopes) }, s.pos);
+        ...declaredPrimitiveOf(s.type, s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: isFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -3003,7 +3066,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
       // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
       if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: fnSpellingOf(p.type) }, p.pos);
+      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(p.type), declaredCallable: !p.optional && isFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
     }
     if (e.kind === 'arrow') {
       refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
