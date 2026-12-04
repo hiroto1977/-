@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.78"
+    "version": "0.79"
   },
   "constructs": {
     "class": {
@@ -6655,6 +6655,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.76 / 0.77 が tsc の 1 層に預けていた形を、構文の段でも断る: 呼ぶ相手の宣言した型の綴りがこのモジュールの `type` の名前なら、右辺を引いて関数の型の綴りを読む (別名の別名も辿る・書いた順に依らない・自分へ戻る別名は分からない側)。tsc は別名を右辺と同じ型として読む (先に約 45 形を測った)。差分の母集団 2,820 形で、tsc が断る 2,224 形のうち検査器も断るのは 120 → 1,379 形、誤って断る形は 0 のまま。右辺が関数の型を直に書いた綴りでない別名・物の型の欄・絞る先の別名・別の module から引いた別名は今までどおりで、docs/REMAINING_WORK.md の MG-118 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-119",
+      "date": "2026-12-04",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-118 が測って残した「絞る先の名前も同じ表で引けば断れる」(関数にならない型の別名へ絞る述語・asserts に渡した名前を呼ぶ形 —— `type Z = 0;` `type PZA = (v: number) => v is Z;` の `if (pza(a)) { return a(); }` —— を検査器が受け取り、生成物を tsc が断る) を選んだ",
+      "version": "0.79",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "関数にならない型の別名へ絞る述語・asserts に渡した名前と連なりを呼ぶ形 23 形 (`if (pza(a)) { return a(); }` / 別名の別名 `v is Z2` / 別名を項に持つ和 `v is ZN` (`type ZN = Z | null;`)・`v is Z | 1` / 字面の和の別名と文字列の字面の別名の和 / `cza(a); return a();` / 直に書いた `(v: number) => v is Z` / このモジュールの fn `fn isZ(v: number) -> v is Z`・asserts の fn / 渡した名前を写した const / 局所の const・arrow の引数に書いた別名 / `|` を含む文字列の字面 (二重引用符・単引用符) を右辺に持つ別名 ほか)。0.78 は受け取り、tsc は断る。0.79 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 関数の型の別名へ絞る述語・asserts (`v is F` · `v is FU` (`type FU = (() => number) | null;`) · `v is F | null`) に渡した名前と連なりを呼ぶ形、関数にならない型の別名へ絞る述語・asserts が名指す引数に渡した名前を辺・枝に置く形 (`if (pza(a)) { return (a || g)(); }`) の 15 形。0.79 も受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "読まない形 2 形 (物の型の別名へ絞る述語・関数にならない型と関数の型の別名の和へ絞る述語) と、自分へ戻る別名を絞る先に書いた述語 (1 つ・2 つ・和を挟んだ 3 つの輪 —— 止まらずに「分からない」と答える)・別の module から引いた別名・型の位置に書いた直下の const の名前・別名と同じ名前の fn の型引数・クラスの constructor の引数。分からない側 (断らずに tsc に任せる —— tsc はどれも断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 絞る先を別名で書いた述語 × 渡し方 × 文・式の形 × 呼ぶ形の母集団 2,721 形 × tsc —— Mamori が断る形は tsc もすべて「呼べない」と言う (誤って断る形は前も後も 0。tsc が断る 1,803 形のうち検査器も断るのは 512 → 790)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 13,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.76 が tsc の 1 層に預けていた形を、構文の段でも断る: 型の述語・asserts の絞る先の綴りを `|` で切った項のうち、このモジュールの `type` の名前を右辺へ置き換えてから読む (別名の別名・右辺の和の項も辿る・書いた順に依らない・自分へ戻る別名と別名でない項はそのまま残す)。置き換えた結果が関数にならない型の和になる述語は、渡した名前を呼ぶ形を断る。tsc は別名を右辺と同じ型として読む (先に約 40 形を測った)。差分の母集団 2,721 形で、tsc が断る 1,803 形のうち検査器も断るのは 512 → 790 形、誤って断る形は 0 のまま。物の型の別名・関数の型の別名が混ざる和・別の module から引いた別名は今までどおりで、docs/REMAINING_WORK.md の MG-119 の節に残した。"
       }
     }
   ]

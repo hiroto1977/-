@@ -163,12 +163,12 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
   '述語の別名の引数に、述語でない別名の呼び出しを渡す': ['if (pz(h2(a))) { return (a || g)(); } return 0;', '|| g', OR],
 };
 
-/** 別名の右辺が関数の型を直に書いた綴りでない・絞る先の型を別名で書いた・値として使った呼ぶ相手なので読まない形 (受け取る —— 生成物を tsc が断る)。 */
+/** 別名の右辺が関数の型を直に書いた綴りでない・値として使った呼ぶ相手なので読まない形 (受け取る —— 生成物を tsc が断る)。 */
 const NOT_READ: Readonly<Record<string, string>> = {
   '括った関数の型の別名': 'if (par(a)) { return (a || g)(); } return 0;',
   '関数の型と null の和の別名': 'if (u !== null && u(a)) { return (a || g)(); } return 0;',
   '物の型の別名の欄 (メンバを呼ぶ形)': 'if (ob.h(a)) { return (a || g)(); } return 0;',
-  '関数にならない型の別名へ絞る述語 (絞る先の別名は引かない)': 'if (pza(a)) { return a(); } return 0;',
+  // 「関数にならない型の別名へ絞る述語」(`if (pza(a)) { return a(); }`) は 0.79 (MG-119) から断る —— 絞る先の別名も右辺を引く (mamoriV79.test.ts)。
   'この項目のどこかで値として使った、別名で書いた呼ぶ相手': 'const q = np; if (np(a)) { return (a || g)(); } return q;',
 };
 
@@ -208,7 +208,7 @@ describe('Mamori 0.78: このモジュールの型の別名で書いた関数の
     expect(Object.keys(REFUSED).length).toBeGreaterThanOrEqual(23);
   });
 
-  it('★ 右辺が関数の型を直に書いた綴りでない別名・絞る先の別名・値として使った呼ぶ相手は、分からない側へ倒す (断らずに tsc に任せる)', () => {
+  it('★ 右辺が関数の型を直に書いた綴りでない別名・値として使った呼ぶ相手は、分からない側へ倒す (断らずに tsc に任せる)', () => {
     for (const [name, body] of Object.entries(NOT_READ)) expect(compile(fn(body)), name).toEqual([]);
     // tsc はどれも断る —— 残した物であって、通してよい形ではない。
     const refused = tsUncallable(Object.values(NOT_READ));
