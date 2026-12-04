@@ -180,6 +180,7 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
 
 /** 絞り込みを追わないので読まなくなった形 (受け取る —— 生成物を tsc が断る)。条件に現れた名前を、絞った後の型で読めば断れる。 */
 const NOT_READ: Readonly<Record<string, string>> = {
+  // 呼ぶ相手の型の綴りを読むようになって断る形 (0.76 · MG-116 —— 述語でない関数・関数にならない型へ絞る述語と asserts に渡した形) は、mamoriV76.test.ts へ移した。
   '抜けない if の後 (流れが合流して、型は元へ戻る)': 'if (a === 0) { g(); } return (a || g)();',
   '絞っても number のまま (名前どうしの比べ)': 'return (a === b ? (a || g) : g)();',
   '絞っても number のまま (真偽 —— number は真偽で絞られない)': 'if (!a) { return (a || g)(); } return 0;',
@@ -195,7 +196,6 @@ const NOT_READ: Readonly<Record<string, string>> = {
   '条件の中の arrow の本体に現れた名前 (条件にはならない)': 'if ([1].some((v) => v === a)) { return (a || g)(); } return 0;',
   '絞った先で、両辺とも関数にならない || を置いた const を呼ぶ': 'if (a === 0) { const f = a || 1; return f(); } return 0;',
   // 0.74 (MG-114) から: 呼び出しに渡した名前は直に呼ぶ形も読まない (asserts の関数は関数の型へも絞れる —— 呼ぶ相手の型は見ない)。0.73 は断っていた。
-  'asserts の関数を呼んだ後に直に呼ぶ (0 へ絞る asserts —— 0.74 から読まない)': 'chk(a); return a();',
 };
 
 /** 差分の母集団 —— [絞る名前, その条件] × 文・式の形 × 呼ぶ形。 */

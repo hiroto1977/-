@@ -151,13 +151,11 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string]>> = {
 
 /** 呼ぶ相手の型・流れの合流を見ないので読まなくなった形 (受け取る —— 生成物を tsc が断る)。 */
 const NOT_READ: Readonly<Record<string, string>> = {
-  '述語でない関数に渡した連なり': 'if (h2(Math.PI) === 0) { return Math.PI(); } return 0;',
+  // 呼ぶ相手の型の綴りを読むようになって断る形 (0.76 · MG-116 —— 述語でない関数・関数にならない型へ絞る述語と asserts に渡した形) は、mamoriV76.test.ts へ移した。
   '述語の偽の側': 'if (!isF(Math.PI)) { return Math.PI(); } return 0;',
   '抜ける if の後 (偽の側)': 'if (isF(Math.PI)) { return 0; } return Math.PI();',
   '抜けない if の後 (流れが合流して、型は元へ戻る)': 'if (isF(Math.PI)) { g(); } return Math.PI();',
   '条件が || の if': 'if (isF(Math.PI) || d) { return Math.PI(); } return 0;',
-  // 呼び出しの中に現れた連なりは、述語が名指さない所 (引数の式の奥) のものも綴りで持つ。
-  '引数の式の奥に現れた連なり': 'if (isF(h2(Math.PI).toFixed)) { return Math.PI(); } return 0;',
 };
 
 /** 差分の母集団 —— 組み込みの値の欄 × 文・式・arrow の形。 */
