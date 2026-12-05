@@ -1700,10 +1700,36 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function declaredFnSpelling(type: TypeRef | null, seen: ReadonlySet<string> = new Set<string>()): FnSpelling | undefined {
     const direct = fnSpellingOf(type);
-    if (direct !== undefined || type === null || seen.has(type.text)) return direct;
+    if (direct !== undefined) return withResolvedTarget(direct);
+    if (type === null || seen.has(type.text)) return undefined;
     return declaredFnSpelling(typeAliases.get(type.text) ?? null, new Set([...seen, type.text]));
   }
-
+  /**
+   * 型の綴りの `|` で切った項のうち、**このモジュールの型の別名**の名前を右辺へ置き換えた綴り (0.79 · MG-119)。別名の別名も、右辺の和の項も辿る:
+   * `Z` (`type Z = 0;`) → `0`・`Z1` (`type Z1 = Z;`) → `0`・`Z | null` → `0 | null`・`ZU | "a"` (`type ZU = 0 | 1;`) → `0 | 1 | ''`。
+   * 別名でない項 (関数の型・物の型の切れ端・別の module から引いた名前) と、自分へ戻る別名は、そのまま残す —— 残った項が 1 つでも在る綴りは
+   * 関数にならない型の和 (`PRIMITIVE_TYPE`) にならないので、読む側 (`narrowedParam`) は今までどおり「関数へ絞るかもしれない」と答える
+   * (`v is F | null` は、数の名前を関数へ絞り得る · 実測)。
+   * 文字列の字面は中身を空にしてから `|` で切る (`"a|S|b"` の字面の中の名前を置き換えない —— `fnTypeSplit` と同じ扱いで、どちらも文字列の字面の型)。
+   * 和の先頭に書いた `|` (`type LZ = | 0 | 1;`) は、型の綴りに残らない (構文解析の段で落ちる) ので、ここでは剥がさない。
+   */
+  function expandAliases(text: string, seen: ReadonlySet<string> = new Set<string>()): string {
+    return text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''").split('|').map((atom) => {
+      const name = atom.trim();
+      const rhs = seen.has(name) ? undefined : typeAliases.get(name);
+      return rhs === undefined ? name : expandAliases(rhs.text, new Set([...seen, name]));
+    }).join(' | ');
+  }
+  /**
+   * 型の述語・asserts の**絞る先**に書いた別名を、右辺へ置き換えた `FnSpelling` (0.79 · MG-119) —— `(v: number) => v is Z` · `type Z = 0;` → `v is 0`。
+   * TypeScript は別名を右辺と同じ型として読む (`if (pza(a)) { a(); }` を断る · 実測)。置き換えた綴りは `narrowedParam` が今までどおり読む
+   * (関数にならない型の和へ絞る述語は、渡した名前を呼ぶ形を断る)。絞る先を書かない `asserts v`・述語でない戻りは、そのまま返す。
+   * fn の型引数が別名と同じ名前でも置き換える —— 型引数は制約を書けないので、その型へ絞った名前を呼ぶ形は TypeScript がどれも断る (実測)。
+   */
+  function withResolvedTarget(fn: FnSpelling): FnSpelling {
+    const target = calledPredicate(fn, false)?.type ?? null;
+    return target === null ? fn : { params: fn.params, returns: fn.returns.slice(0, fn.returns.length - target.length) + expandAliases(target) };
+  }
   /**
    * 型引数 `f<T>(…)` (0.21)。**型引数に印の型を置く形は断る** —— `fromJson<VettedUrl>(raw)` のように、型を引数に取る関数
    * (`<T>(s: string) => T`) へ印の型を渡すと、tsc は戻り値を印を名乗る値として扱い、`mint` を通らずに印が出来る (M4 と同じ穴)。
@@ -1905,7 +1931,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     } else if (it.kind === 'class') {
       declare(it.name, { vetted: null, authority: 'class' }, it.pos);
     } else if (it.kind === 'fn') {
-      declare(it.name, { vetted: null, authority: 'local', declaredCallable: true, fnSpelling: { params: it.params.map((p) => p.name), returns: it.returns.text } }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', declaredCallable: true, fnSpelling: withResolvedTarget({ params: it.params.map((p) => p.name), returns: it.returns.text }) }, it.pos);
       localFns.set(it.name, table.fns.get(fnKey(file, it.name))!);
     }
   }
