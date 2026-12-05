@@ -17,7 +17,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  *   (運び方は 0.56〜0.64 と同じ 1 つ —— `valueField` の表)。
  *
  * 断るのは型の綴りが**関数にならない型だけ**のときで、名前の型 (`Fn` / `type N = number` の `N`)・括弧・配列・関数を含む和は
- * 「分からない」側へ倒し、今までどおり通す (型の別名を辿らない —— 宣言の場所の型の綴りだけを読む)。
+ * 「分からない」側へ倒し、今までどおり通す (0.79 までは型の別名を辿らなかった —— 0.80 · MG-120 から、このモジュールの `type` の右辺を引く · mamoriV80.test.ts)。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -75,7 +75,8 @@ const REFUSED_NAME: Readonly<Record<string, readonly [string, string, string, st
   '省いてよい文字列の引数': ['return n();', 'n?: string', '', 'n', 'string', [2349, 2722]],
   '文字列か null の引数': ['return n();', 'n: string | null', '', 'n', 'string | null', [2349, 2721]],
   '文字列の字面の型の和': ['return n();', 'n: "a" | "b"', '', 'n', '"a" | "b"', [2349]],
-  '先頭に | を置いた和': ['return n();', "n: | 'a' | 'b'", '', 'n', "| 'a' | 'b'", [2349]],
+  // 断りが名乗る型の綴りは、先頭の `|` を落とした物 (0.80 · MG-120 —— 型の綴りを項に切ってから読む。0.79 までは `| 'a' | 'b'` と名乗っていた)。
+  '先頭に | を置いた和': ['return n();', "n: | 'a' | 'b'", '', 'n', "'a' | 'b'", [2349]],
   '数の字面の型の和 (負の数・16 進・小数)': ['return n();', 'n: -1 | 0x10 | 1.5', '', 'n', '- 1 | 0x10 | 1.5', [2349]],
   'bigint の引数': ['return n();', 'n: bigint', '', 'n', 'bigint', [2349]],
   'symbol の引数': ['return n();', 'n: symbol', '', 'n', 'symbol', [2349]],
@@ -111,10 +112,10 @@ const ACCEPTED: Readonly<Record<string, readonly [string, string, string]>> = {
 
 /** 測って残した形 —— Mamori は今も受け取り、TypeScript が断る (守りは tsc の 1 層のまま)。[本体, 引数, 直下の宣言, TypeScript の番号]。 */
 const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, readonly number[]]>> = {
-  // 型の綴りが関数にならない型だけでない —— 括弧・配列・名前の型 (別名は辿らない)。
+  // 型の綴りが関数にならない型だけでない —— 括弧・配列。
   '括った型の引数': ['return n();', 'n: (number)', '', [2349]],
   '配列の型の引数': ['return n();', 'n: number[]', '', [2349]],
-  '型の別名の引数': ['return n();', 'n: N', 'type N = number;\n', [2349]],
+  // (0.80 · MG-120 で直した —— このモジュールの型の別名は右辺を引く · mamoriV80.test.ts) '型の別名の引数'
   // 辺・枝が型を数と宣言した名前 —— 呼ぶ形の判定 (`callFacts`) は束縛を見ない。
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '|| の左辺が数の引数'
   // (0.66 · MG-106 で直した —— 型を関数にならない型と宣言した名前を、辺・枝に置いた形) '?? の左辺が数か null の引数'
@@ -176,7 +177,7 @@ describe('Mamori 0.65: 型を、関数にならない型と宣言した名前を
     for (const name of Object.keys(ACCEPTED)) expect(codes[name], name).toEqual([]);
   });
 
-  it('対照 (測って残した形): 括った型・配列・型の別名・辺や枝が型つきの名前の形は、Mamori は今も受け取り、TypeScript が断る', () => {
+  it('対照 (測って残した形): 括った型・配列・辺や枝が型つきの名前の形は、Mamori は今も受け取り、TypeScript が断る', () => {
     for (const [name, [body, params, top]] of Object.entries(LEFT_TO_TSC)) expect(compile(fn(body, params, top)), name).toEqual([]);
     const codes = tsCodesByName(Object.fromEntries(Object.entries(LEFT_TO_TSC).map(([name, [body, params, top]]) => [name, tsOf(body, params, top)])));
     for (const [name, [, , , expected]] of Object.entries(LEFT_TO_TSC)) expect([...(codes[name] ?? [])].sort(), name).toEqual([...expected].sort());
