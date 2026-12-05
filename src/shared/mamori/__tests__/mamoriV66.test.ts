@@ -15,7 +15,7 @@ import { compileProject, formatDiagnostic } from '../compile';
  * - どの項も同じ真偽なら、その真偽 (`true` / `1` / `"a"` / `symbol` は真・`false` / `0` / `""` / `null` は偽・`number` / `string` / `boolean` / `bigint` は決まらない · 0.61 と同じ規則)。
  *
  * 局所の const の初期値・直下の const の初期値 (同じ module の直下で**前に**書いた型つきの let / const) にも同じ表を渡す。型の綴りの読み方は 0.65 と同じ 1 つ
- * (`primitiveTypeText` —— 括弧・配列・型の別名は「分からない」側へ倒す)。
+ * (`primitiveTypeText` —— 括弧・配列は「分からない」側へ倒す。型の別名は 0.80 · MG-120 から右辺を引く)。
  */
 
 type Files = readonly { readonly path: string; readonly source: string }[];
@@ -137,9 +137,9 @@ const LEFT_TO_TSC: Readonly<Record<string, readonly [string, string, string, rea
   // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '&& の左辺が bigint の型 (右辺は関数)'
   // 条件が必ず偽の型で、選ばれる枝が関数 —— 実行時は g が返るが、TypeScript は条件の型で枝を絞らず、両枝の合わせで断る (0.61 の字面の条件と同じ)。
   // (0.67 · MG-107 で直した —— 結果の型に関数にならない値が混ざる形) '条件が必ず偽の型 (選ばれる枝が関数)'
-  // 型の綴りが関数にならない型だけでない —— 括弧・型の別名 (0.65 と同じ)。
+  // 型の綴りが関数にならない型だけでない —— 括弧 (0.65 と同じ)。
   '括った型の名前を辺に': ['return (n || 1)();', 'n: (number)', '', [2349]],
-  '型の別名の名前を辺に': ['return (n || 1)();', 'n: N', 'type N = number;\n', [2349]],
+  // (0.80 · MG-120 で直した —— このモジュールの型の別名は右辺を引く · mamoriV80.test.ts) '型の別名の名前を辺に'
   // (0.69 · MG-109 で閉じた) 型を書いていない const を辺に置く形 (`const n = 1; (n || 1)()`) は mamoriV69.test.ts が断る形として留める。
 };
 
@@ -193,7 +193,7 @@ describe('Mamori 0.66: 型を関数にならない型と宣言した名前を、
     for (const name of Object.keys(ACCEPTED)) expect(codes[name], name).toEqual([]);
   });
 
-  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型・型の別名は、Mamori は今も受け取り、TypeScript が断る', () => {
+  it('対照 (測って残した形): 真偽が決まらない左辺と関数の右辺・括った型は、Mamori は今も受け取り、TypeScript が断る', () => {
     for (const [name, [body, params, top]] of Object.entries(LEFT_TO_TSC)) expect(compile(fn(body, params, top)), name).toEqual([]);
     const codes = tsCodesByName(Object.fromEntries(Object.entries(LEFT_TO_TSC).map(([name, [body, params, top]]) => [name, tsOf(body, params, top)])));
     for (const [name, [, , , expected]] of Object.entries(LEFT_TO_TSC)) expect([...(codes[name] ?? [])].sort(), name).toEqual([...expected].sort());
