@@ -203,7 +203,7 @@ const NOT_READ: Readonly<Record<string, string>> = {
   '物の型の別名と宣言した引数を呼ぶ': 'return o();',
   '数の別名と関数の型の別名の和の別名の引数を `||` の左辺に置く': 'return (rf || g)();',
   '物の型の別名の引数を `||` の左辺に置く': 'return (o || g)();',
-  '関数の型の別名の引数を、字面と並べて条件の式の枝に置く (関数の型と宣言した名前の側 · 0.67 は別名を引かない)': 'return (d ? 1 : f)();',
+  // (0.81 · MG-121 で直した —— 関数の型の別名と宣言した名前も、関数の項として数える) '関数の型の別名の引数を、字面と並べて条件の式の枝に置く' —— mamoriV81.test.ts へ移した。
 };
 
 /** 差分の母集団 —— 宣言した名前 × 文・式の形 × 呼ぶ形、局所の宣言 (型 × 初期値 × const / let)、arrow の引数。 */
@@ -285,8 +285,8 @@ describe('Mamori 0.80: 宣言した型に書いた型の別名も、右辺を引
     expect(compile(ctorAfter)).toEqual([at(ctorAfter, 'n()', TYPED('n', 'number'))]);
     const arrowAfter = `${generic0}export const K: (x: number) => unknown = (x: R) => x();\n`;
     expect(compile(arrowAfter)).toEqual([at(arrowAfter, 'x()', TYPED('x', 'number'))]);
-    // 対照 3: 型引数と同じ名前の別名を右辺に持つ別名 (`R1 = R`) も、その fn の中では辿らない (分からない側 —— 別名の R は number だが、断らない側へ倒す)。
-    expect(compile(`${TOP}export fn s0<R>(n: R1, g: () => number) -> unknown {\n  return n();\n}\n`)).toEqual([]);
+    // (0.81 · MG-121 で直した —— 型引数が隠すのは、宣言した型に直に書いた名前だけ) 「型引数と同じ名前の別名を右辺に持つ別名 (`R1 = R`) も辿らない」は、
+    // 別名の右辺を辿る先では隠さない形へ直した —— mamoriV81.test.ts へ移した。
   });
 
   it('★ クラスの constructor の引数に書いた別名も、右辺を引いて読む', () => {
