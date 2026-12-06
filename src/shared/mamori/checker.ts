@@ -1722,6 +1722,12 @@ interface Binding {
    */
   readonly narrowedCallable?: boolean;
   /**
+   * 混ざる和と宣言した const / let を、名前の初期値で絞った結果が宣言した和のままである印 (0.86 · MG-126 · `narrowedByName`) —— 初期値の名前の型が
+   * 宣言した和の関数の項と関数にならない項のどれにも入る (`const x: F | null = p;` · `p: F | null`) か、初期値の型が宣言した和へ入らない
+   * (TypeScript は宣言を断り、宣言した和で読む)。辺・枝と直に呼ぶ形は、宣言した和で読む。
+   */
+  readonly narrowedMixed?: boolean;
+  /**
    * 関数の型の、引数の名前の並びと戻りの綴り (0.76 · MG-116) —— 関数の型を直に書いた引数・変数と、このモジュールの fn が持つ。
    * 呼んだときに引数を関数の型へ絞り得る所 (`narrowedParam` —— 型の述語・asserts が名指す引数の位置か、どの引数も絞らないか) を、ここから読む。
    * 型の別名で書いた名前・型を書かない arrow (TypeScript が述語を推論する)・Mamori の外の関数は持たない (分からない —— 渡した名前と連なりをどれも読まない側のまま)。
@@ -2517,11 +2523,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * は宣言した和が絞った型を必ず含む (絞った型で断る形は宣言した和でも断る —— 360 形の差分で確かめた)。初期値の無い let は宣言した和で読む。
    * 直下の名前を fn の本体から読むときは宣言した和で読む (fn は巻き上げられ、どこから呼ばれるか分からない —— `MG()` (`const MG: F | null = h;`) を TypeScript は断る)。
    */
-  function mixedConstOf(type: TypeRef | null, init: Expr | null, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'declaredMixed' | 'narrowsByInit' | 'narrowedPrimitive' | 'narrowedCallable'> {
+  function mixedConstOf(type: TypeRef | null, init: Expr | null, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'declaredMixed' | 'narrowsByInit' | 'narrowedPrimitive' | 'narrowedCallable' | 'narrowedMixed'> {
     const declaredMixed = declaredMixedOf(type, false);
     if (declaredMixed === undefined) return {};
     // 初期値の無い let は、引数と同じく宣言した和で読む (TypeScript も、代入する前の名前を宣言した型で読む —— 代入した後は、その代入が絞り込む名前として読まない)。
     if (init === null) return { declaredMixed };
+    const byName = narrowedByName(declaredMixed, init, scopes);
+    if (byName !== undefined) return { declaredMixed, narrowsByInit: true, ...byName };
     // 関数の初期値は、矢印か、関数と読める名前 (写した const が運ぶ読みと同じ 1 つ —— 関数の型の名前・このモジュールの fn・関数で絞った混ざる和の const)。
     const fnInit = init.kind === 'arrow' || copiedFunctionRead(init, scopes).declaredCallable === true;
     return { declaredMixed, narrowsByInit: true, narrowedPrimitive: narrowedByInit(declaredMixed.atoms, init), narrowedCallable: fnInit };
@@ -2535,7 +2543,36 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
     const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
     if (b.narrowsByInit !== true || fromFnBody) return b.declaredMixed;
+    if (b.narrowedMixed === true) return b.declaredMixed;
     return b.narrowedCallable === true ? 'callable' : undefined;
+  }
+
+  /**
+   * 混ざる和と宣言した const / let を、名前の初期値の型で絞る (0.86 · MG-126) —— TypeScript は宣言した和の項のうち、初期値の型のどれかの項が入る項だけを残し
+   * (`const x: R | F = m;` · `m: number` の x は number · `const x: F | null = p;` · `p: F | null` は F | null のまま)、初期値の型が残した項へ入らなければ
+   * 宣言した和で読む (宣言は断られる · 実測)。初期値の名前は、関数にならない型 (`edgePrimitive`) か混ざる和 (`edgeMixed`) と読める名前だけ。
+   * 関数と読める名前は `copiedFunctionRead` が答える (undefined を返して今までの道へ)。関数の項と関数にならない項の一部だけが残る形
+   * (`const x: F | null | number = p;` · `p: F | null`) は、その和の綴りを持たないので分からない (undefined) —— 断らずに tsc に任せる。
+   */
+  function narrowedByName(declared: MixedType, init: Expr, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'narrowedPrimitive' | 'narrowedMixed'> | undefined {
+    // Stryker disable next-line ConditionalExpression: 名前でない初期値は init.name が undefined になり、下の lookup・edgeMixed・edgePrimitive がどれも undefined を返して undefined になる (等価)。`kind` の判定は型の絞り込みのために要る
+    if (init.kind !== 'ident' || mayBeNarrowed(init.name) || mayBeCallNarrowed(init.name)) return undefined;
+    const b = lookup(scopes, init.name);
+    const mixed = edgeMixed(init.name, b, scopes);
+    // 関数と読める名前 (mixed が 'callable') は関数にならない型を持たないので、edgePrimitive が undefined を返し、関数の初期値の道 (`copiedFunctionRead`) へ戻る。
+    const srcText = typeof mixed === 'object' ? mixed.atoms : edgePrimitive(init.name, b, scopes);
+    if (srcText === undefined) return undefined;
+    const atomsOf = (text: string): string[] => text.match(PRIMITIVE_TYPE_ATOMS)!.flatMap((a) => (a === 'boolean' ? ['true', 'false'] : [a]));
+    // 項が入るかは 0.70 の字面と同じ 1 つ (`literalFits`) —— 同じ綴りは入る。関数の項の印 'fn' は同じ綴りの 'fn' にだけ入る (数・文字列の項の規則に当たらない)。
+    const src = [...atomsOf(srcText), ...(typeof mixed === 'object' ? ['fn'] : [])];
+    const dstPrims = atomsOf(declared.atoms);
+    const dst = [...dstPrims, 'fn'];
+    // 初期値の型が宣言した和へ入らない —— TypeScript は宣言を断り、宣言した和で読む。
+    if (!src.every((s) => dst.some((d) => literalFits(s, d)))) return { narrowedMixed: true };
+    const keptPrims = dstPrims.filter((d) => src.some((s) => literalFits(s, d)));
+    if (!src.includes('fn')) return { narrowedPrimitive: keptPrims.join(' | ') };
+    // 初期値が混ざる和なら、関数にならない項を必ず 1 つは持ち、それが入る項が残る (入らなければ上で宣言した和へ倒れている) —— 関数の項だけが残る形は来ない。
+    return keptPrims.length === dstPrims.length ? { narrowedMixed: true } : undefined;
   }
 
   /**
