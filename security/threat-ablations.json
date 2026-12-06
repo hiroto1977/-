@@ -3289,8 +3289,8 @@
       "why": "この module の const へ「関数の結果」の印を付けない —— 宣言した module の中で読める",
       "edits": [
         {
-          "find": "loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);",
-          "replace": "loadResult: false as boolean }, it.pos);"
+          "find": "loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result',",
+          "replace": "loadResult: false as boolean,"
         }
       ]
     },

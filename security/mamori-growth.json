@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.83"
+    "version": "0.84"
   },
   "constructs": {
     "class": {
@@ -6875,6 +6875,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.82 までが tsc の 1 層に預けていた形を、構文の段でも断る: 引数 (fn・クラスの constructor・arrow) の宣言した型が関数にならない型の和で、引数が省けるなら `| undefined` を足して読む (TypeScript と同じ —— 省いたときの値は undefined)。直に呼ぶ形の断りが名乗る型の綴りも `true | undefined` になる。120 形の差分で、tsc が断る 110 形のうち検査器も断るのは 103 → 110 形、誤って断る形は 0 のまま。物の型の和・const / let の和・写した const・別の module の別名・型引数を項に持つ和は今までどおりで、docs/REMAINING_WORK.md の MG-123 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-124",
+      "date": "2026-12-06",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-121 / MG-122 が測って残した「別名の関数を写した const」(`const q = f;` の `(d ? q : 1)()` —— 検査器が受け取り、生成物を tsc が 2349 で断る) を選んだ",
+      "version": "0.84",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "関数の型を写した const を数と並べる 11 形 (`n: F` / `() => number` / fn `h` / 矢印の直下の const / 関数の型と宣言した直下の const / 写した const をさらに写した const の `(d ? q : 1)()` / `(d ? 1 : q)()` / `(m || q)()` (2349)、混ざる和 `F | null` / `number | F` / 省ける `F` を写した const を辺・枝に (2349 / 2721 / 2722))。0.83 は 11 形とも受け取り、tsc は断る。0.84 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "混ざる和を写した const を直に呼ぶ 4 形 (`F | null` / `number | F` / 省ける `F` / 写した const をさらに写した const の `q()`)。0.84 は「型が `F | null` の n を写した const」と名乗って断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 関数の型を写した const を呼ぶ・関数と枝に並べる・必ず真の左辺に、混ざる和を写した const を関数の || / ?? の左辺に、絞った後に写した const、写した const を条件で絞る形、型を書いた const の 8 形と、名前を写した let。0.84 も受け取り、tsc も通す (let を除く —— let は残した物として受け取る)",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 写した元 12 種 × 形 12 種の 144 形 × tsc —— 検査器が断る形と tsc が「呼べない」と言う形が一致する (tsc が断る 91 形のうち検査器も断るのは 44 → 91・tsc が通す 53 形は前も後も受け取る)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 8,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.83 までが tsc の 1 層に預けていた形を、構文の段でも断る: 型を書かずに名前を写した const (局所とモジュール直下) に、写した元の関数の型・混ざる和 (引数だけが持つ) の読みを運ぶ (写した時点で元の名前が絞り込まれ得るなら運ばない・let は運ばない)。混ざる和を写した const を直に呼ぶ断りは「写した const」と名乗る。あわせて、省ける引数の型に void が在るときは undefined を足さない。144 形の差分で、tsc が断る 91 形のうち検査器も断るのは 44 → 91 形、誤って断る形は 0 のまま。名前を写した let と MG-122 の節の残りは docs/REMAINING_WORK.md の MG-124 の節に残した。"
       }
     }
   ]

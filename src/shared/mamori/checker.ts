@@ -355,11 +355,12 @@ function primitiveTypeText(type: TypeRef | null): string | undefined {
 }
 /**
  * 引数の宣言した型の、関数にならない型の綴り (0.83 · MG-123)。省ける引数 (`n?: true`) は渡さないと `undefined` になるので、TypeScript と同じく
- * `true | undefined` と読む —— `(n && g)()` は省いたときに undefined を呼ぶ (TypeScript は 2722 で断る)。項に `undefined` が既に在れば足さない。
+ * `true | undefined` と読む —— `(n && g)()` は省いたときに undefined を呼ぶ (TypeScript は 2722 で断る)。項に `undefined` か `void` が既に在れば足さない (void は undefined を含む · 0.84)。
  */
 function paramPrimitiveText(type: TypeRef | null, optional: boolean): string | undefined {
   const text = primitiveTypeText(type);
-  if (text === undefined || !optional || text.match(PRIMITIVE_TYPE_ATOMS)!.includes('undefined')) return text;
+  // `void` は undefined を含むので足さない (0.84 · MG-124 —— `n?: void` の断りが `void | undefined` と名乗らない)。
+  if (text === undefined || !optional || text.match(PRIMITIVE_TYPE_ATOMS)!.some((atom) => atom === 'undefined' || atom === 'void')) return text;
   return `${text} | undefined`;
 }
 /**
@@ -1709,6 +1710,11 @@ interface Binding {
    */
   readonly declaredMixed?: MixedType;
   /**
+   * 混ざる和と宣言した引数を、型を書かずに写した const の、写した元の名前 (0.84 · MG-124 · `copiedFunctionRead`) —— 直に呼ぶ形の断りが、
+   * 宣言した名前ではなく写した const であることを名乗るため (`const q = fn0; q()` の q は型を宣言していない)。
+   */
+  readonly mixedCopiedFrom?: string;
+  /**
    * 関数の型の、引数の名前の並びと戻りの綴り (0.76 · MG-116) —— 関数の型を直に書いた引数・変数と、このモジュールの fn が持つ。
    * 呼んだときに引数を関数の型へ絞り得る所 (`narrowedParam` —— 型の述語・asserts が名指す引数の位置か、どの引数も絞らないか) を、ここから読む。
    * 型の別名で書いた名前・型を書かない arrow (TypeScript が述語を推論する)・Mamori の外の関数は持たない (分からない —— 渡した名前と連なりをどれも読まない側のまま)。
@@ -2080,7 +2086,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(declaredType(it.type), it.init, false), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result' }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(declaredType(it.type), it.init, false), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result', ...(it.type === null ? copiedFunctionRead(it.init, [moduleScope]) : {}) }, it.pos);
     } else if (it.kind === 'let') {
       declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(declaredType(it.type), it.init, true), declaredCallable: declaredFunctionType(it.type), fnSpelling: declaredFnSpelling(it.type) }, it.pos);
     } else if (it.kind === 'class') {
@@ -2493,6 +2499,19 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     };
   }
 
+  /**
+   * 型を書かずに名前を写した const が運ぶ、写した元の関数の読み (0.84 · MG-124) —— `const q = f;` の q は TypeScript が f の型を付ける
+   * (f が関数の型なら q も関数の型・f が混ざる和と宣言した引数なら q も同じ和)。`(d ? q : 1)()` / `(m || q)()` を f と同じに断るため。
+   * 写した時点で条件・代入・型の述語が元の名前を絞り込み得るなら運ばない (`if (fn0) { const q = fn0; … }` の q は F —— 宣言した和で読むと誤って断る)。
+   */
+  function copiedFunctionRead(init: Expr, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'declaredCallable' | 'declaredMixed' | 'mixedCopiedFrom'> {
+    // Stryker disable next-line ConditionalExpression: 名前でない初期値は init.name が undefined になり、下の lookup が何も返さず {} になる (等価)。`kind` の判定は型の絞り込みのために要る
+    if (init.kind !== 'ident' || mayBeNarrowed(init.name) || mayBeCallNarrowed(init.name)) return {};
+    const b = lookup(scopes, init.name);
+    if (b?.declaredMixed !== undefined) return { declaredMixed: b.declaredMixed, mixedCopiedFrom: b.mixedCopiedFrom ?? init.name };
+    return b?.declaredCallable === true ? { declaredCallable: true } : {};
+  }
+
   /** いまの位置で、TypeScript が型を絞り込んでいるかもしれない名前か (0.73 · MG-113) —— ここまでの文 (`narrowable`) か、いま中に居る式 (`narrowedInExpr`) の条件に現れた。 */
   function mayBeNarrowed(name: string): boolean {
     return narrowable.has(name) || narrowedInExpr.some((names) => names.has(name));
@@ -2818,7 +2837,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
         bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
-        ...declaredPrimitiveOf(declaredType(s.type), s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes) }, s.pos);
+        ...declaredPrimitiveOf(declaredType(s.type), s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes), ...(s.type === null && !s.mutable ? copiedFunctionRead(s.init!, scopes) : {}) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -3161,7 +3180,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name)) {
         // 関数の型と関数にならない型が混ざる和と宣言した引数を直に呼ぶ形 (`rf()` (`rf: number | F`) / `fn0()` (`fn0: F | null`) / `opt()` (`opt?: F`) · 0.82 · MG-122)
         // —— 型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。条件・代入が絞り込み得る名前は読まない (`if (fn0) { fn0(); }` を TypeScript は通す)。
-        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言した名前で、関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`);
+        const what = known.mixedCopiedFrom === undefined ? `型を \`${known.declaredMixed.text}\` と宣言した名前` : `型が \`${known.declaredMixed.text}\` の ${known.mixedCopiedFrom} を写した const `;
+        report('M6', callee.pos, `${callee.name} は呼べません —— ${what}で、関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`);
       } else if (letPrimitive(known) !== undefined) {
         // 型を書かずに関数にならない値を置いた let を呼ぶ形 (`let n = 1; n()` · 0.72 · MG-112) —— 入れ直せるのは同じ型の値だけなので、型の上で必ず誤り。
         report('M6', callee.pos, `${callee.name} は呼べません —— \`${letPrimitive(known)}\` の値を置いた let で、関数ではありません (TypeScript も断ります)`);
