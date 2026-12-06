@@ -180,14 +180,9 @@ const ACCEPTED: Readonly<Record<string, string>> = {
 
 /** 測って残した形 —— 検査器は分からない側へ倒して受け取り、TypeScript は「呼べない」と言う。 */
 const NOT_READ: Readonly<Record<string, string>> = {
-  '関数の型の別名と数の別名の和 (R | F)': 'return (d ? rf : 1)();',
-  '関数の型の別名と null の和 (F | null) を枝に': 'return (d ? fn0 : 1)();',
-  '関数の型の別名と null の和を || の左辺に': 'return (fn0 || 1)();',
-  '関数の型の別名と null の和を ?? の左辺に': 'return (fn0 ?? 1)();',
-  '省ける引数 (undefined を含む) を枝に': 'return (d ? opt : 1)();',
-  '省ける引数を || の左辺に': 'return (opt || 1)();',
+  // (0.82 · MG-122 で直した —— 関数の型と関数にならない型が混ざる和と宣言した引数・省ける引数も、項ごとに読む) 和 (R | F / F | null) と省ける引数の 6 形 —— mamoriV82.test.ts へ移した。
   '物の型の別名を枝に': 'return (d ? o : 1)();',
-  'arrow の省ける引数': 'const k = (x?: F) => (d ? x : 1)(); return k;',
+  // (0.82 · MG-122 で直した —— 関数の型と関数にならない型が混ざる和と宣言した引数・省ける引数も、項ごとに読む) 'arrow の省ける引数' —— mamoriV82.test.ts へ移した。
   '別名の関数を写した const を枝に': 'const q = f; return (d ? q : 1)();',
   '型を書かずに、矢印でない物を置いた直下の const (関数の項として数えない)': 'return (d ? CO : 1)();',
   // 相手が数の名前を辺に持つ形は、TypeScript が `number | 関数` と型付けして `!` を boolean と読む —— 検査器は「偽になり得る項が無い」と読んで受け取る。
@@ -263,14 +258,7 @@ describe('Mamori 0.81: 関数の型の別名と宣言した名前も、関数の
     expect(compile(ctor('(f || 1)()'))).toEqual([]);
   });
 
-  it('★ 省ける引数は、関数の型の別名でも関数の項として数えない (undefined を含む) —— fn・arrow・constructor のどれも', () => {
-    expect(compile(`type F = () => number;\nexport fn t0(d: boolean, f?: F) -> unknown {\n  return (d ? f : 1)();\n}\n`)).toEqual([]);
-    expect(compile(`type F = () => number;\nexport fn t0(d: boolean) -> unknown {\n  const k = (f?: F) => (d ? f : 1)();\n  return k;\n}\n`)).toEqual([]);
-    expect(compile(`type F = () => number;\nclass E extends Error {\n  constructor(c: boolean, f?: F) {\n    super(String((c ? f : 1)()));\n  }\n}\nexport fn go(c: boolean) -> unknown {\n  return new E(c);\n}\n`)).toEqual([]);
-    // 対照: 省けない引数なら数える。
-    const required = `type F = () => number;\nexport fn t0(d: boolean, f: F) -> unknown {\n  return (d ? f : 1)();\n}\n`;
-    expect(compile(required)).toEqual([at(required, '?', MIXED_COND)]);
-  });
+  // (0.82 · MG-122 で直した) 「★ 省ける引数は、関数の型の別名でも関数の項として数えない」—— 0.82 は省ける引数を `F | undefined` として項ごとに読む。mamoriV82.test.ts へ移した。
 
   it('★ fn の型引数が別名と同じ名前なら、その fn の中では関数の項として数えない (型引数は関数とは限らない) —— 断る形は TypeScript も「呼べない」と言う (差分)', () => {
     const calls = CALLS.map((call) => call.replaceAll('X', 'f'));
