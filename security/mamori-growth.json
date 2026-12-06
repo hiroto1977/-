@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.82"
+    "version": "0.83"
   },
   "constructs": {
     "class": {
@@ -6831,6 +6831,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.81 までが tsc の 1 層に預けていた形を、構文の段でも断る: 引数 (fn・クラスの constructor・arrow) の宣言した型を括弧の外の `|` で項に切り (`=>` の後ろは関数の型の戻りなので切らない)、項ごとに関数の型 (直に書いた綴り・このモジュールの別名の右辺) か関数にならない型の 1 項かに分ける。両方が在る和と、省ける引数の関数の型 (`F | undefined`) は、関数の項と関数にならない項の和として辺・枝に置き (0.67 の規則がそのまま答える)、直に呼ぶ形も断る。条件・代入が絞り込み得る名前は読まない。const / let は読まない (TypeScript は初期値で和を絞る)。差分の母集団 3,216 形で、tsc が断る 2,681 形のうち検査器も断るのは 159 → 1,778 形、誤って断る形は 0 のまま。物の型の和・const / let の和・写した const・別の module の別名・省ける引数の関数にならない型・型引数を項に持つ和は今までどおりで、docs/REMAINING_WORK.md の MG-122 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-123",
+      "date": "2026-12-06",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-122 が測って残した「省ける引数の関数にならない型」(`n?: true` の `(n && g)()` —— 検査器が受け取り、生成物を tsc が 2722 で断る) を選んだ",
+      "version": "0.83",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "省ける引数の関数にならない型を、省いたときに undefined が残る形に置く 9 形 (`n?: true` / `1` / `\"a\"` / `true | 1` / 別名 `B` の `(n && g)()` (2722)、`n?: false` / `0` / `\"\"` の `((n ?? 1) || g)()` (2349)、`n?: true` の `(n ?? g)()`)。0.82 は 7 形を受け取り、tsc は断る。0.83 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "直に呼ぶ形 7 形 (`n?: true` / `number` / `number | undefined` / `undefined` / `null | true` / 別名 `B` / `BU`)。0.83 は undefined を足した型の綴りを名乗って断る (項に undefined が既に在れば足さない)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: undefined が ?? で落ちる形 (`((n && g) ?? g)()`)、必ず偽の型を || の左辺に (`n?: false` の `(n || g)()`)、`n?: null` / `undefined` / `void` を ?? の左辺に、条件で絞った名前 (`if (n) { (n && g)(); }` / `if (n === undefined) { return 0; }` の後)、省けない引数 (`n: true` の `(n && g)()`) の 9 形。0.83 も受け取り、tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 省ける引数の型 12 種 × 形 10 種の 120 形 × tsc —— 検査器が断る形と tsc が「呼べない」と言う形が一致する (tsc が断る 110 形のうち検査器も断るのは 103 → 110・tsc が通す 10 形は前も後も受け取る)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 6,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.82 までが tsc の 1 層に預けていた形を、構文の段でも断る: 引数 (fn・クラスの constructor・arrow) の宣言した型が関数にならない型の和で、引数が省けるなら `| undefined` を足して読む (TypeScript と同じ —— 省いたときの値は undefined)。直に呼ぶ形の断りが名乗る型の綴りも `true | undefined` になる。120 形の差分で、tsc が断る 110 形のうち検査器も断るのは 103 → 110 形、誤って断る形は 0 のまま。物の型の和・const / let の和・写した const・別の module の別名・型引数を項に持つ和は今までどおりで、docs/REMAINING_WORK.md の MG-123 の節に残した。"
       }
     }
   ]

@@ -354,6 +354,15 @@ function primitiveTypeText(type: TypeRef | null): string | undefined {
   return type !== null && PRIMITIVE_TYPE.test(type.text) ? type.text : undefined;
 }
 /**
+ * 引数の宣言した型の、関数にならない型の綴り (0.83 · MG-123)。省ける引数 (`n?: true`) は渡さないと `undefined` になるので、TypeScript と同じく
+ * `true | undefined` と読む —— `(n && g)()` は省いたときに undefined を呼ぶ (TypeScript は 2722 で断る)。項に `undefined` が既に在れば足さない。
+ */
+function paramPrimitiveText(type: TypeRef | null, optional: boolean): string | undefined {
+  const text = primitiveTypeText(type);
+  if (text === undefined || !optional || text.match(PRIMITIVE_TYPE_ATOMS)!.includes('undefined')) return text;
+  return `${text} | undefined`;
+}
+/**
  * 宣言した型の束縛の欄 (0.70 · MG-110) —— 関数にならない型の綴り (`declaredPrimitive`) と、和の型なら初期値で絞ることの印と絞った型 (const だけ)。
  * 型を書いていない・関数にならない型でない名前は何も持たない。
  */
@@ -2328,7 +2337,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: paramPrimitiveText(declaredType(p.type), p.optional), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], ctx);
     }
     // 本体の直下は引数と同じブロック (0.44 · MG-084) —— 引数と同じ名前の const / let を本体の直下に置けない。
@@ -2374,7 +2383,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: paramPrimitiveText(declaredType(p.type), p.optional), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], classCtx);
     }
     for (const a of it.superArgs) {
@@ -3247,7 +3256,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
       // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
       if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: paramPrimitiveText(declaredType(p.type), p.optional), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
     }
     if (e.kind === 'arrow') {
       refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
