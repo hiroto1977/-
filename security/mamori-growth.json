@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.84"
+    "version": "0.85"
   },
   "constructs": {
     "class": {
@@ -6919,6 +6919,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.83 までが tsc の 1 層に預けていた形を、構文の段でも断る: 型を書かずに名前を写した const (局所とモジュール直下) に、写した元の関数の型・混ざる和 (引数だけが持つ) の読みを運ぶ (写した時点で元の名前が絞り込まれ得るなら運ばない・let は運ばない)。混ざる和を写した const を直に呼ぶ断りは「写した const」と名乗る。あわせて、省ける引数の型に void が在るときは undefined を足さない。144 形の差分で、tsc が断る 91 形のうち検査器も断るのは 44 → 91 形、誤って断る形は 0 のまま。名前を写した let と MG-122 の節の残りは docs/REMAINING_WORK.md の MG-124 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-125",
+      "date": "2026-12-06",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-122 が測って残した「混ざる和と宣言した const / let」(`const y: F | null = g;` の `(d ? y : 1)()` —— 検査器が受け取り、生成物を tsc が 2349 で断る) を選んだ",
+      "version": "0.85",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "混ざる和と宣言した const / let を初期値で絞って辺・枝に置く 9 形 (関数で絞った const を数と条件の枝・数の || の右辺に、0 で絞った `R | F` の const を || の左辺に、関数で絞った const を写した const・初期値にした const、字面で絞った let を呼ぶ・関数で絞った let を枝に)。0.84 は 9 形とも受け取り、tsc は断る (2349 / 2721)。0.85 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "直下の const / let を fn の本体から呼ぶ・辺に置く 4 形 (`MG()` / `ML()` / `(MG || 1)()` / 矢印の中の `MG()`) と、初期値の無い let 2 形。0.85 は宣言した和で読んで断る。直下の矢印の本体からは絞った型で読む (`const MD = () => MG();` は受け取り、`(d ? ML : 1)()` は断る)",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 関数で絞った const / let を呼ぶ・null で絞った const を関数と || / ?? で繋ぐ・必ず真の左辺・矢印の中から呼ぶ・条件で絞ってから呼ぶ・入れ直してから呼ぶ形。0.85 も受け取り、tsc も通す。名前の初期値は残した物として受け取る",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 型 5 種 × 初期値 6 種 × const / let × 形 6 種の 360 形と、入れ直す let の 180 形 × tsc —— tsc が断る 256 形のうち検査器も断るのは 30 → 102 形 (入れ直す let は 82 形のうち 3 形)、tsc が通す形を断る形は 0",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 9,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.84 までが tsc の 1 層に預けていた形を、構文の段でも断る: 関数と関数にならない値が混ざる和と宣言した const / let を、0.70 の narrowsByInit と同じ規則で初期値で絞って読む (字面なら関数にならない項・関数の初期値なら関数の型・初期値の無い let は宣言した和・入れ直した let はその後を読まない)。直下の名前を fn の本体から読むときは宣言した和で読む。字面で絞った let を直に呼ぶ形は「初期値で null に絞った名前」と名乗って断る。360 形の差分で、tsc が断る 256 形のうち検査器も断るのは 30 → 102 形、入れ直す let の 180 形も含めて誤って断る形は 0。名前の初期値・入れ直した let の流れと MG-122 の節の残りは docs/REMAINING_WORK.md の MG-125 の節に残した。"
       }
     }
   ]

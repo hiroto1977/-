@@ -549,11 +549,13 @@ function passedRefs(e: Expr, names: Set<string>, chains: Set<string | null>): vo
 type NameType = { readonly primitive: string } | 'callable' | { readonly mixed: MixedType };
 /**
  * 関数の型と関数にならない型が混ざる和と宣言した名前の読み (0.82 · MG-122) —— `rf: R | F` / `fn0: F | null` / 省ける引数 `opt?: F` (`F | undefined`)。
- * `text` は断りの文に置く宣言の綴り (省ける引数は `| undefined` を足す)、`facts` は辺・枝に置いたときの読み (関数の項と、関数にならない項の和)。
+ * `text` は断りの文に置く宣言の綴り (省ける引数は `| undefined` を足す)、`facts` は辺・枝に置いたときの読み (関数の項と、関数にならない項の和)、
+ * `atoms` は関数にならない項だけの和の綴り (0.85 · MG-125 —— 初期値で絞る const / let の `narrowedByInit` が読む)。
  */
 interface MixedType {
   readonly text: string;
   readonly facts: CallFacts;
+  readonly atoms: string;
 }
 /**
  * 関数の型を直に書いた綴り (`( … ) => 戻り`) を、引数の並びと戻りの綴りに分ける (0.67 · MG-107 / 0.76 · MG-116) —— 先頭の `(` に対応する `)` の直後が `=>`
@@ -1705,8 +1707,8 @@ interface Binding {
   /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const / let (型は矢印から推論される)。 */
   readonly declaredCallable?: boolean;
   /**
-   * 関数の型と関数にならない型が混ざる和と宣言した引数の読み (0.82 · MG-122 · `declaredMixedOf`) —— `rf: R | F` / `fn0: F | null` / `opt?: F`。
-   * 引数 (fn・クラスの constructor・arrow) だけが持つ —— const / let は TypeScript が初期値で和を絞る (`const x: F | null = g;` の x は F) ので持たない。
+   * 関数の型と関数にならない型が混ざる和と宣言した引数・const / let の読み (0.82 · MG-122 · `declaredMixedOf`) —— `rf: R | F` / `fn0: F | null` / `opt?: F`。
+   * const / let は 0.85 (MG-125) から持つ —— TypeScript は初期値で和を絞る (`const x: F | null = g;` の x は F) ので、`narrowsByInit` と合わせて読む (`edgeMixed`)。
    */
   readonly declaredMixed?: MixedType;
   /**
@@ -1714,6 +1716,11 @@ interface Binding {
    * 宣言した名前ではなく写した const であることを名乗るため (`const q = fn0; q()` の q は型を宣言していない)。
    */
   readonly mixedCopiedFrom?: string;
+  /**
+   * 混ざる和と宣言した const / let を、初期値で関数の型へ絞った印 (0.85 · MG-125 · `mixedConstOf`) —— `const x: F | null = g;` の x は TypeScript が F と読む
+   * (`(d ? x : 1)()` を断り、`x()` を通す · 実測)。直下の const を fn の本体から読むときは宣言した和で読む (`narrowsByInit` と同じ規則)。
+   */
+  readonly narrowedCallable?: boolean;
   /**
    * 関数の型の、引数の名前の並びと戻りの綴り (0.76 · MG-116) —— 関数の型を直に書いた引数・変数と、このモジュールの fn が持つ。
    * 呼んだときに引数を関数の型へ絞り得る所 (`narrowedParam` —— 型の述語・asserts が名指す引数の位置か、どの引数も絞らないか) を、ここから読む。
@@ -1876,10 +1883,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     if (terms === undefined || !terms.includes('fn')) return undefined;
     const atoms = [...terms.filter((t) => t !== 'fn'), ...(optional ? ['undefined'] : [])];
     if (atoms.length === 0) return undefined;
-    const primitive = primitiveNameFacts(atoms.join(' | '));
+    const atomsText = atoms.join(' | ');
+    const primitive = primitiveNameFacts(atomsText);
     // 関数の項は必ず真で null にならない —— 和の真偽が決まるのは、関数にならない項もどれも必ず真のとき (`F | "a"` / `F | true`)。
     const facts: CallFacts = { nonFunction: undefined, solid: false, nullish: false, truthy: primitive.truthy === true ? true : undefined, parts: unionParts(CALLABLE_FACTS.parts, primitive.parts) };
-    return { text: optional ? `${type!.text} | undefined` : type!.text, facts };
+    return { text: optional ? `${type!.text} | undefined` : type!.text, facts, atoms: atomsText };
   }
   /**
    * 型の述語・asserts の**絞る先**に書いた別名を、右辺へ置き換えた `FnSpelling` (0.79 · MG-119) —— `(v: number) => v is Z` · `type Z = 0;` → `v is 0`。
@@ -2086,9 +2094,9 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(declaredType(it.type), it.init, false), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result', ...(it.type === null ? copiedFunctionRead(it.init, [moduleScope]) : {}) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(declaredType(it.type), it.init, false), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result', ...(it.type === null ? copiedFunctionRead(it.init, [moduleScope]) : mixedConstOf(it.type, it.init, [moduleScope])) }, it.pos);
     } else if (it.kind === 'let') {
-      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(declaredType(it.type), it.init, true), declaredCallable: declaredFunctionType(it.type), fnSpelling: declaredFnSpelling(it.type) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(declaredType(it.type), it.init, true), declaredCallable: declaredFunctionType(it.type), fnSpelling: declaredFnSpelling(it.type), ...mixedConstOf(it.type, it.init, [moduleScope]) }, it.pos);
     } else if (it.kind === 'class') {
       declare(it.name, { vetted: null, authority: 'class' }, it.pos);
     } else if (it.kind === 'fn') {
@@ -2492,11 +2500,42 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         const primitive = mayBeNarrowed(name) ? undefined : edgePrimitive(name, b, scopes);
         if (primitive !== undefined) return { primitive };
         // 混ざる和と宣言した引数 (0.82 · MG-122) —— 条件・代入が絞り込み得るなら読まない (絞ると関数の項だけになり得る —— `if (fn0) { (fn0 || 1)(); }`)。
-        if (b?.declaredMixed !== undefined && !mayBeNarrowed(name)) return { mixed: b.declaredMixed };
-        return b?.declaredCallable === true ? 'callable' : undefined;
+        const mixed = edgeMixed(name, b, scopes);
+        if (typeof mixed === 'object') return { mixed };
+        return b?.declaredCallable === true || mixed === 'callable' ? 'callable' : undefined;
       },
       narrowedBy: (test) => conditionNames(test, scopes),
     };
+  }
+
+  /**
+   * 関数の型と関数にならない型が混ざる和と宣言した const / let の欄 (0.85 · MG-125) —— `const x: F | null = …;` / `let x: R | F = …;`。
+   * TypeScript は和と宣言した変数を初期値で絞る (`const x: F | null = null;` の x は null・`= g;` なら F・`const x: R | F = 1;` は number —— 宣言した項のうち初期値が入る項だけ · 実測)
+   * ので、0.70 の `narrowsByInit` と同じ規則で読む: 初期値の字面なら関数にならない項へ (`narrowedByInit`)・関数の初期値 (矢印・関数の名前) なら関数の型へ
+   * (`edgePrimitive` の字面の項と、関数の型の初期値は同時に立たない —— 直に呼ぶ形の断りはこれを前提に `edgeMixed` を見ない)。
+   * let も同じに絞る —— 入れ直した後の型は、その代入が絞り込み得る名前として読まない (`mayBeNarrowed`) ので届かず、矢印の中から読む形 (TypeScript は宣言した和で読み得る)
+   * は宣言した和が絞った型を必ず含む (絞った型で断る形は宣言した和でも断る —— 360 形の差分で確かめた)。初期値の無い let は宣言した和で読む。
+   * 直下の名前を fn の本体から読むときは宣言した和で読む (fn は巻き上げられ、どこから呼ばれるか分からない —— `MG()` (`const MG: F | null = h;`) を TypeScript は断る)。
+   */
+  function mixedConstOf(type: TypeRef | null, init: Expr | null, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'declaredMixed' | 'narrowsByInit' | 'narrowedPrimitive' | 'narrowedCallable'> {
+    const declaredMixed = declaredMixedOf(type, false);
+    if (declaredMixed === undefined) return {};
+    // 初期値の無い let は、引数と同じく宣言した和で読む (TypeScript も、代入する前の名前を宣言した型で読む —— 代入した後は、その代入が絞り込む名前として読まない)。
+    if (init === null) return { declaredMixed };
+    // 関数の初期値は、矢印か、関数と読める名前 (写した const が運ぶ読みと同じ 1 つ —— 関数の型の名前・このモジュールの fn・関数で絞った混ざる和の const)。
+    const fnInit = init.kind === 'arrow' || copiedFunctionRead(init, scopes).declaredCallable === true;
+    return { declaredMixed, narrowsByInit: true, narrowedPrimitive: narrowedByInit(declaredMixed.atoms, init), narrowedCallable: fnInit };
+  }
+  /**
+   * 辺・枝に置いた名前・直に呼ぶ名前・写す名前を読む、混ざる和の読み (0.85 · MG-125) —— 引数は宣言した和のまま。初期値で絞る const / let は、直下の名前を
+   * fn の本体から読むときだけ宣言した和で、ほかは絞った後の型: 関数の初期値で絞った const は関数の型 (`'callable'`)・字面で絞った const は
+   * `edgePrimitive` が関数にならない項を答える・名前の初期値は分からない (undefined)。条件・代入が絞り込み得る名前は読まない。
+   */
+  function edgeMixed(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): MixedType | 'callable' | undefined {
+    if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
+    const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
+    if (b.narrowsByInit !== true || fromFnBody) return b.declaredMixed;
+    return b.narrowedCallable === true ? 'callable' : undefined;
   }
 
   /**
@@ -2508,8 +2547,9 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // Stryker disable next-line ConditionalExpression: 名前でない初期値は init.name が undefined になり、下の lookup が何も返さず {} になる (等価)。`kind` の判定は型の絞り込みのために要る
     if (init.kind !== 'ident' || mayBeNarrowed(init.name) || mayBeCallNarrowed(init.name)) return {};
     const b = lookup(scopes, init.name);
-    if (b?.declaredMixed !== undefined) return { declaredMixed: b.declaredMixed, mixedCopiedFrom: b.mixedCopiedFrom ?? init.name };
-    return b?.declaredCallable === true ? { declaredCallable: true } : {};
+    const mixed = edgeMixed(init.name, b, scopes);
+    if (typeof mixed === 'object') return { declaredMixed: mixed, mixedCopiedFrom: b!.mixedCopiedFrom ?? init.name };
+    return b?.declaredCallable === true || mixed === 'callable' ? { declaredCallable: true } : {};
   }
 
   /** いまの位置で、TypeScript が型を絞り込んでいるかもしれない名前か (0.73 · MG-113) —— ここまでの文 (`narrowable`) か、いま中に居る式 (`narrowedInExpr`) の条件に現れた。 */
@@ -2837,7 +2877,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
         bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
-        ...declaredPrimitiveOf(declaredType(s.type), s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes), ...(s.type === null && !s.mutable ? copiedFunctionRead(s.init!, scopes) : {}) }, s.pos);
+        ...declaredPrimitiveOf(declaredType(s.type), s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes), ...(s.type === null ? (s.mutable ? {} : copiedFunctionRead(s.init!, scopes)) : mixedConstOf(s.type, s.init, scopes)) }, s.pos);
         return;
       }
       case 'destructure': {
@@ -2877,7 +2917,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // 和の型の名前は、代入した値で絞られる (0.73 · MG-113 —— `T = true; (T && g)()` の T は `true`) ので、この後は型で読まない。
         // 和でない型 (`number` ほか) は、入れ直しても宣言した型のまま (0.72 で実測)。型を書かない let (0.72) の和は `typeof` の結果だけで、
         // どの項も必ず真の文字列なので、絞っても読み方が変わらない —— 数えない。
-        if (target.declaredPrimitive !== undefined && isUnionTypeText(target.declaredPrimitive)) narrowable.add(s.target);
+        // 混ざる和と宣言した let も、代入した値で絞られる (0.85 · MG-125 —— `let x: F | null = null; x = g; x()` を TypeScript は通す) ので、この後は初期値で絞った型でも宣言した和でも読まない。
+        if ((target.declaredPrimitive !== undefined && isUnionTypeText(target.declaredPrimitive)) || target.declaredMixed !== undefined) narrowable.add(s.target);
         if (target.authority !== 'local') report('M6', s.pos, `外の名前 ${s.target} へは代入できません`);
         else if (target.mutable !== true) report('M6', s.pos, `${s.target} は let ではないので代入できません (const・引数・回す変数・関数の名前は書き換えない)`);
         else if (target.moduleLet === true) {
@@ -3172,15 +3213,20 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // ので、宣言からは「関数でない」と言えない —— 下の 3 つの断りは、宣言を知らない名前として読む。
       const known = mayBeCallNarrowed(callee.name) ? undefined : b;
       const copied = constValueField(known);
+      const knownMixed = edgeMixed(callee.name, known, scopes);
       if (copied !== undefined) {
         report('M6', callee.pos, `${callee.name} は呼べません —— ${copied} const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`);
       } else if (known?.declaredPrimitive !== undefined) {
         // 型を関数にならない型と宣言した名前を呼ぶ形 (`fn t(n: number)` の中の `n()` · 0.65 · MG-105) —— 型の上で必ず誤り。
         report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
-      } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name)) {
+      } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name) && edgePrimitive(callee.name, known, scopes) !== undefined) {
+        // 混ざる和と宣言した let を、初期値の字面で関数にならない項へ絞った名前を直に呼ぶ形 (`let x: F | null = null; x()` · 0.85 · MG-125) —— TypeScript は 2721 / 2349 で断る。
+        // const の同じ形は、字面を置いた const として先に断る (0.58 · `valueField`)。
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言し、初期値で \`${edgePrimitive(callee.name, known, scopes)!}\` に絞った名前で、関数ではありません (TypeScript も断ります)`);
+      } else if (typeof knownMixed === 'object') {
         // 関数の型と関数にならない型が混ざる和と宣言した引数を直に呼ぶ形 (`rf()` (`rf: number | F`) / `fn0()` (`fn0: F | null`) / `opt()` (`opt?: F`) · 0.82 · MG-122)
         // —— 型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。条件・代入が絞り込み得る名前は読まない (`if (fn0) { fn0(); }` を TypeScript は通す)。
-        const what = known.mixedCopiedFrom === undefined ? `型を \`${known.declaredMixed.text}\` と宣言した名前` : `型が \`${known.declaredMixed.text}\` の ${known.mixedCopiedFrom} を写した const `;
+        const what = known!.mixedCopiedFrom === undefined ? `型を \`${knownMixed.text}\` と宣言した名前` : `型が \`${knownMixed.text}\` の ${known!.mixedCopiedFrom} を写した const `;
         report('M6', callee.pos, `${callee.name} は呼べません —— ${what}で、関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`);
       } else if (letPrimitive(known) !== undefined) {
         // 型を書かずに関数にならない値を置いた let を呼ぶ形 (`let n = 1; n()` · 0.72 · MG-112) —— 入れ直せるのは同じ型の値だけなので、型の上で必ず誤り。
