@@ -141,10 +141,9 @@ describe('Mamori 0.85: 混ざる和と宣言した const / let も、初期値�
     expect(compile(ng)).toEqual([at(ng, 'MN()', LITERAL('MN', 'null'))]);
   });
 
-  it('★ 名前の初期値は受け取る (tsc に任せる —— 残した物)', () => {
-    // 名前の初期値 (数・混ざる和の引数) は、宣言した和を初期値の名前の型で絞る表が要る。
-    expect(compile(fn('p: number', 'const x: R | F = m;\n  return (x || g)();'))).toEqual([]);
-    expect(compile(fn('p: F | null', 'const x: F | null = p;\n  return x();'))).toEqual([]);
+  it('★ 名前の初期値のうち、関数の項と関数にならない項の一部だけが残る形は受け取る (tsc に任せる —— 残した物)', () => {
+    // 名前の初期値は 0.86 (MG-126 · mamoriV86.test.ts) が初期値の名前の型で絞る。宣言した和の一部だけが残る形は、その和の綴りを持たないので分からない側。
+    expect(compile(fn('p: F | null', 'const x: F | null | number = p;\n  return x();'))).toEqual([]);
   });
 
   it('★ 初期値の無い let は宣言した和で読む (代入した後は読まない)', () => {
@@ -170,9 +169,9 @@ describe('Mamori 0.85: 混ざる和と宣言した const / let も、初期値�
     const mamori = new Set(cases.map(([p, b], i) => (compile(fn(p, b)).length > 0 ? i : -1)).filter((i) => i >= 0));
     const falseRefusals = [...mamori].filter((i) => !ts.has(i)).map((i) => cases[i]);
     expect(falseRefusals).toEqual([]);
-    // 実測 (2026-12-06): TypeScript が断る 256 形。0.84 が断っていたのは 30 形 (字面を置いた const を直に呼ぶ形ほか)、0.85 は 102 形。
-    // 残りは名前の初期値 (宣言した和を初期値の名前の型で絞る表が要る) —— 断らずに tsc に任せる側。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 256, mamori: 102 });
+    // 実測 (2026-12-06): TypeScript が断る 256 形。0.84 が断っていたのは 30 形 (字面を置いた const を直に呼ぶ形ほか)、0.85 は 102 形、
+    // 0.86 (MG-126) は名前の初期値 (`= p`) も絞るので 156 形。残りは写した let ほか —— 断らずに tsc に任せる側。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 256, mamori: 156 });
   });
 
   it('★ 差分: 入れ直す let (型 5 種 × 初期値 6 種 × 入れ直し 6 種) でも、検査器が断る形はどれも TypeScript も断る', () => {
@@ -186,7 +185,7 @@ describe('Mamori 0.85: 混ざる和と宣言した const / let も、初期値�
     const ts = tsUncallable(cases);
     const mamori = new Set(cases.map(([p, b], i) => (compile(fn(p, b)).length > 0 ? i : -1)).filter((i) => i >= 0));
     expect([...mamori].filter((i) => !ts.has(i)).map((i) => cases[i])).toEqual([]);
-    // 実測 (2026-12-06): TypeScript が断る 82 形 (入れ直す前の型を矢印から読む形・入れ直さなかった枝ほか)。0.85 が断るのは 3 形 —— 入れ直した名前は読まない側へ倒すので、断る形は少ない。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 82, mamori: 3 });
+    // 実測 (2026-12-06): TypeScript が断る 82 形 (入れ直す前の型を矢印から読む形・入れ直さなかった枝ほか)。0.85 が断るのは 3 形・0.86 (名前の初期値も絞る) は 11 形 —— 入れ直した名前は読まない側へ倒すので、断る形は少ない。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 82, mamori: 11 });
   });
 });

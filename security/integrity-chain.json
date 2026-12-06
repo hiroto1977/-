@@ -4916,6 +4916,14 @@
       "leafCount": 225,
       "note": "update checker.ts",
       "hash": "5e258c20174cfc82c7de286d889fdb97b158a28e8f2e2095a41ea32630fa2478"
+    },
+    {
+      "index": 586,
+      "prevHash": "5e258c20174cfc82c7de286d889fdb97b158a28e8f2e2095a41ea32630fa2478",
+      "merkleRoot": "ccfb17cdbb3c004103aad39d50ada27cdaed46cd724aa68202a76d76075a4bf5",
+      "leafCount": 225,
+      "note": "update checker.ts",
+      "hash": "47767aa168756331c8b3016bb82113841af29d53c3e2368cd2ef241d27513a8b"
     }
   ],
   "tipManifest": {
@@ -5101,7 +5109,7 @@
     "src/shared/lookup.ts": "59d9cc9880667ad419dae2c5039b53e078a4ad8f2c2ed704f8dde67e771d3534",
     "src/shared/mamori/ast.ts": "6ef25c15b28ae03b53aba44d3ec83b19086323a129f31e32c236e8c1c8118cb1",
     "src/shared/mamori/capabilities.ts": "a62f4a2bee3099bb4ced100b86aad254126f18ba52de5fe5dc4e224fea904462",
-    "src/shared/mamori/checker.ts": "fff878cb46960a61c39d2a76432b51e61b17b4ad9c4550b9be850c7b5a434bc8",
+    "src/shared/mamori/checker.ts": "d79e9fa0769f8b36d447d02604721478af7b4418356ded84db938d0a00fdae52",
     "src/shared/mamori/compile.ts": "a21bed94095d71f5f3384d4813ed55de86eea7434117617bfba6dc135def875a",
     "src/shared/mamori/emit.ts": "d9dd5d78e2d894c553c8dba560bdf02b70f798a1611f91e7948334a0b94108f0",
     "src/shared/mamori/parser.ts": "6ca1aeefce6f266bbb4016efbfba29381cf73282da59814a5a6d8f3d259c1b65",
