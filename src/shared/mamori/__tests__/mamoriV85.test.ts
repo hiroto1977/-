@@ -141,9 +141,9 @@ describe('Mamori 0.85: 混ざる和と宣言した const / let も、初期値�
     expect(compile(ng)).toEqual([at(ng, 'MN()', LITERAL('MN', 'null'))]);
   });
 
-  it('★ 名前の初期値のうち、関数の項と関数にならない項の一部だけが残る形は受け取る (tsc に任せる —— 残した物)', () => {
-    // 名前の初期値は 0.86 (MG-126 · mamoriV86.test.ts) が初期値の名前の型で絞る。宣言した和の一部だけが残る形は、その和の綴りを持たないので分からない側。
-    expect(compile(fn('p: F | null', 'const x: F | null | number = p;\n  return x();'))).toEqual([]);
+  it('★ 混ざる和と宣言した let を型を書かずに写した const は受け取る (tsc に任せる —— 残した物)', () => {
+    // 名前の初期値は 0.86 (MG-126) が、一部だけが残る形は 0.87 (MG-127 · mamoriV87.test.ts) が読む。写した let の読みは運ばない (入れ直せるので)。
+    expect(compile(fn('p: number', 'let x: R | F = m;\n  const z = x;\n  return z();'))).toEqual([]);
   });
 
   it('★ 初期値の無い let は宣言した和で読む (代入した後は読まない)', () => {
