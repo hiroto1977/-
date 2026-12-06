@@ -536,16 +536,27 @@ function passedRefs(e: Expr, names: Set<string>, chains: Set<string | null>): vo
  * このモジュールの fn・関数の型 (`( … ) => …`) を書いた引数と変数・矢印を置いた型の無い const)。
  * 型を書かずに字面を置いた const (0.69 · MG-109 —— `const n = 1;`) は、TypeScript が付ける字面の型 (`1`) を primitive に持つ。
  */
-type NameType = { readonly primitive: string } | 'callable';
+type NameType = { readonly primitive: string } | 'callable' | { readonly mixed: MixedType };
+/**
+ * 関数の型と関数にならない型が混ざる和と宣言した名前の読み (0.82 · MG-122) —— `rf: R | F` / `fn0: F | null` / 省ける引数 `opt?: F` (`F | undefined`)。
+ * `text` は断りの文に置く宣言の綴り (省ける引数は `| undefined` を足す)、`facts` は辺・枝に置いたときの読み (関数の項と、関数にならない項の和)。
+ */
+interface MixedType {
+  readonly text: string;
+  readonly facts: CallFacts;
+}
 /**
  * 関数の型を直に書いた綴り (`( … ) => 戻り`) を、引数の並びと戻りの綴りに分ける (0.67 · MG-107 / 0.76 · MG-116) —— 先頭の `(` に対応する `)` の直後が `=>`
  * (`( ) => number` / `( a : string ) => void`)。括った和 (`( ( ) => void ) | number`)・型の別名・総称の型は「分からない」(undefined)。
  * 引数の型の文字列の字面の中の括弧は数えない (字面は中身を空にして返す —— 戻りの `v is "a"` は `v is ''` になるが、どちらも文字列の字面の型)。
  */
 function fnTypeSplit(type: TypeRef | null): { readonly params: string; readonly returns: string } | undefined {
-  if (type === null) return undefined;
+  return type === null ? undefined : fnTypeTextSplit(type.text);
+}
+/** `fnTypeSplit` の綴りの側 (0.82 · MG-122) —— 和の項 1 つ (`( ) => number`) を読むのにも使う。 */
+function fnTypeTextSplit(text: string): { readonly params: string; readonly returns: string } | undefined {
   // 引数の型の文字列の字面は中身を空にしてから括弧を数える (`(a: ")") => number` の `)` は対応に数えない)。
-  const bare = type.text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''");
+  const bare = text.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, "''");
   if (!bare.startsWith('(')) return undefined;
   let depth = 0;
   for (const [i, ch] of [...bare].entries()) {
@@ -619,6 +630,54 @@ function narrowingOf(fn: FnSpelling, asStatement: boolean): { readonly at: numbe
 const PRIMITIVE_TYPE_ATOMS = new RegExp(PRIMITIVE_TYPE_ATOM, 'g');
 /** 型の綴りを、文字列の字面の外の `|` で切った項 (0.80 · MG-120) —— 字面の中の `|` は項の一部。 */
 const UNION_ATOMS = /(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^|"'])+/g;
+/** 型の綴りの字句 (0.82 · MG-122) —— 文字列の字面・`=>`・括弧・`|`・それ以外の並び。字面の中の括弧と `|` は字面の一部。 */
+const TYPE_TOKENS = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|=>|[()[\]{}<>|]|[^"'()[\]{}<>|=]+|=/g;
+/**
+ * 型の綴りを、括弧の外の `|` で切った項 (0.82 · MG-122)。`( … )` / `[ … ]` / `{ … }` / `< … >` の中と、文字列の字面の中の `|` は切らない。
+ * 括弧の外の `=>` の後ろは関数の型の戻りなので切らない —— `( ) => number | null` は「number | null を返す関数」1 項 (TypeScript の文法でも、
+ * 関数の型を和の項にするには括弧で括る)。0.80 の `UNION_ATOMS` は字面の外の `|` で全部切る (関数にならない型を読むにはそれで足りる ——
+ * 切った項に関数の型の切れ端が残れば、和は関数にならない型にならない) が、関数の項を数えるには足りない。
+ */
+function topLevelUnionTerms(text: string): string[] {
+  const terms: string[] = [];
+  let depth = 0;
+  let current = '';
+  let returns = false;
+  // 型の綴りは空でない (字句を 1 つ以上繋いだ物) ので、字句は必ず 1 つ以上在る。
+  for (const token of text.match(TYPE_TOKENS)!) {
+    if ('([{<'.includes(token)) depth++;
+    else if (')]}>'.includes(token)) depth--;
+    else if (token === '=>' && depth === 0) returns = true;
+    if (token === '|' && depth === 0 && !returns) {
+      terms.push(current.trim());
+      current = '';
+    } else {
+      current += token;
+    }
+  }
+  terms.push(current.trim());
+  // 和の先頭に書いた `|` は項を作らない (`| 'a' | 'b'`)。
+  return terms.filter((t) => t !== '');
+}
+/**
+ * 項の全体を括った括弧の中身 (`(() => number)` → `() => number`)。全体を括っていなければ undefined (0.82 · MG-122) —— 先頭の字句の深さが最初に 0 へ戻る所が、
+ * 最後の字句のときだけ (`(a) => (b)` / `(a) & (b)` は手前で戻る・先頭が `(` でない項は先頭の字句で戻る)。
+ * 型の綴りは括弧のすぐ内側に空白を持たない (構文解析器が `(` の後と `)` の前を詰めて写す) ので、中身を整えずに返す。
+ */
+function wholeParens(term: string): string | undefined {
+  const tokens = term.match(TYPE_TOKENS)!;
+  // 開きと閉じを別々に数える (1 つの深さを ±1 で動かす形は、符号を入れ替えても答えが同じ等価変異を持つ)。
+  let opens = 0;
+  let closes = 0;
+  const close = tokens.findIndex((token) => {
+    if (token === '(') opens += 1;
+    if (token === ')') closes += 1;
+    return opens === closes;
+  });
+  return close > 0 && close === tokens.length - 1 ? term.slice(1, -1) : undefined;
+}
+/** 関数にならない型の 1 項だけの綴りか (0.82 · MG-122)。 */
+const PRIMITIVE_ATOM_ONLY = new RegExp(String.raw`^${PRIMITIVE_TYPE_ATOM}$`);
 /** 項の真偽 (0.66) —— 必ず真の項 (`true` / 0 でない数の字面 / 空でない文字列の字面 / `symbol`)・必ず偽の項 (`false` / `null` / `undefined` / `void` / 0 / 空の文字列)・決まらない項 (`number` / `string` / `boolean` / `bigint`)。 */
 function primitiveAtomTruthiness(atom: string): boolean | undefined {
   if (atom === 'true' || atom === 'symbol') return true;
@@ -851,7 +910,9 @@ function callFacts(e: Expr, types: NameTypes): CallFacts {
       const type = types.typeOf(e.name);
       if (type === undefined) break;
       // 関数の型と分かる名前 (0.67 · MG-107) —— 結果の和に呼べない項を足さない。
-      return type === 'callable' ? CALLABLE_FACTS : primitiveNameFacts(type.primitive);
+      if (type === 'callable') return CALLABLE_FACTS;
+      // 関数の型と関数にならない型が混ざる和と宣言した名前 (0.82 · MG-122) —— 宣言の時に読んだ物をそのまま返す。
+      return 'mixed' in type ? type.mixed.facts : primitiveNameFacts(type.primitive);
     }
     case 'arrow':
       return CALLABLE_FACTS;
@@ -1634,6 +1695,11 @@ interface Binding {
   /** 関数の型と分かる名前か (0.67 · MG-107) —— このモジュールの fn・関数の型を書いた引数 (省ける引数は除く) と変数・矢印を置いた型の無い const / let (型は矢印から推論される)。 */
   readonly declaredCallable?: boolean;
   /**
+   * 関数の型と関数にならない型が混ざる和と宣言した引数の読み (0.82 · MG-122 · `declaredMixedOf`) —— `rf: R | F` / `fn0: F | null` / `opt?: F`。
+   * 引数 (fn・クラスの constructor・arrow) だけが持つ —— const / let は TypeScript が初期値で和を絞る (`const x: F | null = g;` の x は F) ので持たない。
+   */
+  readonly declaredMixed?: MixedType;
+  /**
    * 関数の型の、引数の名前の並びと戻りの綴り (0.76 · MG-116) —— 関数の型を直に書いた引数・変数と、このモジュールの fn が持つ。
    * 呼んだときに引数を関数の型へ絞り得る所 (`narrowedParam` —— 型の述語・asserts が名指す引数の位置か、どの引数も絞らないか) を、ここから読む。
    * 型の別名で書いた名前・型を書かない arrow (TypeScript が述語を推論する)・Mamori の外の関数は持たない (分からない —— 渡した名前と連なりをどれも読まない側のまま)。
@@ -1761,6 +1827,44 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function declaredFunctionType(type: TypeRef | null): boolean {
     return type !== null && !typeParamNames.has(type.text) && declaredFnSpelling(type) !== undefined;
+  }
+  /**
+   * 型の綴りの和の項を、関数の項 (`'fn'`) と関数にならない型の 1 項 (`number` / `null` / `"a"`) に分ける (0.82 · MG-122)。このモジュールの型の別名は右辺を辿り
+   * (別名の別名・右辺の和も)、項の全体を括った括弧は剥がす (`( ( ) => number ) | null`)。どれかの項がそのどちらにも分けられない (物の型・配列・総称・
+   * 交差・別の module から引いた名前・自分へ戻る別名・`hidden` (型引数の名前) を直に書いた項) なら undefined (分からない —— 今までどおり)。
+   * `hidden` が隠すのは綴りに直に書いた名前だけ (別名の右辺はモジュールの直下で読む · 0.81 と同じ)。
+   */
+  function typeTermsOf(text: string, seen: ReadonlySet<string>, hidden: ReadonlySet<string>): readonly string[] | undefined {
+    const out: string[] = [];
+    for (const term of topLevelUnionTerms(text)) {
+      const inner = wholeParens(term);
+      const rhs = seen.has(term) || hidden.has(term) ? undefined : typeAliases.get(term);
+      const terms =
+        inner !== undefined ? typeTermsOf(inner, seen, hidden)
+        : fnTypeTextSplit(term) !== undefined ? ['fn']
+        : PRIMITIVE_ATOM_ONLY.test(term) ? [term]
+        : rhs === undefined ? undefined
+        : typeTermsOf(rhs.text, new Set([...seen, term]), new Set<string>());
+      if (terms === undefined) return undefined;
+      out.push(...terms);
+    }
+    return out;
+  }
+  /**
+   * 引数の宣言した型が、関数の型と関数にならない型が混ざる和か (0.82 · MG-122) —— 和の項に関数の項と関数にならない項が両方在る (`R | F` / `F | null` /
+   * `number | (( ) => number)`) か、省ける引数の型が関数の型 (`opt?: F` —— TypeScript は `F | undefined` と読む)。TypeScript は和の項ごとに読む
+   * (`(rf || g)()` (`rf: number | F`) を断り、`(fz || g)()` (`fz: F | 0`) を通す · 実測) ので、関数の項と関数にならない項の和として辺・枝に置く。
+   * どの項も関数の型 (`declaredCallable` が数える)・どの項も関数にならない型 (`declaredPrimitive` が数える)・分けられない項が在る和は undefined。
+   */
+  function declaredMixedOf(type: TypeRef | null, optional: boolean): MixedType | undefined {
+    const terms = type === null ? undefined : typeTermsOf(type.text, new Set<string>(), typeParamNames);
+    if (terms === undefined || !terms.includes('fn')) return undefined;
+    const atoms = [...terms.filter((t) => t !== 'fn'), ...(optional ? ['undefined'] : [])];
+    if (atoms.length === 0) return undefined;
+    const primitive = primitiveNameFacts(atoms.join(' | '));
+    // 関数の項は必ず真で null にならない —— 和の真偽が決まるのは、関数にならない項もどれも必ず真のとき (`F | "a"` / `F | true`)。
+    const facts: CallFacts = { nonFunction: undefined, solid: false, nullish: false, truthy: primitive.truthy === true ? true : undefined, parts: unionParts(CALLABLE_FACTS.parts, primitive.parts) };
+    return { text: optional ? `${type!.text} | undefined` : type!.text, facts };
   }
   /**
    * 型の述語・asserts の**絞る先**に書いた別名を、右辺へ置き換えた `FnSpelling` (0.79 · MG-119) —— `(v: number) => v is Z` · `type Z = 0;` → `v is 0`。
@@ -2224,7 +2328,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], ctx);
     }
     // 本体の直下は引数と同じブロック (0.44 · MG-084) —— 引数と同じ名前の const / let を本体の直下に置けない。
@@ -2270,7 +2374,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     fnBodyScopes.add(scope);
     checkOptionalParams(it.params);
     for (const p of it.params) {
-      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(scope, p.name, { vetted: carriedMark(p.type, table.vetted), authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
       if (p.init !== null) checkExpr(p.init, [moduleScope], classCtx);
     }
     for (const a of it.superArgs) {
@@ -2372,6 +2476,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // ここまでの条件・代入が絞り込み得る名前は、関数にならない型を宣言した型では読まない (0.73 · MG-113)。
         const primitive = mayBeNarrowed(name) ? undefined : edgePrimitive(name, b, scopes);
         if (primitive !== undefined) return { primitive };
+        // 混ざる和と宣言した引数 (0.82 · MG-122) —— 条件・代入が絞り込み得るなら読まない (絞ると関数の項だけになり得る —— `if (fn0) { (fn0 || 1)(); }`)。
+        if (b?.declaredMixed !== undefined && !mayBeNarrowed(name)) return { mixed: b.declaredMixed };
         return b?.declaredCallable === true ? 'callable' : undefined;
       },
       narrowedBy: (test) => conditionNames(test, scopes),
@@ -3043,6 +3149,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       } else if (known?.declaredPrimitive !== undefined) {
         // 型を関数にならない型と宣言した名前を呼ぶ形 (`fn t(n: number)` の中の `n()` · 0.65 · MG-105) —— 型の上で必ず誤り。
         report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredPrimitive}\` と宣言した名前で、関数ではありません (TypeScript も断ります)`);
+      } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name)) {
+        // 関数の型と関数にならない型が混ざる和と宣言した引数を直に呼ぶ形 (`rf()` (`rf: number | F`) / `fn0()` (`fn0: F | null`) / `opt()` (`opt?: F`) · 0.82 · MG-122)
+        // —— 型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。条件・代入が絞り込み得る名前は読まない (`if (fn0) { fn0(); }` を TypeScript は通す)。
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言した名前で、関数にならない値が混ざります (それが選ばれると実行時に投げ、TypeScript も断ります)`);
       } else if (letPrimitive(known) !== undefined) {
         // 型を書かずに関数にならない値を置いた let を呼ぶ形 (`let n = 1; n()` · 0.72 · MG-112) —— 入れ直せるのは同じ型の値だけなので、型の上で必ず誤り。
         report('M6', callee.pos, `${callee.name} は呼べません —— \`${letPrimitive(known)}\` の値を置いた let で、関数ではありません (TypeScript も断ります)`);
@@ -3137,7 +3247,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       // 既定値 (`(q = fetch("x")) => q`) も式 —— 0.7 まで検めていなかったので、plain 関数の中で宣言していない名前・
       // 危ない口・印の無い値での印つきの口の呼び出しを、arrow の引数の既定値に隠せた (T-244)。
       if (p.init !== null) checkExpr(p.init, [...scopes, inner], body);
-      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
+      bindLocal(inner, p.name, { vetted: toHost ? mark : null, authority: 'local', numeric: !p.optional && p.type?.text === 'number', readonlyTable: namesReadonlyTable(p.type), declaredPrimitive: primitiveTypeText(declaredType(p.type)), declaredCallable: !p.optional && declaredFunctionType(p.type), declaredMixed: declaredMixedOf(p.type, p.optional), fnSpelling: declaredFnSpelling(p.type) }, p.pos);
     }
     if (e.kind === 'arrow') {
       refuseInert(e.body, [...scopes, inner], 'arrow の戻り値');
