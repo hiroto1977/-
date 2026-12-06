@@ -146,12 +146,14 @@ describe('Mamori 0.69: 型を書かずに字面を置いた const を、辺・�
   });
 
   it('★ 型を書いた const は、宣言した型で読む —— 字面の型を推さない (局所・直下・直下の初期値)', () => {
-    // 宣言した型が関数にならない型の和でなければ (unknown・関数を含む和)、字面を置いても「分からない」側のまま (今までどおり tsc に任せる)。
+    // 宣言した型が unknown なら、字面を置いても「分からない」側のまま (今までどおり tsc に任せる)。
     expect(compile(fn('const n: unknown = 1; return (n || 2)();'))).toEqual([]);
-    expect(compile(fn('const n: number | (() => number) = 1; return (n || 2)();'))).toEqual([]);
+    // 関数を含む和 (混ざる和) は、0.85 (MG-125) から初期値で絞って読む —— n は宣言した項の number に絞られる (TypeScript も 2349 で断る)。
+    const mixed = fn('const n: number | (() => number) = 1; return (n || 2)();');
+    expect(compile(mixed)).toEqual([at(mixed, '|| 2', NF('どちらの辺も関数にならない `||` '))]);
     expect(compile('const N: unknown = 1;\nexport fn t() -> unknown {\n  return (N || 2)();\n}\n')).toEqual([]);
     expect(compile('const N: unknown = 1;\nconst F = (N || 2);\nexport fn t() -> unknown {\n  return F();\n}\n')).toEqual([]);
-    // 対照: 型を書かなければ同じ形を断る (上の 4 つが通るのは、型を書いたから)。
+    // 対照: 型を書かなければ同じ形を断る (unknown の 3 つが通るのは、型を書いたから)。
     expect(compile(fn('const n = 1; return (n || 2)();'))).not.toEqual([]);
   });
 
