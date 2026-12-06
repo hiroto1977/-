@@ -72,7 +72,8 @@ const TS_UNCALLABLE: readonly number[] = [2349, 2721, 2722];
 /** 名前を直に呼ぶ形 —— [本体, 引数, 直下の宣言, 呼ぶ名前, 宣言した型の綴り (断りに置く物), TypeScript の番号]。 */
 const REFUSED_NAME: Readonly<Record<string, readonly [string, string, string, string, string, readonly number[]]>> = {
   '数の引数': ['return n();', 'n: number', '', 'n', 'number', [2349]],
-  '省いてよい文字列の引数': ['return n();', 'n?: string', '', 'n', 'string', [2349, 2722]],
+  // 省ける引数の型は `undefined` を足して名乗る (0.83 · MG-123 —— TypeScript と同じく `string | undefined` と読む。0.82 までは `string` と名乗っていた)。
+  '省いてよい文字列の引数': ['return n();', 'n?: string', '', 'n', 'string | undefined', [2349, 2722]],
   '文字列か null の引数': ['return n();', 'n: string | null', '', 'n', 'string | null', [2349, 2721]],
   '文字列の字面の型の和': ['return n();', 'n: "a" | "b"', '', 'n', '"a" | "b"', [2349]],
   // 断りが名乗る型の綴りは、先頭の `|` を落とした物 (0.80 · MG-120 —— 型の綴りを項に切ってから読む。0.79 までは `| 'a' | 'b'` と名乗っていた)。
