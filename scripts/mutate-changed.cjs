@@ -32,8 +32,10 @@
  * 対象があれば `--mutate` に渡せる形 (カンマ区切り) を stdout へ出す。
  * 無ければ何も出さない (呼び出し側は空なら検査を飛ばす)。
  * `--chunks` は同じ対象を **1 つの job に載せてよい量**の塊に分け、JSON の
- * 配列 (要素はカンマ区切りの対象) で出す —— `mutation.yml` はこれを matrix に
- * して塊ごとに別の job で測る (下の `chunkTargets` に理由)。
+ * 配列 (要素は `{targets, timeout}` —— `targets` はカンマ区切りの対象、`timeout`
+ * はその塊の job の上限時間 (分)) で出す —— `mutation.yml` はこれを matrix に
+ * して塊ごとに別の job で測り、上限時間も塊ごとに変える (下の `chunkTargets` と
+ * `HEAVY_FILE_LINES` に理由)。
  *
  * `--all` は差分ではなく **`mutate` の全件**を対象にする (週次・手動の全掃引)。
  * 全件を 1 つの job で測る形は、対象と検査が増えて **6 時間で cancel された**
@@ -181,6 +183,38 @@ function assertPlainPaths(targets) {
 const MAX_LINES_PER_CHUNK = 4000;
 
 /**
+ * 塊の job の上限時間 (分)。通常の塊は 240 —— 行数で均した塊が 240 分に届くのは
+ * 割り付けの前提が崩れている印なので、6 時間の cancel より先に落とす (tripwire)。
+ * `mutation.yml` の `timeout-minutes` は固定値ではなく、塊ごとにこの値を受ける。
+ */
+const CHUNK_TIMEOUT_MINUTES = 240;
+
+/** 重い塊だけの上限時間 (分)。GitHub の job の上限 (6 時間) が天井。 */
+const HEAVY_CHUNK_TIMEOUT_MINUTES = 360;
+
+/**
+ * 1 本でこの行数以上あるファイルを含む塊は「重い塊」として上限時間を延ばす。
+ *
+ * ## なぜ要るか (2026-12-07 · 週次 run 47718379445 の切り分け)
+ *
+ * 行数ベースの LPT は**変異体の密度**を見ない。`src/shared/mamori/checker.ts` は
+ * 3,668 行で変異体 5,113 個 (1.29 個/行) —— 塊 23 の 0.51 個/行の 2.5 倍の密度で、
+ * 覆う Mamori テスト群は変異体あたりの実行も重い。その塊 (塊 0) は 4 時間の上限で
+ * cancel され続け、push 側の `mutate-some` でも同じ形のタイムアウトが 5 実行
+ * 連続した。**上限を 2,000 行へ下げる分割では直らない** —— 1 本で塊を支配する
+ * ファイルは分けようが無く、塊の重さは約 8% しか減らない (切り分け記録
+ * `mutation-341-diagnosis`)。
+ *
+ * だから「1 本で塊の大半を占めるファイル」は塊の分け方ではなく**上限時間**で
+ * 受ける: そのファイルを含む塊だけ 360 分 (GitHub の job 上限) に延ばし、通常の
+ * 塊の 240 分は tripwire として残す。閾値 3,000 行は実測の分布から置いた ——
+ * 2026-12-07 の `mutate` 全 381 件で 3,000 行以上は checker.ts (3,718 行) だけ、
+ * 次点は 2,130 行。境界の近くに実在のファイルが無いので、多少の増減では
+ * 対象が揺れない。
+ */
+const HEAVY_FILE_LINES = 3000;
+
+/**
  * matrix の 1 つの strategy が持てる job の数 (GitHub の上限)。塊がこれを超えたら
  * `fromJson` の段で workflow ごと落ちるので、**先にこちらで読める言葉で落とす**。
  */
@@ -315,6 +349,37 @@ function chunksOutput(
 }
 
 /**
+ * 塊に上限時間を添えて JSON へ直す (`--chunks` の出力の形)。
+ *
+ * 塊の分け方そのものは `chunksOutput` と同じ (文字列の塊が正で、こちらは
+ * それに上限時間を**添えるだけ**) —— 分け方を 2 か所に書くと、片方だけ直した
+ * 日に食い違う。重い塊 (1 本で `HEAVY_FILE_LINES` 行以上のファイルを含む塊)
+ * だけ `HEAVY_CHUNK_TIMEOUT_MINUTES`、他は `CHUNK_TIMEOUT_MINUTES`。
+ * 出力の上限 (matrix の job 数・byte) は文字列の塊と同じ物差しで確かめる
+ * (object の JSON は文字列の配列より大きくなるので、こちらでも数える)。
+ *
+ * @param limits self-test の差し込み口 (実物は定数)
+ */
+function timedChunksOutput(
+  targets,
+  weight = weightOf,
+  maxLines = MAX_LINES_PER_CHUNK,
+  limits = { jobs: MAX_MATRIX_JOBS, bytes: MAX_OUTPUT_BYTES },
+) {
+  const { parts } = chunksOutput(targets, weight, maxLines, limits);
+  const entries = parts.map((part) => {
+    const heavy = part.split(',').some((f) => weight(f) >= HEAVY_FILE_LINES);
+    return { targets: part, timeout: heavy ? HEAVY_CHUNK_TIMEOUT_MINUTES : CHUNK_TIMEOUT_MINUTES };
+  });
+  const json = JSON.stringify(entries);
+  const bytes = Buffer.byteLength(json);
+  if (bytes > limits.bytes) {
+    throw new Error(`塊の JSON が ${bytes} byte あり、出力の上限 ${limits.bytes} を超えます`);
+  }
+  return { entries, json };
+}
+
+/**
  * 対照実験 — 「変更なし」と「対象なし」を取り違えていないか。
  *
  * ここが黙って空を返すと、CI は何も測らずに緑になる (常に緑を返すゲート)。
@@ -398,6 +463,52 @@ function selfTest() {
     if (!ok) failed += 1;
     console.log(`  ${ok ? '✓' : '✗'} 全件: ${label}: ${got} (期待 ${JSON.stringify(want)})`);
   }
+  // 上限時間つきの塊 (--chunks の出力の形): 重い塊の判定はファイルの行数だけ
+  // で決まり、分け方そのものは chunksOutput と同じであること。
+  const wBig = (file) => ({ big: 3500, a: 2000, b: 2000, x: 3000, y: 2999 })[file];
+  const timedCases = [
+    [
+      '重いファイルを含む塊だけ上限が延びる (3500 行の塊は 360 分・他は 240 分)',
+      () => timedChunksOutput(['big', 'a', 'b'], wBig, 4000).entries,
+      'value',
+      [
+        { targets: 'big', timeout: 360 },
+        { targets: 'a,b', timeout: 240 },
+      ],
+    ],
+    [
+      '境界: ちょうど 3000 行は重い・2999 行は通常',
+      () => timedChunksOutput(['x', 'y'], wBig, 4000).entries,
+      'value',
+      [
+        { targets: 'x', timeout: 360 },
+        { targets: 'y', timeout: 240 },
+      ],
+    ],
+    [
+      '分け方は chunksOutput と同じ (上限時間を添えるだけ)',
+      () => timedChunksOutput(['a', 'b', 'big'], wBig, 4000).entries.map((e) => e.targets),
+      'value',
+      ['big', 'a,b'],
+    ],
+    [
+      'JSON は entries の形で読める',
+      () => JSON.parse(timedChunksOutput(['a'], wBig, 4000).json),
+      'value',
+      [{ targets: 'a', timeout: 240 }],
+    ],
+  ];
+  for (const [label, fn, kind, want] of timedCases) {
+    let got;
+    try {
+      got = JSON.stringify(fn());
+    } catch (e) {
+      got = `例外: ${e.message}`;
+    }
+    const ok = kind === 'throws' ? got.startsWith('例外:') && got.includes(want) : got === JSON.stringify(want);
+    if (!ok) failed += 1;
+    console.log(`  ${ok ? '✓' : '✗'} 上限時間: ${label}: ${got} (期待 ${JSON.stringify(want)})`);
+  }
   // 手で選んだ対象 (--files) の道: 並び・重複・空・一覧に無い名前・形。
   const fm = ['src/a/foo.ts', 'src/b/bar.ts', 'src/c/baz.tsx'];
   const filesCases = [
@@ -460,6 +571,32 @@ function selfTest() {
     } catch (e) {
       failed += 1;
       console.log(`  ✗ 実在する mutate を塊に分けられない: ${e.message}`);
+    }
+  }
+  // 実在する `mutate` では、重い塊 (HEAVY_FILE_LINES 以上のファイルを含む塊)
+  // にだけ長い上限が付き、対象は過不足なく覆われること。重い塊が 0 個に
+  // なったら「受けるべき塊が消えた」ので、閾値と実測を見直す側が鳴る。
+  if (real.length > 0) {
+    try {
+      const out = timedChunksOutput(real);
+      const seen = out.entries.flatMap((e) => e.targets.split(','));
+      const mismatch = out.entries.filter((e) => {
+        const want = e.targets.split(',').some((f) => weightOf(f) >= HEAVY_FILE_LINES)
+          ? HEAVY_CHUNK_TIMEOUT_MINUTES
+          : CHUNK_TIMEOUT_MINUTES;
+        return e.timeout !== want;
+      });
+      const heavyCount = out.entries.filter((e) => e.timeout === HEAVY_CHUNK_TIMEOUT_MINUTES).length;
+      const ok =
+        seen.length === real.length && mismatch.length === 0 && heavyCount >= 1 && JSON.parse(out.json).length === out.entries.length;
+      if (!ok) failed += 1;
+      console.log(
+        `  ${ok ? '✓' : '✗'} 実在する mutate の重い塊 ${heavyCount} 個にだけ長い上限が付く` +
+          (ok ? '' : ` (対象 ${seen.length}/${real.length} / 上限の付け違い ${mismatch.length})`),
+      );
+    } catch (e) {
+      failed += 1;
+      console.log(`  ✗ 実在する mutate に上限時間を添えられない: ${e.message}`);
     }
   }
   if (failed > 0) {
@@ -551,12 +688,17 @@ function emit(targets, chunks) {
   if (chunks) {
     let out;
     try {
-      out = chunksOutput(targets);
+      out = timedChunksOutput(targets);
     } catch (e) {
       process.stderr.write(`${e.message}\n`);
       return 1;
     }
-    process.stderr.write(`→ ${out.parts.length} 塊 (1 塊 ${MAX_LINES_PER_CHUNK} 行まで)\n`);
+    const heavy = out.entries.filter((e) => e.timeout === HEAVY_CHUNK_TIMEOUT_MINUTES).length;
+    process.stderr.write(
+      `→ ${out.entries.length} 塊 (1 塊 ${MAX_LINES_PER_CHUNK} 行まで` +
+        (heavy > 0 ? `・重い塊 ${heavy} 個は上限 ${HEAVY_CHUNK_TIMEOUT_MINUTES} 分` : '') +
+        ')\n',
+    );
     process.stdout.write(`${out.json}\n`);
   } else {
     process.stdout.write(`${targets.join(',')}\n`);
@@ -572,7 +714,11 @@ module.exports = {
   filesTargets,
   chunkTargets,
   chunksOutput,
+  timedChunksOutput,
   MAX_LINES_PER_CHUNK,
+  CHUNK_TIMEOUT_MINUTES,
+  HEAVY_CHUNK_TIMEOUT_MINUTES,
+  HEAVY_FILE_LINES,
   MAX_MATRIX_JOBS,
   MAX_OUTPUT_BYTES,
   selfTest,

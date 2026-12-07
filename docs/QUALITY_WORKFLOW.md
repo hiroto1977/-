@@ -139,6 +139,11 @@ matrix job で測り、`merge-full` job が `scripts/merge-mutation-reports.cjs`
   *Re-run failed jobs* で回し直せる
 - **揃っていない併合は何も書かず落ちる** (欠けた塊を全体と名乗らせない —— 生存を含む塊ほど欠けやすいので、
   点数が実物より良く出る)。手元で塊を順に測ったときの試しだけ `--allow-partial`
+- **重い塊だけ job の上限時間が長い** (2026-12-07)。行数で均す割り付けは変異体の密度を見ず、
+  `src/shared/mamori/checker.ts` (3,668 行・変異体 5,113 個 = 1.29 個/行) を含む塊は 240 分の上限で
+  cancel され続けた。塊の上限行数を下げても 1 本で塊を支配するファイルは割れないので、chunker
+  (`timedChunksOutput`) が 1 本で 3,000 行以上のファイルを含む塊にだけ `timeout: 360` (GitHub の
+  job 上限) を添え、通常の塊の 240 分は「割り付けの前提が崩れた合図」として残す
 - 塊ごとの所要は最初の `workflow_dispatch` の実測で詰め直す (`timeout-minutes` と `max-parallel`)
 
 併合した報告の取り方と頁の作り直し:

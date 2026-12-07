@@ -4948,6 +4948,14 @@
       "leafCount": 225,
       "note": "update checker.ts",
       "hash": "3824a72ed7dadc9325fab30bf7b0ca009a1012527c61cde54bbde06618f80374"
+    },
+    {
+      "index": 590,
+      "prevHash": "3824a72ed7dadc9325fab30bf7b0ca009a1012527c61cde54bbde06618f80374",
+      "merkleRoot": "a30924db37af36eedbc57f48afb2ea3564589c74eeb24665e33dc38441f3e2af",
+      "leafCount": 225,
+      "note": "update mutation.yml,mutate-changed.cjs",
+      "hash": "0b88c4a38d01004a4b4664f8392486e571c04658e35c37596e0d2916cfdea1d1"
     }
   ],
   "tipManifest": {
@@ -4966,7 +4974,7 @@
     ".github/workflows/e2e.yml": "d6036acc5fe97d17fad5799144470b140bedfbb56934de4949517b038640be60",
     ".github/workflows/gateway-browser.yml": "9f4eeae9a8bae07fc12e966094047a493d19ca49a7592fd98d9afb45d870a349",
     ".github/workflows/knowledge-auto.yml": "fcd9a876356278d4b347fe53df4cbee0733f1884fe0786eb42ba01f51d1a2834",
-    ".github/workflows/mutation.yml": "fc3fa01fc8775ef8e0b9751ea414b254536770d5e858f6516e5b8dfe1fa60fe0",
+    ".github/workflows/mutation.yml": "dafb1b5a11cf864ed897e7663172602e450e6de4b341d7c0a31a522570470d21",
     ".github/workflows/pages.yml": "72dd545faa7edc54d3332d19f87b24212df2cd3be3178812d5561e2722603cec",
     ".github/workflows/release.yml": "30662009c712ea83e8ca39cf0651bc5eb19b142cba39e2d6edcd84169b6381a7",
     "assets/icon.svg": "213373cc2e82c0255c103b47cfb880cad685935cd1d4c383746a6202315d540f",
@@ -5002,7 +5010,7 @@
     "scripts/mamori.cjs": "ef02324c00b89e59012786f53134d0323fdd0e785695e0279958f407952b1816",
     "scripts/merge-mutation-reports.cjs": "2f278c07cb7bada0861e5f0db5f7916a684b9dc74c79c132033d6fb5f9ae3902",
     "scripts/migrate.sh": "fe793636d6c87f42b663a42e300207346b40d6adbb057d0ba5696fd4604311ed",
-    "scripts/mutate-changed.cjs": "5ba90a0917c8a37c60aa23db516f2d7f53a393f97f29c16fce6ba731892e2c33",
+    "scripts/mutate-changed.cjs": "3c4801b64b926024fb8bac982ea73553d422bed0461fc493c7bbadd902ff0739",
     "scripts/public-host-guard.cjs": "6275b14b2baed632212143d741f15cd9fa856782b0ff66f1b09315533cba355d",
     "scripts/safe-vault-write.cjs": "263ad4e8e52952769cda1be6e25b31025e0f023439e93f6eccdc996ec15215f3",
     "scripts/security-audit.sh": "c50257fabca4b4c6def121dfc676539bd5db97679da6db4ef4961a48c6993064",

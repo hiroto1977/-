@@ -309,7 +309,13 @@ describe('workflow の配線 (パス 501e)', () => {
 
   it('★ mutate-some も塊の上限時間・初回検査の待ち・心拍を持つ (mutate-full と同じ理由)', () => {
     const some = jobs['mutate-some']!;
-    expect(has(some, 'timeout-minutes: 240')).toBe(true);
+    // 上限時間は固定値ではなく塊の値 (通常 240 分・重い塊だけ 360 分 ——
+    // 2026-12-07、checker.ts の塊が 240 分で cancel され続けた切り分け)。
+    // 値そのものは chunker の self-test が留める。
+    expect(has(some, 'timeout-minutes: ${{ matrix.chunk.timeout }}')).toBe(true);
+    expect(has(jobs['mutate-full']!, 'timeout-minutes: ${{ matrix.chunk.timeout }}')).toBe(true);
+    expect(has(some, 'TARGETS: ${{ matrix.chunk.targets }}')).toBe(true);
+    expect(has(jobs['mutate-full']!, 'TARGETS: ${{ matrix.chunk.targets }}')).toBe(true);
     expect(has(some, '--dryRunTimeoutMinutes 40')).toBe(true);
     expect(has(some, '--reporters clear-text,json,progress-append-only')).toBe(true);
     // json は報告の artifact と triage が読むので外さない。
