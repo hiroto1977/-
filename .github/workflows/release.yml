@@ -41,7 +41,7 @@ jobs:
           persist-credentials: false # threat: T-056
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 (threat: T-057)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 (threat: T-057)
         with:
           node-version: '22'
           cache: 'npm'
@@ -116,7 +116,7 @@ jobs:
           persist-credentials: false # threat: T-056
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 (threat: T-057)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 (threat: T-057)
         with:
           node-version: '22'
           cache: 'npm'
@@ -222,7 +222,7 @@ jobs:
           node scripts/lint-sample-data.cjs --artifact dist/index.html dist/assets/*.js
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           # タグ push なら ref_name がタグ。手動起動なら入力値を使い、タグが
           # 無ければこのランの SHA に新規作成される。
