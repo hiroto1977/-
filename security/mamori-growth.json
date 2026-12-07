@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.87"
+    "version": "0.88"
   },
   "constructs": {
     "class": {
@@ -7051,6 +7051,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.86 までが tsc の 1 層に預けていた形を、構文の段でも断る: 混ざる和と宣言した const / let を名前の初期値で絞り、関数の項と関数にならない項の一部だけが残る形も、残った項の和として読む (mixedOf —— 引数の declaredMixedOf と同じ 1 つ)。720 形の差分で、tsc が断る 690 形のうち検査器も断るのは 420 → 690 形、誤って断る形は 0。型を書かずに let を写した const と、MG-125 / MG-122 の節の残りは docs/REMAINING_WORK.md の MG-127 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-128",
+      "date": "2026-12-07",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-127 が測って残した「写した let」(`let x: R | F = m; const z = x;` の `z()` —— 検査器が受け取り、生成物を tsc が 2349 で断る) を選んだ",
+      "version": "0.88",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "混ざる和と宣言した let を関数にならない項へ絞り、型を書かずに写した const を呼ぶ 5 形 (R | F を数の名前で、F | null を null の名前で、boolean | F を true の名前で、R | F を字面で絞った let を写す、写した const をもう一度写す)。0.87 は 5 形とも受け取り、tsc は断る (2349 / 2721)。0.88 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "直下の let を fn の本体から写して呼ぶ形 (`let MX: R | F = 1;` の `const z = MX; z()`)。0.88 は宣言した和で読み、写した const を混ざる和として断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 条件で絞ってから写す・関数を入れ直してから写す・null へ絞った let を写して関数と ?? で繋ぐ・関数の名前で絞った let を写す。どれも 0.88 も受け取り tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 宣言 8 種 × 初期値の名前の型 16 種 × 形 6 種の 768 形 × tsc —— tsc が断る 565 形のうち検査器も断るのは 414 → 480 形、tsc が通す形を断る形は 0。0.86 の 1,536 形の差分も 1,290 → 1,312 形、0.85 の差分も 156 → 160 形・11 → 15 形で、誤りは 0",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 5,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.87 までが tsc の 1 層に預けていた形を、構文の段でも断る: 混ざる和と宣言した let を、型を書かずに写した const に、写す時点の let の絞った型を運ぶ (narrowedMixedCopy)。768 形の差分で、tsc が断る 565 形のうち検査器も断るのは 414 → 480 形、誤って断る形は 0。条件で絞ってから写す形・矢印の中で写して後で入れ直す形と、MG-125 / MG-122 の節の残りは docs/REMAINING_WORK.md の MG-128 の節に残した。"
       }
     }
   ]

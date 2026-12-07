@@ -111,9 +111,8 @@ describe('Mamori 0.86: 混ざる和と宣言した const / let を、名前の�
     expect(compile(src)).toEqual([at(src, '||', MIXED('||'))]);
   });
 
-  it('★ 混ざる和と宣言した let を型を書かずに写した const は受け取る (tsc に任せる —— 残した物)', () => {
-    // 関数の項と関数にならない項の一部だけが残る形は 0.87 (MG-127 · mamoriV87.test.ts) が読む。写した let は運ばない。
-    expect(compile(fn('p: number', 'let x: R | F = m;\n  const z = x;\n  return z();'))).toEqual([]);
+  it('★ 混ざる和と宣言した let を型を書かずに写した const は、let の絞った型を運ぶ (0.88 · MG-128 · mamoriV88.test.ts)', () => {
+    expect(compile(fn('p: number', 'let x: R | F = m;\n  const z = x;\n  return z();'))).toHaveLength(1);
   });
 
   it('★ 差分: 宣言 8 種 × 初期値の名前の型 16 種 × const / let × 形 6 種で、検査器が断る形はどれも TypeScript も断る', () => {
@@ -124,8 +123,8 @@ describe('Mamori 0.86: 混ざる和と宣言した const / let を、名前の�
     const ts = tsUncallable(cases);
     const mamori = new Set(cases.map(([p, b], i) => (compile(fn(p, b)).length > 0 ? i : -1)).filter((i) => i >= 0));
     expect([...mamori].filter((i) => !ts.has(i)).map((i) => cases[i])).toEqual([]);
-    // 実測 (2026-12-06): TypeScript が断る 1,312 形。0.85 が断っていたのは 240 形、0.86 は 1,270 形、0.87 (MG-127 —— 一部だけが残る形) は 1,290 形。
-    // 残りは写した let (`let x … = q; const z = x;`) —— 断らずに tsc に任せる側。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 1312, mamori: 1290 });
+    // 実測 (2026-12-06): TypeScript が断る 1,312 形。0.85 が断っていたのは 240 形、0.86 は 1,270 形、0.87 (MG-127 —— 一部だけが残る形) は 1,290 形、
+    // 0.88 (MG-128 —— 写した let) は 1,312 形 (全部)。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 1312, mamori: 1312 });
   });
 });
