@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.88"
+    "version": "0.89"
   },
   "constructs": {
     "class": {
@@ -7095,6 +7095,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.87 までが tsc の 1 層に預けていた形を、構文の段でも断る: 混ざる和と宣言した let を、型を書かずに写した const に、写す時点の let の絞った型を運ぶ (narrowedMixedCopy)。768 形の差分で、tsc が断る 565 形のうち検査器も断るのは 414 → 480 形、誤って断る形は 0。条件で絞ってから写す形・矢印の中で写して後で入れ直す形と、MG-125 / MG-122 の節の残りは docs/REMAINING_WORK.md の MG-128 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-129",
+      "date": "2026-12-07",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-128 が測って残した「条件で絞ってから写す形」を、`if (x)` の真の枝で名前を真になる項へ絞って読む形として選んだ (`x: R | F` の `if (x) { x(); }` —— 検査器が受け取り、生成物を tsc が 2349 で断る)",
+      "version": "0.89",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "条件が名前ただ 1 つの if の真の枝で、関数にならない値が残る名前を呼ぶ・辺に置く 4 形 (R | F の引数を呼ぶ、|| の左辺に、string | F | null を ?? の左辺に、混ざる和と宣言した let を呼ぶ) と、2 項以上残る名前を写した const を呼ぶ形。0.88 はどれも受け取り、tsc は断る (2349)。0.89 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "直下の let を 1 つの fn の真の枝で確かめ、別の fn で && の左辺に置く形 (`let MX: F | null = null;`)。0.89 は枝を抜けたら絞り込みを残さず、宣言した和で読んで断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 真の枝で F | null / F | 0 | false の名前を呼ぶ・F | undefined を || の左辺に・F | 0 | false を && の左辺に・枝を抜けた後の F | 0 | \"a\" を || の左辺に。どれも宣言した型で読めば断ってしまう形で、0.89 も受け取り tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 宣言 10 種 × 置き方 3 種 × 形 12 種の 360 形 × tsc —— tsc が断る 234 形のうち検査器も断るのは 15 → 180 形、tsc が通す形を断る形は 0。0.88 の 768 形の差分も 480 → 552 形で、誤りは 0。最初の版は条件を置いた const の呼び出しに渡した名前を落とし、0.74 の差分で誤って断った (直した)",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 7,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.88 までが tsc の 1 層に預けていた形を、構文の段でも断る: 条件が名前ただ 1 つの if の真の枝で、その名前を真になる項へ絞って読む (truthyBranches · truthyAtoms)。360 形の差分で、tsc が断る 234 形のうち検査器も断るのは 15 → 180 形、誤って断る形は 0。偽の枝と枝の後・never へ絞る形と、MG-128 以前の節の残りは docs/REMAINING_WORK.md の MG-129 の節に残した。"
       }
     }
   ]
