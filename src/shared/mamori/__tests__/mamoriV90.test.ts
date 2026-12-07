@@ -166,6 +166,7 @@ describe('Mamori 0.90: `if (x)` の偽の枝と、枝を抜けた後も、名前
     expect([...mamori].filter((i) => !ts.has(i)).map((i) => cases[i])).toEqual([]);
     // 実測 (2026-12-07): TypeScript が断る 639 形。0.89 が断っていたのは 45 形、0.90 は 402 形。残りは「どの項も残らない枝」(TypeScript は never と読んで断る —— 読まない側へ倒す)・
     // 両方の向きに絞った名前・ブロックを抜けた後・矢印の中・関数にならない型の和を名前の初期値で宣言した const / let (MG-130 の節に残した)。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 639, mamori: 402 });
+    // 0.91 (MG-131) は関数にならない型の和も名前の初期値で絞るので 462 形。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 639, mamori: 462 });
   });
 });

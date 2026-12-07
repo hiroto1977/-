@@ -2117,7 +2117,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         declare(n, { vetted: null, authority: it.authority }, it.pos);
       }
     } else if (it.kind === 'const') {
-      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...declaredPrimitiveOf(declaredType(it.type), it.init, false), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result', ...(it.type === null ? copiedFunctionRead(it.init, [moduleScope]) : mixedConstOf(it.type, it.init, [moduleScope])) }, it.pos);
+      declare(it.name, { vetted: null, authority: 'local', aliasOf: conditionNames(it.init, [moduleScope]), aliasOfCall: callNarrowed(it.init, [moduleScope]).names, numeric: it.type?.text === 'number' || isNumericKey(it.init, []), inert: carriesInert(it.init, [moduleScope]), sharedRegex: table.sharedRegex.get(file)!.get(it.name), untypedShared: it.type === null, readonlyTable: isReadonlyTableConst(it.type, it.init), valueField: table.valueConsts.get(file)!.get(it.name), inferredPrimitive: it.type === null ? inferredConstType(it.init, [moduleScope]) : undefined, ...primitiveConstOf(declaredType(it.type), it.init, [moduleScope]), declaredCallable: declaredFunctionType(it.type) || (it.type === null && it.init.kind === 'arrow'), fnSpelling: declaredFnSpelling(it.type), loadResult: table.sharedConsts.get(file)!.get(it.name) === 'load-result', ...(it.type === null ? copiedFunctionRead(it.init, [moduleScope]) : mixedConstOf(it.type, it.init, [moduleScope])) }, it.pos);
     } else if (it.kind === 'let') {
       declare(it.name, { vetted: null, authority: 'local', mutable: true, moduleLet: true, numeric: it.type.text === 'number', depth: 0, readonlyTable: isReadonlyTableConst(it.type, it.init), ...declaredPrimitiveOf(declaredType(it.type), it.init, true), declaredCallable: declaredFunctionType(it.type), fnSpelling: declaredFnSpelling(it.type), ...mixedConstOf(it.type, it.init, [moduleScope]) }, it.pos);
     } else if (it.kind === 'class') {
@@ -2602,7 +2602,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 関数と読める名前は `copiedFunctionRead` が答える (undefined を返して今までの道へ)。関数の項と関数にならない項の一部だけが残る形
    * (`const x: F | null | number = p;` · `p: F | null`) は、残った項の和として読む (0.87 · MG-127 —— TypeScript は x を `F | null` と読み、`x()` を 2721 で断る · 実測)。
    */
-  function narrowedByName(declared: MixedType, init: Expr, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'narrowedPrimitive' | 'narrowedMixed'> | undefined {
+  function narrowedByName<T extends Pick<MixedType, 'text' | 'atoms'>>(declared: T, init: Expr, scopes: readonly Map<string, Binding>[]): { readonly narrowedPrimitive?: string; readonly narrowedMixed?: T | MixedType } | undefined {
     // Stryker disable next-line ConditionalExpression: 名前でない初期値は init.name が undefined になり、下の lookup・edgeMixed・edgePrimitive がどれも undefined を返して undefined になる (等価)。`kind` の判定は型の絞り込みのために要る
     if (init.kind !== 'ident' || mayBeNarrowed(init.name) || mayBeCallNarrowed(init.name)) return undefined;
     const b = lookup(scopes, init.name);
@@ -2622,6 +2622,25 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // 初期値が混ざる和なら、関数にならない項を必ず 1 つは持ち、それが入る項が残る (入らなければ上で宣言した和へ倒れている) —— 関数の項だけが残る形は来ない。
     // 残った項の和 (0.87 · MG-127) —— 全部の項が残れば、宣言した和と同じ読み (`boolean` は `true | false` と綴るが、読みは同じ)。
     return { narrowedMixed: mixedOf(declared.text, keptPrims) };
+  }
+  /**
+   * 関数にならない型の和と宣言した const / let の欄 (0.91 · MG-131) —— 0.70 の字面の初期値 (`declaredPrimitiveOf`) に加え、名前の初期値でも絞る
+   * (`const x: number | null = q;` (`q: number`) の x は `number` · 実測)。名前の初期値の読みは混ざる和 (0.86 · `narrowedByName`) と同じ 1 つで、
+   * 初期値の型に宣言した和へ入らない項 (関数かもしれない名前を含む) が在れば、TypeScript は宣言を断り宣言した和で読む。名前が絞り込まれ得る・型が分からないなら分からない側。
+   * 局所の let も同じに絞る (混ざる和の let と同じ規則 —— 入れ直した後は、その代入が絞り込み得る名前として読まない (`mayBeNarrowed`))。初期値の無い let と、
+   * 直下の let (どの fn からも入れ直せる —— 0.70 の判断のまま) は分からない側。
+   */
+  function primitiveConstOf(type: TypeRef | null, init: Expr | null, scopes: readonly Map<string, Binding>[]): Pick<Binding, 'declaredPrimitive' | 'narrowsByInit' | 'narrowedPrimitive'> {
+    // 初期値の無い let は 0.70 のまま (絞った型を持たない —— 分からない側)。
+    if (init === null) return declaredPrimitiveOf(type, init, true);
+    // 字面の初期値は const と同じに絞る (let も —— 0.70 は let を絞らなかった)。
+    const base = declaredPrimitiveOf(type, init, false);
+    if (base.narrowsByInit !== true) return base;
+    const declared = base.declaredPrimitive!;
+    const byName = narrowedByName({ text: declared, atoms: declared }, init, scopes);
+    if (byName === undefined) return base;
+    // 関数かもしれない初期値・宣言した和へ入らない項を持つ初期値は narrowedMixed の側へ出る —— この和は関数の項を持たないので、どちらも宣言した和で読む。
+    return { ...base, narrowedPrimitive: byName.narrowedPrimitive ?? declared };
   }
 
   /**
@@ -3009,7 +3028,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // Stryker disable next-line OptionalChaining: const (= !mutable) は必ず初期値を持つので、init が null になるのは let だけで、そのとき !mutable が先に偽になり `?.` は評価されない (等価)
         const owned = !s.mutable && (s.init?.kind === 'object' || s.init?.kind === 'array');
         bindLocal(own, s.name, { vetted: declared ?? carried, authority: 'local', mutable: s.mutable, numeric: s.type?.text === 'number' || (s.type === null && s.init !== null && isNumericKey(s.init, scopes)), owned, inert: s.init !== null && carriesInert(s.init, scopes), depth: loopDepth, readonlyTable: namesReadonlyTable(s.type), valueField: copiedValueField(s.init, scopes), // const (= !mutable) は必ず初期値を持つ (構文解析器が断る) ので `s.init!` は null にならない。
-        ...declaredPrimitiveOf(declaredType(s.type), s.init!, s.mutable), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes), ...(s.type === null ? (s.mutable ? {} : copiedFunctionRead(s.init!, scopes)) : mixedConstOf(s.type, s.init, scopes)) }, s.pos);
+        ...primitiveConstOf(declaredType(s.type), s.init, scopes), aliasOf: s.mutable ? undefined : conditionNames(s.init!, scopes), aliasOfCall: s.mutable ? undefined : callNarrowed(s.init!, scopes).names, inferredPrimitive: s.type !== null ? undefined : s.mutable ? letInitType(s.init) : inferredConstType(s.init!, scopes), declaredCallable: declaredFunctionType(s.type) || (s.type === null && s.init?.kind === 'arrow'), fnSpelling: declaredFnSpelling(s.type), ...sharedAlias(s.init, scopes), ...(s.type === null ? (s.mutable ? {} : copiedFunctionRead(s.init!, scopes)) : mixedConstOf(s.type, s.init, scopes)) }, s.pos);
         return;
       }
       case 'destructure': {
