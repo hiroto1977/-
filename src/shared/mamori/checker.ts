@@ -1757,6 +1757,20 @@ interface Binding {
  * 素の名前の式ならその名前、ほかは null (`kind` の比べを 1 か所に置く —— 名前を持つ式は ident だけ)。
  * `default:` の枝を書かないのは、その枝を消す変異体が等価になる (switch を抜けて同じ null に届く) ため。
  */
+/**
+ * 条件から `!` を外した名前と `!` の数 (`!x` / `!!x` · 0.92 · MG-132)。`!` を外した先が名前でなければ name は null。
+ */
+function negatedName(e: Expr): { readonly name: string | null; readonly bangs: number } {
+  let bangs = 0;
+  let cur = e;
+  // Stryker disable next-line ConditionalExpression: `!` を持つ式は単項だけ (2 項の op に `!` は無い) —— kind の判定は型の絞り込みのために要る (等価)
+  while (cur.kind === 'unary' && cur.op === '!') {
+    bangs += 1;
+    cur = cur.operand;
+  }
+  return { name: identName(cur), bangs };
+}
+
 function identName(e: Expr): string | null {
   switch (e.kind) {
     case 'ident':
@@ -1807,8 +1821,10 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 0.90 (MG-130) から偽の枝も積む (`sense: false` —— 関数の項は真なので落ち、偽になり得る項 (`number` / `string` / `null` / `false` / `0` / `""`) が残り、`boolean` は `false`)。
    * 片方の枝だけが抜ける (return / throw で終わる) `if` は、残りのブロックへ他方の枝の絞り込みを積む (`if (x) { return 0; } (x || g)();` の x は偽の側)。
    * 残りのブロックへ積んだ物は、そのブロックの終わりで降ろし、名前を `narrowable` へ入れる (ブロックを抜けた後は今までどおり型で読まない)。
+   * 0.92 (MG-132) から条件が `!x` / `!!x` (名前に `!` を重ねた形) でも積む —— `!` を 1 つ重ねるごとに向きが入れ替わる。`cond` は断りの文が名乗る条件の綴り
+   * (`!x`)、`side` はいま中に居るのが条件の真・偽のどちらの側か (`sense` は名前そのものの向き = `side` を `!` の数だけ入れ替えた物)。
    */
-  const branchSenses: { readonly b: Binding | undefined; readonly name: string; readonly sense: boolean }[] = [];
+  const branchSenses: { readonly b: Binding | undefined; readonly name: string; readonly sense: boolean; readonly cond: string; readonly side: boolean }[] = [];
   /**
    * いま検めている項目の中で、**呼ぶ相手でない所**に現れる名前 (0.76 · MG-116 · `valueNames`)。呼ぶ相手の名前の、宣言した型の綴り (`fnSpelling`) を信じるのは、
    * ここに無い名前だけ —— 渡す・比べる・写す形が 1 つでも在る名前は、型の述語で別の関数の型へ絞られ得る (`if (isP(hs)) { if (hs(a)) { a(); } }` を TypeScript は通す · 実測)。
@@ -2589,9 +2605,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 断りの文が名乗る、名前を絞った物 (0.90 · MG-130) —— 初期値 (`narrowsByInit`) と、いま中に居る枝の条件 (`if (x)` の真・偽の側)。
    * 「初期値で」とだけ言うと、枝で絞った名前について偽になる。
    */
-  function narrowedBy(name: string, b: Binding): string {
-    const sense = branchSense(b);
-    const parts = [...(b.narrowsByInit === true ? ['初期値'] : []), ...(typeof sense === 'boolean' ? [`条件 \`if (${name})\` の${sense ? '真' : '偽'}の側`] : [])];
+  function narrowedBy(b: Binding): string {
+    // 条件の綴りごとに 1 つ名乗る (`if (x)` と `if (!x)` の両方で同じ向きへ絞った名前は、両方を言う)。両方の向きに絞った名前 (起こり得ない枝) は型で読まないので、
+    // ここへは来ない —— 積んだ物はどれも同じ向きである。
+    const conds = [...new Map(branchSenses.filter((e) => e.b === b).map((e) => [`${e.cond}:${e.side}`, `条件 \`if (${e.cond})\` の${e.side ? '真' : '偽'}の側`])).values()];
+    const parts = [...(b.narrowsByInit === true ? ['初期値'] : []), ...conds];
     return parts.join('と');
   }
 
@@ -2856,7 +2874,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   function narrowedMixedCopy(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
     if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
     const narrowed = edgePrimitive(name, b, scopes);
-    return narrowed === undefined ? undefined : `型を \`${b.declaredMixed.text}\` と宣言し、${narrowedBy(name, b)}で \`${narrowed}\` に絞った名前を写した`;
+    return narrowed === undefined ? undefined : `型を \`${b.declaredMixed.text}\` と宣言し、${narrowedBy(b)}で \`${narrowed}\` に絞った名前を写した`;
   }
 
   function constValueField(b: Binding | undefined): string | undefined {
@@ -3136,7 +3154,8 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         // 呼び出しに渡した名前も)。ただし条件が名前ただ 1 つなら (0.89 · MG-129)、その名前は真の枝の中で真になる項へ絞って読む (`branchSenses`)。
         // 偽の枝では偽になる項へ絞って読み (0.90 · MG-130)、片方の枝だけが抜けるなら、残りのブロックでは他方の枝の向きで読む。両方とも抜けない・抜ける if の後は型で読まない。
         const names = conditionNames(s.test, scopes);
-        const tested = identName(s.test);
+        const negated = negatedName(s.test);
+        const tested = negated.name;
         for (const name of names) if (name !== tested) narrowable.add(name);
         const called = callNarrowed(s.test, scopes);
         for (const name of called.names) callNarrowable.add(name);
@@ -3148,11 +3167,14 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
           return;
         }
         const b = lookup(scopes, tested);
-        branchSenses.push({ b, name: tested, sense: true });
+        // `!` を奇数個重ねた条件 (0.92 · MG-132) は、真の枝で名前が偽になる側へ絞る。
+        const flip = negated.bangs % 2 === 1;
+        const cond = `${'!'.repeat(negated.bangs)}${tested}`;
+        branchSenses.push({ b, name: tested, sense: !flip, cond, side: true });
         checkBlock(s.then, scopes, ctx);
         branchSenses.pop();
         if (s.otherwise !== null) {
-          branchSenses.push({ b, name: tested, sense: false });
+          branchSenses.push({ b, name: tested, sense: flip, cond, side: false });
           checkBlock(s.otherwise, scopes, ctx);
           branchSenses.pop();
         }
@@ -3160,7 +3182,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
         const otherwiseExits = s.otherwise !== null && blockExits(s.otherwise);
         // 両方とも抜けない if の後は、TypeScript が両方の枝の型の和 (= 枝の前の型) で読むので、今までどおり宣言した型で読む。両方とも抜ける if の後は届かない
         // (TypeScript は never と読む) ので読まない。
-        if (thenExits !== otherwiseExits) branchSenses.push({ b, name: tested, sense: !thenExits });
+        if (thenExits !== otherwiseExits) branchSenses.push({ b, name: tested, sense: !thenExits !== flip, cond, side: !thenExits });
         else if (thenExits) narrowable.add(tested);
         return;
       }
@@ -3400,7 +3422,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name) && edgePrimitive(callee.name, known, scopes) !== undefined) {
         // 混ざる和と宣言した let を、初期値の字面で関数にならない項へ絞った名前を直に呼ぶ形 (`let x: F | null = null; x()` · 0.85 · MG-125) —— TypeScript は 2721 / 2349 で断る。
         // const の同じ形は、字面を置いた const として先に断る (0.58 · `valueField`)。
-        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言し、${narrowedBy(callee.name, known)}で \`${edgePrimitive(callee.name, known, scopes)!}\` に絞った名前で、関数ではありません (TypeScript も断ります)`);
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言し、${narrowedBy(known)}で \`${edgePrimitive(callee.name, known, scopes)!}\` に絞った名前で、関数ではありません (TypeScript も断ります)`);
       } else if (typeof knownMixed === 'object') {
         // 関数の型と関数にならない型が混ざる和と宣言した引数を直に呼ぶ形 (`rf()` (`rf: number | F`) / `fn0()` (`fn0: F | null`) / `opt()` (`opt?: F`) · 0.82 · MG-122)
         // —— 型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。条件・代入が絞り込み得る名前は読まない (`if (fn0) { fn0(); }` を TypeScript は通す)。

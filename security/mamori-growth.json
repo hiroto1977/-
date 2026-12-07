@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.91"
+    "version": "0.92"
   },
   "constructs": {
     "class": {
@@ -7227,6 +7227,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.90 までが tsc の 1 層に預けていた形を、構文の段でも断る: 関数にならない型の和と宣言した const / 局所の let を、混ざる和と同じ名前の初期値の読み (narrowedByName) と字面の初期値で絞る (primitiveConstOf)。242 形の差分で、tsc が断る 208 形のうち検査器も断るのは 22 → 190 形、誤って断る形は 0。どの項も残らない枝・宣言を tsc が断る初期値・入れ直した let・直下の let は docs/REMAINING_WORK.md の MG-131 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-132",
+      "date": "2026-12-07",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-130 が測って残した「`!x` の条件」を選んだ (`x: R | F` の `if (!x) { return x(); }` —— 検査器が受け取り、生成物を tsc が 2349 で断る)",
+      "version": "0.92",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "条件が `!x` / `!!x` の if で名前を絞り、呼ぶ・辺に置く 7 形 (`!x` の真の枝で R | F を呼ぶ・偽の枝で || に・偽の枝が抜けた後に F | null を呼ぶ・`!!x` が抜けた後に F | null を呼ぶ・真の枝で boolean | F を && に・number / string の `!a` を || に (0.73 の NOT_READ から移した 2 形))。0.91 はどれも受け取り、tsc は断る。0.92 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "`-x` / `typeof x` の条件を `!` と読んで真の枝の x を null へ絞る形 (変異検査の生き残りが教えた形)。0.92 は絞らずに受け取る (今までどおり型で読まない)。同じ形を `!x` で書けば断る",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: `!x` が抜けた後に F | null を呼ぶ・`!!!x` が抜けた後・`!x` の真の枝で \"a\" | null を || に・偽の枝で F | 0 を呼ぶ。どれも 0.92 も受け取り tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 宣言 15 種 × 置き方 3 種 × 形 18 種の 810 形 × tsc —— tsc が断る 627 形のうち検査器も断るのは 120 → 555 形、tsc が通す形を断る形は 0",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 4,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.91 までが tsc の 1 層に預けていた形を、構文の段でも断る: 条件が名前に `!` を重ねた形 (`!x` / `!!x`) の if でも、`!` を外して向きを入れ替えて名前を絞る (negatedName)。810 形の差分で、tsc が断る 627 形のうち検査器も断るのは 120 → 555 形、誤って断る形は 0。どの項も残らない枝・ブロックを抜けた後・`!` 以外の条件の形・条件の式と while は docs/REMAINING_WORK.md の MG-132 の節に残した。"
       }
     }
   ]

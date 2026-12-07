@@ -183,8 +183,7 @@ const NOT_READ: Readonly<Record<string, string>> = {
   // 呼ぶ相手の型の綴りを読むようになって断る形 (0.76 · MG-116 —— 述語でない関数・関数にならない型へ絞る述語と asserts に渡した形) は、mamoriV76.test.ts へ移した。
   '抜けない if の後 (流れが合流して、型は元へ戻る)': 'if (a === 0) { g(); } return (a || g)();',
   '絞っても number のまま (名前どうしの比べ)': 'return (a === b ? (a || g) : g)();',
-  '絞っても number のまま (真偽 —— number は真偽で絞られない)': 'if (!a) { return (a || g)(); } return 0;',
-  '絞っても string のまま': 'let s = "a"; if (!s) { return (s || g)(); } return 0;',
+  // 条件が `!a` の形 (`if (!a) { return (a || g)(); }` · number / string のまま) は、0.92 · MG-132 から断る —— mamoriV92.test.ts へ移した。
   '絞った先で、別の条件の式の枝に置く (0 が混ざる)': 'if (a === 0) { return (d ? a : g)(); } return 0;',
   '条件の式の枝に名前そのものを置く (0 が混ざる)': 'return (a === 0 ? a : g)();',
   '写した const を比べる条件 (TypeScript は写した元を絞らない)': 'const m = a; if (m === 0) { return (a || g)(); } return 0;',
