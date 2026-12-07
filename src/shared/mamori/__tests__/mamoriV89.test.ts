@@ -139,6 +139,7 @@ describe('Mamori 0.89: `if (x)` の真の枝では、名前を真になる項へ
     // 実測 (2026-12-07): TypeScript が断る 234 形。0.88 が断っていたのは 15 形、0.89 は 180 形。残りは偽の枝 (`else { x(); }`) と、枝を抜けた後
     // (`if (x) { return 0; } (x || g)();` —— TypeScript は偽になる項へ絞る) —— 偽になる項の絞り込みはまだ追わない (断らずに tsc に任せる側)。
     // 0.90 (MG-130) は偽の枝と枝を抜けた後も読むので 220 形。残る 14 形は、関数にならない型の和 (`number | null`) を名前の初期値で宣言した const / let —— 枝ではなく初期値の読みの側 (MG-130 の節に残した)。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 234, mamori: 220 });
+    // 0.91 (MG-131) は関数にならない型の和も名前の初期値で絞るので 234 形 —— TypeScript が断る形をすべて断る。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 234, mamori: 234 });
   });
 });
