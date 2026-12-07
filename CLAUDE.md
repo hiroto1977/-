@@ -1996,6 +1996,9 @@ The browser target adds: `web-shim.ts` (a `window.serviceHub` polyfill imported 
   **関数にならない型の和と宣言した const / let も、名前の初期値と字面の初期値で絞って読む** (0.91 · MG-131) —— `const x: number | null = q;` (`q: number`) の `(x || g)()`・
   局所の `let x: number | null = 1;` の `(x || g)()` は断る (TypeScript も断る —— x は number)。初期値の名前の型が宣言した和へ入らなければ宣言した和で読む。
   `q: null` の `(x ?? g)()`・入れ直した let・初期値の無い let・直下の let は今までどおり書ける (分からない側)。
+  **条件が `!x` (名前に `!` を重ねた形) でも、名前を絞って読む** (0.92 · MG-132) —— `x: R | F` の `if (!x) { x(); }`・`if (!x) { return 0; } else { (x || g)(); }`・
+  `x: F | null` の `if (!!x) { return 0; } x();` は断る (TypeScript も断る)。`!` を 1 つ重ねるごとに向きが入れ替わる。`x: F | null` の `if (!x) { return 0; } x();` は書ける。
+  `!` 以外の単項 (`-x` / `typeof x`) と比べの条件は今までどおり型で読まない。
 - **Mamori に関わる作業が終わる度に、言語の現在の完成度と次の作業の提案を利用者へ伝える** (2026-11-01 の依頼)。
   `npm run mamori:grow -- report` を走らせ、その出力 (版・守りの壁の移行率・構文の数・次の提案の順位) を報告の最後に付ける。
   数は出力をそのまま使い、散文へ書き写さない。出力には完成度の基準 (5 視点 × 15 基準・1.0 の条件は全基準が床以上 · `security/mamori-completeness.json`) の採点も載る —— 報告では合格した基準の数と床の下の基準を伝える (視点の平均 % は満点になりやすい基準に引き上げられる)。提案には先に塞ぐ道 (台帳の risk) を添える。週 1 の予約の指示文
