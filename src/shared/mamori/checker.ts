@@ -1800,6 +1800,13 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   let chainNarrowable = new Set<string | null>();
   const chainNarrowedInExpr: ReadonlySet<string | null>[] = [];
   /**
+   * いま中に居る `if (x) { … }` の、真の枝で読む名前の束縛 (0.89 · MG-129) —— 条件が名前ただ 1 つなら、TypeScript はその枝の中で
+   * 名前を真になる項へ絞る (`x: R | F` は `number | F`・`boolean` は `true`・`null` / `undefined` / `false` / `0` / `""` は落ちる · 実測)。
+   * 名前ではなく束縛で持つ (入れ子のブロックで同じ綴りを宣言し直した名前は、この絞り込みを受けない)。枝を抜けると、その名前は `narrowable` へ入る。
+   * 既に絞り込まれ得る名前も積むが、読む側がどれも先に `mayBeNarrowed` を見るので、その名前は型で読まれない (今までどおり)。
+   */
+  const truthyBranches: (Binding | undefined)[] = [];
+  /**
    * いま検めている項目の中で、**呼ぶ相手でない所**に現れる名前 (0.76 · MG-116 · `valueNames`)。呼ぶ相手の名前の、宣言した型の綴り (`fnSpelling`) を信じるのは、
    * ここに無い名前だけ —— 渡す・比べる・写す形が 1 つでも在る名前は、型の述語で別の関数の型へ絞られ得る (`if (isP(hs)) { if (hs(a)) { a(); } }` を TypeScript は通す · 実測)。
    * 項目を検める前 (直下の宣言を表へ入れる段) は null —— どの名前も信じない (今までどおり、渡した名前をどれも読まない側)。
@@ -2549,9 +2556,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   function edgeMixed(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): MixedType | 'callable' | undefined {
     if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
     const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
-    if (b.narrowsByInit !== true || fromFnBody) return b.declaredMixed;
-    if (b.narrowedMixed !== undefined) return b.narrowedMixed;
-    return b.narrowedCallable === true ? 'callable' : undefined;
+    const read = b.narrowsByInit !== true || fromFnBody ? b.declaredMixed : b.narrowedMixed ?? (b.narrowedCallable === true ? 'callable' : undefined);
+    // `if (x) { … }` の真の枝 (0.89 · MG-129) —— 関数の項は真なので残り、関数にならない項は真になり得る項だけが残る。どれも残らなければ関数の型。
+    if (typeof read !== 'object' || !truthyBranches.includes(b)) return read;
+    const kept = truthyAtoms(read.atoms);
+    return kept.length === 0 ? 'callable' : mixedOf(read.text, kept);
   }
 
   /**
@@ -2600,6 +2609,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   /** いまの位置で、TypeScript が型を絞り込んでいるかもしれない名前か (0.73 · MG-113) —— ここまでの文 (`narrowable`) か、いま中に居る式 (`narrowedInExpr`) の条件に現れた。 */
   function mayBeNarrowed(name: string): boolean {
     return narrowable.has(name) || narrowedInExpr.some((names) => names.has(name));
+  }
+
+  /** 型の綴りの項のうち、真になり得る項 (0.89 · MG-129) —— 必ず偽の項 (`null` / `undefined` / `void` / `false` / `0` / `""`) を落とし、`boolean` は `true` へ (false は必ず偽)。 */
+  function truthyAtoms(text: string): string[] {
+    return text.match(PRIMITIVE_TYPE_ATOMS)!.map((a) => (a === 'boolean' ? 'true' : a)).filter((a) => primitiveAtomTruthiness(a) !== false);
   }
 
   /**
@@ -2738,8 +2752,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function edgePrimitive(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
     const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
-    if (b?.narrowsByInit === true && !fromFnBody) return b.narrowedPrimitive;
-    return b?.declaredPrimitive ?? b?.inferredPrimitive;
+    const read = b?.narrowsByInit === true && !fromFnBody ? b.narrowedPrimitive : b?.declaredPrimitive ?? b?.inferredPrimitive;
+    // `if (x) { … }` の真の枝 (0.89 · MG-129) —— 真になり得る項だけが残る。どれも残らなければ (`null` を確かめた枝) 分からない側へ倒す。
+    if (read === undefined || !truthyBranches.includes(b!)) return read;
+    const kept = truthyAtoms(read);
+    return kept.length === 0 ? undefined : kept.join(' | ');
   }
 
   /**
@@ -3036,13 +3053,26 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
           }
         }
         return;
-      case 'if':
+      case 'if': {
         checkExpr(s.test, scopes, ctx);
-        // 条件に現れた名前は、枝の中でも、枝が抜けた後でも絞り込まれ得る (0.73 · MG-113)。
-        narrowAfter(s.test, scopes);
+        // 条件に現れた名前は、枝の中でも、枝が抜けた後でも絞り込まれ得る (0.73 · MG-113 · `narrowAfter` と同じ —— 条件を置いた const の初期値の名前と、
+        // 呼び出しに渡した名前も)。ただし条件が名前ただ 1 つなら (0.89 · MG-129)、その名前は真の枝の中だけ、真になる項へ絞って読む (`truthyBranches`)。
+        // 偽の枝と、枝を抜けた後は、型で読まない (偽になる項の絞り込みはまだ追わない)。
+        const names = conditionNames(s.test, scopes);
+        const tested = identName(s.test);
+        // Stryker disable next-line ConditionalExpression: 名前でない条件 (tested が null) は、lookup が何にも当たらず undefined を返す (等価)。判定は型の絞り込みのために要る
+        const truthy = tested === null ? undefined : lookup(scopes, tested);
+        for (const name of names) if (name !== tested) narrowable.add(name);
+        const called = callNarrowed(s.test, scopes);
+        for (const name of called.names) callNarrowable.add(name);
+        for (const chain of called.chains) chainNarrowable.add(chain);
+        truthyBranches.push(truthy);
         checkBlock(s.then, scopes, ctx);
+        truthyBranches.pop();
+        for (const name of names) narrowable.add(name);
         if (s.otherwise !== null) checkBlock(s.otherwise, scopes, ctx);
         return;
+      }
       case 'try': {
         checkBlock(s.body, scopes, ctx);
         if (s.handler !== null) {

@@ -114,8 +114,8 @@ describe('Mamori 0.88: 混ざる和と宣言した let を、型を書かずに�
     const ts = tsUncallable(cases);
     const mamori = new Set(cases.map(([p, b], i) => (compile(fn(p, b)).length > 0 ? i : -1)).filter((i) => i >= 0));
     expect([...mamori].filter((i) => !ts.has(i)).map((i) => cases[i])).toEqual([]);
-    // 実測 (2026-12-07): TypeScript が断る 565 形。0.87 が断っていたのは 414 形、0.88 は 480 形。残りは条件で絞ってから写す形 (`if (x) { const z = x; z(); }` ——
-    // 条件に現れた名前は読まない側へ倒す) と、関数で絞った let を矢印の中で写し、後で入れ直す形 (矢印は宣言した和で読む) —— 断らずに tsc に任せる側。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 565, mamori: 480 });
+    // 実測 (2026-12-07): TypeScript が断る 565 形。0.87 が断っていたのは 414 形、0.88 は 480 形、0.89 (MG-129 —— `if (x)` の真の枝で絞って写す形) は 552 形。
+    // 残りは関数で絞った let を矢印の中で写し、後で入れ直す形 (矢印は宣言した和で読む) ほか —— 断らずに tsc に任せる側。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 565, mamori: 552 });
   });
 });
