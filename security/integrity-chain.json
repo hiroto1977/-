@@ -4972,6 +4972,14 @@
       "leafCount": 225,
       "note": "update checker.ts",
       "hash": "50ed4455a2935986893d8cd790172906fb6d8d57b7fbf3adbb14ba12c2ce80e2"
+    },
+    {
+      "index": 593,
+      "prevHash": "50ed4455a2935986893d8cd790172906fb6d8d57b7fbf3adbb14ba12c2ce80e2",
+      "merkleRoot": "0ef7fa6082d84ba5e6d81b7c62b52de5e5f00669c82752bc0367adecc8a06ece",
+      "leafCount": 225,
+      "note": "update ci.yml,dependency-audit.yml,e2e.yml,gateway-browser.yml,knowledge-auto.yml,mutation.yml",
+      "hash": "543088c802f29a4e04a8ded2d55fbf4074fe1ea1e35903056f48c4200d935189"
     }
   ],
   "tipManifest": {
@@ -4985,14 +4993,14 @@
     ".cursor/rules/20-gates.mdc": "821205069a9f0fae121e92be6826342bce6e765a34bea95c7ebc36c57b234da4",
     ".cursor/rules/30-conventions.mdc": "ecc268597f19300ff8c9e574d25ae92f34f6ddb9ec13776fb5162c32f6c0ba50",
     ".github/dependabot.yml": "5fb436726dc2b51f99162653885c40cafae5d57d6deb0f4f5b5449e6b202493f",
-    ".github/workflows/ci.yml": "786376f2959342d487f9e6b8b0fa16422829e2c7faf7b3c0010ae647487c9d1d",
-    ".github/workflows/dependency-audit.yml": "c089648472bc7879701a996aeba69a6ff5dcb55e8efa2e0d996e4d9a9c3ee026",
-    ".github/workflows/e2e.yml": "d6036acc5fe97d17fad5799144470b140bedfbb56934de4949517b038640be60",
-    ".github/workflows/gateway-browser.yml": "9f4eeae9a8bae07fc12e966094047a493d19ca49a7592fd98d9afb45d870a349",
-    ".github/workflows/knowledge-auto.yml": "fcd9a876356278d4b347fe53df4cbee0733f1884fe0786eb42ba01f51d1a2834",
-    ".github/workflows/mutation.yml": "fc3fa01fc8775ef8e0b9751ea414b254536770d5e858f6516e5b8dfe1fa60fe0",
-    ".github/workflows/pages.yml": "72dd545faa7edc54d3332d19f87b24212df2cd3be3178812d5561e2722603cec",
-    ".github/workflows/release.yml": "30662009c712ea83e8ca39cf0651bc5eb19b142cba39e2d6edcd84169b6381a7",
+    ".github/workflows/ci.yml": "85d6ba441aee881a4aec5e49b985d9afac1362ead36f60f577746a7381ce618a",
+    ".github/workflows/dependency-audit.yml": "469d4d0f395b3054db58e2691dea9337481029711b3e82e516f2e5e48f7be3e4",
+    ".github/workflows/e2e.yml": "37fcc7977ebb6940142559a7fcc2d7b555810e9ed2f97166021a61ae94d24720",
+    ".github/workflows/gateway-browser.yml": "8f9014cdfb6c740a40943a924b258fad342fc36d96f99b14edf3dce142480c22",
+    ".github/workflows/knowledge-auto.yml": "161d622e79eced721d1c2ec9ab1ba79f05bf727bac9a3c4e40fe3ec761509302",
+    ".github/workflows/mutation.yml": "a779329e45483fdac766bdeb34a97b6d4d12bab27840521f39092439dfb7650d",
+    ".github/workflows/pages.yml": "e9b1f5eb38ba287c306d14625f2a495fa3081cd1a52b30ab47f7462bc20c0782",
+    ".github/workflows/release.yml": "d4ef46d14f71d8e4ea74ea3a5e2f0ed37cc1d261c7cd3e928e409a24224e30c3",
     "assets/icon.svg": "213373cc2e82c0255c103b47cfb880cad685935cd1d4c383746a6202315d540f",
     "assets/manifest.webmanifest": "0d13d8ff06d45964d50132609b9c03cd56e5b7c93e27ecd9bf4f538a7e147fb0",
     "assets/og.png": "1fcc1b3974eec00de79ab6d37272f39529905a3448017dc24ee0f03e979b7282",
