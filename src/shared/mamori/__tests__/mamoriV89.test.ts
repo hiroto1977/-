@@ -63,7 +63,8 @@ const REFUSED: Readonly<Record<string, readonly [string, string, string, string]
   '真の枝で string | F | null の引数を ?? の左辺に (null は落ちるが string が残る)': ['x: string | F | null', 'if (x) {\n    return (x ?? g)();\n  }\n  return 0;', '??', MIXED('??')],
   '真の枝で混ざる和と宣言した let を呼ぶ': ['p: R | F', 'let x: R | F = p;\n  if (x) {\n    return x();\n  }\n  return 0;', 'x()', DECLARED_MIXED('x', 'R | F')],
 };
-const COPIED = (name: string, type: string, narrowed: string): string => `[M6] ${name} は呼べません —— 型を \`${type}\` と宣言し、初期値で \`${narrowed}\` に絞った名前を写した const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
+// 0.90 (MG-130) から、断りは絞った物を全部名乗る (初期値と、いま中に居る枝の条件 —— 「初期値で」とだけ言うと、枝で絞った名前について偽になる)。
+const COPIED = (name: string, type: string, narrowed: string): string => `[M6] ${name} は呼べません —— 型を \`${type}\` と宣言し、初期値と条件 \`if (x)\` の真の側で \`${narrowed}\` に絞った名前を写した const で、関数ではありません (呼ぶと実行時に投げ、TypeScript も断ります)`;
 const REFUSED_COPY: readonly [string, string, string, string] = ['p: number | string', 'let x: number | string | F = p;\n  if (x) {\n    const z = x;\n    return z();\n  }\n  return 0;', 'z()', COPIED('z', 'number | string | F', 'number | string')];
 
 /** 受け取る形 —— TypeScript も通す (真の枝で落ちる項が、宣言した型で読めば断ってしまう項)。 */
@@ -137,6 +138,7 @@ describe('Mamori 0.89: `if (x)` の真の枝では、名前を真になる項へ
     expect([...mamori].filter((i) => !ts.has(i)).map((i) => cases[i])).toEqual([]);
     // 実測 (2026-12-07): TypeScript が断る 234 形。0.88 が断っていたのは 15 形、0.89 は 180 形。残りは偽の枝 (`else { x(); }`) と、枝を抜けた後
     // (`if (x) { return 0; } (x || g)();` —— TypeScript は偽になる項へ絞る) —— 偽になる項の絞り込みはまだ追わない (断らずに tsc に任せる側)。
-    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 234, mamori: 180 });
+    // 0.90 (MG-130) は偽の枝と枝を抜けた後も読むので 220 形。残る 14 形は、関数にならない型の和 (`number | null`) を名前の初期値で宣言した const / let —— 枝ではなく初期値の読みの側 (MG-130 の節に残した)。
+    expect({ ts: ts.size, mamori: mamori.size }).toEqual({ ts: 234, mamori: 220 });
   });
 });

@@ -1804,8 +1804,11 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    * 名前を真になる項へ絞る (`x: R | F` は `number | F`・`boolean` は `true`・`null` / `undefined` / `false` / `0` / `""` は落ちる · 実測)。
    * 名前ではなく束縛で持つ (入れ子のブロックで同じ綴りを宣言し直した名前は、この絞り込みを受けない)。枝を抜けると、その名前は `narrowable` へ入る。
    * 既に絞り込まれ得る名前も積むが、読む側がどれも先に `mayBeNarrowed` を見るので、その名前は型で読まれない (今までどおり)。
+   * 0.90 (MG-130) から偽の枝も積む (`sense: false` —— 関数の項は真なので落ち、偽になり得る項 (`number` / `string` / `null` / `false` / `0` / `""`) が残り、`boolean` は `false`)。
+   * 片方の枝だけが抜ける (return / throw で終わる) `if` は、残りのブロックへ他方の枝の絞り込みを積む (`if (x) { return 0; } (x || g)();` の x は偽の側)。
+   * 残りのブロックへ積んだ物は、そのブロックの終わりで降ろし、名前を `narrowable` へ入れる (ブロックを抜けた後は今までどおり型で読まない)。
    */
-  const truthyBranches: (Binding | undefined)[] = [];
+  const branchSenses: { readonly b: Binding | undefined; readonly name: string; readonly sense: boolean }[] = [];
   /**
    * いま検めている項目の中で、**呼ぶ相手でない所**に現れる名前 (0.76 · MG-116 · `valueNames`)。呼ぶ相手の名前の、宣言した型の綴り (`fnSpelling`) を信じるのは、
    * ここに無い名前だけ —— 渡す・比べる・写す形が 1 つでも在る名前は、型の述語で別の関数の型へ絞られ得る (`if (isP(hs)) { if (hs(a)) { a(); } }` を TypeScript は通す · 実測)。
@@ -2555,12 +2558,41 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function edgeMixed(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): MixedType | 'callable' | undefined {
     if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
-    const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
-    const read = b.narrowsByInit !== true || fromFnBody ? b.declaredMixed : b.narrowedMixed ?? (b.narrowedCallable === true ? 'callable' : undefined);
+    const read = mixedRead(name, b, scopes);
+    const sense = branchSense(b);
+    // `if (x) { … } else { … }` の偽の側 (0.90 · MG-130) —— 関数の項は真なので落ち、関数にならない項だけが残る (`edgePrimitive` が答える)。
+    // 両方の向きに絞った名前 (起こり得ない枝 —— TypeScript は never と読む) も読まない。
+    if (sense === false || sense === null) return undefined;
     // `if (x) { … }` の真の枝 (0.89 · MG-129) —— 関数の項は真なので残り、関数にならない項は真になり得る項だけが残る。どれも残らなければ関数の型。
-    if (typeof read !== 'object' || !truthyBranches.includes(b)) return read;
+    if (typeof read !== 'object' || sense === undefined) return read;
     const kept = truthyAtoms(read.atoms);
     return kept.length === 0 ? 'callable' : mixedOf(read.text, kept);
+  }
+
+  /** 混ざる和と宣言した名前の、枝の絞り込みを掛ける前の読み (0.90 · MG-130 —— `edgeMixed` から出した。偽の側の `edgePrimitive` も読む)。 */
+  function mixedRead(name: string, b: Binding, scopes: readonly Map<string, Binding>[]): MixedType | 'callable' | undefined {
+    const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
+    return b.narrowsByInit !== true || fromFnBody ? b.declaredMixed : b.narrowedMixed ?? (b.narrowedCallable === true ? 'callable' : undefined);
+  }
+
+  /**
+   * いま中に居る枝が、束縛 b を真・偽のどちらへ絞るか (0.90 · MG-130)。積んだ物がどれも同じ向きならその向き・積んだ物が無いか、両方の向きが在れば (起こり得ない枝 —— TypeScript は never と読む)
+   * 分からない (undefined)。
+   */
+  function branchSense(b: Binding | undefined): boolean | undefined | null {
+    const senses = new Set(branchSenses.filter((e) => e.b === b).map((e) => e.sense));
+    if (senses.size === 0) return undefined;
+    return senses.size === 1 ? [...senses][0]! : null;
+  }
+
+  /**
+   * 断りの文が名乗る、名前を絞った物 (0.90 · MG-130) —— 初期値 (`narrowsByInit`) と、いま中に居る枝の条件 (`if (x)` の真・偽の側)。
+   * 「初期値で」とだけ言うと、枝で絞った名前について偽になる。
+   */
+  function narrowedBy(name: string, b: Binding): string {
+    const sense = branchSense(b);
+    const parts = [...(b.narrowsByInit === true ? ['初期値'] : []), ...(typeof sense === 'boolean' ? [`条件 \`if (${name})\` の${sense ? '真' : '偽'}の側`] : [])];
+    return parts.join('と');
   }
 
   /**
@@ -2613,7 +2645,15 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
 
   /** 型の綴りの項のうち、真になり得る項 (0.89 · MG-129) —— 必ず偽の項 (`null` / `undefined` / `void` / `false` / `0` / `""`) を落とし、`boolean` は `true` へ (false は必ず偽)。 */
   function truthyAtoms(text: string): string[] {
-    return text.match(PRIMITIVE_TYPE_ATOMS)!.map((a) => (a === 'boolean' ? 'true' : a)).filter((a) => primitiveAtomTruthiness(a) !== false);
+    return senseAtoms(text, true);
+  }
+
+  /**
+   * 型の綴りの項のうち、真偽が `sense` になり得る項 (0.90 · MG-130 —— 0.89 の `truthyAtoms` を両方の向きにした)。逆の向きに決まる項を落とし、
+   * `boolean` は `sense` の字面へ (`true` / `false`)。真偽が決まらない項 (`number` / `string` / `bigint`) は両方の向きで残る (TypeScript も 0 / "" へは絞らない)。
+   */
+  function senseAtoms(text: string, sense: boolean): string[] {
+    return text.match(PRIMITIVE_TYPE_ATOMS)!.map((a) => (a === 'boolean' ? String(sense) : a)).filter((a) => primitiveAtomTruthiness(a) !== !sense);
   }
 
   /**
@@ -2752,10 +2792,17 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
    */
   function edgePrimitive(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
     const fromFnBody = moduleScope.get(name) === b && scopes.some((s) => fnBodyScopes.has(s));
-    const read = b?.narrowsByInit === true && !fromFnBody ? b.narrowedPrimitive : b?.declaredPrimitive ?? b?.inferredPrimitive;
-    // `if (x) { … }` の真の枝 (0.89 · MG-129) —— 真になり得る項だけが残る。どれも残らなければ (`null` を確かめた枝) 分からない側へ倒す。
-    if (read === undefined || !truthyBranches.includes(b!)) return read;
-    const kept = truthyAtoms(read);
+    const declared = b?.narrowsByInit === true && !fromFnBody ? b.narrowedPrimitive : b?.declaredPrimitive ?? b?.inferredPrimitive;
+    const sense = branchSense(b);
+    if (sense === undefined) return declared;
+    if (sense === null) return undefined;
+    // 偽の側 (0.90 · MG-130) の混ざる和 —— 関数の項は落ち、関数にならない項の和が残る (関数で絞った名前は never —— 分からない側へ倒す)。
+    // 初期値の字面で関数にならない項へ絞った名前 (`declared` が在る) は、mixedRead が undefined を返す (narrowedMixed も関数の印も立たない) ので、declared のまま。
+    const mixed = sense === false && b?.declaredMixed !== undefined ? mixedRead(name, b, scopes) : undefined;
+    const read = typeof mixed === 'object' ? mixed.atoms : declared;
+    // `if (x) { … }` の真の枝 (0.89 · MG-129)・偽の側 (0.90) —— その向きになり得る項だけが残る。どれも残らなければ (起こり得ない枝) 分からない側へ倒す。
+    if (read === undefined) return undefined;
+    const kept = senseAtoms(read, sense);
     return kept.length === 0 ? undefined : kept.join(' | ');
   }
 
@@ -2790,7 +2837,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
   function narrowedMixedCopy(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
     if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
     const narrowed = edgePrimitive(name, b, scopes);
-    return narrowed === undefined ? undefined : `型を \`${b.declaredMixed.text}\` と宣言し、初期値で \`${narrowed}\` に絞った名前を写した`;
+    return narrowed === undefined ? undefined : `型を \`${b.declaredMixed.text}\` と宣言し、${narrowedBy(name, b)}で \`${narrowed}\` に絞った名前を写した`;
   }
 
   function constValueField(b: Binding | undefined): string | undefined {
@@ -2920,7 +2967,18 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     // このブロックが宣言する名前は、宣言の文に届くまで使えない (0.45 · MG-085)。switch の case は、ほかの case の宣言も合わせて渡す。
     declaresLater.set(own, later);
     const chain = [...scopes, own];
+    const sensesAtEntry = branchSenses.length;
     for (const s of stmts) checkStmt(s, chain, own, ctx);
+    // 片方の枝だけが抜ける `if` が残りのブロックへ積んだ絞り込み (0.90 · MG-130) は、ブロックの終わりで降ろす —— ブロックを抜けた後は今までどおり型で読まない。
+    for (const e of branchSenses.splice(sensesAtEntry)) narrowable.add(e.name);
+  }
+
+  /** ブロックが必ず抜けるか (0.90 · MG-130) —— 末尾が return / throw か、両方の枝が抜ける if。break / continue と、ほかの文は数えない (抜けないと読めば、後は型で読まない —— 安全な側)。 */
+  function blockExits(stmts: readonly Stmt[]): boolean {
+    const last = stmts.filter((s) => s.kind !== 'comment').at(-1);
+    if (last === undefined) return false;
+    if (last.kind === 'return' || last.kind === 'throw') return true;
+    return last.kind === 'if' && last.otherwise !== null && blockExits(last.then) && blockExits(last.otherwise);
   }
 
   function checkLoopBody(body: readonly Stmt[], bodyScopes: Map<string, Binding>[], ctx: Ctx): void {
@@ -3056,21 +3114,35 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       case 'if': {
         checkExpr(s.test, scopes, ctx);
         // 条件に現れた名前は、枝の中でも、枝が抜けた後でも絞り込まれ得る (0.73 · MG-113 · `narrowAfter` と同じ —— 条件を置いた const の初期値の名前と、
-        // 呼び出しに渡した名前も)。ただし条件が名前ただ 1 つなら (0.89 · MG-129)、その名前は真の枝の中だけ、真になる項へ絞って読む (`truthyBranches`)。
-        // 偽の枝と、枝を抜けた後は、型で読まない (偽になる項の絞り込みはまだ追わない)。
+        // 呼び出しに渡した名前も)。ただし条件が名前ただ 1 つなら (0.89 · MG-129)、その名前は真の枝の中で真になる項へ絞って読む (`branchSenses`)。
+        // 偽の枝では偽になる項へ絞って読み (0.90 · MG-130)、片方の枝だけが抜けるなら、残りのブロックでは他方の枝の向きで読む。両方とも抜けない・抜ける if の後は型で読まない。
         const names = conditionNames(s.test, scopes);
         const tested = identName(s.test);
-        // Stryker disable next-line ConditionalExpression: 名前でない条件 (tested が null) は、lookup が何にも当たらず undefined を返す (等価)。判定は型の絞り込みのために要る
-        const truthy = tested === null ? undefined : lookup(scopes, tested);
         for (const name of names) if (name !== tested) narrowable.add(name);
         const called = callNarrowed(s.test, scopes);
         for (const name of called.names) callNarrowable.add(name);
         for (const chain of called.chains) chainNarrowable.add(chain);
-        truthyBranches.push(truthy);
+        // Stryker disable next-line ConditionalExpression,BlockStatement: 名前でない条件 (tested が null) を下へ落としても、lookup が何にも当たらず b が undefined の物を積むだけで、束縛の無い名前は読む側がどれも undefined を返す (等価)。判定は型の絞り込みのために要る
+        if (tested === null) {
+          checkBlock(s.then, scopes, ctx);
+          if (s.otherwise !== null) checkBlock(s.otherwise, scopes, ctx);
+          return;
+        }
+        const b = lookup(scopes, tested);
+        branchSenses.push({ b, name: tested, sense: true });
         checkBlock(s.then, scopes, ctx);
-        truthyBranches.pop();
-        for (const name of names) narrowable.add(name);
-        if (s.otherwise !== null) checkBlock(s.otherwise, scopes, ctx);
+        branchSenses.pop();
+        if (s.otherwise !== null) {
+          branchSenses.push({ b, name: tested, sense: false });
+          checkBlock(s.otherwise, scopes, ctx);
+          branchSenses.pop();
+        }
+        const thenExits = blockExits(s.then);
+        const otherwiseExits = s.otherwise !== null && blockExits(s.otherwise);
+        // 両方とも抜けない if の後は、TypeScript が両方の枝の型の和 (= 枝の前の型) で読むので、今までどおり宣言した型で読む。両方とも抜ける if の後は届かない
+        // (TypeScript は never と読む) ので読まない。
+        if (thenExits !== otherwiseExits) branchSenses.push({ b, name: tested, sense: !thenExits });
+        else if (thenExits) narrowable.add(tested);
         return;
       }
       case 'try': {
@@ -3309,7 +3381,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       } else if (known?.declaredMixed !== undefined && !mayBeNarrowed(callee.name) && edgePrimitive(callee.name, known, scopes) !== undefined) {
         // 混ざる和と宣言した let を、初期値の字面で関数にならない項へ絞った名前を直に呼ぶ形 (`let x: F | null = null; x()` · 0.85 · MG-125) —— TypeScript は 2721 / 2349 で断る。
         // const の同じ形は、字面を置いた const として先に断る (0.58 · `valueField`)。
-        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言し、初期値で \`${edgePrimitive(callee.name, known, scopes)!}\` に絞った名前で、関数ではありません (TypeScript も断ります)`);
+        report('M6', callee.pos, `${callee.name} は呼べません —— 型を \`${known.declaredMixed.text}\` と宣言し、${narrowedBy(callee.name, known)}で \`${edgePrimitive(callee.name, known, scopes)!}\` に絞った名前で、関数ではありません (TypeScript も断ります)`);
       } else if (typeof knownMixed === 'object') {
         // 関数の型と関数にならない型が混ざる和と宣言した引数を直に呼ぶ形 (`rf()` (`rf: number | F`) / `fn0()` (`fn0: F | null`) / `opt()` (`opt?: F`) · 0.82 · MG-122)
         // —— 型の上で必ず誤り (TypeScript は 2349 / 2721 / 2722 で断る)。条件・代入が絞り込み得る名前は読まない (`if (fn0) { fn0(); }` を TypeScript は通す)。
