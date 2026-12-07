@@ -2,7 +2,7 @@
   "$comment": "言語を育てる輪 (Mamori) の台帳。npm run mamori:grow -- brief|record|status。構文の判断 (feature = 足す候補 / rewrite = 言語に置かず書き直す / added = 足した) は検出器 (scripts/mamori-growth.cjs の DETECTORS) と両方向に一致する。周は record だけが足す (手で書かない)。",
   "cadenceDays": 7,
   "language": {
-    "version": "0.89"
+    "version": "0.90"
   },
   "constructs": {
     "class": {
@@ -7139,6 +7139,50 @@
         "pr": null,
         "reason": "PR はこの記録の後に出す (draft)",
         "summary": "直す側だけの周。0.88 までが tsc の 1 層に預けていた形を、構文の段でも断る: 条件が名前ただ 1 つの if の真の枝で、その名前を真になる項へ絞って読む (truthyBranches · truthyAtoms)。360 形の差分で、tsc が断る 234 形のうち検査器も断るのは 15 → 180 形、誤って断る形は 0。偽の枝と枝の後・never へ絞る形と、MG-128 以前の節の残りは docs/REMAINING_WORK.md の MG-129 の節に残した。"
+      }
+    },
+    {
+      "id": "MG-130",
+      "date": "2026-12-07",
+      "kind": "probe",
+      "target": "language",
+      "pickedBy": "manual",
+      "deviation": "brief は穴探し (probe) を選んだが、利用者の指示は「直す側だけ」なので、MG-129 が測って残した「偽の枝と、枝を抜けた後」を、`if (x)` の偽の枝と片方の枝だけが抜ける if の後で名前を絞って読む形として選んだ (`x: R | F` の `if (x) { return 0; } (x || g)();` —— 検査器が受け取り、生成物を tsc が 2349 で断る)",
+      "version": "0.90",
+      "features": [],
+      "added": [],
+      "rewrite": [],
+      "ported": [],
+      "probes": [
+        {
+          "tried": "条件が名前ただ 1 つの if の偽の枝と、片方の枝だけが抜ける if の後で、関数にならない値だけが残る名前を呼ぶ・辺に置く 7 形 (R | F を偽の枝で呼ぶ・真の枝が抜けた後に || の左辺に・F | null を呼ぶ・boolean | F を throw の後に && の左辺に・偽の枝が抜けた後の string | F・両方とも抜けない if の後・空の真の枝の後) と、偽の枝で絞った名前を写した const を呼ぶ形。0.89 はどれも受け取り、tsc は断る。0.90 は断る",
+          "result": "refused"
+        },
+        {
+          "tried": "末尾に注記を置いた抜ける枝・束縛の無い名前を条件に置いた形・入れ子のブロックの中で抜けた後の外の読み。0.90 は注記を数えずに抜けると決め、束縛の無い名前は宣言していない名前としてだけ断り、ブロックの終わりで絞り込みを降ろす",
+          "result": "refused"
+        },
+        {
+          "tried": "対照: 偽の枝で \"a\" | null を || の左辺に・真の枝が抜けた後に \"a\" | 0 を || の左辺に・枝の後で入れ直した let を呼ぶ・真の枝で F | 0 | false を && の左辺に。どれも宣言した型で読めば断ってしまう形か読まない側へ倒す形で、0.90 も受け取り tsc も通す",
+          "result": "refused"
+        },
+        {
+          "tried": "差分: 宣言 13 種 × 置き方 3 種 × 形 20 種の 780 形 × tsc —— tsc が断る 639 形のうち検査器も断るのは 45 → 402 形、tsc が通す形を断る形は 0。0.89 の 360 形の差分も 180 → 220 形で、誤りは 0",
+          "result": "refused"
+        }
+      ],
+      "threats": [],
+      "controls": 7,
+      "mutation": {
+        "files": [
+          "src/shared/mamori/checker.ts"
+        ],
+        "score": 100
+      },
+      "report": {
+        "pr": null,
+        "reason": "PR はこの記録の後に出す (draft)",
+        "summary": "直す側だけの周。0.89 までが tsc の 1 層に預けていた形を、構文の段でも断る: 条件が名前ただ 1 つの if の偽の枝と、片方の枝だけが抜ける if の後で、その名前を偽・真になる項へ絞って読み (branchSenses · senseAtoms · blockExits)、両方とも抜けない if の後は宣言した型で読む。780 形の差分で、tsc が断る 639 形のうち検査器も断るのは 45 → 402 形、誤って断る形は 0。どの項も残らない枝・両方の向き・ブロックを抜けた後・矢印の中と、MG-129 以前の節の残りは docs/REMAINING_WORK.md の MG-130 の節に残した。"
       }
     }
   ]

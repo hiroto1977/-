@@ -14,6 +14,7 @@ import { installPageRenderGlobals } from '../../__tests__/pageRenderHarness';
 import { waitForElement } from '../../__tests__/jsdomWait';
 import { SERVICES } from '../../services';
 import { publishConversationWork } from '../../data/conversationWork';
+import { FLOW_WAIT_CAP_TICKS } from '../../data/villageScenes';
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -62,6 +63,13 @@ async function ticks(n: number): Promise<void> {
       vi.advanceTimersByTime(1400);
     });
   }
+}
+
+/** n tick を 1 度の act でまとめて進める (間の描き直しを見ない検査用)。 */
+async function advance(n: number): Promise<void> {
+  await act(async () => {
+    vi.advanceTimersByTime(1400 * n);
+  });
 }
 
 const logLines = (c: HTMLElement): string[] =>
@@ -188,7 +196,11 @@ describe('村の景色が会話の場面と作業の様子を見せる', () => {
     await act(async () => {
       publishConversationWork({ stage: 'running', serviceId: 'github', action: 'create-issue', runId: 'r1' });
     });
-    await ticks(75);
+    await ticks(2);
+    expect(c.querySelector('[data-village-flow]'), '流れが出ていない (検査の前提)').not.toBeNull();
+    // 上限を十分に過ぎるまで、まとめて進める。村は経過を tick の差で数えるので、1 tick ずつ描き直す必要は無い
+    // (1 tick ずつだと村全体を 75 回描き直し、単独でも 21 秒・全件実行の負荷で 30 秒の上限を超えて落ちた)。
+    await advance(FLOW_WAIT_CAP_TICKS + 30);
     expect(c.querySelector('[data-village-flow]')).toBeNull();
     expect(logLines(c).some((l) => l.includes('【完了】'))).toBe(false);
   });
