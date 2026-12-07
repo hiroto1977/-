@@ -2764,6 +2764,18 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
     return b?.mutable === true ? b.inferredPrimitive : undefined;
   }
 
+  /**
+   * 混ざる和と宣言した let を、初期値で関数にならない項へ絞った名前を写した const の言い方 (0.88 · MG-128) —— `let x: R | F = m; const z = x;` の z は
+   * TypeScript が写す時点の x の型 (`number`) を付け、`z()` を 2349 で断る (実測)。const の同じ形は `valueField` が先に答える (字面・宣言した型を写した名前)。
+   * 写す時点で条件・代入が元の名前を絞り込み得るなら運ばない (`if (x) { const z = x; z(); }` の z は F —— TypeScript は通す)。直下の let を fn の本体から写すときは
+   * 宣言した和で読むので `edgePrimitive` が答えず、運ばない。
+   */
+  function narrowedMixedCopy(name: string, b: Binding | undefined, scopes: readonly Map<string, Binding>[]): string | undefined {
+    if (b?.declaredMixed === undefined || mayBeNarrowed(name)) return undefined;
+    const narrowed = edgePrimitive(name, b, scopes);
+    return narrowed === undefined ? undefined : `型を \`${b.declaredMixed.text}\` と宣言し、初期値で \`${narrowed}\` に絞った名前を写した`;
+  }
+
   function constValueField(b: Binding | undefined): string | undefined {
     return b?.mutable === true ? undefined : b?.valueField;
   }
@@ -2780,7 +2792,7 @@ export function checkModule(file: string, module: Module, project: ProjectTable)
       const declared = constValueField(b) ?? (b?.declaredPrimitive === undefined ? undefined : `型を \`${b.declaredPrimitive}\` と宣言した名前を写した`);
       // 型を書かずに関数にならない値を置いた let を写した const (0.72 · MG-112) —— let を入れ直しても、型は初期値で決まったまま。
       const viaLet = letPrimitive(b);
-      return declared ?? (viaLet === undefined ? undefined : `\`${viaLet}\` の値を置いた let を写した`);
+      return declared ?? narrowedMixedCopy(init.name, b, scopes) ?? (viaLet === undefined ? undefined : `\`${viaLet}\` の値を置いた let を写した`);
     }
     if (init === null) return undefined;
     // 型の述語・asserts の関数に渡した連なりを写した const は、関数の型へ絞られた型を持ち得る (0.75 · MG-115 —— `if (isF(Math.PI)) { const f = Math.PI; f(); }` を TypeScript は通す)。
