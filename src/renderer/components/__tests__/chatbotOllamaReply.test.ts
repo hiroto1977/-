@@ -119,6 +119,16 @@ describe('チャットボットの自由質問 → Ollama', () => {
     expect(dialog.textContent).not.toContain('うまく解釈できませんでした');
   });
 
+  it('★ 画面が 1 つに決まらない問いは、関係しそうな画面と行き方を添えて渡す (2026-12-08)', async () => {
+    invokeResult = { ok: true, data: { text: LLM_ANSWER, model: 'balanced', provider: 'compat' } };
+    const dialog = await openWidget();
+    await ask(dialog, '在庫の数');
+    const chat = invoke.mock.calls.find((c) => (c as unknown[])[1] === 'chat') as unknown[] | undefined;
+    const content = (chat?.[2] as { messages: { content: string }[] }).messages[0]!.content;
+    expect(content.startsWith('在庫の数\n\n(参考: このアプリで関係しそうな画面 —— ')).toBe(true);
+    expect(content).toContain(': メニューの「');
+  });
+
   it('★ 対照: Ollama が失敗すれば定型の案内が出る (吹き出しをでっち上げない)', async () => {
     invokeResult = { ok: false, code: 'ollama_unreachable', message: 'x' };
     const dialog = await openWidget();

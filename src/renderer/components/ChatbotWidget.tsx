@@ -22,6 +22,8 @@ import { classifyActionResult } from '../data/actionOutcome';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SERVICES } from '../services';
 import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
+import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
+import { useShell } from '../shellContext';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
 import { coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
@@ -379,6 +381,12 @@ export interface ChatbotWidgetProps {
 
 export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps = {}) {
   const [open, setOpen] = useState(false);
+  // よく使う画面 (お気に入り → 最近開いた画面)。場所の案内で同じ点の候補が並んだとき、こちらを先にする。
+  const shell = useShell();
+  const preferred = useMemo(
+    () => [...shell.favorites, ...shell.recents].map((s) => s.id),
+    [shell.favorites, shell.recents],
+  );
   /* ゴールコーチの保存を 1 度だけ読む。保存領域を読めなかったときは、その理由を会話の先頭に出す (黙って「目標が無い」にしない)。 */
   const [coachLoad] = useState(() => loadCoachState());
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
@@ -553,7 +561,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       }
     }
 
-    const reply: ChatReply = replyTo(text, CHAT_CONTEXT);
+    const reply: ChatReply = replyTo(text, { ...CHAT_CONTEXT, preferred });
 
     // 記録できなかったら、**その返事に足す** (別の場所に出すと、言い切った文と
     // 離れてしまう)。返事の文面は `data/chatbot.ts` が持つので、ここでは足すだけ。
@@ -590,7 +598,10 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       setBusy(true);
       // 送る直前にもう一度読む (設定が変わった後でも、画面の断りと行き先が食い違わない)。
       const toGrok = await grokIsDefault(window.serviceHub);
-      const llm = toGrok ? await tryGrok(text) : await tryLocalConcierge(text);
+      // 関係しそうな画面と行き方を添える (アプリの画面の名前だけ —— 記録は入らない)。添えると天井を超えるなら添えない。
+      const hint = knowledgeHintForLlm(findInApp(text, APP_KNOWLEDGE, 3, preferred));
+      const prompt = charsOverCeiling(text + hint, MAX_OLLAMA_PROMPT_CHARS) > 0 ? text : text + hint;
+      const llm = toGrok ? await tryGrok(prompt) : await tryLocalConcierge(prompt);
       setBusy(false);
       if (llm !== null && 'reply' in llm) {
         append({ role: 'bot', text: `🧠 ${llm.reply}`, routedThrough: toGrok ? GROK_LABEL : ollamaRecipient.label });
@@ -822,7 +833,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         <div className="concierge-egress" role="note" data-grok-egress>
           <AiEgressNotice
             subject={{
-              what: '解釈できなかった質問',
+              what: '解釈できなかった質問 (関係しそうなこのアプリの画面の名前と行き方を添えます)',
               recipients: grokEgressRecipients(buildKind === null ? null : buildKind === 'browser'),
             }}
           />
@@ -830,7 +841,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       ) : (
         <AiEgressNotice
           subject={{
-            what: '規則で解釈できなかった自由質問の本文',
+            what: '規則で解釈できなかった自由質問の本文 (関係しそうなこのアプリの画面の名前と行き方を添えます)',
             recipients: { remote: [AI_EGRESS_RECIPIENT_ANTHROPIC], local: ['LiteLLM (この端末)'] },
           }}
         />

@@ -47,6 +47,8 @@ export interface ChatContext {
   readonly capabilities: AvailableCapabilities;
   /** 画面の場所の索引 (渡さなければ場所の案内はしない)。 */
   readonly knowledge?: readonly KnowledgeEntry[];
+  /** よく使う画面 (お気に入り・最近開いた画面)。同じ点で割れた候補のうち、これを先にする。 */
+  readonly preferred?: readonly ServiceId[];
 }
 
 /** 返答の種別。 */
@@ -352,7 +354,7 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
 
   // 画面の場所 (「カカオはどこ？」)。「どこ」と尋ねたとき・画面の中の面が合ったとき・画面の名前が
   // 読めなかったときだけ索引で答える —— 「GitHubを開いて」のように名前で読めた案内は下の経路のまま。
-  const hits = findInApp(text, ctx.knowledge ?? []);
+  const hits = findInApp(text, ctx.knowledge ?? [], 3, ctx.preferred ?? []);
   const top = hits[0];
   // 「どこ」も面も無く名前だけが読めなかったときは、1 位が 2 位より高いときだけ案内する
   // (「AIについて教えて」のように同点で割れる問いは、案内せずに下の経路 (自由質問) へ渡す)。

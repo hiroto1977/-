@@ -15,6 +15,7 @@ import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { SERVICES } from '../services';
 import { findInApp } from '../data/appKnowledge';
 import { FARM_VIEWS, SCREEN_KEYWORDS, SCREEN_VIEWS } from '../data/screenViews';
+import { SCREEN_SECTIONS } from '../data/screenSections.generated';
 import { navigateTo, _resetNavigationIntentForTests } from '../navigate';
 import { replyTo } from '../data/chatbot';
 import { buildOrgIndex, type RawOrg, type RawTeam } from '../data/chatOrg';
@@ -52,8 +53,21 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
     ['給与明細', 'docstudio'],
     ['見積書', 'docstudio'],
     ['売上はどこ？', 'sales'],
+    ['数値パラメータはどこ', 'settings'],
+    ['接続状況ハブ', 'settings'],
   ])('「%s」→ %s', (q, want) => {
     expect(top(q)).toBe(want);
+  });
+
+  it('節の名前で見つけたときは、その節の名前も言う', () => {
+    const hit = findInApp('接続状況ハブはどこ', APP_KNOWLEDGE)[0]!;
+    expect(hit.item).toBe('接続状況ハブ');
+  });
+
+  it('全画面の節の名前が索引に入っている (表は全画面から自動で集めた物)', () => {
+    const withSections = APP_KNOWLEDGE.filter((e) => e.sections.length > 0);
+    expect(withSections.length).toBe(Object.keys(SCREEN_SECTIONS).length);
+    expect(withSections.length).toBeGreaterThanOrEqual(60);
   });
 
   it('対照: どの画面にも関わらない問いは何も返さない', () => {

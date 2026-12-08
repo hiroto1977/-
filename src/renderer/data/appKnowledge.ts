@@ -23,8 +23,10 @@ export interface KnowledgeEntry {
   /** 置き場所 (メニューの区分) の名前。 */
   readonly areaLabel: string;
   readonly views: readonly ScreenView[];
-  /** 画面の中に在る物の名前 (書式の名前・設定の節ほか —— 面のように切り替えはしない)。 */
+  /** 画面の中に在る物の名前を手で選んだ物 (税目・設定の項目・書式の名前 —— 面のように切り替えはしない)。 */
   readonly keywords: readonly string[];
+  /** 画面の節の名前 (全画面から自動で集めた物 —— 数が多く語が広いので、手で選んだ物より軽く数える)。 */
+  readonly sections: readonly string[];
 }
 
 /** 引いた結果 1 件。 */
@@ -32,6 +34,8 @@ export interface KnowledgeHit {
   readonly entry: KnowledgeEntry;
   /** 合った面 (面が合わなければ null —— 画面そのもの)。 */
   readonly view: ScreenView | null;
+  /** 合った画面の中の物 (節・書式の名前)。面が合ったとき・物が合わなかったときは null。 */
+  readonly item: string | null;
   readonly score: number;
 }
 
@@ -47,6 +51,12 @@ const QUESTION_PHRASES: readonly string[] = [
 
 /** 点の下限 (説明に語が 1 つ現れれば届く —— 4 点)。 */
 export const MIN_KNOWLEDGE_SCORE = 4;
+
+/**
+ * よく使う画面 (お気に入り・最近開いた画面) に足す点。下限を越えた後にだけ足すので、関係の無い画面を
+ * 案内に引き上げることは無い —— 同じ点で割れたときに、その人がよく使う画面を先にする (パーソナル)。
+ */
+export const PERSONAL_BONUS = 1;
 
 /** 比べるための形 (全角・半角と大文字・小文字をそろえ、空白と句読点を落とす)。 */
 export function normalizeForSearch(s: string): string {
@@ -88,16 +98,25 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
   const words = contentWords(core);
   const label = normalizeForSearch(entry.label);
   const description = normalizeForSearch(entry.description);
-  const keywords = entry.keywords.map(normalizeForSearch);
   let score = q.includes(label) ? 10 : 0;
   // Stryker disable next-line Regex: 1 字ずつ切っても、増えるのは空の語だけで下の 3 文字以上の選別が落とす (等価)。
   for (const w of entry.english.toLowerCase().split(/[^a-z0-9]+/)) {
     if (w.length >= 3 && q.includes(w)) score += 6;
   }
-  // 語ごとに: 名前に在れば 6 点、画面の中の物 (書式の名前・節) に在れば 6 点、説明に在れば 4 点。
+  // 語ごとに: 名前に在れば 8 点、手で選んだ物の名前に在れば 6 点、節の名前に在れば 4 点、説明に在れば 4 点。
+  let item: string | null = null;
   for (const w of words) {
-    if (label.includes(w)) score += 6;
-    if (keywords.some((k) => k.includes(w))) score += 6;
+    if (label.includes(w)) score += 8;
+    const found = entry.keywords.find((kw) => normalizeForSearch(kw).includes(w));
+    if (found !== undefined) {
+      score += 6;
+      item ??= found;
+    }
+    const section = entry.sections.find((t) => normalizeForSearch(t).includes(w));
+    if (section !== undefined) {
+      score += 4;
+      item ??= section;
+    }
     if (description.includes(w)) score += 4;
   }
   let view: ScreenView | null = null;
@@ -109,29 +128,48 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
       view = v;
     }
   }
-  return { entry, view, score: score + best };
+  return { entry, view, item: view === null ? item : null, score: score + best };
 }
 
 /** 問いに合う画面を点の高い順に (下限に届かない物は落とす・同点は索引の順)。 */
-export function findInApp(query: string, entries: readonly KnowledgeEntry[], limit = 3): KnowledgeHit[] {
+export function findInApp(
+  query: string,
+  entries: readonly KnowledgeEntry[],
+  limit = 3,
+  preferred: readonly ServiceId[] = [],
+): KnowledgeHit[] {
   return entries
     .map((e) => scoreEntry(query, e))
     .filter((h) => h.score >= MIN_KNOWLEDGE_SCORE)
+    .map((h) => (preferred.includes(h.entry.id) ? { ...h, score: h.score + PERSONAL_BONUS } : h))
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 }
 
-/** 行き方の文 (メニューの区分 → 画面 → 面)。 */
+/** 行き方の文 (メニューの区分 → 画面 → 面のボタンか、画面の中の物)。 */
 export function wayTo(hit: KnowledgeHit): string {
   const steps = [`メニューの「${hit.entry.areaLabel}」`, `「${hit.entry.label}」`];
   if (hit.view !== null) steps.push(`画面の上のボタン「${hit.view.label}」`);
+  else if (hit.item !== null) steps.push(`画面の中の「${hit.item}」`);
   return steps.join(' → ');
 }
 
 /** 案内の文。面が合ったときは、その面がどの画面の中に在るかを先に言う。 */
 export function whereAnswer(hit: KnowledgeHit): string {
-  const head = hit.view !== null
-    ? `「${hit.view.label}」は「${hit.entry.label}」の画面の中にあります。`
+  const inner = hit.view?.label ?? hit.item;
+  const head = inner !== null
+    ? `「${inner}」は「${hit.entry.label}」の画面の中にあります。`
     : `「${hit.entry.label}」の画面です。`;
   return `🧭 ${head}\n行き方: ${wayTo(hit)}\nいまその画面を開きます。`;
+}
+
+/**
+ * AI (オラマ / グロック) へ自由質問を渡すときに添える参考 (2026-12-08)。索引で 1 つに決められなかった問いでも、
+ * 関係しそうな画面と行き方を添えれば、AI が画面の場所を作り話で答えずに済む。添えるのはアプリ自身の画面の名前と
+ * 行き方だけで、利用者の記録は 1 つも入らない。合う画面が無ければ何も添えない。
+ */
+export function knowledgeHintForLlm(hits: readonly KnowledgeHit[]): string {
+  if (hits.length === 0) return '';
+  const lines = hits.map((h) => `「${h.view?.label ?? h.item ?? h.entry.label}」: ${wayTo(h)}`);
+  return `\n\n(参考: このアプリで関係しそうな画面 —— ${lines.join(' / ')})`;
 }
