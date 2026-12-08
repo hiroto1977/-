@@ -11,6 +11,8 @@ import {
   type ChatService,
 } from '../chatbot';
 import { buildOrgIndex, type RawTeam } from '../chatOrg';
+import type { KnowledgeEntry } from '../appKnowledge';
+import { FARM_VIEWS } from '../screenViews';
 import { orgSummaryLine } from '../chatOrg';
 
 // --- フィクスチャ -----------------------------------------------------------
@@ -330,5 +332,83 @@ describe('replyTo — 選択肢と分岐の取りこぼし', () => {
   it('質問と移動を取り違えない', () => {
     expect(replyTo('税務試算って何？', CTX).kind).toBe('service-info');
     expect(replyTo('税務試算を開いて', CTX).kind).toBe('navigate');
+  });
+});
+
+describe('画面の場所 (「カカオはどこ？」 · 2026-12-08)', () => {
+  const FARM_ENTRY: KnowledgeEntry = {
+    id: 'hydroponics',
+    label: '水耕栽培・養蜂・養殖',
+    english: 'Hydroponics',
+    description: '水耕栽培の毎日の測定。',
+    areaLabel: '🛠 開発・製造・現場',
+    views: FARM_VIEWS,
+    keywords: [],
+  };
+  const TAX_ENTRY: KnowledgeEntry = {
+    id: 'tax',
+    label: '税務試算',
+    english: 'Tax',
+    description: '所得税の概算。',
+    areaLabel: '🧾 バックオフィス',
+    views: [],
+    keywords: ['手取り'],
+  };
+  const K: ChatContext = { ...CTX, knowledge: [FARM_ENTRY, TAX_ENTRY] };
+
+  it('面まで案内し、その画面とその面を開く', () => {
+    const r = replyTo('カカオはどこ？', K);
+    expect(r.kind).toBe('navigate');
+    expect(r.navigateTo).toBe('hydroponics');
+    expect(r.navigateView).toBe('chocolate');
+    expect(r.text).toContain('「カカオ・クラフトチョコ」は「水耕栽培・養蜂・養殖」の画面の中にあります。');
+    expect(r.suggestions).toEqual(['何ができる？']);
+    expect(r.routedThrough.length).toBeGreaterThan(0);
+  });
+
+  it('「どこ」が無くても面が合えば案内する', () => {
+    expect(replyTo('ハリナシバチの収支', K).navigateView).toBe('chocolate');
+  });
+
+  it('面の無い画面へは面を付けない', () => {
+    const r = replyTo('手取りはどこ？', K);
+    expect(r.navigateTo).toBe('tax');
+    expect(r).not.toHaveProperty('navigateView');
+  });
+
+  it('ほかの候補を本文と選択肢に出す', () => {
+    const r = replyTo('手取りと水耕はどこ', K);
+    expect(r.text).toContain('\nほかの候補: ');
+    expect(r.suggestions).toHaveLength(2);
+    expect(r.suggestions[0]).toMatch(/はどこ？$/);
+    expect(r.suggestions[1]).toBe('何ができる？');
+  });
+
+  it('候補が 1 つなら「ほかの候補」は言わない', () => {
+    expect(replyTo('手取りはどこ？', K).text).not.toContain('ほかの候補');
+  });
+
+  it('名前で読めた案内は今までどおり (索引で横取りしない)', () => {
+    const r = replyTo('税務試算を開いて', { ...K, knowledge: [TAX_ENTRY] });
+    expect(r.text).toContain('🧭 税務試算 へご案内します。');
+  });
+
+  it('「どこ」も面も無く、名前も読めない問いは、1 位が 2 位より高いときだけ案内する', () => {
+    const twin: KnowledgeEntry = { ...TAX_ENTRY, id: 'linux' };
+    // 同点 → 案内しない (自由質問へ渡す)
+    expect(replyTo('手取りの話', { ...K, knowledge: [TAX_ENTRY, twin] }).kind).toBe('fallback');
+    // 1 つだけ → 案内する
+    expect(replyTo('手取りの話', { ...K, knowledge: [TAX_ENTRY] }).navigateTo).toBe('tax');
+    // 1 位が高い → 案内する
+    const weak: KnowledgeEntry = { ...TAX_ENTRY, id: 'linux', keywords: [], description: '手取りの話。', label: 'リナックス' };
+    expect(replyTo('手取りの話', { ...K, knowledge: [weak, TAX_ENTRY] }).navigateTo).toBe('tax');
+  });
+
+  it('索引を渡さなければ場所の案内はしない', () => {
+    expect(replyTo('カカオはどこ？', CTX).kind).toBe('fallback');
+  });
+
+  it('ヘルプが場所の案内を名乗る', () => {
+    expect(replyTo('何ができる？', K).text).toContain('・画面の場所 —「カカオはどこ？」');
   });
 });

@@ -10,6 +10,8 @@
  *   - 実行可能な操作 → `ChatContext.capabilities` (voiceCommand の能力テーブル)
  *   - 担当部署      → `ChatContext.org` (orchestration/registry.json 由来の
  *                      `OrgIndex`。ラウンドで組織が成長しても自動追随)
+ *   - 画面の場所    → `ChatContext.knowledge` (全画面と画面の中の面の索引 ——
+ *                      `appKnowledge.ts`。「カカオはどこ？」に行き方で答える · 2026-12-08)
  *
  * 意図解析は既存の `voiceCommand.ts` (正規化・サービス別名・action ルール・
  * 破壊的操作の確認要否) に委譲し、本モジュールは「チャットとしての返答組み立て」
@@ -26,6 +28,7 @@ import {
   type AvailableCapabilities,
   type VoiceIntent,
 } from './voiceCommand';
+import { asksWhere, findInApp, whereAnswer, type KnowledgeEntry } from './appKnowledge';
 import { routeTopic, routeTopicScored, routeLabel, orgSummaryLine, type OrgIndex } from './chatOrg';
 import { parseCalcQuery, runCalcQuery, formatCalcAnswer } from './chatCalc';
 import { counsel, detectCrisis, detectHarmToOthers, detectDestructiveUrge } from './counseling';
@@ -42,6 +45,8 @@ export interface ChatContext {
   readonly services: readonly ChatService[];
   readonly org: OrgIndex;
   readonly capabilities: AvailableCapabilities;
+  /** 画面の場所の索引 (渡さなければ場所の案内はしない)。 */
+  readonly knowledge?: readonly KnowledgeEntry[];
 }
 
 /** 返答の種別。 */
@@ -63,6 +68,8 @@ export interface ChatReply {
   readonly text: string;
   /** 画面案内する serviceId (navigate / service-info / action 実行後)。 */
   readonly navigateTo?: ServiceId;
+  /** 案内した画面の中の面 (`screenViews.ts` の鍵 —— 画面がその面を開いて始める)。 */
+  readonly navigateView?: string;
   /** 実行する意図 (kind='action' のとき)。UI が確認 UI を経由して invoke する。 */
   readonly intent?: VoiceIntent;
   /** 破壊的操作で実行前確認が必須か (kind='action' のとき)。 */
@@ -334,11 +341,31 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
         `・手取り計算 —「額面40万の手取りは？」「手取り30万に必要な額面は？」(その場で概算)\n` +
         `・気持ちの相談 —「疲れた」「不安で眠れない」(寄り添いカウンセリング。つらいときは窓口もご案内)\n` +
         `・サービスの説明 —「◯◯って何？」\n` +
+        `・画面の場所 —「カカオはどこ？」(画面の中の面まで行き方を言い、その画面を開きます)\n` +
         `・組織の状態 —「体制を教えて」\n` +
         `・機能要望の受付 —「◯◯が欲しい」(オーケストレーションのバックログ候補に記録)`,
       routedThrough: 'COO 直轄',
         // Stryker restore StringLiteral
       suggestions: DEFAULT_SUGGESTIONS,
+    };
+  }
+
+  // 画面の場所 (「カカオはどこ？」)。「どこ」と尋ねたとき・画面の中の面が合ったとき・画面の名前が
+  // 読めなかったときだけ索引で答える —— 「GitHubを開いて」のように名前で読めた案内は下の経路のまま。
+  const hits = findInApp(text, ctx.knowledge ?? []);
+  const top = hits[0];
+  // 「どこ」も面も無く名前だけが読めなかったときは、1 位が 2 位より高いときだけ案内する
+  // (「AIについて教えて」のように同点で割れる問いは、案内せずに下の経路 (自由質問) へ渡す)。
+  const unique = top !== undefined && (hits[1] === undefined || top.score > hits[1].score);
+  if (top !== undefined && (asksWhere(text) || top.view !== null || (service === undefined && unique))) {
+    const others = hits.slice(1).map((h) => h.view?.label ?? h.entry.label);
+    return {
+      kind: 'navigate',
+      text: whereAnswer(top) + (others.length > 0 ? `\nほかの候補: ${others.join(' / ')}` : ''),
+      navigateTo: top.entry.id,
+      ...(top.view !== null ? { navigateView: top.view.key } : {}),
+      routedThrough: routeForService(ctx.org, top.entry),
+      suggestions: [...others.map((o) => `${o}はどこ？`), '何ができる？'],
     };
   }
 

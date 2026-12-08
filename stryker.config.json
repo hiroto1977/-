@@ -112,6 +112,7 @@
     "src/shared/zebHubEms.ts",
     "src/renderer/data/chatOrg.ts",
     "src/renderer/data/chatbot.ts",
+    "src/renderer/data/appKnowledge.ts",
     "src/renderer/data/cloudBackup.ts",
     "src/renderer/data/cloudSync.ts",
     "src/renderer/data/collectionChange.ts",

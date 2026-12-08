@@ -13,6 +13,8 @@ import { useLatestForm } from '../data/useLatestForm';
 import { BeekeepingPanel } from '../components/BeekeepingPanel';
 import { AquaculturePanel } from '../components/AquaculturePanel';
 import { CraftChocolatePanel } from '../components/CraftChocolatePanel';
+import { FARM_VIEWS } from '../data/screenViews';
+import { takeNavigationIntent } from '../navigate';
 import { ChangedLatestNote } from '../components/ChangedLatestNote';
 import { CropListEditor } from '../components/CropListEditor';
 import { useCropList } from '../data/useCropList';
@@ -161,38 +163,37 @@ interface BatchForm {
   note: string;
 }
 
-/** 画面の 4 つの面 (カカオ・クラフトチョコは 2026-12-08)。 */
-const FARM_VIEWS = ['hydroponics', 'beekeeping', 'aquaculture', 'chocolate'] as const;
-type FarmView = (typeof FARM_VIEWS)[number];
+/** 画面の 4 つの面の鍵 (名前と探すときの語は `data/screenViews.ts` の 1 か所)。 */
+type FarmView = 'hydroponics' | 'beekeeping' | 'aquaculture' | 'chocolate';
+const FARM_VIEW_KEYS = new Set<string>(FARM_VIEWS.map((v) => v.key));
 
-const FARM_VIEW_LABELS: Readonly<Record<FarmView, string>> = {
-  hydroponics: '水耕栽培',
-  beekeeping: '養蜂',
-  aquaculture: '養殖 (海水魚・淡水魚)',
-  chocolate: 'カカオ・クラフトチョコ',
-};
+/** 移動の指示で預かった面 (コンシェルジュが「カカオはどこ？」に答えて開くとき)。読めない鍵は水耕栽培。 */
+function initialFarmView(): FarmView {
+  const v = takeNavigationIntent('hydroponics')?.view;
+  return v !== undefined && FARM_VIEW_KEYS.has(v) ? (v as FarmView) : 'hydroponics';
+}
 
 /**
  * 水耕栽培・養蜂・養殖の画面。上のボタンで 3 つの面を切り替える (2026-11-18)。
  *
  * 開いたときは水耕栽培 (これまでの画面そのまま)。養蜂と養殖は、種類の一覧 (増やす・減らす) と
- * 収支の概算を持つ。選んだ面は保存しない —— 開くたびに水耕栽培から始まる。
+ * 収支の概算を持つ。選んだ面は保存しない —— 開くたびに水耕栽培から始まる (コンシェルジュが面を指して開いたときだけ、その面から)。
  */
 export function HydroponicsPage() {
-  const [view, setView] = useState<FarmView>('hydroponics');
+  const [view, setView] = useState<FarmView>(initialFarmView);
   return (
     <div data-farm-page={view}>
       <div role="group" aria-label="表示する事業" data-farm-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
         {FARM_VIEWS.map((v) => (
           <button
-            key={v}
+            key={v.key}
             type="button"
-            aria-pressed={view === v}
-            data-farm-view={v}
-            className={view === v ? 'primary' : undefined}
-            onClick={() => setView(v)}
+            aria-pressed={view === v.key}
+            data-farm-view={v.key}
+            className={view === v.key ? 'primary' : undefined}
+            onClick={() => setView(v.key as FarmView)}
           >
-            {FARM_VIEW_LABELS[v]}
+            {v.label}
           </button>
         ))}
       </div>

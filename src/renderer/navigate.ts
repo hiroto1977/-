@@ -31,6 +31,8 @@ export interface NavigationIntent {
   /** 書類スタジオの書式検索に入れる語 (士業とやり取り中の書類の題名など)。 */
   readonly query?: string;
   readonly action?: NavigationAction;
+  /** 画面の中の面 (`data/screenViews.ts` の鍵 —— 例: 水耕栽培・養蜂・養殖の `chocolate`)。読めない鍵は画面が無視する。 */
+  readonly view?: string;
 }
 
 let pending: { readonly serviceId: ServiceId; readonly intent: NavigationIntent } | null = null;

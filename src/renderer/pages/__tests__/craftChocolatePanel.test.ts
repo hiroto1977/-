@@ -143,6 +143,7 @@ describe('カカオ・クラフトチョコの面', () => {
     expect(one('[data-choco-estimate]')).toBeNull();
     expect(one('[data-choco-no-estimate]')).not.toBeNull();
     expect(one('[data-choco-no-workday]')).not.toBeNull();
+    expect(one('[data-choco-schedule]')).toBeNull();
     // 何も押していなければ、保管層に 1 件も書かない
     expect(await stored(CHOCO_PLAN_COLLECTION)).toEqual([]);
     expect(await stored(CHOCO_SIDES_COLLECTION)).toEqual([]);
@@ -169,6 +170,9 @@ describe('カカオ・クラフトチョコの面', () => {
     expect(container.querySelectorAll('[data-choco-sensitivity-row]')).toHaveLength(4);
     expect(textOf('[data-choco-reservable]')).toContain('1,066 粒');
     expect(container.querySelectorAll('[data-choco-workday] li')).toHaveLength(4);
+    // 稼働の最適化: 置き値の週 2 日 × 4 時間では作業 37 h が収まらず、週 3 日 × 3 時間を勧める
+    expect(textOf('[data-choco-schedule]')).toContain('週 3 日 × 3 時間 (月 39 h)');
+    expect(one('[data-choco-no-workday]')).toBeNull();
     expect(container.querySelectorAll('[data-choco-step]')).toHaveLength(3);
     expect(textOf('[data-choco-saved]')).toContain('保存しました');
   });

@@ -21,6 +21,7 @@ import { arrayOf, chatMessages, isRecord, storedLabel, type ChatFieldReaders } f
 import { classifyActionResult } from '../data/actionOutcome';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SERVICES } from '../services';
+import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
 import { coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
@@ -85,6 +86,8 @@ const CHAT_CONTEXT = {
   services: SERVICES.map((s) => ({ id: s.id, label: s.label, description: s.description })),
   org: ORG_INDEX,
   capabilities: CAPABILITIES,
+  // 画面の場所の索引 (「カカオはどこ？」 · `appKnowledgeIndex.ts`)。
+  knowledge: APP_KNOWLEDGE,
 };
 
 /** 保存された要望 1 件の形。text と at が文字列でなければ書き出しで落ちる。 */
@@ -626,7 +629,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
 
     if (reply.navigateTo) {
-      navigateTo(reply.navigateTo);
+      // 面まで案内したときは、その面を開いて始めるよう画面へ預ける (`navigate.ts`)。
+      navigateTo(reply.navigateTo, reply.navigateView !== undefined ? { view: reply.navigateView } : undefined);
     }
   };
 
