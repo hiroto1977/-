@@ -183,6 +183,14 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['speciesId', 'stockCount', 'fryYenPerFish', 'feedYenPerKg', 'otherCostYen'],
     optional: [],
   },
+  // カカオ・クラフトチョコ (2026-12-08)。一覧 2 つはまるごと 1 記録・試算の入力は別の collection。
+  'craft-chocolate-sides': { good: { sides: [] }, required: [], optional: ['sides'] },
+  'craft-chocolate-investments': { good: { investments: [] }, required: [], optional: ['investments'] },
+  'craft-chocolate-plan': {
+    good: { cacaoTrees: 18, dryBeanKgPerTreeYear: 1, monthsToFirstHarvest: 36, boughtBeanYenPerKg: 4000, cacaoPct: 35, nibYieldPct: 80, batchKg: 4, batchesPerMonth: 4, pieceGrams: 15, piecePriceYen: 600, sellThroughPct: 70, packagingYenPerPiece: 80, otherIngredientYenPerKg: 800, salesFeePct: 10, electricityYenPerMonth: 120000, suppliesYenPerMonth: 20000, workDaysPerWeek: 2, hoursPerWorkDay: 4, hourlyWageYen: 1500, hoursPerBatch: 6, farmHoursPerWeek: 3, fixedYenPerMonth: 60000 },
+    required: ['cacaoTrees', 'dryBeanKgPerTreeYear', 'monthsToFirstHarvest', 'boughtBeanYenPerKg', 'cacaoPct', 'nibYieldPct', 'batchKg', 'batchesPerMonth', 'pieceGrams', 'piecePriceYen', 'sellThroughPct', 'packagingYenPerPiece', 'otherIngredientYenPerKg', 'salesFeePct', 'electricityYenPerMonth', 'suppliesYenPerMonth', 'workDaysPerWeek', 'hoursPerWorkDay', 'hourlyWageYen', 'hoursPerBatch', 'farmHoursPerWeek', 'fixedYenPerMonth'],
+    optional: [],
+  },
   // 運転管理 (2026-09-13 ・ パス 194)。
   'hydroponics-readings': {
     good: { at: '2026-09-13', values: { ec: 1.0, ph: 6.0, co2Ppm: null }, batchId: 'b1', note: 'n' },

@@ -12,6 +12,7 @@ import { useCollection } from '../data/useCollection';
 import { useLatestForm } from '../data/useLatestForm';
 import { BeekeepingPanel } from '../components/BeekeepingPanel';
 import { AquaculturePanel } from '../components/AquaculturePanel';
+import { CraftChocolatePanel } from '../components/CraftChocolatePanel';
 import { ChangedLatestNote } from '../components/ChangedLatestNote';
 import { CropListEditor } from '../components/CropListEditor';
 import { useCropList } from '../data/useCropList';
@@ -160,14 +161,15 @@ interface BatchForm {
   note: string;
 }
 
-/** 画面の 3 つの面。 */
-const FARM_VIEWS = ['hydroponics', 'beekeeping', 'aquaculture'] as const;
+/** 画面の 4 つの面 (カカオ・クラフトチョコは 2026-12-08)。 */
+const FARM_VIEWS = ['hydroponics', 'beekeeping', 'aquaculture', 'chocolate'] as const;
 type FarmView = (typeof FARM_VIEWS)[number];
 
 const FARM_VIEW_LABELS: Readonly<Record<FarmView, string>> = {
   hydroponics: '水耕栽培',
   beekeeping: '養蜂',
   aquaculture: '養殖 (海水魚・淡水魚)',
+  chocolate: 'カカオ・クラフトチョコ',
 };
 
 /**
@@ -197,6 +199,7 @@ export function HydroponicsPage() {
       {view === 'hydroponics' && <HydroponicsOperations />}
       {view === 'beekeeping' && <BeekeepingPanel />}
       {view === 'aquaculture' && <AquaculturePanel />}
+      {view === 'chocolate' && <CraftChocolatePanel />}
     </div>
   );
 }

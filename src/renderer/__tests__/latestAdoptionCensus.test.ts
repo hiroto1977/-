@@ -89,6 +89,10 @@ const ADOPTED: readonly { readonly constant: string; readonly collection: string
   { constant: 'BEE_PLAN_COLLECTION', collection: 'beekeeping-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'FISH_SPECIES_COLLECTION', collection: 'aquaculture-species', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'FISH_PLAN_COLLECTION', collection: 'aquaculture-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
+  // カカオ・クラフトチョコ (2026-12-08)。一覧 2 つと、試算の入力 1 つ。
+  { constant: 'CHOCO_SIDES_COLLECTION', collection: 'craft-chocolate-sides', definedIn: 'src/renderer/data/farmSetup.ts' },
+  { constant: 'CHOCO_INVESTMENTS_COLLECTION', collection: 'craft-chocolate-investments', definedIn: 'src/renderer/data/farmSetup.ts' },
+  { constant: 'CHOCO_PLAN_COLLECTION', collection: 'craft-chocolate-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
 ];
 const ADOPTED_NAMES = new Set(ADOPTED.map((a) => a.constant));
 

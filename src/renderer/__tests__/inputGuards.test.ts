@@ -607,6 +607,8 @@ describe('KIND 表と正規表現の static 変異体を測る (動的 import �
     hives: '群', fishCount: '尾',
     // 2026-11-23: 防災 ZEB 拠点の収支
     kw: 'kW', kwh: 'kWh', kwhPerKwDay: 'kWh/kW/日', yenPerKwh: '円/kWh',
+    // 2026-12-08: カカオ・クラフトチョコの試算
+    trees: '本', kg: 'kg', grams: 'g',
   } as const satisfies Record<NumSpec['kind'], string>;
   /** 桁を尋ねる既定。`null` は**種類としては尋ねない** —— 上限は欄の spec が持つ (暦の月・年・団体・戸)。 */
   const SANE = {
@@ -619,13 +621,14 @@ describe('KIND 表と正規表現の static 変異体を測る (動的 import �
     ec: null, ph: null, age: 120,
     hives: 10000, fishCount: 10000000,
     kw: 100000, kwh: 1000000, kwhPerKwDay: 10, yenPerKwh: 1000,
+    trees: 100000, kg: 100000, grams: 10000,
   } as const satisfies Record<NumSpec['kind'], number | null>;
   type Kind = keyof typeof UNITS;
   const KINDS = Object.keys(UNITS) as Kind[];
   /** 整数を求める種類 (数えられる物)。 */
   const INTEGER: ReadonlySet<Kind> = new Set<Kind>([
     'people', 'days', 'tiers', 'times', 'municipalities', 'dwellings', 'calendarMonth', 'calendarYear', 'age',
-    'hives', 'fishCount',
+    'hives', 'fishCount', 'trees',
   ]);
 
   it('kind ごとの単位・マイナス・0・整数・上限・桁ミスの既定が写しと一致する', async () => {

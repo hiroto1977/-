@@ -37,7 +37,8 @@ import { parseCustomMetric } from '../overviewOverrides';
 import { parseHighlightSettings } from '../highlightSettings';
 import { HYDROPONICS_DEFAULTS } from '../hydroponicsSetup';
 import { DEFAULT_CROP_LIST } from '../../../shared/hydroponicCrops';
-import { BEE_PLAN_DEFAULTS, FISH_PLAN_DEFAULTS } from '../farmSetup';
+import { BEE_PLAN_DEFAULTS, CHOCO_PLAN_DEFAULTS, FISH_PLAN_DEFAULTS } from '../farmSetup';
+import { DEFAULT_INVESTMENTS, DEFAULT_SIDE_PRODUCTS, INVESTMENT_SPEC, SIDE_PRODUCT_SPEC } from '../../../shared/craftChocolate';
 import { BEE_PRODUCT_SPEC, DEFAULT_BEE_PRODUCTS } from '../../../shared/beekeeping';
 import { DEFAULT_FISH_SPECIES, FISH_SPECIES_SPEC } from '../../../shared/aquaculture';
 import { addFarmItem } from '../../../shared/farmProductList';
@@ -182,6 +183,16 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
     expect(fish.ok).toBe(true);
     roundTrips('aquaculture-species', { species: fish.ok ? fish.items : [] });
     roundTrips('aquaculture-plan', FISH_PLAN_DEFAULTS);
+  });
+
+  it('craft-chocolate-*: 一覧は実物の足す口の結果・試算は置き値 (2026-12-08)', () => {
+    const sides = addFarmItem(SIDE_PRODUCT_SPEC, DEFAULT_SIDE_PRODUCTS, { label: 'バニラ', unitsPerMonth: 10, pricePerUnitYen: 800, costPerUnitYen: 100 });
+    expect(sides.ok).toBe(true);
+    roundTrips('craft-chocolate-sides', { sides: sides.ok ? sides.items : [] });
+    const inv = addFarmItem(INVESTMENT_SPEC, DEFAULT_INVESTMENTS, { label: '冷蔵ショーケース', amountYen: 400000, usefulYears: 6 });
+    expect(inv.ok).toBe(true);
+    roundTrips('craft-chocolate-investments', { investments: inv.ok ? inv.items : [] });
+    roundTrips('craft-chocolate-plan', CHOCO_PLAN_DEFAULTS);
   });
 
   it('hydroponics-readings / -batches / -control: 書く側の parse (パス 194)', () => {

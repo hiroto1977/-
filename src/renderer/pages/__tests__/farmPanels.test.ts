@@ -142,14 +142,15 @@ afterEach(async () => {
 });
 
 describe('面の切り替え', () => {
-  it('開いたときは水耕栽培で、3 つの面のボタンが並ぶ', async () => {
+  it('開いたときは水耕栽培で、4 つの面のボタンが並ぶ', async () => {
     await mountPage();
-    expect(textOf('[data-farm-views]')).toBe('水耕栽培養蜂養殖 (海水魚・淡水魚)');
+    expect(textOf('[data-farm-views]')).toBe('水耕栽培養蜂養殖 (海水魚・淡水魚)カカオ・クラフトチョコ');
     expect(one('[data-farm-page]')!.getAttribute('data-farm-page')).toBe('hydroponics');
     expect(one('[data-farm-view="hydroponics"]')!.getAttribute('aria-pressed')).toBe('true');
     expect(one('[data-farm-view="beekeeping"]')!.getAttribute('aria-pressed')).toBe('false');
     expect(one('[data-beekeeping-panel]')).toBeNull();
     expect(one('[data-aquaculture-panel]')).toBeNull();
+    expect(one('[data-craft-chocolate-panel]')).toBeNull();
   });
 
   it('養蜂を押すと養蜂だけ、養殖を押すと養殖だけを出す', async () => {

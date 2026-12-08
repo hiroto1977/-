@@ -227,6 +227,36 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   'aquaculture-species': shape({ species: opt(arr) }),
   'aquaculture-plan': shape({ speciesId: str, stockCount: num, fryYenPerFish: num, feedYenPerKg: num, otherCostYen: num }),
   /*
+   * カカオ・クラフトチョコ (2026-12-08)。一覧は養蜂・養殖と同じく配列であることだけを見る。
+   * 試算の入力は全部が数 (欄の鍵は `CRAFT_CHOCOLATE_PLAN_KEYS` と同じ —— 一致は farmSetup の検査が見る)。
+   */
+  'craft-chocolate-sides': shape({ sides: opt(arr) }),
+  'craft-chocolate-investments': shape({ investments: opt(arr) }),
+  'craft-chocolate-plan': shape({
+    cacaoTrees: num,
+    dryBeanKgPerTreeYear: num,
+    monthsToFirstHarvest: num,
+    boughtBeanYenPerKg: num,
+    cacaoPct: num,
+    nibYieldPct: num,
+    batchKg: num,
+    batchesPerMonth: num,
+    pieceGrams: num,
+    piecePriceYen: num,
+    sellThroughPct: num,
+    packagingYenPerPiece: num,
+    otherIngredientYenPerKg: num,
+    salesFeePct: num,
+    electricityYenPerMonth: num,
+    suppliesYenPerMonth: num,
+    workDaysPerWeek: num,
+    hoursPerWorkDay: num,
+    hourlyWageYen: num,
+    hoursPerBatch: num,
+    farmHoursPerWeek: num,
+    fixedYenPerMonth: num,
+  }),
+  /*
    * 運転管理 (2026-09-13 ・ パス 194)。
    *
    * - 測定: `at` は**暦に在る日**。`values` の中身は読む側
