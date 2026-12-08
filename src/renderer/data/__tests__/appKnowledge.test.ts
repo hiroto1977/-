@@ -89,6 +89,8 @@ describe('点の内訳', () => {
     expect(scoreEntry('tax の画面', TAX).score).toBe(6);
     expect(scoreEntry('estimate tax', TAX).score).toBe(12);
     expect(scoreEntry('ta', TAX).score).toBe(0);
+    // 2 文字の英語の語と、区切りで出る空の語は数えない
+    expect(scoreEntry('ai', { ...BLANK, english: ' AI Tools' }).score).toBe(0);
   });
 
   it('中身の語が名前に在れば 6 点、画面の中の物に在れば 6 点、説明に在れば 4 点', () => {
@@ -109,8 +111,11 @@ describe('点の内訳', () => {
     expect(scoreEntry('ハリナシはどこ', FARM).view?.key).toBe('chocolate');
   });
 
-  it('1 文字の探し物は面の語に含まれても合わない', () => {
-    expect(scoreEntry('魚', { ...FARM, views: [{ key: 'x', label: 'ぜんぜん', keywords: ['とびうお'] }] }).view).toBeNull();
+  it('1 文字の探し物は面の語に含まれても合わない・2 文字なら合う', () => {
+    const v = [{ key: 'x', label: 'ぜんぜん', keywords: ['さかなや'] }];
+    expect(scoreEntry('か', { ...FARM, views: v }).view).toBeNull();
+    expect(scoreEntry('かな', { ...FARM, views: v }).view?.key).toBe('x');
+    expect(scoreEntry('ハリ', FARM).view?.key).toBe('chocolate');
   });
 
   it('面がいくつも合えば最初に合った物 (同点は先の面)', () => {

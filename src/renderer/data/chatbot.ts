@@ -356,6 +356,7 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
   const top = hits[0];
   // 「どこ」も面も無く名前だけが読めなかったときは、1 位が 2 位より高いときだけ案内する
   // (「AIについて教えて」のように同点で割れる問いは、案内せずに下の経路 (自由質問) へ渡す)。
+  // Stryker disable next-line ConditionalExpression: top が無ければ hits[1] も無く、下の if が top を検める (等価)。
   const unique = top !== undefined && (hits[1] === undefined || top.score > hits[1].score);
   if (top !== undefined && (asksWhere(text) || top.view !== null || (service === undefined && unique))) {
     const others = hits.slice(1).map((h) => h.view?.label ?? h.entry.label);

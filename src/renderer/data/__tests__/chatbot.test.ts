@@ -376,16 +376,34 @@ describe('画面の場所 (「カカオはどこ？」 · 2026-12-08)', () => {
     expect(r).not.toHaveProperty('navigateView');
   });
 
-  it('ほかの候補を本文と選択肢に出す', () => {
-    const r = replyTo('手取りと水耕はどこ', K);
-    expect(r.text).toContain('\nほかの候補: ');
-    expect(r.suggestions).toHaveLength(2);
-    expect(r.suggestions[0]).toMatch(/はどこ？$/);
-    expect(r.suggestions[1]).toBe('何ができる？');
+  it('ほかの候補を本文と選択肢に出す (面が合えば面の名前・無ければ画面の名前・「 / 」でつなぐ)', () => {
+    const third: KnowledgeEntry = { ...TAX_ENTRY, id: 'linux', label: 'リナックス', keywords: [], description: '手取りの話。' };
+    const r = replyTo('手取りと水耕はどこ', { ...K, knowledge: [FARM_ENTRY, TAX_ENTRY, third] });
+    expect(r.navigateTo).toBe('hydroponics');
+    expect(r.text.endsWith('\nほかの候補: 税務試算 / リナックス')).toBe(true);
+    expect(r.suggestions).toEqual(['税務試算はどこ？', 'リナックスはどこ？', '何ができる？']);
+    const cacao = replyTo('手取りとカカオはどこ', K);
+    expect(cacao.navigateTo).toBe('hydroponics');
+    expect(cacao.text.endsWith('\nほかの候補: 税務試算')).toBe(true);
+    const viewSecond = replyTo('税務と手取りと所得とカカオはどこ', K);
+    expect(viewSecond.navigateTo).toBe('tax');
+    expect(viewSecond.text.endsWith('\nほかの候補: カカオ・クラフトチョコ')).toBe(true);
   });
 
-  it('候補が 1 つなら「ほかの候補」は言わない', () => {
-    expect(replyTo('手取りはどこ？', K).text).not.toContain('ほかの候補');
+  it('候補が 1 つなら「ほかの候補」は言わない (案内の文だけ)', () => {
+    expect(replyTo('手取りはどこ？', K).text.endsWith('いまその画面を開きます。')).toBe(true);
+  });
+
+  it('名前で読めた画面でも「どこ」と尋ねれば行き方で答える', () => {
+    const r = replyTo('税務試算はどこ？', { ...K, knowledge: [TAX_ENTRY] });
+    expect(r.text).toContain('行き方: メニューの「🧾 バックオフィス」 → 「税務試算」');
+  });
+
+  it('面が合えば、同点で割れていても案内する', () => {
+    const twin: KnowledgeEntry = { ...FARM_ENTRY, id: 'linux' };
+    const r = replyTo('カカオの収支', { ...K, knowledge: [FARM_ENTRY, twin] });
+    expect(r.navigateTo).toBe('hydroponics');
+    expect(r.navigateView).toBe('chocolate');
   });
 
   it('名前で読めた案内は今までどおり (索引で横取りしない)', () => {

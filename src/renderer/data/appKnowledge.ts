@@ -77,6 +77,7 @@ function viewScore(q: string, core: string, view: ScreenView): number {
  * どの文にも現れて合っていない画面を拾うので数えない。
  */
 export function contentWords(core: string): string[] {
+  // Stryker disable next-line Regex: 1 字ずつ切っても、増えるのは空の塊だけで下の 2 文字以上の選別が落とす (等価)。
   return core.split(/[\p{Script=Hiragana}]+/u).filter((w) => [...w].length >= 2);
 }
 
@@ -89,6 +90,7 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
   const description = normalizeForSearch(entry.description);
   const keywords = entry.keywords.map(normalizeForSearch);
   let score = q.includes(label) ? 10 : 0;
+  // Stryker disable next-line Regex: 1 字ずつ切っても、増えるのは空の語だけで下の 3 文字以上の選別が落とす (等価)。
   for (const w of entry.english.toLowerCase().split(/[^a-z0-9]+/)) {
     if (w.length >= 3 && q.includes(w)) score += 6;
   }

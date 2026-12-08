@@ -426,6 +426,19 @@ describe('稼働の最適化 (2026-12-08)', () => {
     expect(a.best).toMatchObject({ days: 1, hours: 3, availableHours: 13 });
   });
 
+  it('要る時間は収穫後 (定常) の仕込みで数える (収穫前は豆が無く仕込めないことがある)', () => {
+    const a = adviseSchedule(SIMPLE, S, I);
+    expect(a.neededHours).toBe(estimateCraftChocolate(SIMPLE, S, I).labor.neededHours);
+    expect(a.neededHours).toBeGreaterThan(laborCheck(SIMPLE, monthlyProduction(SIMPLE, false)).neededHours);
+  });
+
+  it('週 7 日・1 日 8 時間も探す範囲に入る', () => {
+    // 要る 210 h → 週 7 日 × 7 時間 (212.3 h) だけが収まる最短
+    expect(adviseSchedule({ ...D, hoursPerBatch: 49.25 }, S, I).best).toMatchObject({ days: 7, hours: 7, availableHours: 212.3 });
+    // 要る 230 h → 週 7 日 × 8 時間 (242.7 h) だけが収まる
+    expect(adviseSchedule({ ...D, hoursPerBatch: 54.25 }, S, I).best).toMatchObject({ days: 7, hours: 8, availableHours: 242.7 });
+  });
+
   it('週 7 日 × 8 時間でも収まらなければ null', () => {
     expect(adviseSchedule({ ...D, batchesPerMonth: 100, boughtBeanYenPerKg: 4000 }, S, I).best).toBeNull();
   });
@@ -469,13 +482,21 @@ describe('稼働の最適化 (2026-12-08)', () => {
 
     it('空き時間が多い: 残業の断りは出さず、人件費が下がることを言う', () => {
       const t = scheduleAdviceNote(adviseSchedule({ ...D, workDaysPerWeek: 5, hoursPerWorkDay: 8 }, S, I));
-      expect(t).not.toContain('収まりません');
+      expect(t.startsWith('作業は月 37 h です。作業が収まる中で')).toBe(true);
       expect(t).toContain('人件費は月 259,950 円 → 58,500 円');
     });
 
     it('ちょうど足りる今の稼働には残業の断りを出さない', () => {
       const t = scheduleAdviceNote(adviseSchedule({ ...D, batchesPerMonth: 0, workDaysPerWeek: 3, hoursPerWorkDay: 1 }, S, I));
       expect(t).not.toContain('収まりません');
+    });
+
+    it('回収に届くなら月数で言う', () => {
+      const good = { ...D, piecePriceYen: 2000, sellThroughPct: 90 };
+      const a = adviseSchedule(good, S, I);
+      expect(a.current.paybackMonths).not.toBeNull();
+      expect(a.best!.paybackMonths).not.toBeNull();
+      expect(scheduleAdviceNote(a)).toContain(`回収は ${a.current.paybackMonths} か月 → ${a.best!.paybackMonths} か月。`);
     });
 
     it('回収に届かなければ「10 年で届かない」', () => {
