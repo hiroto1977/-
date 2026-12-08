@@ -4,7 +4,6 @@
  * 消えた節へ案内し、新しい節を知らない。
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const gen = require('../../../scripts/build-screen-sections.cjs') as {
   buildTable: (root?: string) => Record<string, string[]>;
@@ -14,12 +13,13 @@ const gen = require('../../../scripts/build-screen-sections.cjs') as {
   OUT: string;
 };
 import { SERVICES } from '../services';
+import { readOriginalSource } from '../../shared/__tests__/originalSource';
 
 const ROOT = resolve(__dirname, '../../..');
 
 describe('画面の節の名前の表', () => {
   it('★ committed は全画面のファイルから組み直した物と一致する (古ければ node scripts/build-screen-sections.cjs)', () => {
-    expect(readFileSync(resolve(ROOT, gen.OUT), 'utf8')).toBe(gen.render(gen.buildTable(ROOT)));
+    expect(readOriginalSource(resolve(ROOT, 'src/renderer/data/screenSections.generated.ts'))).toBe(gen.render(gen.buildTable(ROOT)));
   });
 
   it('画面の id とファイルの対応は全画面ぶん在る', () => {
