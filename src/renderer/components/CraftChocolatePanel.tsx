@@ -53,7 +53,7 @@ import { jpy } from '../../shared/formatters';
 const CHOCO_PLAN_SPECS = refusingSpecs('save', {
   cacaoTrees: { label: 'カカオの木 (本)', kind: 'trees', allowZero: true, max: 100000 },
   dryBeanKgPerTreeYear: { label: '1 本あたりの年間の乾燥豆 (kg)', kind: 'kg', max: 50, sane: 6 },
-  monthsToFirstHarvest: { label: '収穫が始まるまで (か月 · 採れていれば 0)', kind: 'months', max: 240 },
+  monthsToFirstHarvest: { label: '収穫が始まるまで (か月)', kind: 'months', max: 240 },
   boughtBeanYenPerKg: { label: '足りない豆を買う単価 (円/kg · 買わないなら 0)', kind: 'money', sane: 100000 },
   cacaoPct: { label: '粒に占めるカカオ由来の割合 (%)', kind: 'percent', min: 1, max: 100 },
   nibYieldPct: { label: '豆からニブへの歩留まり (%)', kind: 'percent', min: 1, max: 100 },

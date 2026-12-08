@@ -131,6 +131,9 @@ describe('カカオ・クラフトチョコの試算', () => {
     expect(paybackMonth(100, 0, 10, 0)).toBe(10);
     expect(paybackMonth(100, -10, 20, 3)).toBe(3 + 7); // 3 か月で -30 → 130 を 20 ずつ
     expect(paybackMonth(100, 0, 0, 0)).toBeNull();
+    // 読めない投資額は 0 か月 (= すぐ回収) とは言わない
+    expect(paybackMonth(Number.NaN, 0, 10, 0)).toBeNull();
+    expect(paybackMonth(Number.POSITIVE_INFINITY, 0, 10, 0)).toBeNull();
   });
 
   it('試算の全部: 予約の上限は来月に作れる粒数 (収穫前なら収穫前の月)', () => {

@@ -380,6 +380,8 @@ export function laborCheck(plan: CraftChocolatePlan, production: MonthlyProducti
  * 届かなければ null。投資が 0 なら 0。
  */
 export function paybackMonth(investmentYen: number, pre: number, steady: number, monthsToFirstHarvest: number): number | null {
+  // 読めない投資額は「回収できる」とも「投資 0」とも言わない (null = 求められない側へ倒す)。
+  if (!Number.isFinite(investmentYen)) return null;
   if (investmentYen <= 0) return 0;
   let cumulative = -investmentYen;
   const harvestFrom = Math.floor(nonNeg(monthsToFirstHarvest)) + 1;
