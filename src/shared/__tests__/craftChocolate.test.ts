@@ -238,3 +238,138 @@ describe('置き値と一覧の決まり', () => {
     expect(sanitizeFarmList(INVESTMENT_SPEC, [{ id: 'x', label: 'x', amountYen: 1, usefulYears: 0 }])).toEqual([]);
   });
 });
+
+describe('値を留める (変異検査が教えた境目と文面)', () => {
+  const noPayback = (e: ReturnType<typeof estimateCraftChocolate>) => ({ ...e, paybackMonths: null });
+
+  it('歩留まり 0 は、カカオ由来の割合も 0 でも Infinity (0 ÷ 0 の NaN にしない)', () => {
+    expect(beanKgPerChocolateKg({ cacaoPct: 0, nibYieldPct: 0 })).toBe(Infinity);
+  });
+
+  it('自家の豆が余っているときは、買う単価が在っても買わない (負の量を買わない)', () => {
+    const p = monthlyProduction({ ...SIMPLE, cacaoTrees: 240, boughtBeanYenPerKg: 3000 }, true);
+    expect(p).toMatchObject({ ownBeanKg: 20, neededBeanKg: 10, boughtBeanKg: 0, batches: 4 });
+  });
+
+  it('仕上がり 0 × 歩留まり 0 (NaN) でも仕込みは 0 回 (NaN を出さない)', () => {
+    const p = monthlyProduction({ ...SIMPLE, batchKg: 0, nibYieldPct: 0 }, true);
+    expect(p.batches).toBe(0);
+    expect(p.pieces).toBe(0);
+  });
+
+  it('1 粒の重さ 0 なら 0 粒 (Infinity 粒にしない)', () => {
+    expect(monthlyProduction({ ...SIMPLE, pieceGrams: 0 }, true).pieces).toBe(0);
+  });
+
+  it('売上の合計 = チョコ + 生鮮・副産物', () => {
+    const e = monthlyEconomics(SIMPLE, [{ id: 'x', label: 'x', unitsPerMonth: 10, pricePerUnitYen: 500, costPerUnitYen: 100 }], [], true);
+    expect(e.revenueYen).toBe(805_000);
+  });
+
+  it('費用の名前', () => {
+    expect(monthlyEconomics(SIMPLE, [], [], true).costs.map((c) => c.label)).toEqual([
+      '包材', '副原料', '買った豆', '販売手数料', '電気代', '水道・肥料・消耗品', '人件費', 'その他の固定費', '生鮮・副産物の原価',
+    ]);
+  });
+
+  it('回収: 投資 0 以下は 0 か月・NaN と -Infinity は null・ちょうど 120 か月目は届く', () => {
+    expect(paybackMonth(0, 0, 0, 0)).toBe(0);
+    expect(paybackMonth(-5, 0, 0, 0)).toBe(0);
+    expect(paybackMonth(Number.NEGATIVE_INFINITY, 0, 10, 0)).toBeNull();
+    expect(paybackMonth(120, 0, 1, 0)).toBe(120);
+    expect(paybackMonth(121, 0, 1, 0)).toBeNull();
+  });
+
+  it('感度の 4 行の値 (手で計算した営業利益)。収穫前の計画でも、感度は収穫後の 1 か月で出す', () => {
+    const want = [
+      { key: 'price-20', label: '1 粒の単価が 2 割下がる', operatingProfitYen: 244_000 },
+      { key: 'sell-half', label: '売れる割合が半分になる', operatingProfitYen: 28_000 },
+      { key: 'electricity+50', label: '電気代が 5 割上がる', operatingProfitYen: 338_000 },
+      { key: 'beans-half', label: '自家の豆が半分しか採れない', operatingProfitYen: 88_000 },
+    ];
+    expect(estimateCraftChocolate(SIMPLE, [], []).sensitivity).toEqual(want);
+    expect(estimateCraftChocolate({ ...SIMPLE, monthsToFirstHarvest: 6 }, [], []).sensitivity).toEqual(want);
+  });
+
+  it('要る豆と自家の豆がちょうど同じ・利益率ちょうど 50%・収穫前の持ち出しちょうど 0 は、注意を出さない', () => {
+    expect(craftChocolateWarnings(SIMPLE, noPayback(estimateCraftChocolate(SIMPLE, [], [])))).toEqual([]);
+    const half = { ...SIMPLE, piecePriceYen: 1037.5 };
+    const e = estimateCraftChocolate(half, [], []);
+    expect(e.steady.operatingMarginPct).toBe(50);
+    expect(craftChocolateWarnings(half, noPayback(e))).toEqual([]);
+    const pre = { ...e, paybackMonths: null, preHarvest: { ...e.steady, cashYen: 0 } };
+    expect(craftChocolateWarnings({ ...half, monthsToFirstHarvest: 3 }, pre)).toEqual([]);
+  });
+
+  it('豆の不足の文 (買う場合・買わず木の収量も 0 の場合)', () => {
+    const buy = { ...SIMPLE, cacaoTrees: 60, boughtBeanYenPerKg: 3000 };
+    expect(craftChocolateWarnings(buy, noPayback(estimateCraftChocolate(buy, [], [])))).toEqual([
+      '自家の豆が足りません: 計画の仕込みには乾燥豆が月 10 kg 要りますが、木 60 本から採れるのは月 5 kg です (自家の豆だけで賄うには約 120 本)。不足の 5 kg は買う前提で計算しています。',
+    ]);
+    const none = { ...SIMPLE, dryBeanKgPerTreeYear: 0 };
+    expect(craftChocolateWarnings(none, noPayback(estimateCraftChocolate(none, [], [])))[0]).toBe(
+      '自家の豆が足りません: 計画の仕込みには乾燥豆が月 10 kg 要りますが、木 120 本から採れるのは月 0 kg です。豆を買わない設定なので、仕込みを月 0 回に減らして計算しています。',
+    );
+  });
+
+  it('作業・利益率・回収・持ち出しの文', () => {
+    const base = estimateCraftChocolate(SIMPLE, [], []);
+    const over = { ...SIMPLE, workDaysPerWeek: 1 };
+    expect(craftChocolateWarnings(over, noPayback(estimateCraftChocolate(over, [], [])))).toContain(
+      '作業が人の入る時間に収まりません: 月 33 h 要りますが、入るのは月 17.3 h です。稼働日・時間を増やすか、仕込み回数を減らすか、加工の半自動化 (第 3 段階) を前倒しで考えます。',
+    );
+    const rich = { ...SIMPLE, piecePriceYen: 3000 };
+    expect(craftChocolateWarnings(rich, noPayback(estimateCraftChocolate(rich, [], [])))).toContain(
+      '営業利益率が 76.2% と、ものづくりの事業としては非常に高い値です。電気代 (熱帯の温度を一年中保つ費用)・人件費・家賃・包材・販売の手間が抜けていないか確かめてください。',
+    );
+    expect(craftChocolateWarnings(SIMPLE, { ...base, paybackMonths: 12 })).toEqual([
+      '初期投資が 12 か月で回収できる計算です。1 年以内の回収は前提がどれか楽観的なことが多いので、下の「悪い側へ動かしたとき」と見比べてください。',
+    ]);
+    expect(craftChocolateWarnings(SIMPLE, { ...base, paybackMonths: 13 })).toEqual([]);
+    const pre = { ...base, paybackMonths: null, preHarvest: { ...base.steady, cashYen: -12_345 } };
+    expect(craftChocolateWarnings({ ...SIMPLE, monthsToFirstHarvest: 3 }, pre)).toEqual([
+      '収穫が始まるまでの 3 か月は、月 12,345 円の持ち出しです。その間の運転資金を初期投資とは別に用意します。',
+    ]);
+  });
+
+  it('稼働日の段取りの文 (週 3 日・手入れ週 3 h なら 1 日 1 h)', () => {
+    expect(workDayPlan(SIMPLE, monthlyProduction(SIMPLE, true))).toEqual([
+      '毎回の初め (1 h 目安): 室温・湿度・養液・水位の記録と警告を見て、収穫・手入れ・受粉 (室内では虫が来ないので、カカオ・バニラは人の手で受粉することが多い) をする。',
+      '仕込み: 週 0.9 回ぶん —— 発酵・乾燥の済んだ豆を焙煎・皮むき・磨砕し、テンパリング・成形する (1 回 5 h)。',
+      '包装・出荷: 週 230 粒が上限。予約の数だけ包み、残りは試食・破損の分として記録する。',
+      '最後に: 次の稼働日までの無人の間に見る値 (温度の上下限・水位) が設定どおりかを確かめ、衛生の記録をつける。',
+    ]);
+    // 稼働日 0 は 1 日として割る (0 で割らない)
+    expect(workDayPlan({ ...SIMPLE, workDaysPerWeek: 0 }, monthlyProduction(SIMPLE, true))[0]).toContain('(3 h 目安)');
+  });
+
+  it('段階の目安の文 (作業が収まる / 超えて黒字 / 超えて赤字 / 利益ちょうど 0)', () => {
+    const fits = expansionSteps(estimateCraftChocolate(SIMPLE, [], []));
+    expect(fits.map((s) => s.title)).toEqual(['小さく始めて実測する', '加工の半自動化 (割果・充填・包装の機械)', '収穫・搬送のロボット化']);
+    expect(fits[0]).toMatchObject({
+      when: '最初の 3〜6 か月。電気代・1 回の仕込みの時間・売れる割合・実際の単価を記録する。',
+      status: '試算の置き値を、実測した数に書き換えていく段階です。',
+    });
+    expect(fits[1]).toMatchObject({
+      when: '作業が人の入る時間を超え、かつ黒字が続いているとき。',
+      status: '今の試算では作業 (月 33 h) は人の入る時間 (月 52 h) に収まっています。急いで機械を買う理由はまだありません。',
+    });
+    expect(fits[2]).toMatchObject({
+      when: '拠点を増やし、同じ作業が人の手に余るほど繰り返されるようになってから。1 拠点の小さな規模では元が取れにくい。',
+      status: '今の試算の営業利益は月 388,000 円です。ロボットの見積もりを、この利益の何か月分で回収できるかで見ます。',
+    });
+    const overEst = estimateCraftChocolate({ ...SIMPLE, workDaysPerWeek: 1 }, [], []);
+    expect(expansionSteps(overEst)[1]!.status).toBe(
+      '今の試算では作業 (月 33 h) が人の入る時間 (月 17.3 h) を超えています。黒字なので、機械の見積もりを取る段階です。',
+    );
+    const zero = { ...overEst, steady: { ...overEst.steady, operatingProfitYen: 0 } };
+    expect(expansionSteps(zero)[1]!.status).toBe(
+      '今の試算では作業 (月 33 h) が人の入る時間 (月 17.3 h) を超えています。ただし赤字なので、まず単価と売れる割合を見直します。',
+    );
+    expect(expansionSteps(zero)[2]!.status).toBe('今の試算は赤字なので、この段階はまだ先です。');
+    // 作業がちょうど人の入る時間と同じなら「超えて」いない
+    const equal = { ...overEst, labor: { neededHours: 20, availableHours: 20 } };
+    expect(expansionSteps(equal)[1]!.status).toContain('に収まっています');
+    expect(craftChocolateWarnings(SIMPLE, { ...equal, paybackMonths: null, steady: estimateCraftChocolate(SIMPLE, [], []).steady })).toEqual([]);
+  });
+});

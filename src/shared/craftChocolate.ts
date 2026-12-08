@@ -294,7 +294,9 @@ export function monthlyProduction(plan: CraftChocolatePlan, ownBeansAvailable: b
     batches = planned;
     boughtBeanKg = neededBeanKg - ownBeanKg;
   } else {
-    batches = perBatchBeans > 0 && Number.isFinite(perBatchBeans) ? Math.min(planned, ownBeanKg / perBatchBeans) : 0;
+    // ここへ来るのは要る豆が自家の豆より多いときだけなので、1 回あたりの豆は 0 ではない。
+    // 歩留まり 0 (Infinity) は自家の豆 ÷ Infinity = 0 回、仕上がり 0 × Infinity (NaN) は比較が偽で 0 回。
+    batches = perBatchBeans > 0 ? Math.min(planned, ownBeanKg / perBatchBeans) : 0;
   }
   const grams = nonNeg(plan.pieceGrams);
   const pieces = grams > 0 ? Math.floor((batches * batchKg * 1000) / grams) : 0;
@@ -380,9 +382,9 @@ export function laborCheck(plan: CraftChocolatePlan, production: MonthlyProducti
  * 届かなければ null。投資が 0 なら 0。
  */
 export function paybackMonth(investmentYen: number, pre: number, steady: number, monthsToFirstHarvest: number): number | null {
-  // 読めない投資額は「回収できる」とも「投資 0」とも言わない (null = 求められない側へ倒す)。
-  if (!Number.isFinite(investmentYen)) return null;
-  if (investmentYen <= 0) return 0;
+  // 投資が 0 以下なら 0 か月。読めない投資額 (NaN / -Infinity) は「すぐ回収」とは言わず null へ倒す
+  // (+Infinity は下のループで届かず null になる)。
+  if (!(investmentYen > 0)) return Number.isFinite(investmentYen) ? 0 : null;
   let cumulative = -investmentYen;
   const harvestFrom = Math.floor(nonNeg(monthsToFirstHarvest)) + 1;
   for (let m = 1; m <= PAYBACK_SEARCH_MONTHS; m += 1) {
