@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const gen = require('../../../scripts/build-screen-sections.cjs') as {
   buildTable: (root?: string) => Record<string, string[]>;
   render: (t: Record<string, string[]>) => string;
