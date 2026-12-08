@@ -301,6 +301,13 @@ describe('値を留める (変異検査が教えた境目と文面)', () => {
     expect(craftChocolateWarnings({ ...half, monthsToFirstHarvest: 3 }, pre)).toEqual([]);
   });
 
+  it('売上 0 (利益率が null) なら利益率の注意は出さない', () => {
+    const free = { ...SIMPLE, piecePriceYen: 0 };
+    const e = estimateCraftChocolate(free, [], []);
+    expect(e.steady.operatingMarginPct).toBeNull();
+    expect(craftChocolateWarnings(free, noPayback(e)).some((w) => w.includes('営業利益率'))).toBe(false);
+  });
+
   it('豆の不足の文 (買う場合・買わず木の収量も 0 の場合)', () => {
     const buy = { ...SIMPLE, cacaoTrees: 60, boughtBeanYenPerKg: 3000 };
     expect(craftChocolateWarnings(buy, noPayback(estimateCraftChocolate(buy, [], [])))).toEqual([

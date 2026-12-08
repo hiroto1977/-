@@ -288,6 +288,7 @@ export function monthlyProduction(plan: CraftChocolatePlan, ownBeansAvailable: b
   const buys = nonNeg(plan.boughtBeanYenPerKg) > 0;
   let batches: number;
   let boughtBeanKg = 0;
+  // Stryker disable next-line EqualityOperator: ちょうど等しいとき下の 2 つの枝も同じ答え (買う量 0・仕込み = 計画) を返すので、`<` は等価。
   if (neededBeanKg <= ownBeanKg) {
     batches = planned;
   } else if (buys && Number.isFinite(neededBeanKg)) {
@@ -296,6 +297,7 @@ export function monthlyProduction(plan: CraftChocolatePlan, ownBeansAvailable: b
   } else {
     // ここへ来るのは要る豆が自家の豆より多いときだけなので、1 回あたりの豆は 0 ではない。
     // 歩留まり 0 (Infinity) は自家の豆 ÷ Infinity = 0 回、仕上がり 0 × Infinity (NaN) は比較が偽で 0 回。
+    // Stryker disable next-line EqualityOperator: 1 回あたりの豆が 0 ならこの枝に来ない (要る豆 0 は上の枝) ので、`>= 0` は等価。
     batches = perBatchBeans > 0 ? Math.min(planned, ownBeanKg / perBatchBeans) : 0;
   }
   const grams = nonNeg(plan.pieceGrams);
@@ -459,7 +461,8 @@ export function craftChocolateWarnings(plan: CraftChocolatePlan, est: CraftChoco
         '稼働日・時間を増やすか、仕込み回数を減らすか、加工の半自動化 (第 3 段階) を前倒しで考えます。',
     );
   }
-  if (s.operatingMarginPct !== null && s.operatingMarginPct > 50) {
+  // 売上 0 (率が null) は高いとも低いとも言わない —— NaN との比較は偽。
+  if ((s.operatingMarginPct ?? Number.NaN) > 50) {
     out.push(
       `営業利益率が ${s.operatingMarginPct}% と、ものづくりの事業としては非常に高い値です。` +
         '電気代 (熱帯の温度を一年中保つ費用)・人件費・家賃・包材・販売の手間が抜けていないか確かめてください。',
