@@ -106,6 +106,12 @@ const LEDGER: readonly Row[] = [
     renderedIn: ['src/renderer/components/BeekeepingPanel.tsx', 'src/renderer/components/AquaculturePanel.tsx'],
     why: '養蜂・養殖の概算の保存ボタン (2026-11-18)。「開いた後に別の画面で保存し直されていた」断りと、概算をまだ出していないときの案内が名指しする —— 押す所は同じ欄のすぐ下に在る。',
   },
+  {
+    name: '保存して試算する',
+    kind: 'same-screen-control',
+    renderedIn: 'src/renderer/components/CraftChocolatePanel.tsx',
+    why: 'カカオ・クラフトチョコの試算の保存ボタン (2026-12-08)。「開いた後に別の画面で保存し直されていた」断りと、試算をまだ出していないときの案内が名指しする —— 押す所は同じ欄のすぐ下に在る。',
+  },
   { name: '接続テスト', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/OllamaPage.tsx', why: '同じ Ollama 画面の疎通確認ボタン —— 文も同じ画面の案内文なので、押す所は目の前に在る。' },
   { name: '暗号化パスワード', kind: 'same-screen-control', renderedIn: 'src/renderer/components/BackupPanel.tsx', why: '同じ部品の入力欄 (placeholder がその綴りを出す)。' },
   {

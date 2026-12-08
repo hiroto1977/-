@@ -89,6 +89,10 @@ const ADOPTED: readonly { readonly constant: string; readonly collection: string
   { constant: 'BEE_PLAN_COLLECTION', collection: 'beekeeping-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'FISH_SPECIES_COLLECTION', collection: 'aquaculture-species', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'FISH_PLAN_COLLECTION', collection: 'aquaculture-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
+  // カカオ・クラフトチョコ (2026-12-08)。一覧 2 つと、試算の入力 1 つ。
+  { constant: 'CHOCO_SIDES_COLLECTION', collection: 'craft-chocolate-sides', definedIn: 'src/renderer/data/farmSetup.ts' },
+  { constant: 'CHOCO_INVESTMENTS_COLLECTION', collection: 'craft-chocolate-investments', definedIn: 'src/renderer/data/farmSetup.ts' },
+  { constant: 'CHOCO_PLAN_COLLECTION', collection: 'craft-chocolate-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
 ];
 const ADOPTED_NAMES = new Set(ADOPTED.map((a) => a.constant));
 
@@ -187,6 +191,21 @@ const SITES: readonly Site[] = [
     file: 'src/renderer/components/BeekeepingPanel.tsx', fn: 'BeekeepingPanel', callee: F, arg: 'BEE_PLAN_COLLECTION',
     kind: 'adopts', constant: 'BEE_PLAN_COLLECTION',
     why: '養蜂の概算の入力の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
+  },
+  {
+    file: 'src/renderer/components/CraftChocolatePanel.tsx', fn: 'CraftChocolatePanel', callee: F, arg: 'CHOCO_PLAN_COLLECTION',
+    kind: 'adopts', constant: 'CHOCO_PLAN_COLLECTION',
+    why: 'カカオ・クラフトチョコの試算の入力の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
+  },
+  {
+    file: 'src/renderer/data/farmSetup.ts', fn: 'chocoInvestmentsFromRecords', callee: L, arg: null, kind: 'adopts',
+    constant: 'CHOCO_INVESTMENTS_COLLECTION',
+    why: '初期投資の一覧は最新の 1 件を採用する (一覧はまるごと 1 記録で、増減のたびに 1 件足す)。',
+  },
+  {
+    file: 'src/renderer/data/farmSetup.ts', fn: 'chocoSidesFromRecords', callee: L, arg: null, kind: 'adopts',
+    constant: 'CHOCO_SIDES_COLLECTION',
+    why: '生鮮・副産物の一覧は最新の 1 件を採用する (一覧はまるごと 1 記録で、増減のたびに 1 件足す)。',
   },
   {
     file: 'src/renderer/data/farmSetup.ts', fn: 'beeProductsFromRecords', callee: L, arg: null, kind: 'adopts',

@@ -88,6 +88,7 @@
     "src/renderer/vettedSinks.ts",
     "src/shared/aquaculture.ts",
     "src/shared/beekeeping.ts",
+    "src/shared/craftChocolate.ts",
     "src/shared/farmProductList.ts",
     "src/shared/mamori/capabilities.ts",
     "src/shared/mamori/checker.ts",

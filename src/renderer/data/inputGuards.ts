@@ -111,7 +111,11 @@ export type NumKind =
   | 'kw' // kW (発電の定格)
   | 'kwh' // kWh (蓄電池の容量・1 日の消費)
   | 'kwhPerKwDay' // kWh/kW/日 (1 kW あたりの 1 日の発電量)
-  | 'yenPerKwh'; // 円/kWh (電気の単価)
+  | 'yenPerKwh' // 円/kWh (電気の単価)
+  // カカオ・クラフトチョコの試算 (2026-12-08)。
+  | 'trees' // 本（整数）—— 木の本数
+  | 'kg' // kg (豆・仕上がりの重さ)
+  | 'grams'; // g (1 粒の重さ)
 
 export interface NumSpec {
   readonly label: string;
@@ -250,6 +254,11 @@ const KIND: Record<NumKind, KindRule> = {
   kwh: { unit: 'kWh', negativeIsFatal: true, sane: 1000000 },
   kwhPerKwDay: { unit: 'kWh/kW/日', negativeIsFatal: true, sane: 10 },
   yenPerKwh: { unit: '円/kWh', negativeIsFatal: true, sane: 1000 },
+  // カカオ・クラフトチョコの試算が足した 3 種 (2026-12-08)。`people` (人) や `liters` (L) を借りると
+  // 断りの文が嘘の単位を言う (上の days / energy と同じ理由)。
+  trees: { unit: '本', negativeIsFatal: true, integer: true, sane: 100000 },
+  kg: { unit: 'kg', negativeIsFatal: true, sane: 100000 },
+  grams: { unit: 'g', negativeIsFatal: true, sane: 10000 },
 };
 
 /**

@@ -1,5 +1,5 @@
 /**
- * 養蜂・養殖の保存レコード (2026-11-18)。
+ * 養蜂・養殖・カカオ (クラフトチョコ) の保存レコード (2026-11-18 · カカオは 2026-12-08)。
  *
  * 水耕栽培 (`hydroponicsSetup.ts`) と同じ持ち方をする:
  * - **一覧** (養蜂の産物・養殖の魚種) は、まるごと 1 レコードに保存し、変更のたびに 1 件足して
@@ -20,6 +20,16 @@ import {
   type AquaculturePlan,
   type FishSpecies,
 } from '../../shared/aquaculture';
+import {
+  CRAFT_CHOCOLATE_PLAN_DEFAULTS,
+  CRAFT_CHOCOLATE_PLAN_KEYS,
+  INVESTMENT_SPEC,
+  SIDE_PRODUCT_SPEC,
+  type CraftChocolatePlan,
+  type CraftChocolatePlanKey,
+  type InvestmentItem,
+  type SideProduct,
+} from '../../shared/craftChocolate';
 import { farmListOrDefault, findFarmItem } from '../../shared/farmProductList';
 import { latestRecord } from './latestRecord';
 import { isFiniteNumber } from '../../shared/num';
@@ -130,4 +140,48 @@ export function fishPlanForm(saved: AquaculturePlanRecord | null): FishPlanForm 
  */
 export function resolveSpecies(list: readonly FishSpecies[], id: unknown): FishSpecies {
   return findFarmItem(list, id) ?? list[0]!;
+}
+
+/* ---------- カカオ・クラフトチョコ (2026-12-08) ---------- */
+
+/** 生鮮・副産物の一覧。 */
+export const CHOCO_SIDES_COLLECTION = 'craft-chocolate-sides';
+/** 初期投資の一覧。 */
+export const CHOCO_INVESTMENTS_COLLECTION = 'craft-chocolate-investments';
+/** 試算の入力。 */
+export const CHOCO_PLAN_COLLECTION = 'craft-chocolate-plan';
+
+/** 保存する生鮮・副産物の一覧。 */
+export interface ChocoSideListRecord extends Record<string, unknown> {
+  readonly sides: readonly SideProduct[];
+}
+
+/** 保存する初期投資の一覧。 */
+export interface ChocoInvestmentListRecord extends Record<string, unknown> {
+  readonly investments: readonly InvestmentItem[];
+}
+
+/** 保存レコードから生鮮・副産物の一覧を組む。保存が無い・壊れている・空のときは参考の一覧。 */
+export function chocoSidesFromRecords(records: readonly StoredRow[]): readonly SideProduct[] {
+  return farmListOrDefault(SIDE_PRODUCT_SPEC, recordField(latestRecord(records), 'sides'));
+}
+
+/** 保存レコードから初期投資の一覧を組む。保存が無い・壊れている・空のときは参考の一覧。 */
+export function chocoInvestmentsFromRecords(records: readonly StoredRow[]): readonly InvestmentItem[] {
+  return farmListOrDefault(INVESTMENT_SPEC, recordField(latestRecord(records), 'investments'));
+}
+
+/** 保存する試算の入力。 */
+export interface CraftChocolatePlanRecord extends Record<string, unknown>, CraftChocolatePlan {}
+
+export type ChocoPlanForm = Readonly<Record<CraftChocolatePlanKey, string>>;
+
+/** 試算の入力欄の初期値 (置き値)。保存するまで試算は出さない。 */
+export const CHOCO_PLAN_DEFAULTS: CraftChocolatePlanRecord = { ...CRAFT_CHOCOLATE_PLAN_DEFAULTS };
+
+/** 保存値 → 入力欄。保存値が無ければ置き値から開く。 */
+export function chocoPlanForm(saved: CraftChocolatePlanRecord | null): ChocoPlanForm {
+  const out = {} as Record<CraftChocolatePlanKey, string>;
+  for (const k of CRAFT_CHOCOLATE_PLAN_KEYS) out[k] = fieldText(saved, CHOCO_PLAN_DEFAULTS, k);
+  return out;
 }
