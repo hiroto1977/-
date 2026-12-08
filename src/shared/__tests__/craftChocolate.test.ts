@@ -6,7 +6,10 @@ import {
   DEFAULT_INVESTMENTS,
   DEFAULT_SIDE_PRODUCTS,
   INVESTMENT_SPEC,
+  MAX_HOURS_PER_WORK_DAY,
+  MAX_WORK_DAYS_PER_WEEK,
   SIDE_PRODUCT_SPEC,
+  adviseSchedule,
   beanKgPerChocolateKg,
   craftChocolateWarnings,
   estimateCraftChocolate,
@@ -16,6 +19,7 @@ import {
   monthlyEconomics,
   monthlyProduction,
   paybackMonth,
+  scheduleAdviceNote,
   workDayPlan,
   type CraftChocolatePlan,
 } from '../craftChocolate';
@@ -378,5 +382,127 @@ describe('値を留める (変異検査が教えた境目と文面)', () => {
     const equal = { ...overEst, labor: { neededHours: 20, availableHours: 20 } };
     expect(expansionSteps(equal)[1]!.status).toContain('に収まっています');
     expect(craftChocolateWarnings(SIMPLE, { ...equal, paybackMonths: null, steady: estimateCraftChocolate(SIMPLE, [], []).steady })).toEqual([]);
+  });
+});
+
+describe('稼働の最適化 (2026-12-08)', () => {
+  const S = DEFAULT_SIDE_PRODUCTS;
+  const I = DEFAULT_INVESTMENTS;
+
+  it('探す範囲は週 7 日・1 日 8 時間 (労働基準法32条)', () => {
+    expect(MAX_WORK_DAYS_PER_WEEK).toBe(7);
+    expect(MAX_HOURS_PER_WORK_DAY).toBe(8);
+  });
+
+  it('既定 (週 2 日 × 4 時間) は作業 37 h に足りず、収まる中で最も短いのは週 3 日 × 3 時間 (39 h)', () => {
+    const a = adviseSchedule(D, S, I);
+    expect(a.neededHours).toBe(37);
+    expect(a.current).toEqual({
+      days: 2,
+      hours: 4,
+      availableHours: 34.7,
+      laborYen: 55_500,
+      paybackMonths: estimateCraftChocolate(D, S, I).paybackMonths,
+    });
+    expect(a.best).toEqual({
+      days: 3,
+      hours: 3,
+      availableHours: 39,
+      laborYen: 58_500,
+      paybackMonths: estimateCraftChocolate({ ...D, workDaysPerWeek: 3, hoursPerWorkDay: 3 }, S, I).paybackMonths,
+    });
+  });
+
+  it('作る量・単価・売れる割合は動かさない (稼働だけを替える)', () => {
+    const a = adviseSchedule(D, S, I);
+    const viaBest = estimateCraftChocolate({ ...D, workDaysPerWeek: a.best!.days, hoursPerWorkDay: a.best!.hours }, S, I);
+    expect(viaBest.steady.revenueYen).toBe(estimateCraftChocolate(D, S, I).steady.revenueYen);
+  });
+
+  it('ちょうど収まる組み合わせも収まる側 (要る時間 = 入る時間)・同じ時間なら日数の少ない方', () => {
+    // 仕込み 0 回 → 要る時間は栽培の 3 h/週 × 52/12 = 13 h。1 日 × 3 時間 = 13 h (3 日 × 1 時間も 13 h)。
+    const a = adviseSchedule({ ...D, batchesPerMonth: 0, workDaysPerWeek: 5, hoursPerWorkDay: 8 }, S, I);
+    expect(a.neededHours).toBe(13);
+    expect(a.best).toMatchObject({ days: 1, hours: 3, availableHours: 13 });
+  });
+
+  it('要る時間は収穫後 (定常) の仕込みで数える (収穫前は豆が無く仕込めないことがある)', () => {
+    const a = adviseSchedule(SIMPLE, S, I);
+    expect(a.neededHours).toBe(estimateCraftChocolate(SIMPLE, S, I).labor.neededHours);
+    expect(a.neededHours).toBeGreaterThan(laborCheck(SIMPLE, monthlyProduction(SIMPLE, false)).neededHours);
+  });
+
+  it('週 7 日・1 日 8 時間も探す範囲に入る', () => {
+    // 要る 210 h → 週 7 日 × 7 時間 (212.3 h) だけが収まる最短
+    expect(adviseSchedule({ ...D, hoursPerBatch: 49.25 }, S, I).best).toMatchObject({ days: 7, hours: 7, availableHours: 212.3 });
+    // 要る 230 h → 週 7 日 × 8 時間 (242.7 h) だけが収まる
+    expect(adviseSchedule({ ...D, hoursPerBatch: 54.25 }, S, I).best).toMatchObject({ days: 7, hours: 8, availableHours: 242.7 });
+  });
+
+  it('週 7 日 × 8 時間でも収まらなければ null', () => {
+    expect(adviseSchedule({ ...D, batchesPerMonth: 100, boughtBeanYenPerKg: 4000 }, S, I).best).toBeNull();
+  });
+
+  it('時給 0 なら人件費は 0 円 (費用の表の人件費の行から引く)', () => {
+    const a = adviseSchedule({ ...D, hourlyWageYen: 0 }, S, I);
+    expect(a.current.laborYen).toBe(0);
+  });
+
+  describe('文', () => {
+    it('収まらない: 減らすか半自動化', () => {
+      expect(scheduleAdviceNote(adviseSchedule({ ...D, batchesPerMonth: 100, boughtBeanYenPerKg: 4000 }, S, I))).toBe(
+        '作業は月 613 h です。週 7 日 × 8 時間でも収まりません。仕込み回数を減らすか、加工の半自動化 (第 3 段階) を考えます。',
+      );
+    });
+
+    it('今が最良: そう言う', () => {
+      expect(scheduleAdviceNote(adviseSchedule({ ...D, workDaysPerWeek: 3, hoursPerWorkDay: 3 }, S, I))).toBe(
+        '作業は月 37 h です。今の稼働 (週 3 日 × 3 時間) が、作業の収まる中でいちばん空き時間の少ない組み合わせです。',
+      );
+    });
+
+    it('日数だけ同じで時間が違えば最良ではない (時間も見る)', () => {
+      expect(scheduleAdviceNote(adviseSchedule({ ...D, workDaysPerWeek: 3, hoursPerWorkDay: 8 }, S, I))).toContain('週 3 日 × 3 時間 (月 39 h)');
+    });
+
+    it('時間だけ同じで日数が違えば最良ではない (日数も見る)', () => {
+      expect(scheduleAdviceNote(adviseSchedule({ ...D, workDaysPerWeek: 7, hoursPerWorkDay: 3 }, S, I))).toContain('週 3 日 × 3 時間 (月 39 h)');
+    });
+
+    it('足りない: 今の稼働では収まらないこと・残業として数えていることを言い、最良と差を出す', () => {
+      const a = adviseSchedule(D, S, I);
+      const p = (m: number | null) => (m === null ? '10 年で届かない' : `${m} か月`);
+      expect(scheduleAdviceNote(a)).toBe(
+        '作業は月 37 h です。今の稼働 (週 2 日 × 4 時間 = 月 34.7 h) では収まりません (試算は足りない分を同じ時給の残業として数えています)。' +
+          '作業が収まる中でいちばん空き時間の少ない稼働は、週 3 日 × 3 時間 (月 39 h) です。' +
+          `人件費は月 55,500 円 → 58,500 円、回収は ${p(a.current.paybackMonths)} → ${p(a.best!.paybackMonths)}。` +
+          '上の欄の「人が入る日数」「1 日の作業時間」を変えて保存すると、試算に反映されます。',
+      );
+    });
+
+    it('空き時間が多い: 残業の断りは出さず、人件費が下がることを言う', () => {
+      const t = scheduleAdviceNote(adviseSchedule({ ...D, workDaysPerWeek: 5, hoursPerWorkDay: 8 }, S, I));
+      expect(t.startsWith('作業は月 37 h です。作業が収まる中で')).toBe(true);
+      expect(t).toContain('人件費は月 259,950 円 → 58,500 円');
+    });
+
+    it('ちょうど足りる今の稼働には残業の断りを出さない', () => {
+      const t = scheduleAdviceNote(adviseSchedule({ ...D, batchesPerMonth: 0, workDaysPerWeek: 3, hoursPerWorkDay: 1 }, S, I));
+      expect(t).not.toContain('収まりません');
+    });
+
+    it('回収に届くなら月数で言う', () => {
+      const good = { ...D, piecePriceYen: 2000, sellThroughPct: 90 };
+      const a = adviseSchedule(good, S, I);
+      expect(a.current.paybackMonths).not.toBeNull();
+      expect(a.best!.paybackMonths).not.toBeNull();
+      expect(scheduleAdviceNote(a)).toContain(`回収は ${a.current.paybackMonths} か月 → ${a.best!.paybackMonths} か月。`);
+    });
+
+    it('回収に届かなければ「10 年で届かない」', () => {
+      const huge = [{ ...I[0]!, amountYen: 1e12 }];
+      const t = scheduleAdviceNote(adviseSchedule(D, S, huge));
+      expect(t).toContain('回収は 10 年で届かない → 10 年で届かない。');
+    });
   });
 });

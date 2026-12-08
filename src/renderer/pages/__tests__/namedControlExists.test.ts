@@ -277,6 +277,13 @@ const LEDGER: readonly Row[] = [
       + '名乗れない。だから「使う画面それぞれの欄」と述べ、下の ★ がその綴りを持つ画面を数える。',
   },
   {
+    name: '${hit.entry.label}',
+    kind: 'runtime-label',
+    why:
+      'アプリの中身の索引の行き方 (2026-12-08)。入る値は `appKnowledgeIndex.ts` が `SERVICES` のラベルから組む物で、'
+      + '索引が全画面と 1 行ずつ一致することを `renderer/__tests__/appKnowledgeIndex.test.ts` が見る。',
+  },
+  {
     name: '${screen}',
     kind: 'runtime-label',
     why:

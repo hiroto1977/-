@@ -261,6 +261,12 @@ const LEDGER: readonly Row[] = [
     why: '**記録ではなくモデルについての文** —— AI コンシェルジュに行き先を選ぶ口が無いので、導入済みの一覧が出る「オラマ」の画面を名乗る (パス 449)。',
   },
   {
+    fn: 'whereAnswer',
+    file: 'src/renderer/data/appKnowledge.ts',
+    kinds: ['other-screen'],
+    why: '**記録ではなく画面の場所についての文** —— 利用者が「◯◯はどこ？」と尋ねた画面そのものを名乗り、その画面を開く (2026-12-08)。',
+  },
+  {
     fn: 'unreadableWatchWeeksNote',
     file: 'src/renderer/data/watchWeekly.ts',
     kinds: ['list-x'],
@@ -518,6 +524,13 @@ describe('名指しした逃げ口は、対象をそこに持っている (パ�
  * **1 件ずつ「入る値は何か」と「それを誰が確かめるか」を書かせる** (両方向)。
  */
 const INTERPOLATED: readonly { readonly at: string; readonly heldBy: string; readonly why: string }[] = [
+  {
+    at: 'src/renderer/data/appKnowledge.ts',
+    heldBy: 'src/renderer/__tests__/appKnowledgeIndex.test.ts',
+    why:
+      'アプリの中身の索引の案内 (2026-12-08)。入る値は `appKnowledgeIndex.ts` が `SERVICES` のラベルから組む物で、'
+      + '索引が全画面と 1 行ずつ一致することを `heldBy` が見る。',
+  },
   {
     at: 'src/shared/buildDestinations.ts',
     heldBy: 'src/renderer/pages/__tests__/credentialSlotBuildGate.test.ts',

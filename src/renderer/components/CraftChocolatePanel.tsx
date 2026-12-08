@@ -26,9 +26,11 @@ import {
   CRAFT_CHOCOLATE_PLAN_KEYS,
   INVESTMENT_SPEC,
   SIDE_PRODUCT_SPEC,
+  adviseSchedule,
   craftChocolateWarnings,
   estimateCraftChocolate,
   expansionSteps,
+  scheduleAdviceNote,
   workDayPlan,
   type CraftChocolatePlanKey,
   type InvestmentItem,
@@ -276,6 +278,9 @@ export function CraftChocolatePanel(): ReactElement {
                 <li key={line}>{line}</li>
               ))}
             </ol>
+            <p data-choco-schedule style={{ fontSize: 13, margin: '0 0 8px' }}>
+              <strong>稼働の最適化:</strong> {scheduleAdviceNote(adviseSchedule(current, sides, investments))}
+            </p>
           </>
         )}
         <ul data-choco-automation style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12, lineHeight: 1.8, color: 'var(--text-muted)' }}>

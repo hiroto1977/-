@@ -434,6 +434,101 @@ export function estimateCraftChocolate(
   };
 }
 
+/** 稼働の組み合わせを探す範囲: 1 日の作業時間の上限 (労働基準法32条の 1 日 8 時間)。 */
+export const MAX_HOURS_PER_WORK_DAY = 8;
+/** 稼働の組み合わせを探す範囲: 週の稼働日の上限。 */
+export const MAX_WORK_DAYS_PER_WEEK = 7;
+
+/** 稼働 (週の日数 × 1 日の時間) 1 つの結果。 */
+export interface ScheduleOption {
+  readonly days: number;
+  readonly hours: number;
+  /** 1 か月に人が入る時間 (h)。 */
+  readonly availableHours: number;
+  /** 定常の人件費 (円/月)。 */
+  readonly laborYen: number;
+  readonly paybackMonths: number | null;
+}
+
+/** 稼働の見直し。 */
+export interface ScheduleAdvice {
+  /** 1 か月に要る作業時間 (h) —— 稼働の組み合わせに依らない。 */
+  readonly neededHours: number;
+  readonly current: ScheduleOption;
+  /** 作業が収まる中で、人が入る時間がいちばん短い組み合わせ。週 7 日 × 8 時間でも収まらなければ null。 */
+  readonly best: ScheduleOption | null;
+}
+
+function scheduleOption(
+  plan: CraftChocolatePlan,
+  sides: readonly SideProduct[],
+  investments: readonly InvestmentItem[],
+): ScheduleOption {
+  const est = estimateCraftChocolate(plan, sides, investments);
+  return {
+    days: plan.workDaysPerWeek,
+    hours: plan.hoursPerWorkDay,
+    availableHours: est.labor.availableHours,
+    // 費用の表は人件費の行を必ず 1 つ持つ (`monthlyEconomics`)。
+    laborYen: est.steady.costs.filter((c) => c.key === 'labor').reduce((sum, c) => sum + c.yen, 0),
+    paybackMonths: est.paybackMonths,
+  };
+}
+
+/**
+ * 稼働の最適化 —— 作業 (仕込み + 栽培の手入れ) が収まる中で、人が入る時間がいちばん短い
+ * 「週の日数 × 1 日の時間」を探す (日数 1〜7・時間 1〜8 の整数を総当たり。同じ時間なら日数の少ない方)。
+ * 人件費は「人が入る時間」と「要る時間」の多いほうで数えるので、収まる範囲で空き時間が短いほど安い。
+ * **作る量・単価・売れる割合は動かさない** —— 売れる見込みは記録が無いと分からないので、
+ * 増産を勧める側には倒さない。
+ */
+export function adviseSchedule(
+  plan: CraftChocolatePlan,
+  sides: readonly SideProduct[],
+  investments: readonly InvestmentItem[],
+): ScheduleAdvice {
+  const current = scheduleOption(plan, sides, investments);
+  const neededHours = laborCheck(plan, monthlyProduction(plan, true)).neededHours;
+  let best: { days: number; hours: number; available: number } | null = null;
+  for (let days = 1; days <= MAX_WORK_DAYS_PER_WEEK; days += 1) {
+    for (let hours = 1; hours <= MAX_HOURS_PER_WORK_DAY; hours += 1) {
+      const available = round1(days * hours * WEEKS_PER_MONTH);
+      if (available >= neededHours && (best === null || available < best.available)) best = { days, hours, available };
+    }
+  }
+  return {
+    neededHours,
+    current,
+    best: best === null ? null : scheduleOption({ ...plan, workDaysPerWeek: best.days, hoursPerWorkDay: best.hours }, sides, investments),
+  };
+}
+
+/** 回収の月を文にする (届かなければその旨)。 */
+function paybackText(m: number | null): string {
+  return m === null ? '10 年で届かない' : `${m} か月`;
+}
+
+/** 稼働の見直しを利用者向けの文で。 */
+export function scheduleAdviceNote(a: ScheduleAdvice): string {
+  const need = `作業は月 ${a.neededHours} h です。`;
+  if (a.best === null) {
+    return `${need}週 ${MAX_WORK_DAYS_PER_WEEK} 日 × ${MAX_HOURS_PER_WORK_DAY} 時間でも収まりません。仕込み回数を減らすか、加工の半自動化 (第 3 段階) を考えます。`;
+  }
+  const b = a.best;
+  const c = a.current;
+  const shortage = a.neededHours > c.availableHours
+    ? `今の稼働 (週 ${c.days} 日 × ${c.hours} 時間 = 月 ${c.availableHours} h) では収まりません (試算は足りない分を同じ時給の残業として数えています)。`
+    : '';
+  if (b.days === c.days && b.hours === c.hours) {
+    return `${need}今の稼働 (週 ${c.days} 日 × ${c.hours} 時間) が、作業の収まる中でいちばん空き時間の少ない組み合わせです。`;
+  }
+  return (
+    `${need}${shortage}作業が収まる中でいちばん空き時間の少ない稼働は、週 ${b.days} 日 × ${b.hours} 時間 (月 ${b.availableHours} h) です。` +
+    `人件費は月 ${c.laborYen.toLocaleString('ja-JP')} 円 → ${b.laborYen.toLocaleString('ja-JP')} 円、回収は ${paybackText(c.paybackMonths)} → ${paybackText(b.paybackMonths)}。` +
+    '上の欄の「人が入る日数」「1 日の作業時間」を変えて保存すると、試算に反映されます。'
+  );
+}
+
 /**
  * 前提の点検。**試算の数字が成り立たない理由**を利用者向けの文で返す (無ければ空)。
  * 判定は計算の結果と入力の食い違いだけで、相場の正しさは見ない (相場は画面の断りが述べる)。

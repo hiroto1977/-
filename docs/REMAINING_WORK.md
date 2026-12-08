@@ -1,5 +1,25 @@
 # Service Hub — 残りの作業手順書
 
+## アプリの中身を索引にして、コンシェルジュが画面の場所を案内する (2026-12-08 · 利用者の依頼)
+
+依頼は「アプリの中身全てをナレッジ化してパーソナル AI エージェントとして最適化して」(前に「カカオ・クラフトチョコが
+どこに在るか分からない」と言われたのが出発点)。作った物: 全画面の名前・英語の名前・説明・置き場所と、画面の中の面
+(`data/screenViews.ts`)・中に在る物の名前 (設定の節・税務試算の税目・書類スタジオの書式) から組む索引
+(`renderer/appKnowledgeIndex.ts` → 引く部品 `data/appKnowledge.ts`)。コンシェルジュは「◯◯はどこ？」に行き方
+(メニューの区分 → 画面 → 面のボタン) で答え、その画面を**その面から**開く (`NavigationIntent.view`)。カカオの面には
+**稼働の最適化** (作業が収まる中で空き時間が最も短い「週の日数 × 1 日の時間」を総当たり —— `adviseSchedule`) を足した。
+
+- **画面の中の面・物の名前は 4 画面ぶんだけ** (水耕栽培・税務試算・設定・書類スタジオ)。他の画面は名前・説明でしか
+  引けない。足すなら `SCREEN_VIEWS` / `SCREEN_KEYWORDS` へ —— 物の名前はその画面のファイルに在ることを検査が見る。
+- **LLM (オラマ / グロック) へは索引を渡していない**: 索引で答えられない自由質問は今までどおり LLM へ行くが、LLM は
+  画面の場所を知らない。渡すなら外へ送る文脈が増えるので、送る内容の断り (`aiEgressNotice`) と一緒に決める。
+- **「パーソナル」の部分**: よく使う画面・最近使った画面で候補の順位を変えることはしていない (端末の記録は在る ——
+  `shellContext.ts`)。
+- **稼働の最適化は作る量・単価・売れる割合を動かさない**: 売れる見込みは記録が無いと分からないので、増産を勧める側には
+  倒さない。1 日の作業時間は労働基準法32条の 8 時間までで探す。
+- **軽量版 (LITE) の大きさ**: 2026-12-08 の実測で 3,906,513 B。CI の天井 4,000,000 B まで残り約 93 KB で、
+  警告線 3,400,000 B は既に超えている。次に renderer / shared へ積む物は、LITE に要るかを先に確かめる。
+
 ## カカオ・クラフトチョコの面を水耕栽培の画面へ足して、測って残した物 (2026-12-08 · 利用者の依頼)
 
 依頼は「週 2 日稼働の月次試算 → IoT 統合制御・AI 監視 → 無人化」を小さく始める仕組みで、画面「水耕栽培・養蜂・養殖」に 4 つ目の面として足した
@@ -21427,7 +21447,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **118 ファイル / 300 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **119 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -21477,6 +21497,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/App.tsx` | 2 |
 | `src/renderer/components/AxonometricCharts.tsx` | 2 |
 | `src/renderer/components/RecordShapeAuditPanel.tsx` | 2 |
+| `src/renderer/data/appKnowledge.ts` | 2 |
 | `src/renderer/data/businessUnits.ts` | 2 |
 | `src/renderer/data/cloudSync.ts` | 2 |
 | `src/renderer/data/counselingResearch.ts` | 2 |
