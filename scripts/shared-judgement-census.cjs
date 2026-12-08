@@ -544,6 +544,13 @@ const VERDICTS = {
     + '**読み手は renderer の VrioPage.tsx だけ**。main が import するのは `buildVrioSnapshot` と型 `VrioSnapshot` だけ '
     + '(main/clients/vrio.ts) で、それは id の一覧を返し null を返さない。ブラウザ版の読み手も同じ画面 1 枚 '
     + '(data/snapshot.ts は `buildVrioSnapshot` だけ) なので、「no のあとの動作」は 1 か所にしか無い',
+  claimShield:
+    '非対称は起きない (実測・2026-12-08) —— 否定で答えるのは `draftClaimReply` の null (カスハラの疑いには一次回答を作らない)・'
+    + '`isClaimChannel` / `isClaimLevel` の false (表に無い綴り)・`triageClaim` の throw (窓口・文が読めない) で、'
+    + '**読み手は renderer の ClaimsPage.tsx と data/claimCases.ts だけ** (claimCases.ts は読めない欄を「読めません」と述べて一覧に残す)。'
+    + 'main が import するのは `buildClaimSnapshot` と型 `ClaimSnapshot` だけ (main/clients/claims.ts) で、それは窓口と'
+    + '判定の段の一覧を返し null を返さない。ブラウザ版の読み手も同じ画面 1 枚 (data/snapshot.ts は `buildClaimSnapshot` だけ) '
+    + 'なので、「no のあとの動作」は 1 か所にしか無い',
   watchAssistant:
     '非対称は起きない (実測・2026-11-21) —— 否定で答えるのは `parseWatchItem` の `ok: false` (欄が読めない・長すぎる)・'
     + '`buildWatchDigest` の null (材料が 0 件)・`draftWatchReply` の null (予定には返信しない) の 3 つで、'

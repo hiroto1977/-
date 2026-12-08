@@ -29,6 +29,7 @@ const EXPECTED: ReadonlyArray<readonly [ServiceId, DataOrigin]> = [
   ['grok', 'local'],
   ['vrio', 'local'],
   ['watch', 'local'],
+  ['claims', 'local'],
   ['kpi', 'local'],
   ['stocks', 'local'],
   ['business', 'local'],
@@ -105,7 +106,7 @@ describe('SERVICE_DATA_ORIGIN', () => {
   it('3 分類の件数を固定する — 片方向に倒れた表を検出する', () => {
     const count = (o: DataOrigin) => EXPECTED.filter(([, v]) => v === o).length;
     expect(count('sample')).toBe(11);
-    expect(count('local')).toBe(44);
+    expect(count('local')).toBe(45);
     expect(count('remote')).toBe(24); // google-analytics (2026-11-22)
   });
 });

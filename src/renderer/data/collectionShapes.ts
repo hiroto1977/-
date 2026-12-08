@@ -162,6 +162,19 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   'unmanned-stores': shape({ name: str, monthlyRevenue: num, monthlyCustomers: num, lossRatePct: num }),
   // 見張りアシスタントの週ごとの数字 (2026-11-21): 週は**文字列としてだけ**見る —— 読めない綴りの行は
   // 読み手 (`buildWatchWeeklyReport`) がレポートから外して件数を言い、一覧の × で消せる。数字は入力した欄だけを持つ。
+  // クレーム一次対応の記録 (2026-12-08): 原文は持たず、伏せた文面と整理した事実だけ。窓口・判定・状態は
+  // **文字列としてだけ**見る —— 読めない綴りの行は画面が「読めません」と述べて一覧に並べ、× で消せる。
+  'claim-cases': shape({
+    receivedAt: str,
+    channel: str,
+    level: str,
+    problems: arr,
+    demands: arr,
+    escalate: bool,
+    summary: str,
+    harshWords: num,
+    status: str,
+  }),
   'watch-weekly': shape({
     week: str,
     xPosts: opt(num),
@@ -400,6 +413,11 @@ export const SENSITIVE_BY_CONTENT: Readonly<Record<string, { readonly fields: re
     fields: ['answers', 'checkins', 'relations', 'member'],
     why: '専属カウンセラーへの聞き取り・気分と負荷のチェックイン・同僚との関係の本音 (メールアドレスで本人に結ぶ)。'
       + '欄の名前に手がかりは無いが、持ち出せば人事と人間関係の機微そのもので、本人以外は読まない約束の記録。',
+  },
+  'claim-cases': {
+    fields: ['summary', 'problems', 'demands', 'receivedAt'],
+    why: '「いつ・どの窓口で・どんなクレームがあったか」の記録。原文は持たず強い言葉は伏せてあるが、'
+      + '伏せた文面にはお客さまの事情や名前が入りうるので、持ち出すときに数える。',
   },
   'work-assignments': {
     fields: ['member', 'title', 'hoursPerWeek', 'note'],

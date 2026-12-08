@@ -126,6 +126,7 @@ export const SERVICE_DATA_ORIGIN: Record<ServiceId, DataOrigin> = {
   // 判定の台帳の見出しだけを返す。それまでは同梱の見本だった。
   vrio: 'local',
   watch: 'local',
+  claims: 'local',
   // 2026-11-22: 見られるプロパティの一覧とレポートを GA4 から読む (`shared/api/googleAnalytics.ts`)。
   'google-analytics': 'remote',
   youtube: 'remote',

@@ -116,6 +116,14 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['name', 'monthlyRevenue', 'monthlyCustomers', 'lossRatePct'],
     optional: [],
   },
+  'claim-cases': {
+    good: {
+      receivedAt: '2026-12-08', channel: 'mail', level: 'caution', problems: ['delivery'], demands: ['refund'],
+      escalate: true, summary: '商品がまだ届かない。〔強い言葉〕', harshWords: 1, status: 'escalated',
+    },
+    required: ['receivedAt', 'channel', 'level', 'problems', 'demands', 'escalate', 'summary', 'harshWords', 'status'],
+    optional: [],
+  },
   'watch-weekly': {
     good: {
       week: '2026-11-16', xPosts: 12, xImpressions: 15000, xEngagements: 450, xFollowers: 1020,
