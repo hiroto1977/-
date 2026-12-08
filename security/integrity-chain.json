@@ -4980,6 +4980,14 @@
       "leafCount": 225,
       "note": "update ci.yml,dependency-audit.yml,e2e.yml,gateway-browser.yml,knowledge-auto.yml,mutation.yml",
       "hash": "543088c802f29a4e04a8ded2d55fbf4074fe1ea1e35903056f48c4200d935189"
+    },
+    {
+      "index": 594,
+      "prevHash": "543088c802f29a4e04a8ded2d55fbf4074fe1ea1e35903056f48c4200d935189",
+      "merkleRoot": "caa6f323cab7d2adda550c4ca1f4881d46a4c6a5b1c93a930932bfe1cad0621a",
+      "leafCount": 225,
+      "note": "update 00-project.mdc,manifest.webmanifest",
+      "hash": "ab2961d331714cb0f7a8b2c25aa3290038c9d25ae6b2e818ee174807153fee87"
     }
   ],
   "tipManifest": {
@@ -4988,7 +4996,7 @@
     ".claude/agents/scout.md": "78db2996e39470b38ec29df5a10791a49f65d04594fbe4d77b739770f9330bef",
     ".claude/mcp-on-demand/grok.json": "8fbec1f49d1b9d7b0e92e7f69cb69ad70dd868633da71161e0765ba1c64fa5c2",
     ".claude/settings.json": "f3add3b9e10ff80d5c7e4877232164abcdb5dad3f2a4e7ba2d6a17cd54284a42",
-    ".cursor/rules/00-project.mdc": "a597032c94583cd1216a5ae0b8fb79315cdfbd64d06f336bd26f70a13ac88821",
+    ".cursor/rules/00-project.mdc": "5fb25cc4fdd4705f4612b15d3a3cf76c26f65f566641dbd46279185aab674d82",
     ".cursor/rules/10-boundaries.mdc": "14c2aad731d81125a16c07a78ded8098126642432fdd36aea50dce409e706972",
     ".cursor/rules/20-gates.mdc": "821205069a9f0fae121e92be6826342bce6e765a34bea95c7ebc36c57b234da4",
     ".cursor/rules/30-conventions.mdc": "ecc268597f19300ff8c9e574d25ae92f34f6ddb9ec13776fb5162c32f6c0ba50",
@@ -5002,7 +5010,7 @@
     ".github/workflows/pages.yml": "e9b1f5eb38ba287c306d14625f2a495fa3081cd1a52b30ab47f7462bc20c0782",
     ".github/workflows/release.yml": "d4ef46d14f71d8e4ea74ea3a5e2f0ed37cc1d261c7cd3e928e409a24224e30c3",
     "assets/icon.svg": "213373cc2e82c0255c103b47cfb880cad685935cd1d4c383746a6202315d540f",
-    "assets/manifest.webmanifest": "0d13d8ff06d45964d50132609b9c03cd56e5b7c93e27ecd9bf4f538a7e147fb0",
+    "assets/manifest.webmanifest": "9c3670fe84c6a4e942fa42dbffbac53d4f304eb71d6560660ac2c4ea9d0b2c19",
     "assets/og.png": "1fcc1b3974eec00de79ab6d37272f39529905a3448017dc24ee0f03e979b7282",
     "assets/sw.js": "0320f925b8da1242c0aa3783e332a8abb87323331767aeebcab7dab309f6189d",
     "docs/PROXY_EXAMPLE.md": "4b12aad240af8439c0595682dabc59ab74c7d5eb3c3faf640f36011c0d5db980",

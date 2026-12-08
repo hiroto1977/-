@@ -610,6 +610,7 @@ export const PERSONAL_DATA_LABELS: Readonly<Record<string, string>> = {
   'shigyo-documents': '士業の書類記録 (書類名・日付)',
   'mentor-sessions': '専属カウンセラーの記録 (聞き取り・チェックイン・同僚との関係)',
   'work-assignments': '業務の割当 (メンバーごとの業務名と週の時間)',
+  'claim-cases': 'クレーム一次対応の記録 (伏せた文面・受け付けた日・内容と求め)',
 };
 
 export function plaintextExposure(records: readonly { readonly collection: string }[]): PlaintextExposure {

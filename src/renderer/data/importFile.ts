@@ -104,6 +104,8 @@ export const BACKUP_COLLECTION_RECORD_LIMITS: Readonly<Record<string, number>> =
   'unmanned-stores': 5_000,
   // 見張りアシスタントの週ごとの数字 (2026-11-21): 週に 1 行。数十年ぶんより十分広い天井。
   'watch-weekly': 5_000,
+  // クレーム一次対応の記録 (2026-12-08): 1 件ずつ。日に数十件 × 数年より十分広い天井。
+  'claim-cases': 50_000,
   'realestate-properties': 2_000,
   'shigyo-contacts': 5_000,
   'shigyo-consultations': 5_000,
