@@ -21427,7 +21427,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **118 ファイル / 300 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **119 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -21477,6 +21477,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/App.tsx` | 2 |
 | `src/renderer/components/AxonometricCharts.tsx` | 2 |
 | `src/renderer/components/RecordShapeAuditPanel.tsx` | 2 |
+| `src/renderer/data/appKnowledge.ts` | 2 |
 | `src/renderer/data/businessUnits.ts` | 2 |
 | `src/renderer/data/cloudSync.ts` | 2 |
 | `src/renderer/data/counselingResearch.ts` | 2 |

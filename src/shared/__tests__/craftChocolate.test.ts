@@ -430,7 +430,7 @@ describe('稼働の最適化 (2026-12-08)', () => {
     expect(adviseSchedule({ ...D, batchesPerMonth: 100, boughtBeanYenPerKg: 4000 }, S, I).best).toBeNull();
   });
 
-  it('人件費の欄が無ければ 0 円として扱う (費用の表から引く)', () => {
+  it('時給 0 なら人件費は 0 円 (費用の表の人件費の行から引く)', () => {
     const a = adviseSchedule({ ...D, hourlyWageYen: 0 }, S, I);
     expect(a.current.laborYen).toBe(0);
   });

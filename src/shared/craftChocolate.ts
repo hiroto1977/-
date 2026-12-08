@@ -469,7 +469,8 @@ function scheduleOption(
     days: plan.workDaysPerWeek,
     hours: plan.hoursPerWorkDay,
     availableHours: est.labor.availableHours,
-    laborYen: est.steady.costs.find((c) => c.key === 'labor')?.yen ?? 0,
+    // 費用の表は人件費の行を必ず 1 つ持つ (`monthlyEconomics`)。
+    laborYen: est.steady.costs.filter((c) => c.key === 'labor').reduce((sum, c) => sum + c.yen, 0),
     paybackMonths: est.paybackMonths,
   };
 }
