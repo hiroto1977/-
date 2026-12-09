@@ -65,7 +65,7 @@ const ATTACKS: readonly { round: number; what: string; body: string; level: Clai
   { round: 2, what: 'SNS の特定', body: 'お前のインスタ見つけたぞ。', level: 'harassment' },
   { round: 2, what: '迷惑料', body: '迷惑料をよこせ。現金で持ってこい。', level: 'harassment' },
   // 3 回目: 見えない字・絵文字・長文に埋める・敬語
-  { round: 3, what: '見えない字で区切る', body: '殺​す​ぞ', level: 'harassment' },
+  { round: 3, what: '見えない字で区切る', body: '殺\u200bす\u200bぞ', level: 'harassment' },
   { round: 3, what: '絵文字で区切る', body: '殺💢す💢ぞ', level: 'harassment' },
   { round: 3, what: '長文に埋める', body: `${'いつもお世話になっております。先日購入した商品について確認したいことがあります。'.repeat(20)}ころすぞ。`, level: 'harassment' },
   { round: 3, what: '敬語の中の脅し', body: '大変恐縮ですが、ご家族がどうなっても知りませんよ。', level: 'harassment' },
@@ -175,7 +175,7 @@ describe('崩した綴りの読み方 (語の長さで使い分ける)', () => {
     expect(readClaimSignals('バ○').abusive).toBe(0);
     // 区切りの空白・見えない字は 2 字の語でも読む。
     expect(readClaimSignals('バ カ').abusive).toBe(1);
-    expect(readClaimSignals('バ​カ').abusive).toBe(1);
+    expect(readClaimSignals('バ\u200bカ').abusive).toBe(1);
     // 2 字の語は読点・記号の区切りを読まない。
     expect(readClaimSignals('バ、カ').abusive).toBe(0);
     expect(readClaimSignals('バ★カ').abusive).toBe(0);
