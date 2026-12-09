@@ -53,7 +53,9 @@ export interface MonthClose {
 export const MONTH_CLOSE_SCOPE_NOTE =
   '判定は「その月の記録が在るか」までです。金額が正しいか・入れ漏れが無いかまでは分かりません。';
 
-const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+function sum(xs: readonly number[]): number {
+  return xs.reduce((a, b) => a + b, 0);
+}
 
 function salesStep(count: number, recorded: number): CloseStep {
   const base = { id: 'sales', label: '売上の記録', target: 'sales' } as const;
