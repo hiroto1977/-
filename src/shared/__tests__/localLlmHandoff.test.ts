@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { LAWS } from '../ontology/laws';
 import { redactSecrets } from '../redact';
 import { SERVICE_IDS } from '../serviceId';
-import { readOriginalSource } from './originalSource';
+import { originalSourcePath, readOriginalSource } from './originalSource';
 import { stripComments } from './stripNonCode';
 
 /*
@@ -22,7 +22,11 @@ import { stripComments } from './stripNonCode';
  *   ⑤ 道具の振る舞い —— 既定は書かない・出力先はリポジトリの中だけ・tier の既定モデルは導入 script と同じ
  */
 
-const ROOT = path.resolve(__dirname, '../../..');
+// 道具は木のファイル (serviceId.ts ほか) を読むので、変異検査の sandbox では計器が書き換えた
+// 写しを読む (SERVICE_IDS が 1 行に畳まれ、数えると 1 件になった —— 2026-12-09 実測)。
+// sandbox の外ではそのまま、中では repo の本物の根を渡す。根の道は末尾に区切りが無く
+// originalSourcePath の印 (sandbox-… の後ろの区切り) に当たらないので、__dirname を先に戻す。
+const ROOT = path.resolve(originalSourcePath(__dirname), '../../..');
 const req = createRequire(import.meta.url);
 
 interface Facts {

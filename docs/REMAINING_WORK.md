@@ -1,5 +1,24 @@
 # Service Hub — 残りの作業手順書
 
+## 画面「クレーム一次対応」を足して、測って残した物 (2026-12-08 · 利用者の依頼)
+
+依頼は「従業員のメンタルを守るクレーム一次対応・緩衝用アプリ」の推奨案を考えて組み込むこと。推奨は
+「AI (ここでは決まった語の表) がクッションになって感情的なやり取りと事実の整理を引き受け、人は整理された物を見て
+最終の判断だけをする」で、窓口は貼り付け (メール・フォーム・チャット・SNS・電話の文字起こし)、任せる範囲は
+受付・事実の整理・要約・決まった範囲の一次回答の下書きまで、作り方はこのアプリの画面 (端末の中だけ・送信しない)。
+
+- **判定は語の表 (`shared/claimShield.ts`)**。脅し 1 つ・不当な要求 1 つ・暴言 3 つ・晒すほのめかし + 暴言で
+  「カスハラの疑い」、暴言・晒すほのめかし・責任者の求めで「要注意」。表は厚生労働省のカスハラ対策企業マニュアルの例を
+  語にした物で、**会社の基準ではない**。他の語の一部になる短い語 (カス・ばか・ボケ・ゴミ) は入れていない (検査が標本で留める)。
+- **暴言と脅しは伏せて見せ、整理できたら欄の原文も消す**。記録 (`claim-cases`) は原文を持たない —— 証拠に原文が要るときは
+  届いたメール・録音そのものを保管する (画面がそう述べる)。脅しには警察への相談 (#9110 / 110) の文を出す。
+- **一次回答の下書きは決まった型からだけ組み、約束の言葉 (`PROMISE_PHRASES`) を通らない** (全組み合わせを検査が回す)。
+  カスハラの疑いのときは一次回答を作らず、警告と打ち切りの文を出す。書き換えた返信は「送る前の確認」で同じ表に当たる。
+- **残した物**: ① 語の表に無い言い回しは拾えない (拾えないときは「型に当てはまらない」として引き継ぐ側へ倒す)
+  ② 電話の音声の取り込みは無い (文字起こしを貼る) ③ スラック・ラインへの自動の通知は無い (引き継ぎの文をコピーして貼る ——
+  送る口を足すなら外へ出す 3 層 `outboundContentRefusal` の漏斗の中に置く) ④ 長時間の拘束・回数は文からは測れない。
+- **軽量版 (LITE) の大きさ**: 索引の 2 回目とこの画面を足した後の実測で 3,939,336 B (CI の天井 4,000,000 B まで残り約 60 KB)。
+
 ## アプリの中身を索引にして、コンシェルジュが画面の場所を案内する (2026-12-08 · 利用者の依頼)
 
 依頼は「アプリの中身全てをナレッジ化してパーソナル AI エージェントとして最適化して」(前に「カカオ・クラフトチョコが
@@ -9,12 +28,15 @@
 (メニューの区分 → 画面 → 面のボタン) で答え、その画面を**その面から**開く (`NavigationIntent.view`)。カカオの面には
 **稼働の最適化** (作業が収まる中で空き時間が最も短い「週の日数 × 1 日の時間」を総当たり —— `adviseSchedule`) を足した。
 
-- **画面の中の面・物の名前は 4 画面ぶんだけ** (水耕栽培・税務試算・設定・書類スタジオ)。他の画面は名前・説明でしか
-  引けない。足すなら `SCREEN_VIEWS` / `SCREEN_KEYWORDS` へ —— 物の名前はその画面のファイルに在ることを検査が見る。
-- **LLM (オラマ / グロック) へは索引を渡していない**: 索引で答えられない自由質問は今までどおり LLM へ行くが、LLM は
-  画面の場所を知らない。渡すなら外へ送る文脈が増えるので、送る内容の断り (`aiEgressNotice`) と一緒に決める。
-- **「パーソナル」の部分**: よく使う画面・最近使った画面で候補の順位を変えることはしていない (端末の記録は在る ——
-  `shellContext.ts`)。
+- **画面の中の節の名前は全画面ぶん (2026-12-08 の 2 回目)**: `scripts/build-screen-sections.cjs` が全画面のファイルの
+  `<Section title="…">` を集めて `data/screenSections.generated.ts` に書く (68 画面・239 節・生成物)。補間を含む題名
+  (実測 10 か所) は実行時に決まるので載せていない。手で選んだ物の名前 (`SCREEN_KEYWORDS`・書式の名前) は 6 点、節は 4 点で、
+  画面の名前 (8 点) より軽い —— 節は数が多く語が広いので、「売上」で売上集計より先に別の画面の節が出ないように。
+- **AI (オラマ / グロック) へは、索引で 1 つに決まらなかった自由質問に、関係しそうな画面と行き方を添える**
+  (`knowledgeHintForLlm`)。添えるのはアプリの画面の名前だけで記録は入らず、送る内容の断りにもそう書いた。添えると入力の
+  天井を超えるときは添えない。
+- **よく使う画面 (お気に入り → 最近開いた画面) は、下限を越えた候補に 1 点足して先にする** (`PERSONAL_BONUS`)。
+  関係の無い画面を案内に引き上げることはしない。
 - **稼働の最適化は作る量・単価・売れる割合を動かさない**: 売れる見込みは記録が無いと分からないので、増産を勧める側には
   倒さない。1 日の作業時間は労働基準法32条の 8 時間までで探す。
 - **軽量版 (LITE) の大きさ**: 2026-12-08 の実測で 3,906,513 B。CI の天井 4,000,000 B まで残り約 93 KB で、
@@ -9380,7 +9402,7 @@ loopback 以外の平文 http を必ず弾く**。LAN を名前で絞らない�
 
 ## 現状（2026-08-17 実測）
 
-- [x] **79 サービス**の UI + スナップショット表示（おすすめ / 士業連携 / 分析・ツール / 外部サービス連携）
+- [x] **80 サービス**の UI + スナップショット表示（おすすめ / 士業連携 / 分析・ツール / 外部サービス連携）
 - [x] 全 75 サービスのライブフェッチャー（`LIVE_FETCHERS` は総和型。欠けたら起動時に落ちる）
 - [x] write アクション（`LIVE_ACTIONS`）+ `lint:test-coverage` が全サービスのテストとアクションを強制
 - [x] OAuth 2.0 + PKCE code flow — **10 プロバイダ配線済み**
@@ -21447,7 +21469,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **119 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **119 ファイル / 300 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -21482,7 +21504,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/docker.ts` | 3 |
 | `src/main/clients/kpi.ts` | 3 |
 | `src/renderer/components/ShigyoConsole.tsx` | 3 |
-| `src/renderer/data/backup.ts` | 3 |
 | `src/renderer/data/charts.ts` | 3 |
 | `src/renderer/data/financialStatements.ts` | 3 |
 | `src/renderer/pages/StocksPage.tsx` | 3 |
@@ -21532,6 +21553,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/userPresence.ts` | 1 |
 | `src/renderer/components/RealtimeTicker.tsx` | 1 |
 | `src/renderer/data/assistantContext.ts` | 1 |
+| `src/renderer/data/backup.ts` | 1 |
 | `src/renderer/data/balanceSheet.ts` | 1 |
 | `src/renderer/data/cashPlan.ts` | 1 |
 | `src/renderer/data/chartSelfCheck.ts` | 1 |
@@ -34135,7 +34157,7 @@ src/shared/ のモジュール                                        138
 「読んだ結果」か `未読 (…)` のどちらかで、読んでいない物に「対称だろう」とは書かない。
 
 <!-- shared-judgement-census:begin — scripts/shared-judgement-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/shared-judgement-census.cjs。npm run lint:shared-judgement は check だけ) -->
-shared **209** モジュール / 両ビルドが import **115** / うち否定で答えられる **58**（うち未読 **0**）。これは分母であって欠陥の一覧ではない。
+shared **210** モジュール / 両ビルドが import **116** / うち否定で答えられる **59**（うち未読 **0**）。これは分母であって欠陥の一覧ではない。
 
 | shared モジュール | main | renderer | 判定 |
 | --- | ---: | ---: | --- |
@@ -34154,10 +34176,11 @@ shared **209** モジュール / 両ビルドが import **115** / うち否定�
 | `api/sentry` | 1 | 3 | 対称 (実測・2026-11-18) —— 両ビルドが同じ `fetchSentrySnapshotWith` を呼び (main は clients/sentry.ts、ブラウザ版は network/liveRead.ts)、否定を返す物 (`sentryLevel` → null / `sentryCount` → null / `lastSeen` の null / `sentryIntakeNote` → null / `sentryScopeNote` → null / `orgsRead` `issuesAsked` `issuesRead` の false) の**消費者はどれも SentryPage 1 つだけ**で、その画面は両ビルドで同じ 1 本のソースである。読めなかった重大度・発生回数・最終発生日は「読めません」・読めなかった一覧は ⚠ の 1 文で、どちらのビルドでも同じ文になる |
 | `api/slack` | 1 | 1 | 対称 (実測・2026-09-18 オントロジーの組み直し) —— `readSlackPost` の `ok: false` (Slack は HTTP 200 でも失敗を返す) を両ビルドが**投げて**断る: main は FetchError `slack <error>`、ブラウザ版は Error `Slack: <error>`。運び方 (例外の型) だけが流儀で、条件と error の綴りは 1 つ。`ts` の無い ok:true は `requireString` が両ビルドで同じ文で投げる (main はそれまで '' に倒していた —— 揃えたときに要求する側へ)。消費者は main の sendMessage と saasWriteWeb の sendSlackMessage の 2 つだけ |
 | `api/stripe` | 1 | 3 | 対称 (実測・2026-11-18) —— 両ビルドが同じ `fetchStripeSnapshotWith` を呼び (main は clients/stripe.ts、ブラウザ版は network/liveRead.ts)、否定を返す物 (`stripeCreatedDate` → null / 金額の null / `normalizeStripeBalance` の livemode → null / `stripeIntakeNote` → null / `balanceRead` `chargesRead` の false) の**消費者はどれも StripePage 1 つだけ**で、その画面は両ビルドで同じ 1 本のソースである。読めなかった金額は「金額不明」・読めなかった一覧は ⚠ の 1 文で、どちらのビルドでも同じ文になる |
-| `apiResponse` | 15 | 27 | 対称 (実測・2026-09-26 パス 482 で数え直した) —— このモジュールが母集団に入ったのは、`apiNumberOf` (第三者が文字列で返す数の読み手) を足して「否定で答えられる」述語が増えたため (パス 416)。**両ビルドの食い違いは無い** —— ただし**2026-09-23 に書いた理由は 2 か所で古びていた**: 「renderer がこのモジュールから直接読むのは `parseJsonText` と `displayField` の 2 種類だけ」「`null` を返す読み手に両ビルドが届く道は `shared/api/*.ts` ただ 1 つ」と書いたが、パス 442 / 443 から renderer は **`finiteNumberOf` も直接読む** (保管した販売記録と KPI 実績の金額を読む漏斗)。**それでも割れないのは、問うている値が別だから**である —— renderer の `finiteNumberOf` が読むのは **renderer 自身の保管層** (IndexedDB の販売記録・KPI 実績。main はこの保管層を読まない) の値で、「no」のあとの動作 (行を落として件数を述べる) は renderer にしか無い。main 側の読み手は `src/main/clients/` の第三者の応答を読む main 専用の経路で、**ブラウザ版はそれらのクライアントを 1 行も読み込まない** (パス 262 / 412 で実測)。**同じ値を両ビルドが問う形**は `shared/api/*.ts` (cursor ほか) を通る物だけで、そこは実装が 1 つなので「no のあとの動作」も 1 つしかない。`parseJsonText` は `null` を返さず**投げる**・`displayField` は `null` を返さない (非文字列は空文字・長すぎる値は天井 + `…`) ので、この 2 つは「no」と言う枝そのものを持たない。★ **読み手はここに並べない —— 名前だけでなく種類も** —— 2026-09-23 の文は名前を並べるのをやめて「2 種類だけ」と**種類**を並べたが、種類が 1 つ増えた日に同じく偽になった。数は左の列が数え、この欄は**なぜ対称なのか** (誰の値を問うているか) だけを述べる。つまり非対称になりうる組が今日 0 件である |
+| `apiResponse` | 15 | 28 | 対称 (実測・2026-09-26 パス 482 で数え直した) —— このモジュールが母集団に入ったのは、`apiNumberOf` (第三者が文字列で返す数の読み手) を足して「否定で答えられる」述語が増えたため (パス 416)。**両ビルドの食い違いは無い** —— ただし**2026-09-23 に書いた理由は 2 か所で古びていた**: 「renderer がこのモジュールから直接読むのは `parseJsonText` と `displayField` の 2 種類だけ」「`null` を返す読み手に両ビルドが届く道は `shared/api/*.ts` ただ 1 つ」と書いたが、パス 442 / 443 から renderer は **`finiteNumberOf` も直接読む** (保管した販売記録と KPI 実績の金額を読む漏斗)。**それでも割れないのは、問うている値が別だから**である —— renderer の `finiteNumberOf` が読むのは **renderer 自身の保管層** (IndexedDB の販売記録・KPI 実績。main はこの保管層を読まない) の値で、「no」のあとの動作 (行を落として件数を述べる) は renderer にしか無い。main 側の読み手は `src/main/clients/` の第三者の応答を読む main 専用の経路で、**ブラウザ版はそれらのクライアントを 1 行も読み込まない** (パス 262 / 412 で実測)。**同じ値を両ビルドが問う形**は `shared/api/*.ts` (cursor ほか) を通る物だけで、そこは実装が 1 つなので「no のあとの動作」も 1 つしかない。`parseJsonText` は `null` を返さず**投げる**・`displayField` は `null` を返さない (非文字列は空文字・長すぎる値は天井 + `…`) ので、この 2 つは「no」と言う枝そのものを持たない。★ **読み手はここに並べない —— 名前だけでなく種類も** —— 2026-09-23 の文は名前を並べるのをやめて「2 種類だけ」と**種類**を並べたが、種類が 1 つ増えた日に同じく偽になった。数は左の列が数え、この欄は**なぜ対称なのか** (誰の値を問うているか) だけを述べる。つまり非対称になりうる組が今日 0 件である |
 | `assistantLimits` | 6 | 7 | 対称 (実測・パス 252) —— latestTurnTooLong の 4 つの消費者 (main の chat / chatAll、ブラウザ版の callAssistantChat / callAssistantChatAll) がすべて 1 つずつ断り、文面も inputTooLongMessage 1 つ。**ただし system の天井の単位が割れていた** —— main は `.slice(0, MAX_SYSTEM)` (コード単位)・ブラウザ版は `clampToCeiling` (文字)。絵文字 50,000 字の system で main 30,000 字 / ブラウザ版 50,000 字。パス 252 で直した |
 | `atlassianSite` | 1 | 1 | **非対称だった → パス 248 で直した** (述語は共有・欄の天井は main だけ) |
 | `buildDestinations` | 0 | 14 | 対称 —— というより **main はこのモジュールの問いを 1 度も発しない** (実測・2026-09-25 パス 455 / 457 で数え直した)。母集団に入ったのは `credentialSlotUnreadNote` (`string | null`) を足したためだが、**`src/main` / `src/preload` からの直の import は 0 件**で、走査に映ったのは*閉包*の 1 辺だけ —— `shared/paperAccount.ts:69` の `import type { BuildKind }` である。**型だけの辺**なのでビルドの時点で消え、`paperAccount` はこのモジュールの値を 1 つも読まない (export を 1 つずつ走査して 0 件)。しかも `paperAccount` を読む main 側の物は**検査 1 本だけ** (`main/clients/__tests__/paperAccountReality.test.ts`) で出荷コードではない。したがって「否定で答えたあとの動作」が両ビルドで割れる道は**原理的に無い** —— このモジュールは逆に、**実行形態ごとに別の答えを出すために在る** (読み手の数は左の列が数える。`null` は「ブラウザ版には言うことが無い」という答えである)。その答えの正しさは `pages/__tests__/{googleOAuthPasteBuildGate,credentialSlotBuildGate,proxySectionBuildGate}.test.ts` と `components/__tests__/{googleConnectCardBuildGate,exportActionsBuildGate}.test.ts` が両方の実行形態を実際に描いて留める (パス 457 で足した `googleLiveScopeNote` / `googleSignInUnsupportedNote` はブラウザ版が**実際に外へ送る**ことを述べる側なので、逆向きの証拠も `renderer/__tests__/browserSendClaimCensus.test.ts` が持つ。パス 458 の `exportCopyLabel` も同じ形 —— ブラウザ版の書き出しが返す `path` はファイル名だけなので、「保存場所」と名乗る札を実行形態ごとに分ける。パス 459 の `proxyRequiredNote` は**ブラウザ版でだけ言う**側で (main は各サービスへ直接つなぐので、そこで「Worker を建てろ」と言うと偽の前提になる)、実際に描くのは `components/ProxyRequiredNote.tsx` 1 つ・振る舞いは `pages/__tests__/proxyRequiredOnScreen.test.ts` が 3 つの実行形態で見る)。 **パス 460 でこのモジュールは 2 つ目の役目を持った** —— 実行形態の**身元**そのもの (`WEB_BUILD_SUFFIX` / `isWebBuildVersion`)。それまで身元は「橋が名乗った版と完全に一致するか」で決まり、綴りは `web-shim.ts` (作る側) と `runtimeMode.ts` (比べる側) に分かれていた —— 実測で、作る側だけを 1 つ上の版にすると **19,048 件すべて緑のままブラウザ版がデスクトップ版を名乗り、保管庫を解錠する唯一の入口 (ロック画面) が出なくなる**。判定はここに 1 つ置き、両側が読む。**main は今もこのモジュールを 1 行も import しない** (実測: `src/main` / `src/preload` から `buildDestinations` / `WEB_BUILD_SUFFIX` / `isWebBuildVersion` への参照は 0 件) ので、上の判定は変わらない。身元の安定は `renderer/__tests__/buildSentinelStability.test.ts` が振る舞いで、綴りが 1 つであることは `renderer/__tests__/versionNamingCensus.test.ts` が両方向で留める。 |
+| `claimShield` | 1 | 3 | 非対称は起きない (実測・2026-12-08) —— 否定で答えるのは `draftClaimReply` の null (カスハラの疑いには一次回答を作らない)・`isClaimChannel` / `isClaimLevel` の false (表に無い綴り)・`triageClaim` の throw (窓口・文が読めない) で、**読み手は renderer の ClaimsPage.tsx と data/claimCases.ts だけ** (claimCases.ts は読めない欄を「読めません」と述べて一覧に残す)。main が import するのは `buildClaimSnapshot` と型 `ClaimSnapshot` だけ (main/clients/claims.ts) で、それは窓口と判定の段の一覧を返し null を返さない。ブラウザ版の読み手も同じ画面 1 枚 (data/snapshot.ts は `buildClaimSnapshot` だけ) なので、「no のあとの動作」は 1 か所にしか無い |
 | `constantTimeEquals` | 1 | 2 | 対称 (実測・2026-09-20 パス 331) —— OAuth の `state` を比べる定時間比較を shared の 1 つに畳み、両ビルドは同じ関数を別名 (`safeStateEquals`) で export する (`stateEqualsParity` が `===` で同一性を留める —— 写しが再び生えれば落ちる)。**畳む前は等価ですらなかった**: main は `Buffer.from(s,'utf8')` → `timingSafeEqual` で、UTF-8 への変換が**孤立サロゲートをすべて U+FFFD へ潰す**ため、実測 4,330,561 組のうち 4,192,256 組 (96.8%) で答えが割れた (base64url の字だけなら 0 組なので、今日の実害は 0)。**false の後の動作は両ビルドで違うが、どちらも流れを止める** —— main は `classifyCallback` が `{ kind: 'state-mismatch' }` を返してコールバックを捨て、ブラウザ版は `exchangeGoogleCode` が `state が一致しません — CSRF 攻撃の可能性があります` を throw してトークン端点へ**行かせない**。運び方 (戻り値 / 例外) はそれぞれの流儀で、**「交換しない」という結論は同じ**なので非対称ではない |
 | `controlChars` | 0 | 2 | 対称 (設計・パス 269 で実測) —— 輸出は `hasControlChar` **1 つだけ**で、`false` の意味はどのビルドでも「制御文字を含まない」の 1 つしか持たない。**`true` のあと何をするかは呼ぶ側の持ち物**なので、判定はここでは閉じている (`inputCeiling` と同じ形)。 呼び手は実測 6 件で、そのうち**越境するのは 2 件だけ**: `atlassianSite` (パス 248 で非対称を直した) と `aiEndpoint` (この pass で対称と実測)。残り 4 件は renderer 側にしか読み手が居ない —— `proxyEndpoint` (network/proxy.ts / SettingsPage.tsx)・`renderer/data/businessUnits.ts`・`renderer/data/bankSubmission.ts` は場所からして renderer、`hydroponicCrops` は `hydroponicsControl` 経由だが**それ自身が別の行として未読**なのでここでは断じない。 ★ **パス 280 の訂正**: ここには「`shared/tokenInput.ts` の `hasControlChars` (複数形) は別のモジュールで、名前が似ているだけである」と書いてあった —— **それは読み足りなかった**。名前が似ているだけでなく、**同じ判定の 2 つ目の実装**だった (片方は正規表現の文字クラス・もう片方は文字ごとの走査で、どちらも C0 と DEL を見る)。しかも読む側は資格情報の入口と保管層の床である。 ★ 範囲そのものをここに書かない —— `lint:forbidden` が「共有モジュールの外で制御文字の判定を書き直した」として落とす (パス 280 で実際に落ちた。**判定について書いた散文が、判定の写しと見分けられなくなる**)。 2 つは**ほんとうに一致していた** —— BMP のスカラー値すべて + astral + lone surrogate + 貼り付けで混ざる形、計 63,504 標本で食い違い 0 件 (実測)。だから欠陥ではなかったが、`controlChars.ts` 自身の docblock が「同じ判定が 2 つ目を作りかけたので独立させた・片方だけ緩んでも気付けない」と書いている当の形だったので、`hasControlChars` は `hasControlChar` へ委譲する**1 つの実装**にした。`__tests__/controlCharSingleRule.test.ts` が振る舞いの一致と「2 つ目が戻らないこと」を両方留める。JSON の包みの中を見られないという限界 (パス 245) はそのまま残る |
 | `credentialTtl` | 1 | 1 | 対称 (実測 · 2026-10-28 · T-213) —— 保存した資格情報の有効時間。`storedCredentialExpired` は両保管層 (`main/secrets.ts` / `renderer/security/vault.ts`) が同じ引数で呼び、否定 (期限切れ) のあとは両側とも**復号せずに消して「未設定」と混ぜない理由を返す** (secrets は reason 'expired'・vault は `takeExpiredNotice`)。違うのは OAuth の TokenSet の扱いだけで、それは意図した非対称 (デスクトップ版は更新トークンを持つので認可サーバの期限に従わせ、ブラウザ版の貼り付け式は accessToken だけなので一律に掛ける) —— `secretsCredentialTtl.test.ts` / `vaultCredentialTtl.test.ts` が両側を留める。 |
@@ -34173,7 +34196,7 @@ shared **209** モジュール / 両ビルドが import **115** / うち否定�
 | `hydroponics` | 0 | 5 | 非対称は起きない (実測・パス 272) —— `hydroponicCrops` と同じ鎖の先に在る (main → clients/hydroponics.ts → hydroponicsControl → hydroponicCrops → ここ)。main が import する `buildHydroponicsSnapshot` は 2 つの定数表を射影するだけで、この鎖の否定で答える関数を 1 つも呼ばない (実測) |
 | `hydroponicsControl` | 1 | 6 | 非対称は起きない (実測・パス 268) —— 否定で答える 7 つ (`readingFromStored` / `batchFromStored` / `batchSchedule` / `nextSolutionChange` / `lowPotassiumSwitchDate` / `latestReading` / `isBatchState`) の**消費者は renderer だけ** (hydroponicsLog.ts / HydroponicsPage.tsx —— **左の数は importer 全体を数えるので、この 2 本より多い**。2026-09-23 (パス 421) に 5 → 6 になったのは `OverviewPage.tsx` が `cropIdText` を読んだためで、それは `null` を返さないので 7 つには入らない)。main が import するのは `buildHydroponicsSnapshot` と型 2 つだけで、その関数は READING_FIELD_SPECS / DEFAULT_* / DEFAULT_CROP_LIST を**射影する純関数** (否定で答える関数を 1 つも呼ばない —— 実測)。測定記録とロットは業務レコード (IndexedDB) に在り main は触らないので、**main 側がこの問いを 1 度も発しない** |
 | `inputCeiling` | 12 | 59 | 対称 (実測・パス 281 で測り直した) —— 天井と床の判定そのもの (countChars / clampToCeiling / atLeastChars / moreThanChars)。否定 (false) はどのビルドでも「天井を超えていない」「床を満たさない」の 1 つの意味しか持たず、**動作を決めるのは呼ぶ側**である。 ★ **パス 281 の訂正**: ここには「呼ぶ側の対称性は ceilingUnitCensus.test.ts が母集団で見る (両方向の台帳)」と書いてあった —— **その検査は呼ぶ側の対称性を見ていない**。あちらが数えるのは「文字で数えると宣言した定数が `.length` の比較か`.slice(` の引数に現れる」箇所、つまり**単位**であって、ビルド間の非対称ではない(あちらの冒頭が自分で「数えていなかったのは単位である」と述べている)。`controlChars` (パス 280) と同じ「別の物へ預けた」形。 ★ 実測 (パス 281): 4 つの述語のうち**ビルドの境を越えるのは 2 つだけ** —— `countChars` と `clampToCeiling` は main (assistant / skills / emotions / ollama / templates) と web-shim の両側から呼ばれる。`atLeastChars` / `moreThanChars` は**main からも web-shim からも 1 度も呼ばれない** (2026-09-23 · パス 422 に再実測して 0 件)。 ★ **パス 422 の訂正**: ここには「呼び手は `renderer/security/vault.ts` **1 ファイルだけ**」と書いてあった —— **今日の実測は 9 ファイル**である (入口の天井が `.length` から `moreThanChars` へ移った分)。**判定は変わらない**が、散文が名前を並べていたので数が動いた日に偽になった (パス 419 / 421 と同じ家系)。**左の数は importer 全体を数える** —— 名前を並べるのをやめ、非対称かどうかを決める事実 (main 側の呼び出しが 0 件であること) だけを書く。デスクトップ版にマスターパスワードは無く、記録の入口は renderer 側にしか無いので、**この 2 つに main 側の双子が存在しない**。越える 2 つについては天井の定数が `shared/` に 1 つずつ在り、**同じ定数を両側が読む** (ollama の prompt/system は `shared/ollama.ts`・assistant は `shared/assistantLimits.ts`・emotions は `shared/emotionsLimits.ts`)。数の一致は `ceilingLiteralCensus` が、単位の一致は `ceilingUnitCensus` が見る |
-| `isoDate` | 8 | 45 | 対称 (実測・パス 256) —— 負で答える関数は 8 つだが、**両ビルドが呼んでいるのは 2 つだけ** (main/preload 側の消費者を機械的に数えた): (1) `isCalendarDate` + `calendarDateMessage` —— main/clients/emotions.ts:212 と renderer/data/emotionsWeb.ts:177 が**同一の行**で投げる (`throw new Error(calendarDateMessage('date'))`)。 (2) `isoDateFromTimestamp` —— main/clients/stocks.ts:776 と renderer/data/stocksWatchlistWeb.ts:194 がともに `?? ''` で空文字に倒す。いずれも**見本のローソク生成の中**で、入力は `Date.now()` ± 日数なので `null` の枠は実質到達しない。 残り 6 つ (`parseIsoDate` / `isCalendarMonth` / `isCalendarDateOrMonth` / `parseTimestamp` / `addIsoDays` / `isoDaysBetween`) は **main/preload 側の消費者が 0 件** なので、ビルド間の非対称は**原理的に起きない**。 ★ **2026-09-22 (パス 394) に 9 つ目 `isoMonthOf` が増えた** —— 消費者は `main/clients/freee.ts` **だけ** (renderer は 0 件) なので、こちらも非対称は起きない (**片方のビルドしか呼ばない**)。ブラウザ版の bundle からは tree-shaking で落ちることを 両方組んで実測した (+0 B)。上の「負で答える関数は 8 つ」はこの行が足された時点の数で、**今は 9 つ**である。 ★ 台帳の粒度について: この台帳は**モジュール**単位で「両ビルドがimport」を数えるが、非対称が宿るのは**両ビルドが呼ぶ関数**だけである。isoDate はその差が最も大きい例 (33 のimport元・負で答える 8 関数・境界を越えるのは 2 つ)。 ★ **2026-09-22 (パス 410) に 10 個目 `displayDateOf` が増え、main 側の import 元が 3 → 8 になった** (`drive` / `github` / `microsoft-365` / `notion` / `wordpress` の 5 client を日付の読みへ寄せた)。**これは非対称ではなく、設計した対である** —— 境界 (main の client) が `string | null` へ正規化し、画面 (renderer) が同じ module の `dateText` でその `null` に**理由を与える** (「日付が読めません」)。`displayDateOf` を呼ぶのは main 側と `shared/ollama.ts` だけ、`dateText` を呼ぶのは画面だけで、**同じ関数が両側で違う扱いを受ける形は 1 つも無い** (実測)。`dateText` は `string | null` を受けて必ず文字列を返すので、そもそも否定で答えない。 ★ **2026-09-27 (パス 493) に 11 個目 `isTimestampMs` が増え、renderer 側の import 元が 29 → 30 になった** —— 読み手は `shared/emotionsShape.ts` の `isAnalysisEntry` (main の `emotions.ts` とブラウザ版の `emotionsWeb.ts` が**同じ 1 つの述語**として呼ぶ) と、ブラウザ版だけが持つ記録の保管層 `renderer/data/store.ts`。否定の答え (時刻が範囲外) は両ビルドとも「その要素・その記録を落とす」に倒れるので非対称は無い (実測)。 |
+| `isoDate` | 8 | 46 | 対称 (実測・パス 256) —— 負で答える関数は 8 つだが、**両ビルドが呼んでいるのは 2 つだけ** (main/preload 側の消費者を機械的に数えた): (1) `isCalendarDate` + `calendarDateMessage` —— main/clients/emotions.ts:212 と renderer/data/emotionsWeb.ts:177 が**同一の行**で投げる (`throw new Error(calendarDateMessage('date'))`)。 (2) `isoDateFromTimestamp` —— main/clients/stocks.ts:776 と renderer/data/stocksWatchlistWeb.ts:194 がともに `?? ''` で空文字に倒す。いずれも**見本のローソク生成の中**で、入力は `Date.now()` ± 日数なので `null` の枠は実質到達しない。 残り 6 つ (`parseIsoDate` / `isCalendarMonth` / `isCalendarDateOrMonth` / `parseTimestamp` / `addIsoDays` / `isoDaysBetween`) は **main/preload 側の消費者が 0 件** なので、ビルド間の非対称は**原理的に起きない**。 ★ **2026-09-22 (パス 394) に 9 つ目 `isoMonthOf` が増えた** —— 消費者は `main/clients/freee.ts` **だけ** (renderer は 0 件) なので、こちらも非対称は起きない (**片方のビルドしか呼ばない**)。ブラウザ版の bundle からは tree-shaking で落ちることを 両方組んで実測した (+0 B)。上の「負で答える関数は 8 つ」はこの行が足された時点の数で、**今は 9 つ**である。 ★ 台帳の粒度について: この台帳は**モジュール**単位で「両ビルドがimport」を数えるが、非対称が宿るのは**両ビルドが呼ぶ関数**だけである。isoDate はその差が最も大きい例 (33 のimport元・負で答える 8 関数・境界を越えるのは 2 つ)。 ★ **2026-09-22 (パス 410) に 10 個目 `displayDateOf` が増え、main 側の import 元が 3 → 8 になった** (`drive` / `github` / `microsoft-365` / `notion` / `wordpress` の 5 client を日付の読みへ寄せた)。**これは非対称ではなく、設計した対である** —— 境界 (main の client) が `string | null` へ正規化し、画面 (renderer) が同じ module の `dateText` でその `null` に**理由を与える** (「日付が読めません」)。`displayDateOf` を呼ぶのは main 側と `shared/ollama.ts` だけ、`dateText` を呼ぶのは画面だけで、**同じ関数が両側で違う扱いを受ける形は 1 つも無い** (実測)。`dateText` は `string | null` を受けて必ず文字列を返すので、そもそも否定で答えない。 ★ **2026-09-27 (パス 493) に 11 個目 `isTimestampMs` が増え、renderer 側の import 元が 29 → 30 になった** —— 読み手は `shared/emotionsShape.ts` の `isAnalysisEntry` (main の `emotions.ts` とブラウザ版の `emotionsWeb.ts` が**同じ 1 つの述語**として呼ぶ) と、ブラウザ版だけが持つ記録の保管層 `renderer/data/store.ts`。否定の答え (時刻が範囲外) は両ビルドとも「その要素・その記録を落とす」に倒れるので非対称は無い (実測)。 |
 | `mentor` | 1 | 6 | 非対称は起きない (実測・パス 551) —— 否定で答えるのは `sanitizeMentorSession` (読めない保存値は null) と、`mediationPlan` の `steps: null` (同意が揃わない) の 2 つで、**読み手は renderer だけ** (MentorPage.tsx と、パス 555 で足した data/mentorRoster.ts · TeamPage.tsx · WorkloadShareTable.tsx)。main が import するのは `buildMentorSnapshot` と型 `MentorSnapshot` だけ (main/clients/mentor.ts) で、それは null を返さない。危機の判定は renderer の `counseling.ts` を 注入で受けるので、この module 自身は判定を持たない |
 | `mutualFundsMetrics` | 0 | 2 | 対称 (実測・パス 272) —— main の到達は `serviceAdvisor` 経由 (2 クライアント: real-estate / mutual-funds。2026-11-27 まで uber-eats / demae-can を含む 4 つ)。`serviceAdvisor` がこのモジュールから取るのは**4 つ** (`serviceAdvisor.ts:37`): 定数 `RETURN_FLOOR_PCT` / `RETURN_ENTRY_CEILING_PCT` と述語 `isImpossibleReturnPct` / `isAboveEntryCeilingPct` (どちらも 1 行の比較。2026-09-27 · パス 493j に 2 → 4 —— 上端の外を「捨てずに言う」断りのため)。**2 つの述語は確かに越境する** —— `adviseService` の中で `isImpossibleReturnPct` は真の枝 (:586 警告を組む) と偽の枝 (:607 測れる集合から外す) の両方、`isAboveEntryCeilingPct` は真の枝 (:598 断りを組む) だけが使われる (偽の枝は何もしない —— 値は比較に残る)。だが**否定のあとの動作は両ビルドで同じ 1 つの実装の中に在る** —— `adviseService` が返す助言の*中身*を形づくるだけで `ok: false` を作らず、同じオブジェクトが両ビルドへ返る (`serviceAdvisor` の判定はパス 268 で対称と実測済み)。★ この行は **module 単位の到達と call 単位の到達が違う**ことの例である (`isoDate` の ★ と同じ話)。 |
 | `ollamaCore` | 0 | 0 | **非対称だった → パス 248 で直した** (許可経路の台帳を読むのは renderer だけ) |

@@ -93,6 +93,7 @@ const LEDGER: readonly Row[] = [
       + '**別の画面**の操作子なので、2026-09-27 (パス 499) に同じ画面の種類から移した (名指しする画面が描いているかを問う ★ が、'
       + 'ライブラリの画面にその綴りが無いことを見つけた)。',
   },
+  { name: 'この文を整理する', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/ClaimsPage.tsx', why: 'クレーム一次対応の、まだ整理していないときの案内が名指しする。文は shared が組み、押す所は同じ画面の ① の節のボタン。' },
   { name: '材料を渡す', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/WatchPage.tsx', why: '見張りアシスタントの、材料がまだ無いときの案内が名指しする (実物の label は「＋ 材料を渡す」で、名指しはその後方一致)。文は shared が組み、押す所は同じ画面に在る。' },
   { name: '週次レポートを作る', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/WatchPage.tsx', why: '見張りアシスタントの、答えがまだ無いときの案内が名指しする。同じ画面の週ごとの数字の節のボタン。' },
   { name: '事業を追加', kind: 'same-screen-control', renderedIn: 'src/renderer/components/ManualDataSection.tsx', why: '事業のよく使う型 (飲食店) の札の隣の案内が名指しする。同じ節の追加ボタン (2026-11-27)。' },

@@ -32,6 +32,7 @@ import { buildMutualFundsSnapshot } from '../../shared/mutualFundsSnapshot';
 import { buildA8netSnapshot } from '../../shared/a8netSnapshot';
 import { buildVrioSnapshot } from '../../shared/vrio';
 import { buildWatchSnapshot } from '../../shared/watchAssistant';
+import { buildClaimSnapshot } from '../../shared/claimShield';
 import { buildGoogleAnalyticsSample } from './googleAnalyticsSample';
 
 /**
@@ -1093,6 +1094,8 @@ export const SNAPSHOT = {
   /** VRIO 分析: 階層・職種・判定の台帳の見出しだけ。評価と企画の中身は画面の入力に在り、ここには持たない。 */
   vrio: buildVrioSnapshot(),
   watch: buildWatchSnapshot(),
+  /** クレーム一次対応: 窓口と判定の段の見出しだけ。貼り付けた文は画面の中にだけ在り、ここには持たない。 */
+  claims: buildClaimSnapshot(),
 
   // 架空の見本 (連携するまで出す)。形は実物と同じ正規化の関数で組む (googleAnalyticsSample.ts)。
   'google-analytics': buildGoogleAnalyticsSample(),

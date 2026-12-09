@@ -50,6 +50,8 @@ import { parseAssignment } from '../../../shared/workAssignment';
 import { parseA8netReward } from '../a8netRewards';
 import { parseUnmannedStore, parseVendingMachine } from '../vendingBusiness';
 import { parseWatchWeek } from '../watchWeekly';
+import { claimCaseFromTriage } from '../claimCases';
+import { triageClaim } from '../../../shared/claimShield';
 
 /** IndexedDB / バックアップと同じ往復 (structured clone は NaN を残すが、バックアップ JSON は null にする)。 */
 const viaJson = (v: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(v)) as Record<string, unknown>;
@@ -229,6 +231,11 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
   it('work-assignments: 実物の書き手 (parseAssignment) の出力', () => {
     roundTrips('work-assignments', parseAssignment({ member: 'a@example.com', title: '月次決算', hoursPerWeek: '8' }), 'no-note');
     roundTrips('work-assignments', parseAssignment({ member: 'a@example.com', title: '月次決算', hoursPerWeek: '2.5', note: '締め日まで' }), 'note');
+  });
+
+  it('claim-cases: 実物の書き手 (claimCaseFromTriage) の出力', () => {
+    roundTrips('claim-cases', claimCaseFromTriage(triageClaim({ channel: 'mail', body: '注文番号 A-123 の商品がまだ届かない。返金して' }), '2026-12-08'), 'escalated');
+    roundTrips('claim-cases', claimCaseFromTriage(triageClaim({ channel: 'chat', body: '担当者の言い方が失礼でした' }), '2026-12-01'), 'open');
   });
 
   it('watch-weekly: 実物の書き手 (parseWatchWeek) の出力', () => {

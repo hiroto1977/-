@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/*
 !dist/ServiceHubを開く.bat
 # dist/standalone.html はビルド生成物 (約 10MB)。CI / GitHub Pages が

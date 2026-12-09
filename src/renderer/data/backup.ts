@@ -431,12 +431,13 @@ export function planRestore(
   // 記録が在るときだけ**数える —— 置換は既に「全部消してから復元する」と声高に確認するし
   // (`replaceRestoreConfirmMessage`)、空の端末への初回の復元は数字の水増しではない。
   // R1 が指した穴は**黙ったマージ**だけなので、ここもマージに限る。順序は `FINANCIAL_COLLECTION_NAMES`。
-  const existingByCollection = new Map<string, number>();
-  for (const r of existing) existingByCollection.set(r.collection, (existingByCollection.get(r.collection) ?? 0) + 1);
+  // 問うのは「その collection に既に 1 件でも在るか」だけなので、件数ではなく集合で持つ
+  // (件数で持つと、数え方を変えても答えが変わらない等価の変異体が残った —— 2026-12-09 実測)。
+  const existingCollections = new Set<string>(existing.map((r) => r.collection));
   const financialWrites: { collection: string; count: number }[] = [];
   if (mode === 'merge') {
     for (const collection of FINANCIAL_COLLECTION_NAMES) {
-      if ((existingByCollection.get(collection) ?? 0) === 0) continue;
+      if (!existingCollections.has(collection)) continue;
       const count = toImport.filter((r) => r.collection === collection).length;
       if (count > 0) financialWrites.push({ collection, count });
     }
@@ -610,6 +611,7 @@ export const PERSONAL_DATA_LABELS: Readonly<Record<string, string>> = {
   'shigyo-documents': '士業の書類記録 (書類名・日付)',
   'mentor-sessions': '専属カウンセラーの記録 (聞き取り・チェックイン・同僚との関係)',
   'work-assignments': '業務の割当 (メンバーごとの業務名と週の時間)',
+  'claim-cases': 'クレーム一次対応の記録 (伏せた文面・受け付けた日・内容と求め)',
 };
 
 export function plaintextExposure(records: readonly { readonly collection: string }[]): PlaintextExposure {

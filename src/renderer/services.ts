@@ -76,6 +76,7 @@ import { GrokPage } from './pages/GrokPage';
 import { HydroponicsPage } from './pages/HydroponicsPage';
 import { VrioPage } from './pages/VrioPage';
 import { WatchPage } from './pages/WatchPage';
+import { ClaimsPage } from './pages/ClaimsPage';
 import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
 import type { ComponentType } from 'react';
@@ -832,6 +833,15 @@ export const SERVICES: ServiceDefinition[] = [
     description: '訪問者数とどこから来たか (読み取りだけ)',
     page: GoogleAnalyticsPage,
     category: 'integrations',
+  },
+  {
+    id: 'claims',
+    label: 'クレーム一次対応',
+    english: 'Complaint Desk',
+    icon: '盾',
+    description: '届いたクレームの文から、強い言葉を伏せて事実を取り出し、カスタマーハラスメント (カスハラ) の疑いを判定し、一次回答の下書きと責任者への引き継ぎの文を作る (貼り付けだけ・送信も約束もしない)',
+    page: ClaimsPage,
+    category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE
 ];

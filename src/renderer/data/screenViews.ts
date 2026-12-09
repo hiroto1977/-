@@ -43,5 +43,6 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
  */
 export const SCREEN_KEYWORDS: Readonly<Partial<Record<ServiceId, readonly string[]>>> = Object.freeze({
   tax: ['手取り', '所得税', '住民税', '消費税', 'ふるさと納税', '社会保険料', 'iDeCo', 'インボイス', '年末調整'],
+  claims: ['クレーム', 'カスハラ', 'カスタマーハラスメント', '苦情', '暴言', '一次回答', '引き継ぎ'],
   settings: ['バックアップ', '復元', '復旧', '保管庫', 'パスワード', '配色', 'ダーク', '数値パラメータ', 'すべてのデータを削除', 'プロキシ', '招待コード'],
 });

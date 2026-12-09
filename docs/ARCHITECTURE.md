@@ -21,12 +21,12 @@ standalone HTML (403 KB) はブラウザ単体で動作する。
 
 | 軸 | 値 | 出典 |
 |---|---:|---|
-| サービス数 | 79 | `src/shared/serviceId.ts:9-43` |
+| サービス数 | 80 | `src/shared/serviceId.ts:9-43` |
 | IPC ハンドラ数 | 15 | `src/main/main.ts:213-432` |
-| client モジュール (fetcher + actions) | 79 | `src/main/clients/index.ts:44-83` |
+| client モジュール (fetcher + actions) | 80 | `src/main/clients/index.ts:44-83` |
 | OAuth 対応サービス | 11 (drive / calendar / gmail / google-analytics / freee / microsoft-365 / slack / notion / canva / wordpress / atlassian) | `src/main/oauth.ts:103-255` |
 | 外部接続先ホスト | 38 (§3.3 の Host 欄に載る名前。うちローカル `127.0.0.1` 1 件。ユーザー指定の AI 互換 API は数に入らない) | §3.3 |
-| ユニットテスト | **22482** | `npm test` (静的 `it(` 数; `it.each` / テンプレート for ループ展開で実行時はさらに増える) |
+| ユニットテスト | **22544** | `npm test` (静的 `it(` 数; `it.each` / テンプレート for ループ展開で実行時はさらに増える) |
 | 追跡行数（リポジトリ全体・下限） | **≥ 600000** | 自己検証（`git ls-files` 全ファイルの改行数合算。現在 ~650k。インライン化したブラウザ版 HTML（約 39 万行のビルド生成物）を追跡から外したため、100 万行台から実ソース基準の 65 万行台へ再設定した。なお生成物へのパス参照をこの表に書くと、ローカルでは実ファイルがあって通り CI の fresh checkout で落ちるため書かない） |
 | Mutation score (total) | **100.00%** | `docs/QUALITY.md` (**2026-09-01 の報告** —— 今のコードを測った物ではない。`docs/REMAINING_WORK.md` の「パス 494」) |
 | Mutation score (covered) | **100.00%** | `docs/QUALITY.md` (同上) |
@@ -1771,6 +1771,7 @@ union を参照する。
 | `mentor` | 専属カウンセラー — メンバー 1 人に 1 人の相談役 (聞き取り / 週 1 のチェックイン / 関係の仲介 / 助言) | none | ✅ | | (read-only — fetcher は聞き取りの問いの台帳だけを返す。記録は端末内の record store `mentor-sessions`。判断は `src/shared/mentor.ts` に 1 つ。AI へ送るのは本人の記録と相談文だけで、画面が送る前に断る) |
 | `grok` | Grok (xAI) — 接続状態の確認と直接の質問 (AI 提供者 Grok の窓) | none | ✅ | | (read-only — fetcher は提供者の台帳から導いた見本だけを返す。鍵と既定の提供者は `assistant` スロット (エージェント設定)・質問は `assistant/chat` の `provider: 'grok'`。画面は送る前に送り先を名乗る) |
 | `watch` | 見張りアシスタント — 貼り付けたメール・スラック・予定の文から平日の要約と返信の下書きを、週ごとの数字 (エックス・広告・アナリティクス) から週次レポートを作る | none | ✅ | | (read-only — fetcher は見張る先と返信の方向の一覧だけを返す。貼り付けた文は画面の中にだけ在り、保存も送信もしない。週ごとの数字は record store の `watch-weekly`。読み取り・要約・下書きは `src/shared/watchAssistant.ts`、レポートは `src/renderer/data/watchWeekly.ts`) |
+| `claims` | クレーム一次対応 — 届いたクレームの文から、強い言葉を伏せて事実 (いつ・何が・何を求めているか・番号) を取り出し、カスハラの疑いを判定し、一次回答の下書きと責任者への引き継ぎの文を作る。返金・補償・交換を約束する言葉は下書きに出さず、送る前の返信も同じ表で確かめる | none | ✅ | | (read-only — fetcher は窓口と判定の段の一覧だけを返す。貼り付けた文は画面の中にだけ在り、記録 (`claim-cases`) は原文を持たない。送信の口は無い) |
 | `vrio` | VRIO 分析 — 従業員の評価 (階層のウェイト × 職種の観点・昇格の推奨ゲート・育成の一手) と、商品企画の GO / NO-GO 判定 | none | ✅ | | (read-only — fetcher は階層・職種・判定の id の台帳だけを返す。点数と Yes / No は画面の中にだけ在り、保存も送信もしない。算定・ゲート・判定の分岐は `src/shared/vrio.ts` に 1 つ) |
 | `stocks` | Stocks (local mock) | Bearer (Anthropic, advisor のみ) | ✅ | | `register-ticker`, `unregister-ticker`, `backtest`, `compare-strategies`, `advise`, `export-dashboard`, `export-dashboard-md` (永続化済み、Phase 7 で broker 接続) |
 | `business` | 事業ダッシュボード (10 categories) | none | ✅ | | `advise`, `export-dashboard`, `export-dashboard-md` (EC / dropship / OEM/ODM / blog / blog-affiliate / PPC-affiliate / video-production / video-upload / video-distribution / sns-ops, Phase 6 で 実 API 接続) |
@@ -2264,7 +2265,7 @@ $ npm run mutate:next -- --top=5
 per-file の kill / survived / no-cov / ignored / invalid は `docs/QUALITY.md` が
 Stryker の JSON レポート (reports/mutation 配下の生成物) から機械生成して持つ
 (`npm run quality:report`)。
-Stryker の対象 (`stryker.config.json` の `mutate`) は **383 ファイル**。
+Stryker の対象 (`stryker.config.json` の `mutate`) は **385 ファイル**。
 2026-10-26 に `renderer/data` の `aegisLang` と `aegisLangSafety` の 2 モジュール (外へ何も出さない小さな言語の実行系と、実行前の安全の走査・規則ベースの修復の提案 —— Python の原型 AegisLang の考え方だけを移した純ロジック) を足した —— 1 度目の測定は **88.65% (生存 154)** で、生存の大半は利用者に見せる日本語の断りの文を値で主張していない物 (文面を空にしても検査が落ちない) と、走査の上限の添字の等価変異だった。文面を全件そのまま留める検査と、境界・状態の検査を足し、等価な添字は走査の形ごと消して (sticky 正規表現・`indexOf`・`split` と `map`)、**100.00% (Killed 1,286 / 生存 0 / 未到達 0)**。残した 2 つの `Stryker disable` は理由つき (収束しない入力への保険の周回上限・空の編集を適用しても変わらない最適化)。
 2026-10-07 (パス 506) に `src/renderer/components/useDialogFocus.ts` (dialog の焦点の道 —— 開いたら印の操作子へ・Esc で閉じる / 取り消す・
 消えたら押した物へ戻す) を足した —— push した直後の CI で `mutateScopeCensus` が「同名の検査が在り 100 行以上なのに `mutate` の外」と

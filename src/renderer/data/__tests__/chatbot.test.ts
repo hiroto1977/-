@@ -344,6 +344,7 @@ describe('画面の場所 (「カカオはどこ？」 · 2026-12-08)', () => {
     areaLabel: '🛠 開発・製造・現場',
     views: FARM_VIEWS,
     keywords: [],
+    sections: [],
   };
   const TAX_ENTRY: KnowledgeEntry = {
     id: 'tax',
@@ -353,6 +354,7 @@ describe('画面の場所 (「カカオはどこ？」 · 2026-12-08)', () => {
     areaLabel: '🧾 バックオフィス',
     views: [],
     keywords: ['手取り'],
+    sections: [],
   };
   const K: ChatContext = { ...CTX, knowledge: [FARM_ENTRY, TAX_ENTRY] };
 
@@ -420,6 +422,12 @@ describe('画面の場所 (「カカオはどこ？」 · 2026-12-08)', () => {
     // 1 位が高い → 案内する
     const weak: KnowledgeEntry = { ...TAX_ENTRY, id: 'linux', keywords: [], description: '手取りの話。', label: 'リナックス' };
     expect(replyTo('手取りの話', { ...K, knowledge: [weak, TAX_ENTRY] }).navigateTo).toBe('tax');
+  });
+
+  it('よく使う画面を渡せば、同点で割れた問いでもその画面へ案内する (パーソナル)', () => {
+    const twin: KnowledgeEntry = { ...TAX_ENTRY, id: 'linux', label: 'リナックス' };
+    expect(replyTo('手取りの話', { ...K, knowledge: [TAX_ENTRY, twin] }).kind).toBe('fallback');
+    expect(replyTo('手取りの話', { ...K, knowledge: [TAX_ENTRY, twin], preferred: ['linux'] }).navigateTo).toBe('linux');
   });
 
   it('索引を渡さなければ場所の案内はしない', () => {

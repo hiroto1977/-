@@ -13,6 +13,8 @@ import {
   asksWhere,
   contentWords,
   findInApp,
+  knowledgeHintForLlm,
+  PERSONAL_BONUS,
   normalizeForSearch,
   scoreEntry,
   searchCore,
@@ -30,6 +32,7 @@ const FARM: KnowledgeEntry = {
   areaLabel: '🛠 開発・製造・現場',
   views: FARM_VIEWS,
   keywords: [],
+  sections: [],
 };
 
 const TAX: KnowledgeEntry = {
@@ -40,6 +43,7 @@ const TAX: KnowledgeEntry = {
   areaLabel: '🧾 バックオフィス',
   views: [],
   keywords: ['手取り', '消費税'],
+  sections: [],
 };
 
 const BLANK: KnowledgeEntry = {
@@ -50,6 +54,7 @@ const BLANK: KnowledgeEntry = {
   areaLabel: '🧱 共通基盤',
   views: [],
   keywords: [],
+  sections: [],
 };
 
 describe('言い回しを落とす', () => {
@@ -79,10 +84,10 @@ describe('言い回しを落とす', () => {
 });
 
 describe('点の内訳', () => {
-  it('問いが画面の名前を含めば 10 点 (中身の語としても名前に在るので 6 点が足される)', () => {
-    expect(scoreEntry('ホームを開いて', BLANK).score).toBe(16);
-    // 中身の語が名前の一部でしかないときは 6 点だけ
-    expect(scoreEntry('ホーはどこ', { ...BLANK, label: 'ホーム' }).score).toBe(6);
+  it('問いが画面の名前を含めば 10 点 (中身の語としても名前に在るので 8 点が足される)', () => {
+    expect(scoreEntry('ホームを開いて', BLANK).score).toBe(18);
+    // 中身の語が名前の一部でしかないときは 8 点だけ
+    expect(scoreEntry('ホーはどこ', { ...BLANK, label: 'ホーム' }).score).toBe(8);
   });
 
   it('英語の名前の 3 文字以上の語が問いに在れば 6 点ずつ (2 文字以下は数えない)', () => {
@@ -93,12 +98,25 @@ describe('点の内訳', () => {
     expect(scoreEntry('ai', { ...BLANK, english: ' AI Tools' }).score).toBe(0);
   });
 
-  it('中身の語が名前に在れば 6 点、画面の中の物に在れば 6 点、説明に在れば 4 点', () => {
-    expect(scoreEntry('税務はどこ', TAX).score).toBe(6);
+  it('中身の語が名前に在れば 8 点、手で選んだ物に在れば 6 点、節に在れば 4 点、説明に在れば 4 点', () => {
+    expect(scoreEntry('税務はどこ', TAX).score).toBe(8);
     expect(scoreEntry('手取りはどこ', TAX).score).toBe(6);
     expect(scoreEntry('住民はどこ', TAX).score).toBe(4);
+    expect(scoreEntry('控除はどこ', { ...TAX, sections: ['医療費控除の計算'] }).score).toBe(4);
     // 1 つの語が名前と説明の両方に在れば両方を足す
-    expect(scoreEntry('水耕の手順', { ...FARM, views: [] }).score).toBe(10);
+    expect(scoreEntry('水耕の手順', { ...FARM, views: [] }).score).toBe(12);
+  });
+
+  it('合った物の名前を覚える (手で選んだ物が先・無ければ節・どちらも最初に合った語の物)', () => {
+    const t = { ...TAX, sections: ['医療費控除の計算', '手取りの内訳'] };
+    expect(scoreEntry('手取りはどこ', t).item).toBe('手取り');
+    expect(scoreEntry('控除はどこ', t).item).toBe('医療費控除の計算');
+    expect(scoreEntry('控除と内訳', t).item).toBe('医療費控除の計算');
+    expect(scoreEntry('内訳と手取り', t).item).toBe('手取りの内訳');
+    expect(scoreEntry('税務はどこ', t).item).toBeNull();
+    // 面が合ったときは物を言わない (面を言う)
+    expect(scoreEntry('カカオの手順', { ...FARM, keywords: ['手順書'] }).item).toBeNull();
+    expect(scoreEntry('手順', { ...FARM, keywords: ['手順書'] }).item).toBe('手順書');
   });
 
   it('面の名前か探すときの語を問いが含めば、その面に 12 点', () => {
@@ -125,28 +143,38 @@ describe('点の内訳', () => {
 
   it('何も合わなければ 0 点で面は無い', () => {
     const hit = scoreEntry('こんにちは', FARM);
-    expect(hit).toEqual({ entry: FARM, view: null, score: 0 });
+    expect(hit).toEqual({ entry: FARM, view: null, item: null, score: 0 });
   });
 });
 
 describe('引く', () => {
   it('下限に届かない画面は落とし、点の高い順に並べる', () => {
     expect(MIN_KNOWLEDGE_SCORE).toBe(4);
-    const hits = findInApp('手取りはどこ', [BLANK, FARM, TAX]);
+    const hits = findInApp('手取りはどこ', [BLANK, FARM, TAX], 3, []);
     expect(hits.map((h) => h.entry.id)).toEqual(['tax']);
-    expect(findInApp('住民はどこ', [TAX]).map((h) => h.score)).toEqual([4]);
-    expect(findInApp('天気は？', [BLANK, FARM, TAX])).toEqual([]);
+    expect(findInApp('住民はどこ', [TAX], 3, []).map((h) => h.score)).toEqual([4]);
+    expect(findInApp('天気は？', [BLANK, FARM, TAX], 3, [])).toEqual([]);
   });
 
   it('高い順 (低い物が先に在っても後ろへ)', () => {
-    const hits = findInApp('税務と手取りと住民', [{ ...TAX, id: 'linux', keywords: [] }, TAX]);
+    const hits = findInApp('税務と手取りと住民', [{ ...TAX, id: 'linux', keywords: [] }, TAX], 3, []);
     expect(hits.map((h) => h.entry.id)).toEqual(['tax', 'linux']);
+  });
+
+  it('よく使う画面は、下限を越えた後にだけ 1 点足して先にする (関係の無い画面は引き上げない)', () => {
+    expect(PERSONAL_BONUS).toBe(1);
+    const twin: KnowledgeEntry = { ...TAX, id: 'linux' };
+    expect(findInApp('手取り', [TAX, twin], 3, []).map((h) => h.entry.id)).toEqual(['tax', 'linux']);
+    const pref = findInApp('手取り', [TAX, twin], 3, ['linux']);
+    expect(pref.map((h) => `${h.entry.id}:${h.score}`)).toEqual(['linux:7', 'tax:6']);
+    // 下限に届かない画面は、よく使っていても出さない
+    expect(findInApp('天気', [BLANK], 3, ['home'])).toEqual([]);
   });
 
   it('既定は 3 件まで・数を渡せばその数まで', () => {
     const many = [1, 2, 3, 4].map(() => TAX);
-    expect(findInApp('手取り', many)).toHaveLength(3);
-    expect(findInApp('手取り', many, 1)).toHaveLength(1);
+    expect(findInApp('手取り', many, 3, [])).toHaveLength(3);
+    expect(findInApp('手取り', many, 1, [])).toHaveLength(1);
   });
 });
 
@@ -161,8 +189,26 @@ describe('案内の文', () => {
     );
   });
 
-  it('画面まで (面が無いとき)', () => {
+  it('画面の中の物まで: 「物」は「画面」の中・行き方の最後に画面の中の物', () => {
     const hit = scoreEntry('手取り', TAX);
+    expect(whereAnswer(hit)).toBe(
+      '🧭 「手取り」は「税務試算」の画面の中にあります。\n行き方: メニューの「🧾 バックオフィス」 → 「税務試算」 → 画面の中の「手取り」\nいまその画面を開きます。',
+    );
+  });
+
+  it('AI へ添える参考: 合う画面が無ければ何も添えず、あれば面・物・画面の名前と行き方を並べる', () => {
+    expect(knowledgeHintForLlm([])).toBe('');
+    const hits = [scoreEntry('カカオ', FARM), scoreEntry('手取り', TAX), scoreEntry('税務', TAX)];
+    expect(knowledgeHintForLlm(hits)).toBe(
+      '\n\n(参考: このアプリで関係しそうな画面 —— ' +
+        '「カカオ・クラフトチョコ」: メニューの「🛠 開発・製造・現場」 → 「水耕栽培・養蜂・養殖」 → 画面の上のボタン「カカオ・クラフトチョコ」 / ' +
+        '「手取り」: メニューの「🧾 バックオフィス」 → 「税務試算」 → 画面の中の「手取り」 / ' +
+        '「税務試算」: メニューの「🧾 バックオフィス」 → 「税務試算」)',
+    );
+  });
+
+  it('画面まで (面も物も無いとき)', () => {
+    const hit = scoreEntry('税務', TAX);
     expect(whereAnswer(hit)).toBe(
       '🧭 「税務試算」の画面です。\n行き方: メニューの「🧾 バックオフィス」 → 「税務試算」\nいまその画面を開きます。',
     );

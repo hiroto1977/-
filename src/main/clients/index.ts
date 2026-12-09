@@ -76,6 +76,7 @@ import { fetchMentorSnapshot } from './mentor';
 import { fetchGrokSnapshot } from './grok';
 import { fetchVrioSnapshot } from './vrio';
 import { fetchWatchSnapshot } from './watch';
+import { fetchClaimsSnapshot } from './claims';
 import { fetchGoogleAnalyticsSnapshot, ACTIONS as GOOGLEANALYTICS_ACTIONS } from './google-analytics';
 // SCAFFOLD:ADD_FETCHER_IMPORT_ABOVE
 import type { ActionMap, FetchContext } from './types';
@@ -162,6 +163,7 @@ export const LIVE_FETCHERS: Record<ServiceId, (ctx: FetchContext) => Promise<unk
   grok: fetchGrokSnapshot,
   vrio: fetchVrioSnapshot,
   watch: fetchWatchSnapshot,
+  claims: fetchClaimsSnapshot,
   'google-analytics': fetchGoogleAnalyticsSnapshot,
   // SCAFFOLD:ADD_FETCHER_ENTRY_ABOVE
 };
@@ -267,6 +269,8 @@ export const LOCAL_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>([
   'vrio',
   // 見張りアシスタント: 要約と下書きは shared/watchAssistant.ts の純関数、週ごとの数字は renderer の record store。認証・通信なし。
   'watch',
+  // クレーム一次対応: 判定・伏せ字・下書きは shared/claimShield.ts の純関数、記録は renderer の record store。認証・通信なし。
+  'claims',
   'templates',
   'library',
   'settings',

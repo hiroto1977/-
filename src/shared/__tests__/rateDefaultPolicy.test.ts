@@ -91,10 +91,6 @@ interface Entry {
  */
 const LEDGER: readonly Entry[] = [
   {
-    file: 'src/renderer/data/appKnowledge.ts', param: 'limit', value: 3, count: 1,
-    why: 'コンシェルジュが「ほかの候補」として出す画面の数 (2026-12-08)。返事の長さの都合で、計算に使う数ではない。',
-  },
-  {
     file: 'src/shared/funding.ts', param: 'rawGracePeriodMonths', value: 0, count: 1,
     why: '元金据置は「無し」が既定。0 は中立値 (据置ゼロ) で、どこかの定数の写しではない。',
   },
