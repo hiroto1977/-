@@ -24,8 +24,9 @@ import { stripComments } from './stripNonCode';
 
 // 道具は木のファイル (serviceId.ts ほか) を読むので、変異検査の sandbox では計器が書き換えた
 // 写しを読む (SERVICE_IDS が 1 行に畳まれ、数えると 1 件になった —— 2026-12-09 実測)。
-// sandbox の外ではそのまま、中では repo の本物の根を渡す。
-const ROOT = originalSourcePath(path.resolve(__dirname, '../../..'));
+// sandbox の外ではそのまま、中では repo の本物の根を渡す。根の道は末尾に区切りが無く
+// originalSourcePath の印 (sandbox-… の後ろの区切り) に当たらないので、__dirname を先に戻す。
+const ROOT = path.resolve(originalSourcePath(__dirname), '../../..');
 const req = createRequire(import.meta.url);
 
 interface Facts {
