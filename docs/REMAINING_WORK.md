@@ -21469,7 +21469,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **119 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **119 ファイル / 300 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -21504,7 +21504,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/docker.ts` | 3 |
 | `src/main/clients/kpi.ts` | 3 |
 | `src/renderer/components/ShigyoConsole.tsx` | 3 |
-| `src/renderer/data/backup.ts` | 3 |
 | `src/renderer/data/charts.ts` | 3 |
 | `src/renderer/data/financialStatements.ts` | 3 |
 | `src/renderer/pages/StocksPage.tsx` | 3 |
@@ -21554,6 +21553,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/userPresence.ts` | 1 |
 | `src/renderer/components/RealtimeTicker.tsx` | 1 |
 | `src/renderer/data/assistantContext.ts` | 1 |
+| `src/renderer/data/backup.ts` | 1 |
 | `src/renderer/data/balanceSheet.ts` | 1 |
 | `src/renderer/data/cashPlan.ts` | 1 |
 | `src/renderer/data/chartSelfCheck.ts` | 1 |
