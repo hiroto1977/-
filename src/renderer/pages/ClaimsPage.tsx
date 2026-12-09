@@ -219,7 +219,7 @@ export function ClaimsPage() {
               </strong>
               {triage.reasons.length > 0 && <span style={MUTED}> ({triage.reasons.join('・')})</span>}
             </p>
-            {triage.signals.threat > 0 && (
+            {(triage.signals.threat > 0 || triage.signals.staff > 0) && (
               <p role="alert" data-claim-police style={ALERT}>{CLAIM_POLICE_NOTE}</p>
             )}
             <dl data-claim-facts style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px', fontSize: 13, margin: '6px 0' }}>
@@ -244,6 +244,16 @@ export function ClaimsPage() {
               </p>
             ) : (
               <p style={MUTED}>定型の一次回答で足りる見込みです（送る前に必ずご自身で確かめてください）。</p>
+            )}
+            {triage.tips.length > 0 && (
+              <div data-claim-tips style={{ margin: '6px 0' }}>
+                <div style={{ fontSize: 12, fontWeight: 600 }}>対応のコツ (チームの知恵)</div>
+                <ul style={{ fontSize: 13, margin: '2px 0', paddingLeft: 18 }}>
+                  {triage.tips.map((tip) => (
+                    <li key={tip}>{tip}</li>
+                  ))}
+                </ul>
+              </div>
             )}
             <div className="field-grid" style={{ marginTop: 8 }}>
               <label style={FIELD}>

@@ -41,7 +41,9 @@ import {
   type ClaimTriage,
 } from '../claimShield';
 
-const ZERO: ClaimSignals = { abusive: 0, threat: 0, demand: 0, exposure: 0, boss: 0 };
+const ZERO: ClaimSignals = {
+  abusive: 0, threat: 0, demand: 0, exposure: 0, boss: 0, staff: 0, restraint: 0, discrimination: 0, outside: 0, selfHarm: 0,
+};
 const t = (body: string): ClaimTriage => triageClaim({ channel: 'mail', body });
 
 describe('入口 (triageClaim)', () => {
@@ -90,7 +92,9 @@ describe('兆しと判定', () => {
 
   it('同じ所を 2 度数えない (「殺すぞ」を「殺す」と重ねない・暴言は脅しを消した残りで数える)', () => {
     expect(readClaimSignals('殺すぞ')).toEqual({ ...ZERO, threat: 1 });
-    expect(readClaimSignals('殺す殺す')).toEqual({ ...ZERO, threat: 2 });
+    expect(readClaimSignals('殺すぞ殺すぞ')).toEqual({ ...ZERO, threat: 2 });
+    // 「ぶっ殺してやる」は「殺してやる」(長い語) を先に取るので、「ぶっ殺」と重ねて 2 件にしない。
+    expect(readClaimSignals('ぶっ殺してやる')).toEqual({ ...ZERO, threat: 1 });
     expect(readClaimSignals('ふざけんなバカ')).toEqual({ ...ZERO, abusive: 2 });
   });
 
@@ -121,8 +125,13 @@ describe('兆しと判定', () => {
   });
 
   it('理由は兆しの順に件数つきで述べる', () => {
-    expect(claimLevelReasons({ abusive: 2, threat: 1, demand: 3, exposure: 4, boss: 5 })).toEqual([
+    expect(claimLevelReasons({
+      abusive: 2, threat: 1, demand: 3, exposure: 4, boss: 5, staff: 6, restraint: 7, discrimination: 8, outside: 9, selfHarm: 10,
+    })).toEqual([
       '脅しの言葉 1 件',
+      '従業員個人への攻撃 6 件',
+      '長時間の拘束・居座り 7 件',
+      '差別の言葉 8 件',
       '不当な要求 3 件',
       '暴言 2 件',
       'SNS などで晒すことのほのめかし 4 件',
