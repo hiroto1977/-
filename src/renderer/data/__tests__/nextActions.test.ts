@@ -1,0 +1,322 @@
+/**
+ * 今やること (`data/nextActions.ts`) —— 規則 1 つずつ・順位・上限・文。
+ *
+ * 文は値ごと留める (断片の `toContain` では、繋ぎ目を変える変異体が通る)。
+ * 今日の日付は引数で渡す (壁時計に依らない)。
+ */
+import { describe, expect, it } from 'vitest';
+import { rereadModule } from '../../../shared/__tests__/rereadModule';
+import type { SecurityCheck } from '../../../shared/dbSecurityPosture';
+import {
+  goalMissingNote,
+  goalPaceLine,
+  goalStatusLine,
+  grossProfitGoalProgress,
+  type GoalActualRow,
+  type GrossProfitGoalProgress,
+} from '../../../shared/grossProfitGoal';
+import {
+  MAX_NEXT_ACTIONS,
+  NEXT_ACTION_RULE_COUNT,
+  nextActions,
+  nextActionsHiddenNote,
+  type NextActionInputs,
+} from '../nextActions';
+import type { DeclineStreak, TrendAlerts } from '../trendAlerts';
+
+const flat: DeclineStreak = { streak: 0, hasSeries: true, latest: 100, peak: 100, dropFromPeakPct: null };
+const trendOf = (revenue: DeclineStreak): TrendAlerts => ({ revenue, operatingProfit: flat });
+
+const check = (id: string, severity: SecurityCheck['severity'], label: string): SecurityCheck => ({
+  id,
+  label,
+  severity,
+  weight: 10,
+  ok: false,
+  recommendation: 'x',
+  availability: 'available',
+});
+
+const row = (period: string, revenue: number, cogs: number): GoalActualRow => ({ period, revenue, cogs });
+const goalAt = (today: string, rows: readonly GoalActualRow[]): GrossProfitGoalProgress => {
+  const g = grossProfitGoalProgress(rows, today, null);
+  if (g === null) throw new Error('進み具合が null');
+  return g;
+};
+
+const QUIET: NextActionInputs = {
+  claimRows: [],
+  securityChecks: [],
+  goal: null,
+  trend: trendOf(flat),
+  declineWarnStreak: 2,
+};
+const run = (patch: Partial<NextActionInputs>) => nextActions({ ...QUIET, ...patch });
+const ids = (patch: Partial<NextActionInputs>): string[] => run(patch).actions.map((a) => a.id);
+
+describe('何も無ければ、何も出さない', () => {
+  it('静かな入力は 0 件・切った件数も 0', () => {
+    expect(run({})).toEqual({ actions: [], hidden: 0 });
+    expect(nextActionsHiddenNote(run({}))).toBeNull();
+  });
+});
+
+describe('苦情の記録', () => {
+  it('カスハラの疑いで終了していない件を「急ぎ」で数える (人が直した判定を優先する)', () => {
+    const r = run({
+      claimRows: [
+        { status: 'open', level: 'harassment' },
+        { status: 'escalated', level: 'normal', reviewedLevel: 'harassment' },
+        { status: 'closed', level: 'harassment' },
+        { status: 'open', level: 'harassment', reviewedLevel: 'normal' },
+      ],
+    });
+    expect(r.actions).toEqual([
+      {
+        id: 'claims-harassment',
+        level: 'now',
+        title: 'カスハラの疑いがある苦情が 2 件、終了になっていません',
+        why: '担当者 1 人に抱えさせず、責任者へ引き継ぐか・対応を打ち切るかを決めます。',
+        target: 'claims',
+      },
+      {
+        id: 'claims-open',
+        level: 'soon',
+        title: '終了になっていない苦情が 1 件あります',
+        why: '返金や解約で粗利を失わないよう、早く片付けます。',
+        target: 'claims',
+      },
+    ]);
+  });
+
+  it('終了した件だけなら出さない', () => {
+    expect(ids({ claimRows: [{ status: 'closed', level: 'harassment' }, { status: 'closed', level: 'normal' }] })).toEqual([]);
+  });
+
+  it('判定が読めない行は、ふつうの苦情として数える (落とさない)', () => {
+    expect(ids({ claimRows: [{ status: 'open', level: 42 }] })).toEqual(['claims-open']);
+  });
+});
+
+describe('セキュリティ診断', () => {
+  it('最重要の未達は「急ぎ」—— 設定に欄が在れば、その欄まで送る', () => {
+    expect(run({ securityChecks: [check('auto-lock', 'medium', '自動ロック'), check('encryption', 'critical', '暗号化')] }).actions).toEqual([
+      {
+        id: 'security-critical',
+        level: 'now',
+        title: '守りの最重要の項目が未達です: 暗号化',
+        why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
+        target: 'settings',
+        view: 'record-encryption',
+      },
+    ]);
+  });
+
+  it('設定に欄が無い最重要の項目は、診断の画面へ送る (欄の鍵を付けない)', () => {
+    expect(run({ securityChecks: [check('no-such-panel', 'critical', '名前')] }).actions).toEqual([
+      {
+        id: 'security-critical',
+        level: 'now',
+        title: '守りの最重要の項目が未達です: 名前',
+        why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
+        target: 'security',
+      },
+    ]);
+  });
+
+  it('控えの未達は「早めに」—— 控えの欄へ送る', () => {
+    expect(run({ securityChecks: [check('master-password', 'high', 'x'), check('backup-fresh', 'medium', '控えの新しさ')] }).actions).toEqual([
+      {
+        id: 'backup',
+        level: 'soon',
+        title: '記録の控えが足りていません: 控えの新しさ',
+        why: '端末が壊れても、売上や苦情の記録を戻せるようにします。',
+        target: 'settings',
+        view: 'encrypted-copy',
+      },
+    ]);
+  });
+
+  it('最重要でも控えでもない項目だけなら出さない', () => {
+    expect(ids({ securityChecks: [check('auto-lock', 'medium', 'x'), check('integrity', 'high', 'y')] })).toEqual([]);
+  });
+});
+
+describe('粗利の目標', () => {
+  it('開始前は、始まる月を知らせる', () => {
+    expect(run({ goal: goalAt('2026-12-09', []) }).actions).toEqual([
+      {
+        id: 'goal-before',
+        level: 'soon',
+        title: '粗利の目標は 2027-01 に始まります',
+        why: '始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。',
+        target: 'sales',
+      },
+    ]);
+  });
+
+  it('期間の中で未入力の月が在れば「急ぎ」—— 文は目標の枠と同じ物', () => {
+    const g = goalAt('2027-03-10', [row('2027-01', 20_000_000, 10_000_000)]);
+    const r = run({ goal: g });
+    expect(r.actions.map((a) => a.id)).toEqual(['goal-missing', 'goal-behind']);
+    expect(r.actions[0]).toEqual({
+      id: 'goal-missing',
+      level: 'now',
+      title: '粗利の目標の期間に、実績が未入力の月があります',
+      why: goalMissingNote(g),
+      target: 'kpi',
+    });
+    expect(r.actions[0]?.why).toContain('2027-02');
+  });
+
+  it('ペースに届いていなければ「早めに」—— 不足と、残りの月に要る額を続けて言う', () => {
+    const g = goalAt('2027-03-10', [row('2027-01', 3_000_000, 1_000_000), row('2027-02', 3_000_000, 1_000_000)]);
+    expect(run({ goal: g }).actions).toEqual([
+      {
+        id: 'goal-behind',
+        level: 'soon',
+        title: '粗利が目標のペースに届いていません',
+        why: `${goalPaceLine(g)}${goalStatusLine(g)}`,
+        target: 'overview',
+      },
+    ]);
+    expect(goalPaceLine(g)).not.toBeNull();
+  });
+
+  it('ペースより先なら出さない', () => {
+    const g = goalAt('2027-03-10', [row('2027-01', 30_000_000, 10_000_000), row('2027-02', 30_000_000, 10_000_000)]);
+    expect(g.paceGap).toBeGreaterThan(0);
+    expect(ids({ goal: g })).toEqual([]);
+  });
+
+  it('ちょうどペースどおり (差が 0) なら出さない', () => {
+    const g = goalAt('2027-03-10', [row('2027-01', 3_000_000, 1_000_000), row('2027-02', 3_000_000, 1_000_000)]);
+    expect(ids({ goal: { ...g, paceGap: 0 } })).toEqual([]);
+  });
+
+  it('期間が終わった後は、ペースの知らせを出さない (届かなかったことは目標の枠が言う)', () => {
+    const months = ['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06'];
+    const g = goalAt('2027-08-01', months.map((m) => row(m, 3_000_000, 1_000_000)));
+    expect(g.phase).toBe('ended');
+    expect(g.paceGap).toBeLessThan(0);
+    expect(ids({ goal: g })).toEqual([]);
+  });
+
+  it('目安がまだ 0 の月 (ペースの文が無い) は、不足と言わない', () => {
+    const g = goalAt('2027-03-10', [row('2027-01', 3_000_000, 1_000_000), row('2027-02', 3_000_000, 1_000_000)]);
+    const firstMonth = { ...g, expectedByNow: 0, paceGap: -1 };
+    expect(goalPaceLine(firstMonth)).toBeNull();
+    expect(ids({ goal: firstMonth })).toEqual([]);
+  });
+});
+
+describe('売上の連続下落', () => {
+  const falling = (streak: number, dropFromPeakPct: number | null): DeclineStreak => ({
+    streak,
+    hasSeries: true,
+    latest: 80,
+    peak: 100,
+    dropFromPeakPct,
+  });
+
+  it('しきい値に届いたら知らせる (下落率が在れば添える)', () => {
+    expect(run({ trend: trendOf(falling(2, 20)) }).actions).toEqual([
+      {
+        id: 'trend-revenue',
+        level: 'soon',
+        title: '売上が 2 期つづけて前の期を下回っています',
+        why: '下がり始める前から 20% 減っています。どの月から・何が減ったかを確かめます。',
+        target: 'kpi',
+      },
+    ]);
+  });
+
+  it('下落率が出せないときは、率を言わない', () => {
+    expect(run({ trend: trendOf(falling(3, null)) }).actions[0]?.why).toBe('どの月から・何が減ったかを確かめます。');
+  });
+
+  it('しきい値の手前では知らせない・しきい値を上げれば消える', () => {
+    expect(ids({ trend: trendOf(falling(1, 5)) })).toEqual([]);
+    expect(ids({ trend: trendOf(falling(2, 20)), declineWarnStreak: 3 })).toEqual([]);
+    expect(ids({ trend: trendOf(falling(3, 20)), declineWarnStreak: 3 })).toEqual(['trend-revenue']);
+  });
+
+  it('下落していない (0 期) は、しきい値が 0 でも知らせない', () => {
+    expect(ids({ trend: trendOf(flat), declineWarnStreak: 0 })).toEqual([]);
+    expect(ids({ trend: trendOf(falling(1, 5)), declineWarnStreak: 0 })).toEqual(['trend-revenue']);
+  });
+
+  it('しきい値が数として読めないときは知らせない', () => {
+    expect(ids({ trend: trendOf(falling(9, 50)), declineWarnStreak: Number.NaN })).toEqual([]);
+    expect(ids({ trend: trendOf(falling(9, 50)), declineWarnStreak: undefined as unknown as number })).toEqual([]);
+  });
+
+  it('営業利益の下落だけでは知らせない (見るのは売上)', () => {
+    expect(ids({ trend: { revenue: flat, operatingProfit: falling(5, 40) } })).toEqual([]);
+  });
+});
+
+describe('順位と上限', () => {
+  const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
+  const everything: Partial<NextActionInputs> = {
+    claimRows: [{ status: 'open', level: 'harassment' }, { status: 'open', level: 'normal' }],
+    securityChecks: [check('backup-configured', 'medium', '控え'), check('encryption', 'critical', '暗号化')],
+    goal: behind,
+    trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+  };
+
+  it('7 つ当たれば上から 5 件を出し、残り 2 件を数える', () => {
+    const r = run(everything);
+    expect(r.actions.map((a) => a.id)).toEqual(['claims-harassment', 'security-critical', 'goal-missing', 'goal-behind', 'claims-open']);
+    expect(r.actions).toHaveLength(MAX_NEXT_ACTIONS);
+    expect(r.hidden).toBe(2);
+    expect(nextActionsHiddenNote(r)).toBe('ほかに 2 件あります (上の用事が片付くと、ここに出ます)。');
+  });
+
+  it('6 つなら 1 件を数え、5 つちょうどなら 0 件', () => {
+    const six = run({ ...everything, claimRows: [{ status: 'open', level: 'normal' }] });
+    expect(six.actions.map((a) => a.id)).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'claims-open', 'backup']);
+    expect(six.hidden).toBe(1);
+    const five = run({ ...everything, claimRows: [] });
+    expect(five.actions.map((a) => a.id)).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'backup', 'trend-revenue']);
+    expect(five.hidden).toBe(0);
+    expect(nextActionsHiddenNote(five)).toBeNull();
+  });
+
+  it('「急ぎ」は必ず「早めに」より上に並ぶ', () => {
+    const levels = run(everything).actions.map((a) => a.level);
+    expect(levels).toEqual(['now', 'now', 'now', 'soon', 'soon']);
+  });
+
+  it('この検査は規則を全部通している (規則を足したら、ここに場面を足す)', () => {
+    const seen = new Set([...ids(everything), ...ids({ ...everything, claimRows: [] }), ...ids({ goal: goalAt('2026-12-09', []) })]);
+    expect([...seen].sort()).toEqual(
+      ['backup', 'claims-harassment', 'claims-open', 'goal-before', 'goal-behind', 'goal-missing', 'security-critical', 'trend-revenue'],
+    );
+    expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
+  });
+});
+
+describe('★ 読み直しても同じ答え (直下の値をすべて主張する)', () => {
+  it('札・上限・文は記録した値のまま', async () => {
+    const m = await rereadModule<typeof import('../nextActions')>(import.meta.url, '../nextActions');
+    const values = Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v !== 'function'));
+    expect(values).toEqual({
+      NEXT_ACTION_LEVEL_LABEL: { now: '急ぎ', soon: '早めに' },
+      MAX_NEXT_ACTIONS: 5,
+      NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
+      NEXT_ACTIONS_SCOPE_NOTE:
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 8,
+    });
+    expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
+    // 読み直した規則の並びも、元と同じ順位を出す。
+    expect(
+      m.nextActions({
+        ...QUIET,
+        claimRows: [{ status: 'open', level: 'harassment' }, { status: 'open', level: 'normal' }],
+        goal: goalAt('2026-12-09', []),
+      }).actions.map((a) => a.id),
+    ).toEqual(['claims-harassment', 'claims-open', 'goal-before']);
+  });
+});

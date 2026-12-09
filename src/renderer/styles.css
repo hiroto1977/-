@@ -1749,6 +1749,21 @@ button.chip:hover { border-color: var(--accent); background: var(--accent-soft);
 .home-start-when, .home-start-prepare { margin: 0; font-size: 13px; line-height: 1.7; color: var(--text); }
 .home-start-steps { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.7; color: var(--text); }
 .home-start-card button { align-self: flex-start; margin-top: auto; }
+.home-next { display: flex; flex-direction: column; gap: 10px; }
+.home-next-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.home-next-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 10px 14px;
+}
+.home-next-body { flex: 1 1 240px; font-size: 13px; line-height: 1.7; color: var(--text); }
+.home-next-body p { margin: 0; color: var(--text-muted); }
+.home-next-scope { margin: 0; font-size: 12px; line-height: 1.7; color: var(--text-muted); }
 .home-grid {
   display: grid;
   gap: 14px;
