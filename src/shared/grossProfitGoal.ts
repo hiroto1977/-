@@ -154,8 +154,11 @@ export function grossProfitGoalProgress(
   const grossMarginRatio = revenue > 0 && achieved > 0 ? achieved / revenue : null;
   const requiredRevenuePerMonth =
     requiredPerMonth === null || grossMarginRatio === null ? null : requiredPerMonth / grossMarginRatio;
+  // 単価が無い (`null`) は非有限の代表値 NaN に倒し、「正の数でなければ算定しない」の 1 つの判定に任せる
+  // (null を別に確かめると、同じ答えを出す判定が 2 つ並ぶ)。
+  const unitPrice = aov ?? Number.NaN;
   const requiredOrdersPerMonth =
-    requiredRevenuePerMonth === null || aov === null || !(aov > 0) ? null : Math.ceil(requiredRevenuePerMonth / aov);
+    requiredRevenuePerMonth === null || !(unitPrice > 0) ? null : Math.ceil(requiredRevenuePerMonth / unitPrice);
   const expectedByNow = (p.goalYen * elapsed) / periods.length;
 
   let phase: GoalPhase = 'running';
