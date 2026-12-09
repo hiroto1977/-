@@ -18,7 +18,7 @@ import { ClaimsPage } from '../ClaimsPage';
 import { getRecordStore } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { CLAIM_CASES_COLLECTION, type ClaimCase } from '../../data/claimCases';
-import { CLAIM_EMPTY_NOTE, CLAIM_OWNER_NOTE, CLAIM_POLICE_NOTE, CLAIM_PRIVACY_NOTE, MASK_MARK } from '../../../shared/claimShield';
+import { CLAIM_EMPTY_NOTE, CLAIM_OWNER_NOTE, CLAIM_POLICE_NOTE, CLAIM_PRIVACY_NOTE, CLAIM_TIPS, MASK_MARK } from '../../../shared/claimShield';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { settleUntilAsync, waitForElement, waitForText } from '../../__tests__/jsdomWait';
 
@@ -158,6 +158,23 @@ describe('クレーム一次対応の画面', () => {
     expect(q('[data-claim-draft="end"]')).not.toBeNull();
     expect(q('[data-claim-escalate]')?.textContent).toContain('カスハラの疑い');
     expect(text()).not.toContain('殺すぞ');
+  });
+
+  it('★ 従業員個人への攻撃でも警察への相談の文を出し、対応のコツを危ない物から並べる', async () => {
+    await mount();
+    await paste('chat', '担当の名前と顔写真をネットに上げてやる。弁護士にも相談した。');
+    await waitForElement(() => q('[data-claim-triage="harassment"]'), 'カスハラの判定');
+    expect(text()).toContain(CLAIM_POLICE_NOTE);
+    const tips = all('[data-claim-tips] li').map((li) => li.textContent);
+    expect(tips).toEqual([CLAIM_TIPS.staff, CLAIM_TIPS.exposure, CLAIM_TIPS.outside]);
+  });
+
+  it('対応のコツは当てはまる兆しが無ければ出さない', async () => {
+    await mount();
+    await paste('mail', '商品がまだ届かない。');
+    await waitForElement(() => q('[data-claim-triage]'), '整理した結果');
+    expect(q('[data-claim-tips]')).toBeNull();
+    expect(q('[data-claim-police]')).toBeNull();
   });
 
   it('引き継ぎの文をコピーできる (コピーできなければ手で写すよう言う)', async () => {

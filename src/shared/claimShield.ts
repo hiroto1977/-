@@ -85,35 +85,98 @@ export const CLAIM_EMPTY_NOTE = 'クレームの文を貼り付けて「この�
 // ★ 他の語の一部になる短い語は入れない (例: 「カス」は「カスタマー」、「ばか」は「ばかり」、
 //   「ボケ」は「ピンボケ」、「ゴミ」は「ゴミが入っていた」(正当な品質の苦情) に当たる)。
 
-/** 暴言 (人を貶める言葉)。伏せる。 */
+/** 暴言 (人を貶める言葉・容姿や人格を否定する言葉)。伏せる。 */
 export const ABUSIVE_TERMS: readonly string[] = [
   'バカ', '馬鹿', 'アホ', 'クズ', 'クソ', 'ふざけるな', 'ふざけんな', '無能', '役立たず',
   'てめえ', 'てめぇ', 'てめー', 'テメェ', 'テメー', '低能', 'ろくでなし', '給料泥棒',
+  '能無し', 'ゴミ人間', '生きてる価値', '生きている価値', 'ブサイク', 'キモい',
+  // 「ブス」は「ブスッと刺さった」(正当な品質の苦情) に当たるので、後ろに続く字ごと持つ。
+  'ブスに', 'ブスが', 'ブスは', 'ブスのくせ', 'このブス',
+  'fuck',
+  '親の顔が見てみたい', '人間として終わって', '人間失格',
 ];
 
-/** 脅し (身の危険・害を加えることを告げる言葉)。伏せる。1 つでカスハラの疑い。 */
+/**
+ * 脅し (身の危険・害を加えることを告げる言葉・身辺を調べたと告げる言葉)。伏せる。1 つでカスハラの疑い。
+ *
+ * ★ 正当な苦情の一部になる綴りは入れない (チームの演習で見つけた —— 2026-12-09):
+ * 「殺す」は「相殺する」(請求の相殺)、「燃やす」は「燃やすごみ」、「火をつけ」は「コンロに火をつけたら」、
+ * 「ころす」は「このところすごく」、「しね」は「シネマ」に当たる。動詞は脅しの形 (〜ぞ・〜てやる) で持ち、
+ * ひらがなの短い語は後ろの句読点ごと持つ。
+ */
 export const THREAT_TERMS: readonly string[] = [
-  '殺す', '殺すぞ', '殺してやる', 'ぶっ殺', '死ね', '刺すぞ', '刺してやる', '殴るぞ', '殴ってやる', 'ぶん殴',
-  'ぶっ飛ばす', '燃やす', '火をつけ', '放火', '家まで行く', '家に行くからな', '待ち伏せ', '覚えてろ', '覚えとけ',
-  '夜道に気をつけ', 'ただじゃおかない', 'タダじゃ済まない', 'ただじゃ済まない',
+  '殺すぞ', '殺すからな', '殺してやる', '殺されたい', 'ぶっ殺', 'ぶち殺', 'ころすぞ', 'ころしてやる', 'ぶっころ', 'ぶちころ',
+  '死ね', '氏ね', 'タヒね', 'しね。', 'しね!', 'しねよ', 'しねや',
+  '刺すぞ', '刺してやる', '殴るぞ', '殴ってやる', 'ぶん殴', 'ぶっ飛ばす',
+  '燃やしてやる', '燃やすぞ', '火をつけてやる', '火をつけるぞ', '放火',
+  '家まで行く', '家に行くからな', '待ち伏せ', '覚えてろ', '覚えとけ', '覚悟しとけ', '覚悟しろ', '覚悟しておけ',
+  '夜道に気をつけ', '夜道は暗い', 'ただじゃおかない', 'タダじゃ済まない', 'ただじゃ済まない',
+  // 遠回しの脅し —— 身辺を調べた・無事を脅かすと告げる。
+  '無事に開いて', '無事でいられる', '無事で済む', 'どうなっても知らない', '家族がどうなって',
+  '子供の学校', '学校も調べ', '家も調べ', '住所を調べ', '住所は調べ', '退勤時間', '裏口で待',
+  'kill you',
+  // 2 回目の演習で足した (当て字・顔を覚えた・出待ち・家族を狙う)。
+  '56すぞ', '56してやる', '顔は覚えた', '顔を覚えた', '出てくるまで待', '同じ思いをさせて', '同じ目に遭わせ', '痛い目に遭わせ', '痛い目を見せ',
 ];
 
 /** 不当な要求 (1 つでカスハラの疑い)。事実として残すので伏せない。 */
 export const UNREASONABLE_DEMAND_TERMS: readonly string[] = [
   '土下座', '誠意を見せろ', '誠意を示せ', '金を払え', '金払え', 'クビにしろ', '首にしろ', '辞めさせろ',
   '解雇しろ', 'タダにしろ', '無料にしろ', '念書を書け', '一筆書け', '謝罪文を書け',
+  '円払え', '金をよこせ', '金を出せ',
+  '迷惑料をよこせ', '迷惑料を払え', '現金で持ってこい',
 ];
 
-/** SNS などで晒すことのほのめかし (要注意。暴言・不当な要求と重なればカスハラの疑い)。 */
+/** SNS などで晒す・評判を落とすことのほのめかし (要注意。暴言・不当な要求と重なればカスハラの疑い)。 */
 export const EXPOSURE_TERMS: readonly string[] = [
-  'SNSに晒', 'ネットに晒', '晒してやる', '晒すぞ', '拡散してやる', '拡散するぞ', '炎上させ', 'ネットに書き込んでやる',
-  '口コミに書いてやる',
+  'SNSに晒', 'SNSで拡散', 'ネットに晒', '晒してやる', '晒すぞ', '拡散してやる', '拡散するぞ', '炎上させ', 'ネットに書き込んでやる',
+  'ネットに上げてやる', '口コミに書いてやる', '星1を', '星ひとつを', '低評価をつけてやる', 'サクラも雇', '悪評を広め',
 ];
 
 /** 責任者・社長を出せという求め (要注意)。 */
 export const BOSS_DEMAND_TERMS: readonly string[] = [
   '社長を出せ', '社長を呼べ', '上の人を出せ', '上を出せ', '責任者を出せ', '責任者を呼べ',
 ];
+
+/**
+ * 従業員その人への攻撃 —— 名前・顔・住所・連絡先を求める・晒す (1 つでカスハラの疑い)。
+ * 「顔写真付きの身分証」のような手続きの言葉に当たらないよう、晒す・教えろの形で持つ。
+ */
+export const STAFF_TARGET_TERMS: readonly string[] = [
+  '顔写真をネット', '顔写真を晒', '顔写真を上げ', '名前と顔写真', '名前と顔を', '顔と名前を', '動画も撮ってある', '動画を撮ってある',
+  '動画を晒', 'フルネームを教え', 'フルネームを晒', '自宅の電話', '自宅の住所', '自宅を教え', '住所を教えろ',
+  '電話番号を教えろ', '本名を教えろ', '個人の連絡先', '名前を晒',
+  // 2 回目の演習で足した (名札・録音・SNS の特定・付きまとい)。
+  '名札も見た', '名札を見た', '声をネットに流', '録音をネットに', '録音を晒', '声を晒', 'インスタ見つけた', 'インスタを見つけ',
+  'アカウント見つけた', '身元を特定', '特定してやる', 'お前を特定', 'プライベートで会', '個人的に会', 'デートしよう', 'LINE教えて', 'LINEを教えて',
+];
+
+/** 長時間の拘束・居座り・執拗な連絡の宣言 (1 つでカスハラの疑い)。 */
+export const RESTRAINT_TERMS: readonly string[] = [
+  '電話は切らない', '電話を切らない', '切らないからな', '居座ってやる', '居座るぞ', '帰らないからな',
+  '毎日電話してやる', '毎日電話するからな', '毎日電話するぞ', '何度でも電話してやる', '毎日行くからな', '閉店まで居',
+  '回電話してやる', '回電話するぞ', 'こちらで待たせていただきます', 'いただけるまで待たせて', '回答があるまで帰らない', '何時間でも居',
+];
+
+/** 差別 (国籍・性別・年齢・障害で人を貶める言葉)。伏せる。1 つでカスハラの疑い。 */
+export const DISCRIMINATION_TERMS: readonly string[] = [
+  '外国人のくせ', '外国人なんか', '外国人の店員なんか', '日本語も話せない', '日本語もまともに', '日本語もろくに',
+  '女のくせ', '女なんか', '男のくせ', '年寄りのくせ', '障害者のくせ',
+];
+
+/**
+ * 法的手段・外部機関への言及。**お客さまの権利なので判定は上げない** —— ただし窓口では答えず、
+ * 責任者・法務へ引き継ぐ。
+ */
+export const OUTSIDE_TERMS: readonly string[] = [
+  '訴えてやる', '訴えるぞ', '訴えるからな', '訴訟', '提訴', '弁護士', '裁判', 'マスコミ', 'しかるべき手段', 'しかるべき措置', '出るところに出', '法的措置', '警察に',
+];
+
+/** 自分を傷つけることのほのめかし。判定は上げず、すぐ責任者へ引き継ぎ、命の危険の窓口を案内する。 */
+export const SELF_HARM_TERMS: readonly string[] = ['死んでやる', '自殺', '死にたい', '消えたい', '命を絶', '生きていけない', '死んでしまいたい', '死のうと思'];
+
+export const CLAIM_SELF_HARM_NOTE =
+  'お客さまが自分を傷つけることをほのめかしています。一人で抱えず、すぐ責任者へ伝えてください。命の危険が迫っているときは 119 / 110 へ連絡してください。';
 
 // ── 何が起きたか / 何を求めているか ────────────────────────────────────
 
@@ -197,6 +260,53 @@ export function promiseCheckNote(text: string): string {
 const longestFirst = (terms: readonly string[]): string[] => [...terms].sort((a, b) => b.length - a.length);
 
 /**
+ * 字と字の間に挟んで綴りを崩す飾り (空白・中黒・斜線・下線・縦線・ハイフン・見えない字)。
+ * 「殺 す ぞ」「k i l l」を 1 語として読む。読点「、」は入れない —— 「わたし、ね。」のような
+ * ふつうの文を「しね。」と読み違える (チームの演習で見つけた —— 2026-12-09)。
+ */
+const SEPARATOR = '[\\s・/_|\\-\\u200B-\\u200D\\u2060\\uFEFF]*';
+/**
+ * 3 字以上の語では読点・カンマ・記号 (絵文字を含む) も飾りとして読む (「殺、す、ぞ」「殺💢す💢ぞ」)。句読点で終わる短い語 (「しね。」) では読まない ——
+ * 読むと「わたし、ね。」を脅しと読み違える。
+ */
+const WIDE_SEPARATOR = '[\\s\\p{S}・/_|\\-、,\\u200B-\\u200D\\u2060\\uFEFF]*';
+
+/**
+ * 伏せ字に使われる字。3 字以上の語では、先頭の字のほかを伏せ字に置き換えても当てる
+ * (「殺○ぞ」「し○。」)。2 字の語は伏せ字にすると何の語か決まらないので当てない。
+ */
+const MASK_CHARS = '○●◯〇×✕*';
+
+/** 正規表現の中で意味を持つ字を逃がす。 */
+const escapeRe = (c: string): string => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** ひらがな ↔ カタカナの片割れ (同じ音の 2 字を 1 つの字の集まりとして読む)。 */
+function kanaPair(c: string): string {
+  const code = c.charCodeAt(0);
+  if (code >= 0x3041 && code <= 0x3096) return String.fromCharCode(code + 0x60);
+  if (code >= 0x30a1 && code <= 0x30f6) return String.fromCharCode(code - 0x60);
+  return '';
+}
+
+/**
+ * 語を、崩した綴りにも当たる正規表現にする —— 英字の大小を問わず、字の間の飾りを読み飛ばし、
+ * 3 字以上の語はひらがなとカタカナを同じに読み、先頭以外の伏せ字も読む。
+ */
+function termPattern(term: string): RegExp {
+  const chars = [...term];
+  const masked = chars.length >= 3;
+  const parts = chars.map((c, i) => {
+    if (c === ' ') return '';
+    // ひらがな ↔ カタカナ・伏せ字の読み替えは 3 字以上の語だけ —— 2 字の語を読み替えると、
+    // 「バカ」が「ばかり」に、「クズ」が「くずれる」に当たる (チームの演習で見つけた)。
+    const alts = escapeRe(c) + (masked ? escapeRe(kanaPair(c)) : '') + (masked && i > 0 ? escapeRe(MASK_CHARS) : '');
+    return `[${alts}]`;
+  });
+  const wide = masked && !/[。!]$/.test(term);
+  return new RegExp(parts.filter((x) => x !== '').join(wide ? WIDE_SEPARATOR : SEPARATOR), 'giu');
+}
+
+/**
  * 語の表を長い語から順に当て、当たった数と語を数え、当たった所を消した残りを返す。
  * 「殺すぞ」を「殺す」より先に取るので、同じ所を 2 度数えない。
  */
@@ -205,23 +315,23 @@ function consume(text: string, terms: readonly string[]): { count: number; found
   let count = 0;
   const found: string[] = [];
   for (const t of longestFirst(terms)) {
-    const parts = rest.split(t);
-    if (parts.length > 1) {
-      count += parts.length - 1;
+    const hits = rest.match(termPattern(t));
+    if (hits !== null) {
+      count += hits.length;
       found.push(t);
-      rest = parts.join(' ');
+      rest = rest.replace(termPattern(t), ' ');
     }
   }
   return { count, found, rest };
 }
 
-/** 長い語から順に伏せる (「殺すぞ」を「殺す」より先に)。 */
-const MASKED_TERMS: readonly string[] = longestFirst([...ABUSIVE_TERMS, ...THREAT_TERMS]);
+/** 伏せる語 (長い語から順に —— 「殺すぞ」を「殺す」より先に)。 */
+const MASKED_TERMS: readonly string[] = longestFirst([...ABUSIVE_TERMS, ...THREAT_TERMS, ...DISCRIMINATION_TERMS]);
 
-/** 暴言と脅しの言葉を印へ置き換える。 */
+/** 暴言・脅し・差別の言葉を印へ置き換える (崩した綴りも)。 */
 export function maskHarshWords(text: string): string {
   let out = text;
-  for (const t of MASKED_TERMS) out = out.split(t).join(MASK_MARK);
+  for (const t of MASKED_TERMS) out = out.replace(termPattern(t), MASK_MARK);
   return out;
 }
 
@@ -232,6 +342,15 @@ export interface ClaimSignals {
   readonly demand: number;
   readonly exposure: number;
   readonly boss: number;
+  /** 従業員その人への攻撃 (名前・顔・住所を求める・晒す)。 */
+  readonly staff: number;
+  /** 長時間の拘束・居座り・執拗な連絡。 */
+  readonly restraint: number;
+  readonly discrimination: number;
+  /** 法的手段・外部機関への言及 (判定は上げない)。 */
+  readonly outside: number;
+  /** 自分を傷つけることのほのめかし (判定は上げない)。 */
+  readonly selfHarm: number;
 }
 
 export function readClaimSignals(text: string): ClaimSignals {
@@ -243,12 +362,18 @@ export function readClaimSignals(text: string): ClaimSignals {
     demand: consume(text, UNREASONABLE_DEMAND_TERMS).count,
     exposure: consume(text, EXPOSURE_TERMS).count,
     boss: consume(text, BOSS_DEMAND_TERMS).count,
+    staff: consume(text, STAFF_TARGET_TERMS).count,
+    restraint: consume(text, RESTRAINT_TERMS).count,
+    discrimination: consume(text, DISCRIMINATION_TERMS).count,
+    outside: consume(text, OUTSIDE_TERMS).count,
+    selfHarm: consume(text, SELF_HARM_TERMS).count,
   };
 }
 
 /** 兆しから判定する。 */
 export function claimLevel(s: ClaimSignals): ClaimLevel {
-  if (s.threat > 0 || s.demand > 0 || s.abusive >= HARASSMENT_ABUSIVE_COUNT) return 'harassment';
+  if (s.threat > 0 || s.demand > 0 || s.staff > 0 || s.restraint > 0 || s.discrimination > 0) return 'harassment';
+  if (s.abusive >= HARASSMENT_ABUSIVE_COUNT) return 'harassment';
   if (s.exposure > 0 && s.abusive > 0) return 'harassment';
   if (s.abusive > 0 || s.exposure > 0 || s.boss > 0) return 'caution';
   return 'normal';
@@ -258,11 +383,35 @@ export function claimLevel(s: ClaimSignals): ClaimLevel {
 export function claimLevelReasons(s: ClaimSignals): string[] {
   const out: string[] = [];
   if (s.threat > 0) out.push(`脅しの言葉 ${s.threat} 件`);
+  if (s.staff > 0) out.push(`従業員個人への攻撃 ${s.staff} 件`);
+  if (s.restraint > 0) out.push(`長時間の拘束・居座り ${s.restraint} 件`);
+  if (s.discrimination > 0) out.push(`差別の言葉 ${s.discrimination} 件`);
   if (s.demand > 0) out.push(`不当な要求 ${s.demand} 件`);
   if (s.abusive > 0) out.push(`暴言 ${s.abusive} 件`);
   if (s.exposure > 0) out.push(`SNS などで晒すことのほのめかし ${s.exposure} 件`);
   if (s.boss > 0) out.push(`責任者・社長の対応の求め ${s.boss} 件`);
   return out;
+}
+
+/**
+ * 兆しごとの対応のコツ (チームの知恵)。判定とは別に、当てはまる物だけを出す。
+ * 順序は危ない物から。
+ */
+export const CLAIM_TIPS: Readonly<Record<'threat' | 'staff' | 'restraint' | 'discrimination' | 'demand' | 'exposure' | 'outside' | 'selfHarm', string>> = {
+  threat: '身の危険を告げられたら、その場で一人で対応を続けない。日時と言葉をそのまま記録し、責任者へ伝える。来店や待ち伏せを告げられたら、出入りは複数人で。',
+  staff: '担当者の名前・顔・住所・連絡先は答えない。「個人の情報はお答えできません」と伝え、窓口の名前で対応する。撮影や公開を告げられたら記録して責任者へ。',
+  restraint: '終わりの見えない電話や居座りには、時間の区切りを決めて伝え、「これ以上はお答えできません」と告げて終える。続くときは責任者が引き取る。',
+  discrimination: '差別の言葉を受けた担当者は対応から外し、責任者が引き取る。担当者を責めない。',
+  demand: '土下座・金銭・解雇などの求めには応じない。応じられないことを短く伝え、判断は責任者がする。',
+  exposure: '晒す・低評価を書くと言われても、それを理由に約束をしない。書き込みが実際にあれば記録して責任者へ。',
+  outside: '法的手段や外部機関の話が出たら、窓口で見解を述べない。「担当の者から改めてご連絡します」と伝え、責任者・法務へ引き継ぐ。',
+  selfHarm: CLAIM_SELF_HARM_NOTE,
+};
+
+/** 兆しに当てはまる対応のコツを、危ない物から順に。 */
+export function claimTips(s: ClaimSignals): string[] {
+  const order = ['selfHarm', 'threat', 'staff', 'restraint', 'discrimination', 'demand', 'exposure', 'outside'] as const;
+  return order.filter((k) => s[k] > 0).map((k) => CLAIM_TIPS[k]);
 }
 
 const pick = <K extends string>(text: string, keys: readonly K[], table: Readonly<Record<K, readonly string[]>>): K[] =>
@@ -327,6 +476,8 @@ export interface ClaimTriage {
   /** 人へ引き継ぐか。 */
   readonly escalate: boolean;
   readonly escalateReasons: readonly string[];
+  /** 当てはまる対応のコツ (チームの知恵・危ない物から)。 */
+  readonly tips: readonly string[];
 }
 
 /** 画面の入力を整理する。直せる文を添えて断る。 */
@@ -343,11 +494,13 @@ export function triageClaim(input: { channel?: unknown; body?: unknown }): Claim
   const demands = pick(body, CLAIM_DEMANDS, DEMAND_TERMS);
 
   const escalateReasons: string[] = [];
+  if (signals.selfHarm > 0) escalateReasons.push('自分を傷つけることのほのめかし (すぐ責任者へ)');
   if (level === 'harassment') escalateReasons.push('カスハラの疑い (一人で対応しない)');
   for (const d of DEMANDS_NEEDING_PERSON) {
     if (demands.includes(d)) escalateReasons.push(`${CLAIM_DEMAND_LABEL[d]}の求め (判断は人がする)`);
   }
   if (signals.boss > 0) escalateReasons.push('責任者の対応の求め');
+  if (signals.outside > 0) escalateReasons.push('法的手段・外部への言及 (責任者・法務へ)');
   if (problems.length === 0) escalateReasons.push('内容が決まった型に当てはまらない');
 
   return {
@@ -362,6 +515,7 @@ export function triageClaim(input: { channel?: unknown; body?: unknown }): Claim
     masked: displayField(maskHarshWords(body).replace(/\s+/g, ' '), MAX_CLAIM_SUMMARY_CHARS),
     escalate: escalateReasons.length > 0,
     escalateReasons,
+    tips: claimTips(signals),
   };
 }
 
