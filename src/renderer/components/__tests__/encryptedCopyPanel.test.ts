@@ -362,7 +362,13 @@ describe('暗号化した控えのパネル', () => {
 });
 
 describe('★ 画面を閉じた後に届いた測定は、書かない (2026-12-09)', () => {
-  it('保管層の答えが、部品を外して jsdom が片付いた後に届いても、未処理の拒否を残さない', async () => {
+  // 保存先フォルダに対応していない環境 (jsdom の素の姿) では、フォルダの効果が後片付けを返さずに抜ける。
+  // 1 度目の直しはその効果に相乗りしていたので、対応している側の検査だけが通り、CI は落ちた。
+  it.each([
+    ['保存先フォルダに対応している', true],
+    ['保存先フォルダに対応していない', false],
+  ])('%s環境で、保管層の答えが部品を外して jsdom が片付いた後に届いても、未処理の拒否を残さない', async (_name, supported) => {
+    folder.supported = supported;
     // 鮮度の測定を門の後ろで待たせる。
     let release: (rows: readonly never[]) => void = () => undefined;
     const gate = new Promise<readonly never[]>((resolve) => {
@@ -392,6 +398,7 @@ describe('★ 画面を閉じた後に届いた測定は、書かない (2026-12
       vi.unstubAllGlobals();
       process.off('unhandledRejection', onRejection);
       spy.mockRestore();
+      folder.supported = true;
     }
     expect(rejections).toEqual([]);
   });
