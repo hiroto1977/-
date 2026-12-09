@@ -360,3 +360,39 @@ describe('暗号化した控えのパネル', () => {
     }
   });
 });
+
+describe('★ 画面を閉じた後に届いた測定は、書かない (2026-12-09)', () => {
+  it('保管層の答えが、部品を外して jsdom が片付いた後に届いても、未処理の拒否を残さない', async () => {
+    // 鮮度の測定を門の後ろで待たせる。
+    let release: (rows: readonly never[]) => void = () => undefined;
+    const gate = new Promise<readonly never[]>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.spyOn(getRecordStore(), 'exportAll').mockReturnValue(gate);
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(React.createElement(EncryptedCopyPanel));
+    });
+    expect(spy).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+    host.remove();
+
+    // 検査の環境が片付いた後と同じ形 —— React は状態を書くとき `window.event` を読む。
+    vi.stubGlobal('window', undefined);
+    try {
+      release([]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } finally {
+      vi.unstubAllGlobals();
+      process.off('unhandledRejection', onRejection);
+      spy.mockRestore();
+    }
+    expect(rejections).toEqual([]);
+  });
+});
