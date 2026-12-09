@@ -119,10 +119,10 @@ describe('★ 別々の画面の記録が 1 つの一覧に届く', () => {
     expect(container.querySelector('[data-next-actions]')?.getAttribute('data-next-actions')).toBe('5');
   });
 
-  it('期が読めない実績は目標に数えない (読める行だけを渡す)', async () => {
-    await getRecordStore().insert(KPI_ACTUALS_COLLECTION, kpi('bad', 900_000_000, 0));
+  it('金額が数として読めない実績は目標に数えない (読める行だけを渡す)', async () => {
+    // 1 月の行は在るが、売上高が文字列 —— 選別せずに渡すと 9 億円の粗利として数え、目標は達成済みになる。
+    await getRecordStore().insert(KPI_ACTUALS_COLLECTION, { ...kpi('2027-01', 0, 0), revenue: '900000000' });
     await mount('2027-02-10');
-    // 9 億円の行を数えていれば目標は達成済みになり、「届いていません」は出ない。
     expect(shown()).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'backup']);
     expect(item('goal-missing').textContent).toContain('2027-01');
   });
