@@ -120,9 +120,10 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     good: {
       receivedAt: '2026-12-08', channel: 'mail', level: 'caution', problems: ['delivery'], demands: ['refund'],
       escalate: true, summary: '商品がまだ届かない。〔強い言葉〕', harshWords: 1, status: 'escalated',
+      refs: ['A-1'], reviewedLevel: 'normal', closedAt: '2026-12-09',
     },
     required: ['receivedAt', 'channel', 'level', 'problems', 'demands', 'escalate', 'summary', 'harshWords', 'status'],
-    optional: [],
+    optional: ['refs', 'reviewedLevel', 'closedAt'],
   },
   'watch-weekly': {
     good: {

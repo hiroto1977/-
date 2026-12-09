@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLAIM_RETENTION_DAYS,
   CLAIM_STATUSES,
   CLAIM_STATUS_LABEL,
   claimCaseCounts,
   claimCaseFromTriage,
+  claimStatusPatch,
+  effectiveClaimLevel,
+  harassmentOn,
   isClaimStatus,
+  priorClaimCases,
+  staleClosedClaimCaseIds,
   viewClaimCase,
 } from '../claimCases';
 import { MASK_MARK, triageClaim } from '../../../shared/claimShield';
@@ -24,6 +30,7 @@ describe('記録にする (claimCaseFromTriage)', () => {
       summary: `注文番号 A-1 が届かない。返金して。${MASK_MARK}。${MASK_MARK}`,
       harshWords: 2,
       status: 'escalated',
+      refs: ['A-1'],
     });
     expect(JSON.stringify(row)).not.toContain('バカ');
     expect(JSON.stringify(row)).not.toContain('死ね');
@@ -46,6 +53,8 @@ describe('画面に出す形で読む (viewClaimCase)', () => {
       receivedAt: '2026-12-08',
       channel: 'メール',
       level: '通常',
+      reviewed: false,
+      machineLevel: '通常',
       harassment: false,
       problems: '商品の状態',
       demands: '交換・説明',
@@ -59,6 +68,8 @@ describe('画面に出す形で読む (viewClaimCase)', () => {
       receivedAt: '(読めません)',
       channel: '(読めません)',
       level: '(読めません)',
+      reviewed: false,
+      machineLevel: '(読めません)',
       harassment: false,
       problems: '(読めません)',
       demands: '(読めません)',
@@ -93,5 +104,76 @@ describe('状態と数', () => {
       { level: 'normal', status: 'closed' },
     ])).toEqual({ harassment: 2, open: 3 });
     expect(claimCaseCounts([])).toEqual({ harassment: 0, open: 0 });
+  });
+});
+
+/**
+ * ★ 討論会 (お客さま側と運営側) の合意を記録に載せる (2026-12-09)。
+ */
+describe('討論会の合意', () => {
+  const rows = (...data: Record<string, unknown>[]) => data.map((d, i) => ({ id: `r${i}`, data: d }));
+
+  it('判定は人が直せる —— 直した判定を使い、機械の判定は残す', () => {
+    const row = { ...claimCaseFromTriage(triage('死ね'), '2026-12-08'), reviewedLevel: 'normal' };
+    expect(row.level).toBe('harassment');
+    expect(effectiveClaimLevel(row)).toBe('normal');
+    const v = viewClaimCase(row);
+    expect(v.level).toBe('通常');
+    expect(v.reviewed).toBe(true);
+    expect(v.machineLevel).toBe('カスハラの疑い');
+    expect(v.harassment).toBe(false);
+    expect(claimCaseCounts([row]).harassment).toBe(0);
+    // 読めない直しは無視して機械の判定を使う。
+    expect(effectiveClaimLevel({ level: 'caution', reviewedLevel: 'x' })).toBe('caution');
+    expect(effectiveClaimLevel({ level: 'x' })).toBeNull();
+  });
+
+  it('状態の差分 —— 終了にした日を残し、終了から戻したら消す', () => {
+    expect(claimStatusPatch('closed', '2026-12-09')).toEqual({ status: 'closed', closedAt: '2026-12-09' });
+    expect(claimStatusPatch('open', '2026-12-09')).toEqual({ status: 'open', closedAt: undefined });
+    expect(claimStatusPatch('escalated', '2026-12-09')).toEqual({ status: 'escalated', closedAt: undefined });
+  });
+
+  it('同じ番号の前の記録を、受け付けた日の古い順に見つける (番号の無い記録どうしはつながない)', () => {
+    const found = priorClaimCases(['A-1', 'B-2'], rows(
+      { receivedAt: '2026-12-05', refs: ['B-2', 'Z-9'] },
+      { receivedAt: '2026-12-01', refs: ['A-1'] },
+      { receivedAt: '2026-12-03', refs: ['C-3'] },
+      { receivedAt: '2026-12-04' },
+      { receivedAt: 'bad', refs: ['A-1', 7] },
+    ));
+    expect(found).toEqual([
+      { id: 'r4', receivedAt: '(読めません)', refs: ['A-1'] },
+      { id: 'r1', receivedAt: '2026-12-01', refs: ['A-1'] },
+      { id: 'r0', receivedAt: '2026-12-05', refs: ['B-2'] },
+    ]);
+    expect(priorClaimCases([], rows({ receivedAt: '2026-12-01', refs: [] }, { receivedAt: '2026-12-02', refs: ['A-1'] }))).toEqual([]);
+    expect(priorClaimCases(['A-1'], rows({ receivedAt: '2026-12-01', refs: [''] }))).toEqual([]);
+  });
+
+  it('その日のカスハラの疑いを、人が直した判定で数える', () => {
+    const data = [
+      { receivedAt: '2026-12-09', level: 'harassment' },
+      { receivedAt: '2026-12-09', level: 'harassment', reviewedLevel: 'caution' },
+      { receivedAt: '2026-12-09', level: 'normal', reviewedLevel: 'harassment' },
+      { receivedAt: '2026-12-08', level: 'harassment' },
+    ];
+    expect(harassmentOn('2026-12-09', data)).toBe(2);
+    expect(harassmentOn('2026-12-08', data)).toBe(1);
+  });
+
+  it('終了から決めた日数たった記録だけを選ぶ (終了でない・終了日の無い物は選ばない)', () => {
+    const data = rows(
+      { status: 'closed', closedAt: '2026-06-01' },
+      { status: 'closed', closedAt: '2026-06-12' },
+      { status: 'closed', closedAt: '2026-06-13' },
+      { status: 'closed' },
+      { status: 'open', closedAt: '2026-01-01' },
+      { status: 'closed', closedAt: 'bad' },
+    );
+    // 2026-06-12 → 2026-12-09 はちょうど 180 日。
+    expect(staleClosedClaimCaseIds(data, '2026-12-09', 180)).toEqual(['r0', 'r1']);
+    expect(staleClosedClaimCaseIds(data, '2026-12-09', 365)).toEqual([]);
+    expect(CLAIM_RETENTION_DAYS).toEqual([90, 180, 365]);
   });
 });

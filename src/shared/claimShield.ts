@@ -579,6 +579,37 @@ export const CLAIM_END_DRAFT = [
   '【会社名・担当窓口】',
 ].join('\n');
 
+/**
+ * 受け付けたことだけを、すぐに伝える短い文 (討論会の合意 —— 2026-12-09)。お客さまは「受け取った」の 1 言を
+ * 待っており、運営は確かめ切れないまま中身を答えたくない。だから中身にも期限にも触れず、約束の言葉を入れない。
+ * 中身の返事は、確かめてから人が書く。
+ */
+export const CLAIM_ACK_DRAFT = [
+  'お問い合わせを受け付けました。',
+  'いただいた内容を確認しております。確認ができ次第、担当窓口よりご連絡いたします。',
+  '',
+  '【会社名・担当窓口】',
+].join('\n');
+
+/**
+ * 引き継ぎで「誰が・いつまでに決めるか」を書く欄 (討論会の合意)。待っている人が一番つらいのは、いつまで待てばよいか
+ * 分からないこと。窓口は約束しない代わりに、決める人と返事の期限を引き継ぐ。値は人が【 】を書き換える。
+ */
+export const CLAIM_HANDOFF_DECIDER_LINE = '決める人: 【責任者の名前】';
+export const CLAIM_HANDOFF_DUE_LINE = 'お客さまへの返事の期限: 【YYYY-MM-DD】';
+
+/**
+ * その日のカスハラの疑いがこの件数を超えたら、休憩と交代を勧める (討論会の合意)。疲れ切った人が次を受けると、
+ * 本人も、次のお客さまも損をする。
+ */
+export const CLAIM_BREAK_THRESHOLD = 3;
+
+/** 休憩を勧める文 (件数は数えた物を渡す)。超えていなければ null。 */
+export function claimBreakNote(harassmentToday: number): string | null {
+  if (harassmentToday <= CLAIM_BREAK_THRESHOLD) return null;
+  return `今日のカスハラの疑いは ${harassmentToday} 件です。一人で受け続けず、休憩をとって、対応を交代してください。`;
+}
+
 /** 責任者への引き継ぎの文 (スラック・ライン・メールへ貼る)。 */
 export function claimHandoff(t: ClaimTriage): string {
   return [
@@ -590,6 +621,8 @@ export function claimHandoff(t: ClaimTriage): string {
     `求め: ${listText(t.demands.map((d) => CLAIM_DEMAND_LABEL[d]))}`,
     `番号: ${listText(t.refs)}`,
     `引き継ぐ理由: ${t.escalateReasons.length > 0 ? t.escalateReasons.join(' / ') : 'なし (定型の一次回答で足りる見込み)'}`,
+    CLAIM_HANDOFF_DECIDER_LINE,
+    CLAIM_HANDOFF_DUE_LINE,
     '文面 (強い言葉は伏せてあります):',
     t.masked,
   ].join('\n');
