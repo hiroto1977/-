@@ -105,7 +105,7 @@ function goalBehind(i: NextActionInputs): NextAction | null {
   if (g === null || g.phase !== 'running' || !(g.paceGap < 0)) return null;
   const pace = goalPaceLine(g);
   if (pace === null) return null;
-  return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: `${pace}${goalStatusLine(g)}`, target: 'overview' };
+  return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: pace + goalStatusLine(g), target: 'overview' };
 }
 
 function claimsOpen(i: NextActionInputs): NextAction | null {

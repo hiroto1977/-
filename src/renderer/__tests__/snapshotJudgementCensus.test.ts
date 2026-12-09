@@ -211,6 +211,12 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: '連絡先の行を編集の欄へ写すだけで、保管層へは書かない。保存は編集の欄の値 (利用者が見て直した値) を行ごと書く —— 利用者が確かめた値で、保管層の記録について何かを決めるのではない。',
   },
   {
+    file: 'src/renderer/components/NextActionsPanel.tsx',
+    handler: '<onClick>→navigateTo',
+    kind: 'show',
+    why: 'ホームの「今やること」の行のボタン —— その行が指す画面へ移るだけ。渡すのは一覧に出ている行の行き先と設定の欄の鍵で、保管層へは書かず、記録について何かを決めるのでもない (この部品は読むだけ)。',
+  },
+  {
     file: 'src/renderer/components/ShigyoConsole.tsx',
     handler: '<onClick>→navigateTo',
     kind: 'show',

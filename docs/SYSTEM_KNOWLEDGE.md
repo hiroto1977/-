@@ -131,7 +131,9 @@
 | AI 組織の台帳 | `orchestration/registry.json` | 役員・チーム・ラウンドの記録 | 開発の組織を、検証できる形で持つため |
 | AI プロバイダ統合 | `src/shared/ai/providers.ts`・`src/shared/ai/chat.ts` | 6 つの提供者を 1 つの契約で呼ぶ | モデル ID の写しを散らさないため |
 | 指示のティア | `scripts/task-tier.cjs` | 指示の重さを 3 段で案内する | 仕事の重さに手間を合わせるため |
-| 数値パラメータの台帳 | `src/shared/parameters.ts` | 計算の固定の数字 151 項目 | 前提を自社に合わせ、画面と計算を一致させるため |
+| 数値パラメータの台帳 | `src/shared/parameters.ts` | 計算の固定の数字 155 項目 | 前提を自社に合わせ、画面と計算を一致させるため |
+| 粗利の目標 | `src/shared/grossProfitGoal.ts` | 目標と実績の差・月あたりに要る額の逆算 | 目標を、毎月の入力から測れる形にするため |
+| 今やること | `src/renderer/data/nextActions.ts` | 苦情・守り・粗利の目標・売上の下落を 1 つの順位へ束ねる | 別々の画面の状態を、開かずに知るため |
 | クレーム一次対応 | `src/shared/claimShield.ts` | 判定・伏せ字・下書き | 従業員を守り、最後の判断を人に残すため |
 | 依存の毎日の点検 | `.github/workflows/dependency-audit.yml` | 勧告と床を測り、Issue にまとめる | PR の門の外側を、毎日見るため |
 | ゼロトラストの入口 | `zero-trust-gateway/` | 自社 API の前に置く 6 層 (作りかけ) | 本体と別に、サーバ側の入口を作るため |
