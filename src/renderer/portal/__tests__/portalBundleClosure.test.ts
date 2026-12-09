@@ -41,8 +41,10 @@ async function closureOf(entry: string): Promise<string[]> {
     outdir: 'portal-closure-out',
     loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
   });
+  // 変異検査の sandbox では node_modules が実物への symlink なので、esbuild は依存を
+  // `../../node_modules/…` と木の外の道で返す —— 道のどこかに node_modules が在れば外す。
   return Object.keys(result.metafile.inputs)
-    .filter((f) => !f.startsWith('node_modules'))
+    .filter((f) => !f.split('/').includes('node_modules'))
     .sort();
 }
 
