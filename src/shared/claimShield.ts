@@ -282,7 +282,10 @@ const WHEN_PATTERNS: readonly RegExp[] = [
 export function claimWhen(text: string): string[] {
   const hits: { at: number; end: number; v: string }[] = [];
   for (const re of WHEN_PATTERNS) for (const m of text.matchAll(re)) hits.push({ at: m.index, end: m.index + m[0].length, v: m[0] });
-  hits.sort((a, b) => a.at - b.at || b.end - a.end);
+  // 同じ位置から 2 つの表記は始まらない (年つきは 4 桁の後に区切り・月日は 1〜2 桁の後に「月」・
+  // 時刻は 1〜2 桁の後に「時」で、どの組も同じ位置の字が食い違う) ので、始まりの位置だけで並べる。
+  // 長さで並べ直す第 2 の基準は届かない枝だった (変異検査で未到達 —— 2026-12-09)。
+  hits.sort((a, b) => a.at - b.at);
   const out: string[] = [];
   let covered = 0;
   for (const h of hits) {

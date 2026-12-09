@@ -150,21 +150,21 @@ describe('点の内訳', () => {
 describe('引く', () => {
   it('下限に届かない画面は落とし、点の高い順に並べる', () => {
     expect(MIN_KNOWLEDGE_SCORE).toBe(4);
-    const hits = findInApp('手取りはどこ', [BLANK, FARM, TAX]);
+    const hits = findInApp('手取りはどこ', [BLANK, FARM, TAX], 3, []);
     expect(hits.map((h) => h.entry.id)).toEqual(['tax']);
-    expect(findInApp('住民はどこ', [TAX]).map((h) => h.score)).toEqual([4]);
-    expect(findInApp('天気は？', [BLANK, FARM, TAX])).toEqual([]);
+    expect(findInApp('住民はどこ', [TAX], 3, []).map((h) => h.score)).toEqual([4]);
+    expect(findInApp('天気は？', [BLANK, FARM, TAX], 3, [])).toEqual([]);
   });
 
   it('高い順 (低い物が先に在っても後ろへ)', () => {
-    const hits = findInApp('税務と手取りと住民', [{ ...TAX, id: 'linux', keywords: [] }, TAX]);
+    const hits = findInApp('税務と手取りと住民', [{ ...TAX, id: 'linux', keywords: [] }, TAX], 3, []);
     expect(hits.map((h) => h.entry.id)).toEqual(['tax', 'linux']);
   });
 
   it('よく使う画面は、下限を越えた後にだけ 1 点足して先にする (関係の無い画面は引き上げない)', () => {
     expect(PERSONAL_BONUS).toBe(1);
     const twin: KnowledgeEntry = { ...TAX, id: 'linux' };
-    expect(findInApp('手取り', [TAX, twin]).map((h) => h.entry.id)).toEqual(['tax', 'linux']);
+    expect(findInApp('手取り', [TAX, twin], 3, []).map((h) => h.entry.id)).toEqual(['tax', 'linux']);
     const pref = findInApp('手取り', [TAX, twin], 3, ['linux']);
     expect(pref.map((h) => `${h.entry.id}:${h.score}`)).toEqual(['linux:7', 'tax:6']);
     // 下限に届かない画面は、よく使っていても出さない
@@ -173,8 +173,8 @@ describe('引く', () => {
 
   it('既定は 3 件まで・数を渡せばその数まで', () => {
     const many = [1, 2, 3, 4].map(() => TAX);
-    expect(findInApp('手取り', many)).toHaveLength(3);
-    expect(findInApp('手取り', many, 1)).toHaveLength(1);
+    expect(findInApp('手取り', many, 3, [])).toHaveLength(3);
+    expect(findInApp('手取り', many, 1, [])).toHaveLength(1);
   });
 });
 

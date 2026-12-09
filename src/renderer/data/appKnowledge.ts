@@ -135,8 +135,10 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
 export function findInApp(
   query: string,
   entries: readonly KnowledgeEntry[],
-  limit = 3,
-  preferred: readonly ServiceId[] = [],
+  limit: number,
+  // 既定値は置かない —— 呼び手 2 つ (チャットの相談役・窓) はどちらも明示して渡す。
+  // 空の一覧を既定にすると、そこへ何を入れても点が変わらない等価の変異体が残った (2026-12-09 実測)。
+  preferred: readonly ServiceId[],
 ): KnowledgeHit[] {
   return entries
     .map((e) => scoreEntry(query, e))

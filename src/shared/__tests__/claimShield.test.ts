@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rereadModule } from './rereadModule';
 import {
   ABUSIVE_TERMS,
   BOSS_DEMAND_TERMS,
@@ -327,5 +328,60 @@ describe('画面の土台', () => {
     expect(s.levels).toEqual(CLAIM_LEVELS.map((id) => ({ id, label: CLAIM_LEVEL_LABEL[id] })));
     expect(s.ownerNote).toBe(CLAIM_OWNER_NOTE);
     expect(CLAIM_OWNER_NOTE).toContain('返金・補償・交換などの判断は必ず人がします');
+  });
+});
+
+/**
+ * ★ モジュールの直下の値 (語の表・ラベル・注記・下書き・正規表現・下書きの行) を、読み直して全部主張する。
+ *
+ * 変異検査は変異体を検査ファイルの `beforeAll` でしか有効にしないので、読み込みの時点で評価した直下の値には
+ * 届かない (パス 502)。2026-12-09 の初回の測定で、この判定の生存 269 件のほとんどがその形だった。
+ * `rereadModule` で読み直した物を使い、`it` の中で値と振る舞いを主張する (パス 495 の規則 —— 読み直すなら、
+ * 直下の値を全部主張する)。値は写しを書かず snapshot で留める (変えたなら差分を目で確かめて更新する)。
+ */
+describe('★ 読み直しても同じ答え (直下の値をすべて主張する)', () => {
+  const reread = () => rereadModule<typeof import('../claimShield')>(import.meta.url, '../claimShield');
+
+  it('関数でない export (表・ラベル・注記・下書き・天井) は記録した値のまま', async () => {
+    const m = await reread();
+    const values = Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v !== 'function'));
+    expect(values).toMatchSnapshot();
+  });
+
+  /** 型ごと・求めごと・強い言葉・番号・日時の形を 1 つずつ含む標本 (下書きと引き継ぎの全ての枝を通す)。 */
+  const SAMPLES: readonly { channel: string; body: string }[] = [
+    { channel: 'mail', body: '注文番号: AB-1234 の商品がまだ届かない。2026年12月15日に注文した。いつ届くのか説明してほしい。' },
+    { channel: 'form', body: '届いた商品が破損していました。交換してください。受付番号 98765、12月3日 14時30分に受け取りました。' },
+    { channel: 'chat', body: '店員の態度が失礼だった。謝罪してほしい。昨日の9時ごろです。' },
+    { channel: 'sns', body: '料金が二重に請求されている。返金しろ。#55501 と #55502 と #55503 と #55504 です。2026/1/5 の分。' },
+    { channel: 'phone', body: '予約をキャンセルしたのに手続きが終わっていない。折り返し連絡がほしい。補償も考えてほしい。' },
+    { channel: 'mail', body: 'バカ、無能、役立たず。お前の会社はクズだ。' },
+    { channel: 'mail', body: '殺すぞ。家まで行く。土下座しろ。誠意を見せろ。' },
+    { channel: 'mail', body: '対応が悪い。SNSに晒してやる。ふざけるな。' },
+    { channel: 'mail', body: '社長を出せ。上の人を出せ。' },
+    { channel: 'mail', body: 'こんにちは。少し聞きたいことがあります。' },
+    { channel: 'mail', body: 'バ死ねカと言われた (脅しの語を消した残りで暴言を数え直さない)。再送してください。' },
+    { channel: 'mail', body: '2026年12月15日、2026-12-16、12月17日、12月18日、10時5分、23時、今日 の件。注文No.ZZ-0001。' },
+  ];
+
+  it('標本ごとの整理・下書き・引き継ぎ・約束の確認は記録した値のまま', async () => {
+    const m = await reread();
+    const out = SAMPLES.map(({ channel, body }) => {
+      const t = m.triageClaim({ channel, body });
+      const draft = m.draftClaimReply(t);
+      return { t, draft, handoff: m.claimHandoff(t), check: m.promiseCheckNote(draft ?? '') };
+    });
+    expect(out).toMatchSnapshot();
+  });
+
+  it('伏せ字・約束の言葉・日時・番号の読み取りは記録した値のまま', async () => {
+    const m = await reread();
+    expect({
+      masked: m.maskHarshWords('殺すぞ、殺してやる、てめえ、テメェ、ぶっ殺す、夜道に気をつけろ'),
+      promises: m.promiseFindings('全額返金いたします。必ず交換します。責任を持って補償いたします。'),
+      when: m.claimWhen('2026年1月2日 2026/03/04 5月6日 7時 8時9分 10時11分 12月13日 昨日'),
+      refs: m.claimRefs('注文番号AB12 オーダー番号: CD-34 伝票番号 #EF56 お問い合わせ番号 GH78'),
+      snapshot: m.buildClaimSnapshot(),
+    }).toMatchSnapshot();
   });
 });

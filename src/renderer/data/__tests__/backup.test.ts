@@ -635,6 +635,16 @@ describe('財務データへの黙ったマージ復元 (threat: T-227)', () => 
     expect(restoreResultMessage(plan, 2, 0)).toContain('既存の財務データに加わった記録: 売上 2 件。');
   });
 
+  it('★ 財務の件数は、その collection の記録だけを数える (同じ控えの財務でない記録や別の財務の記録を混ぜない)', () => {
+    const member = (id: string): StoredRecord => ({ id, collection: 'team-members', createdAt: 1, updatedAt: 1, data: { name: '山田', email: `${id}@example.com`, role: 'member' } });
+    const existing = [sale('old-1', 1000)];
+    const incoming = [sale('new-1', 9_999_999), member('m-1'), member('m-2'), member('m-3')];
+    const plan = planRestore(existing, incoming, 'merge', null, false);
+    // 前提: 財務でない 3 件も取り込まれる (落ちていれば、混ぜたことにならない)。
+    expect(plan.toImport).toHaveLength(4);
+    expect(plan.financialWrites).toEqual([{ collection: 'sales-entries', count: 1 }]);
+  });
+
   it('★ 対照 (直す前の黙り): 財務でない collection のマージは、既存が非空でも確認を鳴らさない', () => {
     const existing: StoredRecord[] = [{ id: 'm-1', collection: 'team-members', createdAt: 1, updatedAt: 1, data: { email: 'a@b.co' } }];
     const incoming: StoredRecord[] = [{ id: 'm-2', collection: 'team-members', createdAt: 1, updatedAt: 1, data: { email: 'c@d.co' } }];

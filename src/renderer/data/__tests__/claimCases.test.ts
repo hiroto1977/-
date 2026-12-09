@@ -89,6 +89,8 @@ describe('状態と数', () => {
       { level: 'harassment', status: 'escalated' },
       { level: 'normal', status: 'open' },
       { level: 'caution' },
+      // 疑いでない行を疑いの行より多くする (数え方を逆にしても同じ数になる標本にしない)。
+      { level: 'normal', status: 'closed' },
     ])).toEqual({ harassment: 2, open: 3 });
     expect(claimCaseCounts([])).toEqual({ harassment: 0, open: 0 });
   });

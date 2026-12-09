@@ -31,7 +31,7 @@ import type { ServiceId } from '../../shared/serviceId';
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const top = (q: string): string => {
-  const hit = findInApp(q, APP_KNOWLEDGE)[0];
+  const hit = findInApp(q, APP_KNOWLEDGE, 3, [])[0];
   return hit === undefined ? '(なし)' : `${hit.entry.id}${hit.view ? '/' + hit.view.key : ''}`;
 };
 
@@ -60,7 +60,7 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
   });
 
   it('節の名前で見つけたときは、その節の名前も言う', () => {
-    const hit = findInApp('接続状況ハブはどこ', APP_KNOWLEDGE)[0]!;
+    const hit = findInApp('接続状況ハブはどこ', APP_KNOWLEDGE, 3, [])[0]!;
     expect(hit.item).toBe('接続状況ハブ');
   });
 
