@@ -990,3 +990,67 @@ describe('経営サマリー — 貸借対照表を「別の期」と見なす�
     expect(text()).not.toContain('か月古く');
   });
 });
+
+/**
+ * 粗利の目標 (2026-12-09) —— 台帳の 4 項目 (目標額・期間・開始年・開始月) が経営サマリーの枠まで届く。
+ *
+ * **今日の日付に依る数 (残りの月・目安との差) はここで主張しない** —— この検査は来年も再来年も走る。
+ * 見るのは期間の表題・月の行・期間内の累計で、どれも今日に依らない (日付に依る枝は
+ * `shared/__tests__/grossProfitGoal.test.ts` が今日を引数で渡して見る)。
+ */
+describe('経営サマリー — 粗利の目標 (目標額・期間・開始年・開始月)', () => {
+  const goalHead = (): string => container.querySelector('[data-goal-panel]')?.firstElementChild?.textContent ?? '';
+  const goalMonths = (): string[] =>
+    Array.from(container.querySelectorAll('[data-goal-month]')).map((el) => el.getAttribute('data-goal-month') ?? '');
+  const figure = (label: string): string => {
+    const el = Array.from(container.querySelectorAll('[data-goal-panel] div')).find((d) => d.firstElementChild?.textContent === label);
+    return el?.children[1]?.textContent ?? '';
+  };
+  async function seedGoalActual(): Promise<void> {
+    await getRecordStore().insert(KPI_ACTUALS_COLLECTION, {
+      period: '2027-01', unit: '全社', revenue: 20_000_000, cogs: 12_000_000, advertising: 0, sga: 1_000_000, depreciation: 0,
+    });
+  }
+  const waitForGoal = (): Promise<void> => settleUntil(() => figure('粗利の累計') !== '' && goalMonths().length > 0, '粗利の目標の枠が出る');
+
+  it('対照: 既定は 2027-01 から 6 か月で 5,000 万円・期間内の粗利 800 万円を累計に数える', async () => {
+    await seedGoalActual();
+    await mount(OverviewPage);
+    await settleUntil(() => figure('粗利の累計') === '¥8,000,000', '期間内の粗利が累計に入る');
+    expect(goalHead()).toBe('2027-01 〜 2027-06 の粗利 (売上 − 売上原価) で、¥50,000,000 を目指します。');
+    expect(goalMonths()).toEqual(['2027-01', '2027-02', '2027-03', '2027-04', '2027-05', '2027-06']);
+  });
+
+  it('★ 目標額を 3,000 万円にすると、枠が 3,000 万円を目指す', async () => {
+    await seed({ 'goal.grossProfitYen': 30_000_000 });
+    await mount(OverviewPage);
+    await waitForGoal();
+    expect(goalHead()).toBe('2027-01 〜 2027-06 の粗利 (売上 − 売上原価) で、¥30,000,000 を目指します。');
+  });
+
+  it('★ 期間を 3 か月にすると、月の行が 3 つになる', async () => {
+    await seed({ 'goal.months': 3 });
+    await mount(OverviewPage);
+    await waitForGoal();
+    expect(goalMonths()).toEqual(['2027-01', '2027-02', '2027-03']);
+    expect(goalHead()).toContain('2027-01 〜 2027-03 の粗利');
+  });
+
+  it('★ 開始年を 2028 にすると、2027 年の実績は累計に入らない', async () => {
+    await seed({ 'goal.startYear': 2028 });
+    await seedGoalActual();
+    await mount(OverviewPage);
+    await waitForGoal();
+    expect(goalMonths()).toEqual(['2028-01', '2028-02', '2028-03', '2028-04', '2028-05', '2028-06']);
+    expect(figure('粗利の累計')).toBe('¥0');
+  });
+
+  it('★ 開始月を 4 月にすると、期間が 4 月〜 9 月になり 1 月の実績は入らない', async () => {
+    await seed({ 'goal.startMonth': 4 });
+    await seedGoalActual();
+    await mount(OverviewPage);
+    await waitForGoal();
+    expect(goalMonths()).toEqual(['2027-04', '2027-05', '2027-06', '2027-07', '2027-08', '2027-09']);
+    expect(figure('粗利の累計')).toBe('¥0');
+  });
+});

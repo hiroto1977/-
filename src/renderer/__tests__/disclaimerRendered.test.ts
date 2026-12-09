@@ -133,6 +133,12 @@ const LEDGER: Readonly<Record<string, Row>> = {
     companion: null,
     why: '士業コンソールの ⚖️ 断り。式ではなく prop なので相方が無い —— 代わりに実際に描いて確かめる',
   },
+  'components/GrossProfitGoalPanel.tsx': {
+    expr: 'GOAL_DISCLAIMER',
+    count: 1,
+    companion: null,
+    why: '粗利の目標の枠の末尾。「達成を約束するものではありません」。相方は式ではなく枠そのもの (枠を描けば必ず末尾に出る) —— 実際に描いて確かめるのは grossProfitGoalPanel.test.ts',
+  },
   'pages/DocstudioPage.tsx': {
     expr: 'DOC_DISCLAIMER',
     count: 2,

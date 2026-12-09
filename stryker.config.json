@@ -300,6 +300,7 @@
     "src/shared/financialHealthBands.ts",
     "src/shared/formatters.ts",
     "src/shared/funding.ts",
+    "src/shared/grossProfitGoal.ts",
     "src/shared/fxCurrency.ts",
     "src/shared/headerValue.ts",
     "src/shared/httpLimits.ts",

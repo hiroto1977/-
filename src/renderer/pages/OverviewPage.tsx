@@ -2,6 +2,7 @@ import { RefreshAllPanel } from '../components/RefreshAllPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { Section } from '../components/StatusBar';
+import { GrossProfitGoalPanel } from '../components/GrossProfitGoalPanel';
 import { UNDETERMINED } from '../components/Stat';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
@@ -60,6 +61,7 @@ import {
   ckdPotassiumLimits,
   corporateTaxRates,
   financialHealthBands,
+  grossProfitGoalParams,
   hydroponicsProductionParams,
   lowPotassiumParams,
   radarAxisBands,
@@ -708,6 +710,7 @@ export function OverviewPage() {
   const corpRates = useMemo(() => corporateTaxRates(paramValues), [paramValues]);
   const bizConsumption = useMemo(() => businessConsumptionParams(paramValues), [paramValues]);
   const healthBands = useMemo(() => financialHealthBands(paramValues), [paramValues]);
+  const goalParams = useMemo(() => grossProfitGoalParams(paramValues), [paramValues]);
   const radarBands = useMemo(() => radarAxisBands(paramValues), [paramValues]);
   const hydroponics = useMemo(
     () => economicsFromSetup(hydroSetup, crops, productionParams),
@@ -1236,6 +1239,10 @@ export function OverviewPage() {
           <HighlightSettingsPanel form={thresholdForm} />
         </Section>
       )}
+
+      <Section title="粗利の目標">
+        <GrossProfitGoalPanel rows={readableKpi.rows} aov={overview.sales.aov} params={goalParams} today={localIsoDate()} />
+      </Section>
 
       <Section title={`経営サマリー — ${overview.plan.label} プラン（${overview.plan.audience}）`}>
         {!hasData && (
