@@ -217,12 +217,6 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: 'ホームの「今やること」の行のボタン —— その行が指す画面へ移るだけ。渡すのは一覧に出ている行の行き先と設定の欄の鍵で、保管層へは書かず、記録について何かを決めるのでもない (この部品は読むだけ)。',
   },
   {
-    file: 'src/renderer/components/MonthClosePanel.tsx',
-    handler: '<onClick>→navigateTo',
-    kind: 'show',
-    why: '経営サマリーの「月の締め」の項目のボタン —— その項目が指す画面へ移るだけ。渡すのは表に出ている項目の行き先と設定の欄の鍵で、保管層へは書かず、記録について何かを決めるのでもない (この部品は読むだけ)。',
-  },
-  {
     file: 'src/renderer/components/ShigyoConsole.tsx',
     handler: '<onClick>→navigateTo',
     kind: 'show',
