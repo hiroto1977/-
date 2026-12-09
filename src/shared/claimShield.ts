@@ -280,8 +280,8 @@ const MASK_CHARS = '○●◯〇×✕*';
 /** 正規表現の中で意味を持つ字を逃がす。 */
 const escapeRe = (c: string): string => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** ひらがな ↔ カタカナの片割れ (同じ音の 2 字を 1 つの字の集まりとして読む)。 */
-function kanaPair(c: string): string {
+/** ひらがな ↔ カタカナの片割れ (同じ音の 2 字を 1 つの字の集まりとして読む)。かなでなければ空。 */
+export function kanaPair(c: string): string {
   const code = c.charCodeAt(0);
   if (code >= 0x3041 && code <= 0x3096) return String.fromCharCode(code + 0x60);
   if (code >= 0x30a1 && code <= 0x30f6) return String.fromCharCode(code - 0x60);
@@ -302,9 +302,19 @@ function termPattern(term: string): RegExp {
     const alts = escapeRe(c) + (masked ? escapeRe(kanaPair(c)) : '') + (masked && i > 0 ? escapeRe(MASK_CHARS) : '');
     return `[${alts}]`;
   });
-  const wide = masked && !/[。!]$/.test(term);
-  return new RegExp(parts.filter((x) => x !== '').join(wide ? WIDE_SEPARATOR : SEPARATOR), 'giu');
+  // 句点・感嘆符で終わる語 (「しね。」「しね!」) は飾りを広げない。終わりの字だけを見る。
+  const last = chars[chars.length - 1];
+  const wide = masked && last !== '。' && last !== '!';
+  // 空白の字が返す '' は飾りと飾りの間に入るだけで、並びの意味を変えないので落とさない。
+  return new RegExp(parts.join(wide ? WIDE_SEPARATOR : SEPARATOR), 'giu');
 }
+
+/**
+ * 当たった所を消した跡。空白や記号にすると、飾りとして読み飛ばされて両側がつながり、
+ * 「し殺すぞね」の残りが「しね」と読める (消したことで新しい語を作る)。飾りの字の集まりに
+ * 入らない制御文字を置く。
+ */
+const CONSUMED_MARK = '\u0001';
 
 /**
  * 語の表を長い語から順に当て、当たった数と語を数え、当たった所を消した残りを返す。
@@ -319,7 +329,7 @@ function consume(text: string, terms: readonly string[]): { count: number; found
     if (hits !== null) {
       count += hits.length;
       found.push(t);
-      rest = rest.replace(termPattern(t), ' ');
+      rest = rest.replace(termPattern(t), CONSUMED_MARK);
     }
   }
   return { count, found, rest };

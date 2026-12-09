@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rereadModule } from './rereadModule';
 import {
   CLAIM_SELF_HARM_NOTE,
   CLAIM_TIPS,
@@ -10,6 +11,7 @@ import {
   STAFF_TARGET_TERMS,
   claimLevel,
   claimTips,
+  kanaPair,
   maskHarshWords,
   readClaimSignals,
   triageClaim,
@@ -192,6 +194,48 @@ describe('崩した綴りの読み方 (語の長さで使い分ける)', () => {
     expect(readClaimSignals('KILL YOU').threat).toBe(1);
     expect(readClaimSignals('Fuck').abusive).toBe(1);
     expect(maskHarshWords('しね!しね!')).toBe(`${MASK_MARK}${MASK_MARK}`);
+    // 正規表現の記号の伏せ字 (*) も、字として読む。
+    expect(readClaimSignals('殺*ぞ').threat).toBe(1);
+    // 語の中の空白は、無くても当てる (「killyou」)。
+    expect(readClaimSignals('killyou').threat).toBe(1);
+  });
+
+  it('感嘆符で終わる短い語 (「しね!」) も読点・記号の区切りを読まない', () => {
+    expect(readClaimSignals('し、ね!').threat).toBe(0);
+    expect(readClaimSignals('し★ね!').threat).toBe(0);
+  });
+
+  it('当たった所を消した跡で、両側をつないで新しい語にしない', () => {
+    const s = readClaimSignals('バ殺すぞカ');
+    expect(s.threat).toBe(1);
+    // 跡を空白にすると「バ カ」が残り、区切りの空白を読み飛ばして「バカ」と数えていた。
+    expect(s.abusive).toBe(0);
+  });
+
+  it('ひらがな ↔ カタカナの片割れは、かなの範囲の両端まで、その外は空', () => {
+    expect(kanaPair('あ')).toBe('ア');
+    expect(kanaPair('ア')).toBe('あ');
+    expect(kanaPair('ぁ')).toBe('ァ');
+    expect(kanaPair('ゖ')).toBe('ヶ');
+    expect(kanaPair('ァ')).toBe('ぁ');
+    expect(kanaPair('ヶ')).toBe('ゖ');
+    // 範囲のすぐ外・かなでない字は空。
+    for (const c of ['\u3040', '\u3097', '\u30a0', '\u30f7', 'ー', 'A', '殺', ' ']) expect(kanaPair(c)).toBe('');
+  });
+});
+
+/**
+ * ★ 読み方の表 (区切り・伏せ字・消した跡) はモジュールの直下の値なので、読み直してから主張する
+ * (変異検査は読み込みの時点で評価した値に届かない —— パス 502)。
+ */
+describe('★ 読み直しても崩した綴りを同じに読む', () => {
+  it('区切り・伏せ字・消した跡', async () => {
+    const m = await rereadModule<typeof import('../claimShield')>(import.meta.url, '../claimShield');
+    expect(m.readClaimSignals('バ カ').abusive).toBe(1);
+    expect(m.readClaimSignals('殺,す,ぞ').threat).toBe(1);
+    expect(m.readClaimSignals('殺●ぞ').threat).toBe(1);
+    expect(m.readClaimSignals('殺*ぞ').threat).toBe(1);
+    expect(m.readClaimSignals('バ殺すぞカ').abusive).toBe(0);
   });
 });
 
