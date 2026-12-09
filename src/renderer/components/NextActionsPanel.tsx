@@ -11,10 +11,8 @@ import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { grossProfitGoalParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
-import { CLAIM_CASES_COLLECTION, type ClaimCase } from '../data/claimCases';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
-import { KPI_ACTUALS_COLLECTION, readableKpiRows, type KpiActual } from '../data/kpiActuals';
 import { latestRecord } from '../data/latestRecord';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
 import {
@@ -27,6 +25,7 @@ import {
 import { useParameters } from '../data/parameterOverrides';
 import { computeTrendAlerts } from '../data/trendAlerts';
 import { useCollection } from '../data/useCollection';
+import { useMonthClose } from '../data/useMonthClose';
 import { navigateTo } from '../navigate';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import { SERVICES } from '../services';
@@ -34,26 +33,27 @@ import { SERVICES } from '../services';
 const nameOf = (id: ServiceId): string => SERVICES.find((s) => s.id === id)?.label ?? id;
 
 export function NextActionsPanel({ today }: { today: string }) {
-  const kpi = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
-  const claims = useCollection<ClaimCase>(CLAIM_CASES_COLLECTION);
+  // 月の締めが集めた KPI 実績と苦情の記録を、そのまま使う (同じ collection を 2 度購読しない)。
+  const { close, loading, kpiRows, claimRows } = useMonthClose(today);
   const thresholds = useCollection<HighlightSettings>(HIGHLIGHT_SETTINGS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
 
   const result = useMemo(() => {
-    const rows = readableKpiRows(kpi.records.map((r) => r.data)).rows;
+    const rows = kpiRows;
     return nextActions({
-      claimRows: claims.records.map((r) => r.data),
+      claimRows,
       securityChecks: buildDbSecurityReport(currentDbSecurityInputs()).actionable,
       goal: grossProfitGoalProgress(rows, today, null, grossProfitGoalParams(values)),
       trend: computeTrendAlerts(rows),
       declineWarnStreak: (latestRecord(thresholds.records)?.data ?? DEFAULT_HIGHLIGHT_THRESHOLDS).declineWarnStreak,
+      monthClose: close,
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpi.records, claims.records, thresholds.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, close, thresholds.records, values, today, autoLockActive]);
 
-  if (kpi.loading || claims.loading || thresholds.loading) return null;
+  if (loading || thresholds.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
 

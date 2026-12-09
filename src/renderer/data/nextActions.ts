@@ -1,7 +1,7 @@
 /**
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
- * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・KPI 実績の連続下落 —— を
+ * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績の連続下落 —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
  * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
@@ -15,6 +15,7 @@ import type { SecurityCheck } from '../../shared/dbSecurityPosture';
 import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import type { ServiceId } from '../../shared/serviceId';
 import { effectiveClaimLevel } from './claimCases';
+import { monthClosePendingLabels, type MonthClose } from './monthClose';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
 import type { TrendAlerts } from './trendAlerts';
 
@@ -51,6 +52,8 @@ export interface NextActionInputs {
   readonly trend: TrendAlerts;
   /** 連続下落を知らせ始める期数 (経営サマリーのしきい値と同じ値を渡す)。 */
   readonly declineWarnStreak: number;
+  /** 先月の締めの進み具合 (`monthClose.ts`。算定できなければ null)。 */
+  readonly monthClose: MonthClose | null;
 }
 
 export interface NextActions {
@@ -65,7 +68,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -133,6 +136,19 @@ function backup(i: NextActionInputs): NextAction | null {
   };
 }
 
+function monthCloseLeft(i: NextActionInputs): NextAction | null {
+  const c = i.monthClose;
+  // 売上の記録も KPI 実績も無い月は、まだ締める物が無い (起業前に毎日「残っています」と言わない)。
+  if (c === null || !c.started || c.done === c.steps.length) return null;
+  return {
+    id: 'month-close',
+    level: 'soon',
+    title: `${c.month} の締めが、あと ${c.steps.length - c.done} 項目残っています`,
+    why: `残り: ${monthClosePendingLabels(c)}`,
+    target: 'overview',
+  };
+}
+
 function trendDecline(i: NextActionInputs): NextAction | null {
   const r = i.trend.revenue;
   // 保存値のしきい値が数として読めないとき (比べが偽) は知らせない —— 経営サマリーの判定と同じ側へ倒す。
@@ -167,6 +183,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   goalBehind,
   claimsOpen,
   backup,
+  monthCloseLeft,
   trendDecline,
   goalBefore,
 ];

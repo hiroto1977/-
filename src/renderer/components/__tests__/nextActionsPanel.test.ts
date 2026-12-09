@@ -16,6 +16,7 @@ import { waitForElement } from '../../__tests__/jsdomWait';
 import { onNavigate, takeNavigationIntent } from '../../navigate';
 import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
 import { KPI_ACTUALS_COLLECTION } from '../../data/kpiActuals';
+import { SALES_COLLECTION } from '../../data/sales';
 import { HIGHLIGHT_SETTINGS_COLLECTION } from '../../data/highlightSettings';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
@@ -125,6 +126,32 @@ describe('★ 別々の画面の記録が 1 つの一覧に届く', () => {
     await mount('2027-02-10');
     expect(shown()).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'backup']);
     expect(item('goal-missing').textContent).toContain('2027-01');
+  });
+});
+
+describe('★ 月の締めが残っていれば、経営サマリーへ送る', () => {
+  it('先月の売上の記録だけ在る —— 残りの項目の名前を並べる', async () => {
+    await getRecordStore().insert(SALES_COLLECTION, { date: '2027-02-03', channel: 'shopify', amount: 1500, orders: 1 });
+    await mount('2027-03-10');
+    await waitForElement(() => container.querySelector('[data-next-action="month-close"]'), '月の締めが届く');
+    expect(shown()).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'backup', 'month-close']);
+    expect(item('month-close').textContent).toContain('2027-02 の締めが、あと 3 項目残っています');
+    expect(item('month-close').textContent).toContain('残り: KPI 実績 (売上高と売上原価)・貸借対照表・暗号化した控え');
+    expect(item('month-close').getAttribute('data-next-level')).toBe('soon');
+    const button = item('month-close').querySelector<HTMLButtonElement>('button')!;
+    expect(button.textContent).toBe(labelOf('overview'));
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => button.click());
+    expect(seen).toEqual(['overview']);
+    off();
+  });
+
+  it('先月の記録が何も無ければ、締めの用事は出さない', async () => {
+    await getRecordStore().insert(SALES_COLLECTION, { date: '2027-03-03', channel: 'shopify', amount: 1500, orders: 1 });
+    await mount('2027-03-10');
+    expect(shown()).not.toContain('month-close');
+    expect(shown()).toContain('backup');
   });
 });
 
