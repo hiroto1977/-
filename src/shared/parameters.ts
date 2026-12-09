@@ -180,6 +180,13 @@ import {
 } from './taxConsumptionSchedule';
 import { DIVIDEND_WITHHOLDING_INCOME_BASE_RATE, type DividendParams } from './taxDividend';
 import {
+  GROSS_PROFIT_GOAL_MONTHS,
+  GROSS_PROFIT_GOAL_START_MONTH,
+  GROSS_PROFIT_GOAL_START_YEAR,
+  GROSS_PROFIT_GOAL_YEN,
+  type GrossProfitGoalParams,
+} from './grossProfitGoal';
+import {
   LOW_SCORE,
   RECENT_WINDOW,
   TREND_HYSTERESIS,
@@ -918,6 +925,27 @@ export function parameterDefinitions() {
     defaultValue: BALANCE_SHEET_STALE_AFTER_MONTHS, min: 1, max: 120, integer: true, kind: 'assumption',
     note: '基準日が実績の最新期よりこれだけ古いと、総資産回転率・現金化日数・資金ランウェイが別の期の数字を割っている旨を所見と書面が述べる。既定 12 か月 = 1 事業年度',
   },
+  // --- 粗利の目標 (経営サマリー) ---------------------------------------------
+  {
+    id: 'goal.grossProfitYen', feature: '経営サマリー', label: '粗利の目標額', unit: '円',
+    defaultValue: GROSS_PROFIT_GOAL_YEN, min: 1, max: 1e13, integer: true, kind: 'assumption',
+    note: '経営サマリーの「粗利の目標」が、期間内の粗利 (売上 − 売上原価) の累計と比べる額。既定 5,000 万円',
+  },
+  {
+    id: 'goal.months', feature: '経営サマリー', label: '粗利の目標の期間', unit: 'か月',
+    defaultValue: GROSS_PROFIT_GOAL_MONTHS, min: 1, max: 60, integer: true, kind: 'assumption',
+    note: '開始月から数える月数。既定 6 か月 (半年)',
+  },
+  {
+    id: 'goal.startYear', feature: '経営サマリー', label: '粗利の目標の開始年', unit: '年',
+    defaultValue: GROSS_PROFIT_GOAL_START_YEAR, min: 2000, max: 2100, integer: true, kind: 'assumption',
+    note: '目標の期間が始まる年 (西暦)。起業する年に合わせる',
+  },
+  {
+    id: 'goal.startMonth', feature: '経営サマリー', label: '粗利の目標の開始月', unit: '月',
+    defaultValue: GROSS_PROFIT_GOAL_START_MONTH, min: 1, max: 12, integer: true, kind: 'assumption',
+    note: '目標の期間が始まる月 (1〜12)。起業する月に合わせる',
+  },
   ] as const satisfies readonly ParameterDef[];
 }
 
@@ -1228,6 +1256,15 @@ export function scheduleParams(v: ParameterValues): ScheduleParams {
     interimTier1: v['consumptionSchedule.interimTier1'],
     interimTier2: v['consumptionSchedule.interimTier2'],
     interimTier3: v['consumptionSchedule.interimTier3'],
+  };
+}
+
+export function grossProfitGoalParams(v: ParameterValues): GrossProfitGoalParams {
+  return {
+    goalYen: v['goal.grossProfitYen'],
+    months: v['goal.months'],
+    startYear: v['goal.startYear'],
+    startMonth: v['goal.startMonth'],
   };
 }
 

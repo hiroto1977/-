@@ -20,6 +20,7 @@ import {
   scheduleParams,
   dividendParams,
   emotionThresholds,
+  grossProfitGoalParams,
   pensionDeductionParams,
   acquisitionParams,
   businessConsumptionParams,
@@ -211,6 +212,13 @@ import {
 } from '../taxConsumptionSchedule';
 import { DEFAULT_DIVIDEND_PARAMS, DIVIDEND_WITHHOLDING_INCOME_BASE_RATE } from '../taxDividend';
 import {
+  DEFAULT_GROSS_PROFIT_GOAL_PARAMS,
+  GROSS_PROFIT_GOAL_MONTHS,
+  GROSS_PROFIT_GOAL_START_MONTH,
+  GROSS_PROFIT_GOAL_START_YEAR,
+  GROSS_PROFIT_GOAL_YEN,
+} from '../grossProfitGoal';
+import {
   DEFAULT_EMOTION_THRESHOLDS,
   LOW_SCORE,
   RECENT_WINDOW,
@@ -226,6 +234,10 @@ const DEFS: readonly ParameterDef[] = PARAMETERS;
 /** 既定値がモジュールの定数そのものであること (id → 定数)。 */
 const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'overview.balanceSheetStaleAfterMonths': BALANCE_SHEET_STALE_AFTER_MONTHS,
+  'goal.grossProfitYen': GROSS_PROFIT_GOAL_YEN,
+  'goal.months': GROSS_PROFIT_GOAL_MONTHS,
+  'goal.startYear': GROSS_PROFIT_GOAL_START_YEAR,
+  'goal.startMonth': GROSS_PROFIT_GOAL_START_MONTH,
   'hydroponics.panelAreaSqm': PANEL_AREA_SQM,
   'hydroponics.daysPerYear': DAYS_PER_YEAR,
   'hydroponics.referenceLettucePotassiumMg': REFERENCE_LETTUCE_POTASSIUM_MG,
@@ -885,6 +897,16 @@ describe('機能ごとの取り出し口', () => {
     expect(emotionThresholds(v)).toEqual({ recentWindow: 3, triggerMinCount: 5, lowScore: 1, trendHysteresis: 4 });
   });
 
+  it('粗利の目標: 既定は半年 5,000 万円 (2027 年 1 月から)・上書きした 4 欄がそのまま取り出し口に出る', () => {
+    expect(grossProfitGoalParams(resolveParameters())).toEqual({ goalYen: 50_000_000, months: 6, startYear: 2027, startMonth: 1 });
+    expect(grossProfitGoalParams(resolveParameters())).toEqual(DEFAULT_GROSS_PROFIT_GOAL_PARAMS);
+    expect(
+      grossProfitGoalParams(
+        resolveParameters({ 'goal.grossProfitYen': 30_000_000, 'goal.months': 12, 'goal.startYear': 2028, 'goal.startMonth': 4 }),
+      ),
+    ).toEqual({ goalYen: 30_000_000, months: 12, startYear: 2028, startMonth: 4 });
+  });
+
   it('制限のない病期 (G1〜G3a) の null は上書きしても保たれる', () => {
     const limits = ckdPotassiumLimits(custom);
     expect(limits.G1).toBeNull();
@@ -1055,6 +1077,10 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['emotion.triggerMinCount', '回', 1, 1, 100, true, 'threshold'],
       ['savings.emergencyFundMonths', 'か月', 1, 0, 24, true, 'reference'],
       ['overview.balanceSheetStaleAfterMonths', 'か月', 1, 1, 120, true, 'assumption'],
+      ['goal.grossProfitYen', '円', 1, 1, 1e13, true, 'assumption'],
+      ['goal.months', 'か月', 1, 1, 60, true, 'assumption'],
+      ['goal.startYear', '年', 1, 2000, 2100, true, 'assumption'],
+      ['goal.startMonth', '月', 1, 1, 12, true, 'assumption'],
     ]);
     expect(m.PARAMETER_KIND_LABEL).toEqual({ law: '法定値', reference: '参考値', threshold: 'しきい値', assumption: '前提' });
     // 出典と注記は空でない (法定値には出典が要る)。
