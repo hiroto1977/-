@@ -19,14 +19,16 @@ import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
 import { useRowWindow } from '../data/useRowWindow';
 import { fireReported } from '../data/deviceStoreFailure';
-import { vanishedRecordNote } from '../data/readCollectionNow';
+import { readRecordsNow, unreadableForJudgementNote, vanishedRecordNote } from '../data/readCollectionNow';
 import { localIsoDate } from '../../shared/localDate';
 import {
+  CLAIM_ACK_DRAFT,
   CLAIM_CHANNELS,
   CLAIM_CHANNEL_LABEL,
   CLAIM_DEMAND_LABEL,
   CLAIM_EMPTY_NOTE,
   CLAIM_END_DRAFT,
+  CLAIM_LEVELS,
   CLAIM_LEVEL_LABEL,
   CLAIM_OWNER_NOTE,
   CLAIM_POLICE_NOTE,
@@ -34,9 +36,11 @@ import {
   CLAIM_PROBLEM_LABEL,
   CLAIM_WARNING_DRAFT,
   MAX_CLAIM_BODY_CHARS,
+  claimBreakNote,
   claimHandoff,
   draftClaimReply,
   isClaimChannel,
+  isClaimLevel,
   promiseCheckNote,
   promiseFindings,
   triageClaim,
@@ -45,13 +49,18 @@ import {
 } from '../../shared/claimShield';
 import {
   CLAIM_CASES_COLLECTION,
+  CLAIM_RETENTION_DAYS,
   CLAIM_STATUSES,
   CLAIM_STATUS_LABEL,
   claimCaseCounts,
   claimCaseFromTriage,
+  harassmentOn,
   isClaimStatus,
+  priorClaimCases,
+  staleClosedClaimCaseIds,
   viewClaimCase,
   type ClaimCase,
+  type ClaimRetentionDays,
 } from '../data/claimCases';
 
 const INPUT: CSSProperties = {
@@ -119,11 +128,17 @@ export function ClaimsPage() {
   const [receivedAt, setReceivedAt] = useState(() => localIsoDate());
   const [saved, setSaved] = useState<string>();
   const [check, setCheck] = useState('');
+  const [retention, setRetention] = useState<ClaimRetentionDays>(180);
+  const [purged, setPurged] = useState<string>();
   const submit = useSubmitGuard();
 
   const { records, add, edit, remove } = useCollection<ClaimCase>(CLAIM_CASES_COLLECTION);
   const rowWindow = useRowWindow(records);
   const counts = useMemo(() => claimCaseCounts(records.map((r) => r.data)), [records]);
+  const today = localIsoDate();
+  const breakNote = claimBreakNote(harassmentOn(today, records.map((r) => r.data)));
+  const prior = triage === undefined ? [] : priorClaimCases(triage.refs, records);
+  const stale = staleClosedClaimCaseIds(records, today, retention);
 
   function onTriage() {
     setSaved(undefined);
@@ -154,8 +169,34 @@ export function ClaimsPage() {
 
   async function onChangeStatus(rowId: string, next: string) {
     if (!isClaimStatus(next)) return;
-    const ok = await edit(rowId, { status: next });
+    // 終了にした日を残し、終了から戻したら消す (古い記録をまとめて消すときに数える)。
+    const ok = await edit(rowId, { status: next, closedAt: next === 'closed' ? localIsoDate() : undefined });
     if (!ok) setError(vanishedRecordNote('この記録', '一覧を読み直しました。'));
+  }
+
+  /** 判定を人が直す (機械の判定は記録に残す)。 */
+  async function onReviewLevel(rowId: string, next: string) {
+    if (!isClaimLevel(next)) return;
+    const ok = await edit(rowId, { reviewedLevel: next });
+    if (!ok) setError(vanishedRecordNote('この記録', '一覧を読み直しました。'));
+  }
+
+  /** 終了から決めた日数たった記録をまとめて消す (消す前に件数を見せて確かめる)。 */
+  async function onPurge() {
+    // 消す相手は購読の写しではなく保管層の今で決める (別のタブで戻した記録を消さない)。
+    const now = await readRecordsNow<ClaimCase>(CLAIM_CASES_COLLECTION);
+    if (now === null) {
+      setError(unreadableForJudgementNote('記録', 'どの記録が古いか'));
+      return;
+    }
+    const ids = staleClosedClaimCaseIds(now, localIsoDate(), retention);
+    if (ids.length === 0) {
+      setPurged('消す記録はもうありません。');
+      return;
+    }
+    if (!window.confirm(`終了から ${retention} 日以上たった記録 ${ids.length} 件を消します。元に戻せません。`)) return;
+    for (const id of ids) await remove(id);
+    setPurged(`${ids.length} 件の記録を消しました。`);
   }
 
   const reply = triage === undefined ? null : draftClaimReply(triage);
@@ -169,6 +210,9 @@ export function ClaimsPage() {
       <p role="note" data-claim-owner-note style={{ ...MUTED, color: 'var(--text)', marginBottom: 8 }}>
         {CLAIM_OWNER_NOTE}
       </p>
+      {breakNote !== null && (
+        <p role="alert" data-claim-break style={ALERT}>{breakNote}</p>
+      )}
 
       <Section title="① 届いた文を貼り付ける">
         <p style={{ ...MUTED, marginBottom: 8 }}>{CLAIM_PRIVACY_NOTE} 整理できたら、欄の文は消えます（強い言葉を画面に残しません）。</p>
@@ -236,6 +280,11 @@ export function ClaimsPage() {
               <dt style={MUTED}>番号</dt>
               <dd style={{ margin: 0 }}>{triage.refs.length > 0 ? triage.refs.join(' / ') : '(読み取れませんでした)'}</dd>
             </dl>
+            {prior.length > 0 && (
+              <p role="note" data-claim-prior={prior.length} style={{ ...MUTED, color: 'var(--text)' }}>
+                同じ番号の前の記録が {prior.length} 件あります（{prior.map((p) => `${p.receivedAt}・${p.refs.join('・')}`).join(' / ')}）。お客さまに同じ説明をさせないよう、先に下の記録を確かめてください。
+              </p>
+            )}
             <div style={{ fontSize: 12, fontWeight: 600 }}>文面 (強い言葉は伏せてあります)</div>
             <div data-claim-masked style={DRAFT}>{triage.masked}</div>
             {triage.escalate ? (
@@ -277,6 +326,9 @@ export function ClaimsPage() {
 
       {triage !== undefined && (
         <Section title="③ 下書き (送る前に必ず書き換えて確かめる)">
+          {triage.level !== 'harassment' && (
+            <DraftBlock id="ack" title="受け付けたことをすぐ伝える文 (中身の返事は確かめてから)" text={CLAIM_ACK_DRAFT} />
+          )}
           {reply !== null ? (
             <DraftBlock id="reply" title="一次回答の下書き" text={reply} />
           ) : (
@@ -324,7 +376,19 @@ export function ClaimsPage() {
                 >
                   <span style={{ ...MUTED, minWidth: 80 }}>{v.receivedAt}</span>
                   <span className="badge" style={{ fontSize: 11 }}>{v.channel}</span>
-                  <strong style={{ color: v.harassment ? 'var(--danger)' : 'var(--text)', fontSize: 12 }}>{v.level}</strong>
+                  <select
+                    value={((d) => (isClaimLevel(d.reviewedLevel) ? d.reviewedLevel : isClaimLevel(d.level) ? d.level : ''))(r.data)}
+                    aria-label="記録の判定 (人が直せます)"
+                    title={`機械の判定: ${v.machineLevel}`}
+                    onChange={(e) => fireReported(onReviewLevel(r.id, e.target.value))}
+                    style={{ ...INPUT, color: v.harassment ? 'var(--danger)' : 'var(--text)' }}
+                  >
+                    {!isClaimLevel(r.data.level) && !isClaimLevel(r.data.reviewedLevel) && <option value="">(読めません)</option>}
+                    {CLAIM_LEVELS.map((l) => (
+                      <option key={l} value={l}>{CLAIM_LEVEL_LABEL[l]}</option>
+                    ))}
+                  </select>
+                  {v.reviewed && <span data-claim-reviewed style={{ ...MUTED, fontSize: 11 }}>(人が直した・機械: {v.machineLevel})</span>}
                   <span style={{ flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}>
                     {v.problems} / {v.demands} — {v.summary}
                   </span>
@@ -352,6 +416,29 @@ export function ClaimsPage() {
               );
             })}
             <RowWindowMore hidden={rowWindow.hidden} total={rowWindow.total} showMore={rowWindow.showMore} />
+            <div data-claim-purge style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 10 }}>
+              <label style={FIELD}>
+                終了から
+                <select
+                  value={retention}
+                  aria-label="消す記録の、終了からの日数"
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    const hit = CLAIM_RETENTION_DAYS.find((d) => d === n);
+                    if (hit !== undefined) setRetention(hit);
+                  }}
+                  style={INPUT}
+                >
+                  {CLAIM_RETENTION_DAYS.map((d) => (
+                    <option key={d} value={d}>{d} 日</option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" className="ghost" disabled={submit.busy || stale.length === 0} onClick={() => fireReported(submit.run(onPurge))}>
+                たった記録をまとめて消す ({stale.length} 件)
+              </button>
+              {purged !== undefined && <span role="status" data-claim-purged style={MUTED}>{purged}</span>}
+            </div>
           </>
         )}
       </Section>

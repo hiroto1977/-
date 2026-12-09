@@ -174,6 +174,9 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     summary: str,
     harshWords: num,
     status: str,
+    refs: opt(arr),
+    reviewedLevel: opt(str),
+    closedAt: opt(str),
   }),
   'watch-weekly': shape({
     week: str,

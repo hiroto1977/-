@@ -22,8 +22,8 @@
 
 ### 1. ブラウザだけで動かす (最速・インストール不要)
 
-`dist/standalone.html` (単一ファイル・実測 約 11 MB) をブラウザでダブルクリックするだけ。
-学術コーパスを外した軽量版 `npm run build:web:lite` (約 2.7 MB) もあります。
+`dist/standalone.html` (単一ファイル・2026-12-09 実測 約 12.5 MB) をブラウザでダブルクリックするだけ。
+学術コーパスを外した軽量版 `npm run build:web:lite` (同 約 3.9 MB) もあります。
 Node.js も Electron も不要、Chrome / Edge / Safari / Firefox どこでも動きます。
 
 ```bash
@@ -49,18 +49,18 @@ npm run build          # tsc -b + vite build + electron-builder で
 
 ```bash
 npm run typecheck         # tsc -b --noEmit
-npm test                  # vitest run (2243 件)
+npm test                  # vitest run (件数は docs/ARCHITECTURE.md の TL;DR)
 npm run lint              # ESLint v9
 npm run lint:imports      # main/preload/renderer の境界チェック
 npm run lint:forbidden    # 禁止パターン (nodeIntegration: true など) 検出
-npm run lint:test-coverage # 全サービスに test + action がある確認
+npm run lint:test-coverage # 全サービスに test があり、登録した action が検査に現れる確認
 npm run lint:docs         # cross-doc 一貫性
-npm run verify:arch       # docs/ARCHITECTURE.md の file:line 参照 + 6 ライブメトリクス
-npm run mutate            # Stryker mutation testing (30 modules, 100%)
-npm run smoke             # xvfb + Electron で 61 ページ smoke screenshot
+npm run verify:arch       # docs/ARCHITECTURE.md の file:line 参照 + ライブメトリクス
+npm run mutate            # Stryker mutation testing (対象は stryker.config.json の mutate)
+npm run smoke             # xvfb + Electron で全ページの smoke screenshot
 ```
 
-CI: `.github/workflows/ci.yml` が typecheck + test + build:renderer を push/PR 毎に実行。
+CI: `.github/workflows/ci.yml` が typecheck + test + verify:all + build:web を push/PR 毎に実行 (詳しくは下の「品質ゲート」)。
 
 ## アーキテクチャ概要
 
@@ -68,18 +68,18 @@ CI: `.github/workflows/ci.yml` が typecheck + test + build:renderer を push/PR
 
 ```
 src/main/              ← Electron main process
-  main.ts                IPC handlers (11)
+  main.ts                IPC handlers
   secrets.ts             OS Keychain / safeStorage トークン保管
   oauth.ts               PKCE OAuth (Google)
-  clients/               63 sub-clients (各 service の REST fetcher + actions)
+  clients/               サービスごとの REST fetcher + actions
 src/preload/           ← contextBridge bridge
   preload.ts             window.serviceHub を公開
 src/renderer/          ← React app
-  App.tsx                サイドバー (カテゴリ 3 段折りたたみ)
-  pages/                 63 個のサービスページ
+  App.tsx                サイドバー (業務の区分ごと · data/businessArea.ts)
+  pages/                 サービスごとのページ
   components/            StatusBar / DataList / ExportActions
   hooks/useServiceData   snapshot ↔ live fetch
-  data/snapshot.ts       全 63 サービスの bundled 静的データ
+  data/snapshot.ts       全サービスの bundled 静的データ
 ```
 
 ### ブラウザ版の追加レイヤー
@@ -132,7 +132,7 @@ TL;DR が live metric として持つ —— ここに写すと必ず古びる�
 
 変異検査 (Stryker) は **PR では走らない** —— `mutation.yml` が週次 (全件) と `main` への push
 (変わったファイルだけ) で走る。[docs/QUALITY.md](docs/QUALITY.md) に載っている点数は
-**2026-09-01 の報告**の物で、**今のコードを測った物ではない** —— 作り直しの状況は
+**2026-10-01 に作った報告**の物 (日時は QUALITY.md の「最終更新」) で、**今のコードを測った物ではない** —— 作り直しの状況は
 [docs/REMAINING_WORK.md](docs/REMAINING_WORK.md) の「パス 494」、運用は
 [docs/QUALITY_WORKFLOW.md](docs/QUALITY_WORKFLOW.md)。
 

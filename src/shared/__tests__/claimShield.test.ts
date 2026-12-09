@@ -3,10 +3,14 @@ import { rereadModule } from './rereadModule';
 import {
   ABUSIVE_TERMS,
   BOSS_DEMAND_TERMS,
+  CLAIM_ACK_DRAFT,
+  CLAIM_BREAK_THRESHOLD,
   CLAIM_CHANNELS,
   CLAIM_CHANNEL_LABEL,
   CLAIM_DEMANDS,
   CLAIM_END_DRAFT,
+  CLAIM_HANDOFF_DECIDER_LINE,
+  CLAIM_HANDOFF_DUE_LINE,
   CLAIM_LEVELS,
   CLAIM_LEVEL_LABEL,
   CLAIM_OWNER_NOTE,
@@ -24,6 +28,7 @@ import {
   THREAT_TERMS,
   UNREASONABLE_DEMAND_TERMS,
   buildClaimSnapshot,
+  claimBreakNote,
   claimHandoff,
   claimLevel,
   claimLevelReasons,
@@ -295,6 +300,8 @@ describe('下書き', () => {
       '求め: 交換',
       '番号: Z-9',
       '引き継ぐ理由: 交換の求め (判断は人がする)',
+      '決める人: 【責任者の名前】',
+      'お客さまへの返事の期限: 【YYYY-MM-DD】',
       '文面 (強い言葉は伏せてあります):',
       `昨日届いた商品が壊れていた。注文番号 Z-9。交換して。${MASK_MARK}`,
     ].join('\n'));
@@ -392,5 +399,26 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       refs: m.claimRefs('注文番号AB12 オーダー番号: CD-34 伝票番号 #EF56 お問い合わせ番号 GH78'),
       snapshot: m.buildClaimSnapshot(),
     }).toMatchSnapshot();
+  });
+});
+
+describe('討論会の合意 (受付の文・引き継ぎの欄・休憩)', () => {
+  it('受け付けたことを伝える文は、約束の言葉を 1 つも含まない', () => {
+    expect(promiseFindings(CLAIM_ACK_DRAFT)).toEqual([]);
+    expect(CLAIM_ACK_DRAFT).toContain('【会社名・担当窓口】');
+  });
+
+  it('休憩の案内は、しきい値を超えたときだけ件数を言う', () => {
+    expect(claimBreakNote(0)).toBeNull();
+    expect(claimBreakNote(CLAIM_BREAK_THRESHOLD)).toBeNull();
+    expect(claimBreakNote(CLAIM_BREAK_THRESHOLD + 1)).toBe(
+      `今日のカスハラの疑いは ${CLAIM_BREAK_THRESHOLD + 1} 件です。一人で受け続けず、休憩をとって、対応を交代してください。`,
+    );
+  });
+
+  it('引き継ぎの文は、決める人と返事の期限を【 】で空けておく (窓口は約束しない)', () => {
+    const h = claimHandoff(t('交換してください'));
+    expect(h).toContain(`\n${CLAIM_HANDOFF_DECIDER_LINE}\n${CLAIM_HANDOFF_DUE_LINE}\n`);
+    expect(promiseFindings(h)).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
-import { navigateTo } from '../navigate';
+import { navigateTo, takeNavigationIntent } from '../navigate';
+import { SETTINGS_PANEL_SELECTOR, isSettingsPanelKey } from '../data/securityFixTargets';
 import { useCallback, useEffect, useState } from 'react';
 import { ThemeSection } from '../components/ThemeSection';
 import { DESIGN_CHOICES, THEME_CHOICES } from '../theme';
@@ -1180,6 +1181,20 @@ export function UnusedCredentialSection({ refreshKey }: { refreshKey: number }) 
 
 export function SettingsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
+
+  /*
+   * 別の画面 (セキュリティ診断の「その設定を開く」) から欄を名指しで送られたら、その欄まで送る。
+   * 指示は 1 度だけ受け取って消える (`takeNavigationIntent`)。欄は子の部品が描くので描画の後に探す。
+   */
+  useEffect(() => {
+    const view = takeNavigationIntent('settings')?.view;
+    if (!isSettingsPanelKey(view)) return;
+    const el = document.querySelector(SETTINGS_PANEL_SELECTOR[view]);
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      el.setAttribute('data-settings-focus', 'true');
+    }
+  }, []);
 
   /*
    * 施錠したときの画面は**このページの持ち物ではない** ——
