@@ -16,6 +16,7 @@ import {
   MASK_MARK,
   MAX_CLAIM_BODY_CHARS,
   MAX_CLAIM_REFS,
+  MAX_CLAIM_REF_CHARS,
   MAX_CLAIM_SUMMARY_CHARS,
   MAX_CLAIM_WHEN,
   PROMISE_PHRASES,
@@ -178,6 +179,8 @@ describe('事実の取り出し', () => {
     expect(claimRefs('#1111 #2222 #3333 #4444')).toEqual(['1111', '2222', '3333']);
     expect(claimRefs('オーダー番号：X99 伝票番号#Z00 お問い合わせ番号 Q-1 注文No.N5')).toEqual(['X99', 'Z00', 'Q-1']);
     expect(claimRefs('番号は 12 です #12')).toEqual([]);
+    // 天井より長い番号は天井の長さで切って拾う (それ以上は番号として読まない)。
+    expect(claimRefs(`注文番号 ${'A'.repeat(MAX_CLAIM_REF_CHARS + 5)}`)).toEqual(['A'.repeat(MAX_CLAIM_REF_CHARS)]);
   });
 
   it('何が・何を求めているかを語の表で拾う', () => {

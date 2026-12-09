@@ -293,7 +293,11 @@ export function claimWhen(text: string): string[] {
   return out;
 }
 
-const REF_PATTERN = /(?:注文番号|注文No\.?|オーダー番号|受付番号|伝票番号|お問い合わせ番号)[\s:：#]*([A-Za-z0-9-]{3,40})|#(\d{3,20})/g;
+// 番号の長さの天井は表示の天井と同じ数を読む (正規表現の中に数を写さない)。
+const REF_PATTERN = new RegExp(
+  `(?:注文番号|注文No\\.?|オーダー番号|受付番号|伝票番号|お問い合わせ番号)[\\s:：#]*([A-Za-z0-9-]{3,${MAX_CLAIM_REF_CHARS}})|#(\\d{3,20})`,
+  'g',
+);
 
 /** 注文番号などの番号 (出た順・重複なし・上限つき)。 */
 export function claimRefs(text: string): string[] {
