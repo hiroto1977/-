@@ -19,6 +19,8 @@ import {
 } from '../../shared/securityRange';
 import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { currentDbSecurityInputs } from '../data/dbPosture';
+import { SETTINGS_PANEL_LABEL, securityFixTarget } from '../data/securityFixTargets';
+import { navigateTo } from '../navigate';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import type { ActionData } from '../../shared/actionData';
 import { ProxyRequiredNote } from '../components/ProxyRequiredNote';
@@ -531,6 +533,22 @@ export function SecurityPage() {
               {dbReport.actionable.map((f) => (
                 <li key={f.id} style={{ color: SEVERITY_COLOR[f.severity] }}>
                   <strong>{f.label}</strong>: {f.recommendation}
+                  {(() => {
+                    const target = securityFixTarget(f.id);
+                    return target === null ? null : (
+                      <>
+                        {' '}
+                        <button
+                          type="button"
+                          data-security-fix={target}
+                          onClick={() => navigateTo('settings', { view: target })}
+                          style={{ fontSize: 12 }}
+                        >
+                          {SETTINGS_PANEL_LABEL[target]}
+                        </button>
+                      </>
+                    );
+                  })()}
                 </li>
               ))}
             </ul>
