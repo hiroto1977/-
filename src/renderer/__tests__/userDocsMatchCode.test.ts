@@ -1,10 +1,10 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BROWSER_LIVE_READ_SERVICES } from '../../shared/browserFetchReach';
 import { SERVICE_IDS } from '../../shared/serviceId';
 import { SERVICES } from '../services';
 import { proxyRoutedActions } from './webShimScan';
+import { originalSourcePath, readOriginalSource } from '../../shared/__tests__/originalSource';
 
 /**
  * ★ 利用者が最初に読む 2 つの文書 (`README.md` / `docs/USER_GUIDE.md`) の数と一覧を、実物と突き合わせる。
@@ -14,8 +14,9 @@ import { proxyRoutedActions } from './webShimScan';
  * (`BROWSER_LIVE_READ_SERVICES`)。`README.md` にも 63・2243 件・61 ページ・30 modules が残っていた。
  * どちらも照合する機械が無く、誰も検算しなかった —— 写しの数は、機械が結ばなければ必ず古びる。
  */
-const ROOT = path.resolve(__dirname, '../../..');
-const read = (rel: string): string => readFileSync(path.join(ROOT, rel), 'utf8');
+// 変異検査の sandbox でも本物の木を読む (__dirname を先に戻す)。
+const ROOT = path.resolve(originalSourcePath(__dirname), '../../..');
+const read = (rel: string): string => readOriginalSource(path.join(ROOT, rel));
 const README = read('README.md');
 const GUIDE = read('docs/USER_GUIDE.md');
 

@@ -5,7 +5,6 @@ import {
   CLAIM_STATUS_LABEL,
   claimCaseCounts,
   claimCaseFromTriage,
-  claimStatusPatch,
   effectiveClaimLevel,
   harassmentOn,
   isClaimStatus,
@@ -128,12 +127,6 @@ describe('討論会の合意', () => {
     expect(effectiveClaimLevel({ level: 'x' })).toBeNull();
   });
 
-  it('状態の差分 —— 終了にした日を残し、終了から戻したら消す', () => {
-    expect(claimStatusPatch('closed', '2026-12-09')).toEqual({ status: 'closed', closedAt: '2026-12-09' });
-    expect(claimStatusPatch('open', '2026-12-09')).toEqual({ status: 'open', closedAt: undefined });
-    expect(claimStatusPatch('escalated', '2026-12-09')).toEqual({ status: 'escalated', closedAt: undefined });
-  });
-
   it('同じ番号の前の記録を、受け付けた日の古い順に見つける (番号の無い記録どうしはつながない)', () => {
     const found = priorClaimCases(['A-1', 'B-2'], rows(
       { receivedAt: '2026-12-05', refs: ['B-2', 'Z-9'] },
@@ -174,6 +167,8 @@ describe('討論会の合意', () => {
     // 2026-06-12 → 2026-12-09 はちょうど 180 日。
     expect(staleClosedClaimCaseIds(data, '2026-12-09', 180)).toEqual(['r0', 'r1']);
     expect(staleClosedClaimCaseIds(data, '2026-12-09', 365)).toEqual([]);
+    // 日数 0 でも、終了日の読めない記録は選ばない (読めない日を「古い」と数えない)。
+    expect(staleClosedClaimCaseIds(rows({ status: 'closed', closedAt: 'bad' }, { status: 'closed' }), '2026-12-09', 0)).toEqual([]);
     expect(CLAIM_RETENTION_DAYS).toEqual([90, 180, 365]);
   });
 });

@@ -303,6 +303,8 @@ describe('討論会の合意 (画面)', () => {
     );
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
     await act(async () => button.click());
+    // 消す前に保管層を読み直すので、確認は読み終えてから出る。
+    await settleUntilAsync(async () => confirm.mock.calls.length === 1, '1 度目の確認が出る');
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('1 件を消します'));
     expect(await storedCases()).toHaveLength(3);
     confirm.mockReturnValueOnce(true);

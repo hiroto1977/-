@@ -91,15 +91,6 @@ export function effectiveClaimLevel(row: Readonly<Record<string, unknown>>): Cla
   return isClaimLevel(row.level) ? row.level : null;
 }
 
-/** 状態を変えるときの差分。終了にした日を残し、終了から戻したら消す。 */
-export function claimStatusPatch(next: ClaimStatus, today: string): Partial<ClaimCase> {
-  return next === 'closed' ? { status: next, closedAt: today } : { status: next, closedAt: undefined };
-}
-
-/** 保管した番号 (文字列だけ)。 */
-const refsOf = (row: Readonly<Record<string, unknown>>): string[] =>
-  Array.isArray(row.refs) ? row.refs.filter((x): x is string => typeof x === 'string' && x !== '') : [];
-
 /**
  * 同じ番号を持つ前の記録 (討論会の合意 —— お客さまに同じ説明を何度もさせない)。受け付けた日の古い順。
  * 番号が 1 つも読めなければ空 (番号の無い記録どうしを「同じ」とは言わない)。
@@ -108,10 +99,15 @@ export function priorClaimCases(
   refs: readonly string[],
   rows: readonly { readonly id: string; readonly data: Readonly<Record<string, unknown>> }[],
 ): { readonly id: string; readonly receivedAt: string; readonly refs: readonly string[] }[] {
-  const wanted = new Set(refs);
-  return rows
-    .map((r) => ({ id: r.id, receivedAt: isCalendarDate(r.data.receivedAt) ? r.data.receivedAt : UNREADABLE, refs: refsOf(r.data).filter((x) => wanted.has(x)) }))
-    .filter((r) => r.refs.length > 0)
+  const wanted: ReadonlySet<unknown> = new Set(refs);
+  const out: { id: string; receivedAt: string; refs: string[] }[] = [];
+  for (const r of rows) {
+    // 保管した番号のうち、今の件の番号と同じ物だけ (数・空文字は今の件の番号に無いので自然に落ちる)。
+    if (!Array.isArray(r.data.refs)) continue;
+    const hit = r.data.refs.filter((x): x is string => wanted.has(x));
+    if (hit.length > 0) out.push({ id: r.id, receivedAt: isCalendarDate(r.data.receivedAt) ? r.data.receivedAt : UNREADABLE, refs: hit });
+  }
+  return out
     .sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
 }
 

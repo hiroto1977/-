@@ -19,7 +19,7 @@ import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
 import { useRowWindow } from '../data/useRowWindow';
 import { fireReported } from '../data/deviceStoreFailure';
-import { vanishedRecordNote } from '../data/readCollectionNow';
+import { readRecordsNow, unreadableForJudgementNote, vanishedRecordNote } from '../data/readCollectionNow';
 import { localIsoDate } from '../../shared/localDate';
 import {
   CLAIM_ACK_DRAFT,
@@ -54,7 +54,6 @@ import {
   CLAIM_STATUS_LABEL,
   claimCaseCounts,
   claimCaseFromTriage,
-  claimStatusPatch,
   harassmentOn,
   isClaimStatus,
   priorClaimCases,
@@ -170,7 +169,8 @@ export function ClaimsPage() {
 
   async function onChangeStatus(rowId: string, next: string) {
     if (!isClaimStatus(next)) return;
-    const ok = await edit(rowId, claimStatusPatch(next, localIsoDate()));
+    // 終了にした日を残し、終了から戻したら消す (古い記録をまとめて消すときに数える)。
+    const ok = await edit(rowId, { status: next, closedAt: next === 'closed' ? localIsoDate() : undefined });
     if (!ok) setError(vanishedRecordNote('この記録', '一覧を読み直しました。'));
   }
 
@@ -183,8 +183,17 @@ export function ClaimsPage() {
 
   /** 終了から決めた日数たった記録をまとめて消す (消す前に件数を見せて確かめる)。 */
   async function onPurge() {
-    const ids = staleClosedClaimCaseIds(records, localIsoDate(), retention);
-    if (ids.length === 0) return;
+    // 消す相手は購読の写しではなく保管層の今で決める (別のタブで戻した記録を消さない)。
+    const now = await readRecordsNow<ClaimCase>(CLAIM_CASES_COLLECTION);
+    if (now === null) {
+      setError(unreadableForJudgementNote('記録', 'どの記録が古いか'));
+      return;
+    }
+    const ids = staleClosedClaimCaseIds(now, localIsoDate(), retention);
+    if (ids.length === 0) {
+      setPurged('消す記録はもうありません。');
+      return;
+    }
     if (!window.confirm(`終了から ${retention} 日以上たった記録 ${ids.length} 件を消します。元に戻せません。`)) return;
     for (const id of ids) await remove(id);
     setPurged(`${ids.length} 件の記録を消しました。`);
