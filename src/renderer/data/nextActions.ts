@@ -1,0 +1,185 @@
+/**
+ * 今やること (ホームの先頭の一覧 · 2026-12-09)。
+ *
+ * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・KPI 実績の連続下落 —— を
+ * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
+ *
+ * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
+ * `hidden` で返す (黙って落とさない)。文は既に在る物を借りる —— 粗利の目標の 3 文は
+ * `shared/grossProfitGoal.ts`、設定の欄の鍵は `securityFixTargets.ts`。
+ *
+ * この一覧が見るのは端末の中の記録だけで、見ていない用事までは分からない
+ * (`NEXT_ACTIONS_SCOPE_NOTE` が画面でそう述べる)。
+ */
+import type { SecurityCheck } from '../../shared/dbSecurityPosture';
+import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
+import type { ServiceId } from '../../shared/serviceId';
+import { effectiveClaimLevel } from './claimCases';
+import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
+import type { TrendAlerts } from './trendAlerts';
+
+/** 急ぎ (今日のうちに) か、早めに (今週のうちに) か。 */
+export type NextActionLevel = 'now' | 'soon';
+
+export const NEXT_ACTION_LEVEL_LABEL: Readonly<Record<NextActionLevel, string>> = Object.freeze({
+  now: '急ぎ',
+  soon: '早めに',
+});
+
+export interface NextAction {
+  /** 規則の名前 (同じ規則は 1 度に 1 件だけ出す)。 */
+  readonly id: string;
+  readonly level: NextActionLevel;
+  /** 何が起きているか。 */
+  readonly title: string;
+  /** なぜやるのか・やると何が変わるか。 */
+  readonly why: string;
+  /** 開く画面。 */
+  readonly target: ServiceId;
+  /** 設定画面の中の欄 (`target` が設定のときだけ)。 */
+  readonly view?: SettingsPanelKey;
+}
+
+export interface NextActionInputs {
+  /** 苦情の記録 (保管層の行のまま)。 */
+  readonly claimRows: readonly Readonly<Record<string, unknown>>[];
+  /** セキュリティ診断の「利用者が今できる」未達の項目。 */
+  readonly securityChecks: readonly SecurityCheck[];
+  /** 粗利の目標の進み具合 (算定できなければ null)。 */
+  readonly goal: GrossProfitGoalProgress | null;
+  /** KPI 実績の連続下落。 */
+  readonly trend: TrendAlerts;
+  /** 連続下落を知らせ始める期数 (経営サマリーのしきい値と同じ値を渡す)。 */
+  readonly declineWarnStreak: number;
+}
+
+export interface NextActions {
+  readonly actions: readonly NextAction[];
+  /** 上限で切って出さなかった件数。 */
+  readonly hidden: number;
+}
+
+/** 1 度に出す件数。多すぎる一覧は読まれない。 */
+export const MAX_NEXT_ACTIONS = 5;
+
+export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
+
+export const NEXT_ACTIONS_SCOPE_NOTE =
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。';
+
+const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
+
+function claimHarassment(i: NextActionInputs): NextAction | null {
+  const n = i.claimRows.filter((r) => isOpen(r) && effectiveClaimLevel(r) === 'harassment').length;
+  if (n === 0) return null;
+  return {
+    id: 'claims-harassment',
+    level: 'now',
+    title: `カスハラの疑いがある苦情が ${n} 件、終了になっていません`,
+    why: '担当者 1 人に抱えさせず、責任者へ引き継ぐか・対応を打ち切るかを決めます。',
+    target: 'claims',
+  };
+}
+
+function securityCritical(i: NextActionInputs): NextAction | null {
+  const c = i.securityChecks.find((x) => x.severity === 'critical');
+  if (c === undefined) return null;
+  const view = securityFixTarget(c.id);
+  const base = {
+    id: 'security-critical',
+    level: 'now',
+    title: `守りの最重要の項目が未達です: ${c.label}`,
+    why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
+  } as const;
+  return view === null ? { ...base, target: 'security' } : { ...base, target: 'settings', view };
+}
+
+function goalMissing(i: NextActionInputs): NextAction | null {
+  const why = i.goal === null ? null : goalMissingNote(i.goal);
+  if (why === null) return null;
+  return { id: 'goal-missing', level: 'now', title: '粗利の目標の期間に、実績が未入力の月があります', why, target: 'kpi' };
+}
+
+function goalBehind(i: NextActionInputs): NextAction | null {
+  const g = i.goal;
+  if (g === null || g.phase !== 'running' || !(g.paceGap < 0)) return null;
+  const pace = goalPaceLine(g);
+  if (pace === null) return null;
+  return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: pace + goalStatusLine(g), target: 'overview' };
+}
+
+function claimsOpen(i: NextActionInputs): NextAction | null {
+  const n = i.claimRows.filter((r) => isOpen(r) && effectiveClaimLevel(r) !== 'harassment').length;
+  if (n === 0) return null;
+  return {
+    id: 'claims-open',
+    level: 'soon',
+    title: `終了になっていない苦情が ${n} 件あります`,
+    why: '返金や解約で粗利を失わないよう、早く片付けます。',
+    target: 'claims',
+  };
+}
+
+function backup(i: NextActionInputs): NextAction | null {
+  const c = i.securityChecks.find((x) => securityFixTarget(x.id) === 'encrypted-copy');
+  if (c === undefined) return null;
+  return {
+    id: 'backup',
+    level: 'soon',
+    title: `記録の控えが足りていません: ${c.label}`,
+    why: '端末が壊れても、売上や苦情の記録を戻せるようにします。',
+    target: 'settings',
+    view: 'encrypted-copy',
+  };
+}
+
+function trendDecline(i: NextActionInputs): NextAction | null {
+  const r = i.trend.revenue;
+  // 保存値のしきい値が数として読めないとき (比べが偽) は知らせない —— 経営サマリーの判定と同じ側へ倒す。
+  if (r.streak < 1 || !(r.streak >= i.declineWarnStreak)) return null;
+  const drop = r.dropFromPeakPct === null ? '' : `下がり始める前から ${r.dropFromPeakPct}% 減っています。`;
+  return {
+    id: 'trend-revenue',
+    level: 'soon',
+    title: `売上が ${r.streak} 期つづけて前の期を下回っています`,
+    why: `${drop}どの月から・何が減ったかを確かめます。`,
+    target: 'kpi',
+  };
+}
+
+function goalBefore(i: NextActionInputs): NextAction | null {
+  const g = i.goal;
+  if (g === null || g.phase !== 'before') return null;
+  return {
+    id: 'goal-before',
+    level: 'soon',
+    title: `粗利の目標は ${g.firstPeriod} に始まります`,
+    why: '始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。',
+    target: 'sales',
+  };
+}
+
+/** 規則 (上が先)。順位はこの並びで決まる。 */
+const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
+  claimHarassment,
+  securityCritical,
+  goalMissing,
+  goalBehind,
+  claimsOpen,
+  backup,
+  trendDecline,
+  goalBefore,
+];
+
+/** 規則の数 (検査が「全部の規則を通した」を確かめるのに使う)。 */
+export const NEXT_ACTION_RULE_COUNT = RULES.length;
+
+export function nextActions(input: NextActionInputs): NextActions {
+  const all = RULES.map((rule) => rule(input)).filter((a) => a !== null);
+  return { actions: all.slice(0, MAX_NEXT_ACTIONS), hidden: Math.max(all.length, MAX_NEXT_ACTIONS) - MAX_NEXT_ACTIONS };
+}
+
+/** 切った件数を述べる文 (0 件なら null)。 */
+export function nextActionsHiddenNote(n: NextActions): string | null {
+  return n.hidden === 0 ? null : `ほかに ${n.hidden} 件あります (上の用事が片付くと、ここに出ます)。`;
+}

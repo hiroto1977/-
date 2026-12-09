@@ -245,6 +245,11 @@ const SITES: readonly Site[] = [
     why: '欄の元になる最新。collection は呼び手が渡す (呼び口は下の `useLatestForm` の行が数える)。',
   },
   {
+    file: 'src/renderer/components/NextActionsPanel.tsx', fn: 'NextActionsPanel', callee: L, arg: null, kind: 'adopts',
+    constant: 'HIGHLIGHT_SETTINGS_COLLECTION',
+    why: 'ホームの「今やること」が、連続下落を知らせ始める期数を経営サマリーと同じ保存値から読む (読みだけ —— 欄は持たない)。',
+  },
+  {
     file: 'src/renderer/pages/DocstudioPage.tsx', fn: 'DocstudioPage', callee: L, arg: null, kind: 'adopts',
     constant: 'BANK_SUBMISSION_COLLECTION',
     why: '提出者情報を計算書類と資金繰り表の取り込みへ写す (読みだけ —— 押すまで書かない)。欄は持たない。',

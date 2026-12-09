@@ -7,7 +7,7 @@
  * 保存先フォルダをクラウドと同期しているフォルダ (Google Drive / OneDrive / Dropbox などの同期フォルダ) にすると、
  * 提供者が持つのは暗号文だけになる。パスフレーズは保存しない。
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { getRecordStore } from '../data/store';
 import {
@@ -81,21 +81,43 @@ export function EncryptedCopyPanel() {
   const [err, setErr] = useState<string>();
   const submit = useSubmitGuard();
 
+  /*
+   * 画面を閉じた後は、遅れて届いた測定の結果を書かない (2026-12-09)。
+   *
+   * 下の効果は保存先フォルダの読みに `cancelled` の門を持つのに、鮮度の測定 (`measure`) には門が無かった。
+   * 測定は保管層の読みを待つので、その間に画面を離れると、閉じた部品へ状態を書きに行く ——
+   * 検査では jsdom が片付いた後に書きに行って「window is not defined」が未処理の拒否として残り、
+   * 全件が通っているのに検査の実行が落ちた (CI で 1 度・負荷の下でだけ出る)。
+   *
+   * 生死の印は**専用の効果**で持つ。下の効果は「保存先フォルダに対応していない」とき後片付けを
+   * 返さずに抜けるので、そこへ相乗りさせると、対応していない環境 (jsdom もそう) では印が落ちない ——
+   * 1 度目の直しがまさにその形で、CI は同じ所でもう 1 度落ちた。
+   */
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const measure = useCallback(async () => {
+    const show = (f: Freshness) => {
+      if (alive.current) setFreshness(f);
+    };
     try {
       // 鮮度は id と更新時刻だけで決まる —— 開かずに封筒で数える (施錠中の解錠も要らない)。
       const records = await getRecordStore().exportAll();
       const loaded = loadCopyMarker();
       if (!loaded.readable) {
-        setFreshness({ state: 'unreadable' });
+        show({ state: 'unreadable' });
         return;
       }
-      setFreshness({
+      show({
         state: 'read',
         value: copyFreshness(loaded.marker, records.length, await recordsFingerprint(records)),
       });
     } catch {
-      setFreshness({ state: 'unreadable' });
+      show({ state: 'unreadable' });
     }
   }, []);
 

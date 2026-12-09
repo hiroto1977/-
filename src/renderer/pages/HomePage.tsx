@@ -7,6 +7,8 @@ import type { ServiceId } from '../../shared/serviceId';
 import { exportSavedNote, exportWarning } from '../data/exportOutcome';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
 import { StartGuide } from '../components/StartGuide';
+import { NextActionsPanel } from '../components/NextActionsPanel';
+import { localIsoDate } from '../../shared/localDate';
 import { ServiceName } from '../components/ServiceName';
 
 interface HomeSnapshot {
@@ -288,6 +290,8 @@ export function HomePage() {
           書類やチラシを今すぐ作りたいときは、さらに下のカードの <strong>「今すぐ作る」</strong> を押すだけで、数秒で下書きができます。
         </p>
       </section>
+
+      <NextActionsPanel today={localIsoDate()} />
 
       <StartGuide />
 

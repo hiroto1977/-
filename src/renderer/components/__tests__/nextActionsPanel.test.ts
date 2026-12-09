@@ -1,0 +1,162 @@
+/** @vitest-environment jsdom */
+/**
+ * ホームの「今やること」(2026-12-09) —— 実物の保管層へ入れて、実物の部品を描いて押す。
+ *
+ * 今日の日付は引数で渡す (壁時計に依らない)。保管層へ入れた記録が一覧に届くのを条件で待つ。
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { NextActionsPanel } from '../NextActionsPanel';
+import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
+import { getRecordStore } from '../../data/store';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
+import { waitForElement } from '../../__tests__/jsdomWait';
+import { onNavigate, takeNavigationIntent } from '../../navigate';
+import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
+import { KPI_ACTUALS_COLLECTION } from '../../data/kpiActuals';
+import { HIGHLIGHT_SETTINGS_COLLECTION } from '../../data/highlightSettings';
+import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
+import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
+import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
+import { SERVICES } from '../../services';
+
+beforeAll(() => {
+  (globalThis as unknown as { serviceHub: unknown }).serviceHub = {
+    getVersion: () => Promise.resolve('0.1.0'),
+    listConfigured: () => Promise.resolve([]),
+  };
+});
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeEach(async () => {
+  await resetRecordStore();
+  _resetCollectionSubscribersForTests();
+  localStorage.clear();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  container.remove();
+});
+
+async function mount(today: string): Promise<void> {
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(createElement(NextActionsPanel, { today }));
+  });
+  await waitForElement(() => container.querySelector('[data-next-actions]'), '「今やること」が出る');
+}
+
+const shown = (): string[] => [...container.querySelectorAll('[data-next-action]')].map((e) => e.getAttribute('data-next-action') ?? '');
+const item = (id: string): HTMLElement => {
+  const el = container.querySelector<HTMLElement>(`[data-next-action="${id}"]`);
+  if (el === null) throw new Error(`一覧に ${id} が無い (出ているのは ${shown().join(', ')})`);
+  return el;
+};
+const kpi = (period: string, revenue: number, cogs: number) => ({ period, unit: '全社', revenue, cogs, advertising: 0, sga: 0, depreciation: 0 });
+const labelOf = (id: string): string => SERVICES.find((s) => s.id === id)?.label ?? '';
+
+describe('★ 何も記録が無い端末 (起業前)', () => {
+  it('守りの未達と、目標の開始月を並べる —— 見ている範囲も述べる', async () => {
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+    expect(item('goal-before').textContent).toContain('粗利の目標は 2027-01 に始まります');
+    expect(item('security-critical').getAttribute('data-next-level')).toBe('now');
+    expect(item('goal-before').getAttribute('data-next-level')).toBe('soon');
+    expect(item('security-critical').textContent).toContain('急ぎ');
+    expect(item('goal-before').textContent).toContain('早めに');
+    expect(container.textContent).toContain(NEXT_ACTIONS_SCOPE_NOTE);
+    expect(container.querySelector('[data-next-hidden]')).toBeNull();
+    expect(container.querySelector('[data-next-empty]')).toBeNull();
+  });
+
+  it('ボタンは行き先の画面の名前を名乗り、押すとその画面へ移る (設定は欄まで送る)', async () => {
+    await mount('2026-12-09');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const sales = item('goal-before').querySelector<HTMLButtonElement>('button')!;
+    expect(sales.textContent).toBe(labelOf('sales'));
+    await act(async () => sales.click());
+    expect(seen).toEqual(['sales']);
+    expect(takeNavigationIntent('sales')).toBeNull();
+
+    const settings = item('security-critical').querySelector<HTMLButtonElement>('button')!;
+    expect(settings.textContent).toBe(labelOf('settings'));
+    await act(async () => settings.click());
+    expect(seen).toEqual(['sales', 'settings']);
+    expect(takeNavigationIntent('settings')).toEqual({ view: 'record-encryption' });
+
+    await act(async () => item('backup').querySelector<HTMLButtonElement>('button')!.click());
+    expect(takeNavigationIntent('settings')).toEqual({ view: 'encrypted-copy' });
+    off();
+  });
+});
+
+describe('★ 別々の画面の記録が 1 つの一覧に届く', () => {
+  it('カスハラの疑いの苦情が先頭に来る', async () => {
+    await getRecordStore().insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'harassment', receivedAt: '2026-12-01' });
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['claims-harassment', 'security-critical', 'backup', 'goal-before']);
+    expect(item('claims-harassment').textContent).toContain('1 件');
+  });
+
+  it('目標の期間に未入力の月が在り、苦情も在ると上限で切り、切った件数を言う', async () => {
+    const store = getRecordStore();
+    await store.insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'harassment', receivedAt: '2027-03-01' });
+    await store.insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'normal', receivedAt: '2027-03-02' });
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2027-01', 2_000_000, 1_000_000));
+    await mount('2027-03-10');
+    expect(shown()).toEqual(['claims-harassment', 'security-critical', 'goal-missing', 'goal-behind', 'claims-open']);
+    expect(item('goal-missing').textContent).toContain('2027-02');
+    expect(container.querySelector('[data-next-hidden]')?.textContent).toBe('ほかに 1 件あります (上の用事が片付くと、ここに出ます)。');
+    expect(container.querySelector('[data-next-actions]')?.getAttribute('data-next-actions')).toBe('5');
+  });
+
+  it('金額が数として読めない実績は目標に数えない (読める行だけを渡す)', async () => {
+    // 1 月の行は在るが、売上高が文字列 —— 選別せずに渡すと 9 億円の粗利として数え、目標は達成済みになる。
+    await getRecordStore().insert(KPI_ACTUALS_COLLECTION, { ...kpi('2027-01', 0, 0), revenue: '900000000' });
+    await mount('2027-02-10');
+    expect(shown()).toEqual(['security-critical', 'goal-missing', 'goal-behind', 'backup']);
+    expect(item('goal-missing').textContent).toContain('2027-01');
+  });
+});
+
+describe('★ しきい値と数値パラメータは、経営サマリーと同じ物を読む', () => {
+  const falling = async () => {
+    const store = getRecordStore();
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2027-07', 3_000_000, 1_000_000));
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2027-08', 2_000_000, 1_000_000));
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2027-09', 1_000_000, 1_000_000));
+  };
+
+  it('売上が 2 期つづけて下がると、既定のしきい値 (2 期) で知らせる', async () => {
+    await falling();
+    await mount('2028-01-10');
+    expect(shown()).toEqual(['security-critical', 'goal-missing', 'backup', 'trend-revenue']);
+    expect(item('trend-revenue').textContent).toContain('売上が 2 期つづけて');
+  });
+
+  it('保存したしきい値が 3 期なら、同じ記録でも知らせない', async () => {
+    await falling();
+    await getRecordStore().insert(HIGHLIGHT_SETTINGS_COLLECTION, { ...DEFAULT_HIGHLIGHT_THRESHOLDS, declineWarnStreak: 3, declineCriticalStreak: 4 });
+    await mount('2028-01-10');
+    expect(shown()).toEqual(['security-critical', 'goal-missing', 'backup']);
+  });
+
+  it('目標の開始年を上書きすると、知らせる開始月が動く', async () => {
+    await getRecordStore().insert(PARAMETER_OVERRIDES_COLLECTION, { values: { 'goal.startYear': 2030 } });
+    await mount('2026-12-09');
+    await waitForElement(
+      () => (item('goal-before').textContent?.includes('2030-01') ? item('goal-before') : null),
+      '上書きした開始年が届く',
+    );
+    expect(item('goal-before').textContent).not.toContain('2027-01');
+  });
+});
