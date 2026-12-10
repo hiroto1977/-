@@ -16,6 +16,7 @@ import type { SecurityCheck } from '../../shared/dbSecurityPosture';
 import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import type { ServiceId } from '../../shared/serviceId';
 import { effectiveClaimLevel } from './claimCases';
+import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
 import type { ImprovementWait, OpenConsultations } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
@@ -60,6 +61,8 @@ export interface NextActionInputs {
   readonly consultations: OpenConsultations;
   /** KPI 改善サイクルの途中 (`openLoops.ts`。途中でなければ null)。 */
   readonly improvement: ImprovementWait;
+  /** 期限のカレンダーの、知らせる段階に入った期限 (無ければ `null`)。 */
+  readonly deadline: DeadlineAlert | null;
 }
 
 export interface NextActions {
@@ -74,7 +77,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -101,6 +104,30 @@ function securityCritical(i: NextActionInputs): NextAction | null {
     why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
   } as const;
   return view === null ? { ...base, target: 'security' } : { ...base, target: 'settings', view };
+}
+
+function deadlineAction(i: NextActionInputs, level: DeadlineLevel): NextAction | null {
+  const a = i.deadline;
+  if (a === null || a.deadline.level !== level) return null;
+  const d = a.deadline;
+  const others = a.others === 0 ? '' : `ほかに ${a.others} 件の期限が近づいています。`;
+  return {
+    id: `deadline-${level}`,
+    level,
+    title: `期限が近づいています: ${d.title} — ${d.date} (${deadlineDaysText(d.daysLeft)})`,
+    why: `${d.note ?? ''}${others}済ませたら、経営サマリーの「期限のカレンダー」で済んだ印を付けると、ここから消えます。`,
+    target: 'overview',
+  };
+}
+
+/** 期限まで日が無い (急ぎ)。守りの最重要のすぐ後に置く。 */
+function deadlineUrgent(i: NextActionInputs): NextAction | null {
+  return deadlineAction(i, 'now');
+}
+
+/** 期限が近い (早めに)。月の締めの後に置く。 */
+function deadlineSoon(i: NextActionInputs): NextAction | null {
+  return deadlineAction(i, 'soon');
 }
 
 function goalMissing(i: NextActionInputs): NextAction | null {
@@ -213,11 +240,13 @@ function goalBefore(i: NextActionInputs): NextAction | null {
 const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimHarassment,
   securityCritical,
+  deadlineUrgent,
   goalMissing,
   goalBehind,
   claimsOpen,
   backup,
   monthCloseLeft,
+  deadlineSoon,
   consultationsOpen,
   improvementLoop,
   trendDecline,

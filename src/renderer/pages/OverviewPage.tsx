@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { Section } from '../components/StatusBar';
 import { GrossProfitGoalPanel } from '../components/GrossProfitGoalPanel';
+import { DeadlineCalendarPanel } from '../components/DeadlineCalendarPanel';
 import { MonthClosePanel } from '../components/MonthClosePanel';
 import { UNDETERMINED } from '../components/Stat';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
@@ -1247,6 +1248,10 @@ export function OverviewPage() {
 
       <Section title="月の締め">
         <MonthClosePanel today={localIsoDate()} />
+      </Section>
+
+      <Section title="期限のカレンダー">
+        <DeadlineCalendarPanel today={localIsoDate()} />
       </Section>
 
       <Section title={`経営サマリー — ${overview.plan.label} プラン（${overview.plan.audience}）`}>

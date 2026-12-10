@@ -1,0 +1,148 @@
+/**
+ * 期限のカレンダー (経営サマリーの枠 · 2026-12-10)。
+ *
+ * 選ぶ欄 3 つ (法人か個人事業か・決算月・源泉所得税の納め方) と、次に来る期限の一覧。
+ * 期限の計算と文は `data/deadlineCalendar.ts`、保存は `data/deadlineStore.ts` が持つ
+ * (この部品は並べるだけ —— `.tsx` は変異検査の外なので、判定をここに書かない)。
+ * 売上や顧客の記録は読まない・書かない。書くのは、ここで選んだ設定と「済んだ」の印だけ。
+ */
+import { useState } from 'react';
+import {
+  DEADLINE_ENTITIES,
+  DEADLINE_ENTITY_LABEL,
+  DEADLINE_FISCAL_MONTH_NOTE,
+  DEADLINE_SCOPE_NOTE,
+  DEADLINE_UNSET_NOTE,
+  DEADLINE_WEEKEND_NOTE,
+  FISCAL_MONTHS,
+  WITHHOLDING_MODES,
+  WITHHOLDING_MODE_LABEL,
+  deadlineDaysText,
+  upcomingDeadlines,
+  withDeadlineChoice,
+  withDeadlineDone,
+  type DeadlineSettings,
+} from '../data/deadlineCalendar';
+import { loadDeadlineSettings, saveDeadlineSettings } from '../data/deadlineStore';
+
+const MUTED = { fontSize: 12, color: 'var(--text-muted)', margin: 0 } as const;
+const ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, padding: '6px 0', borderBottom: '1px solid var(--border)' } as const;
+const FIELD = { display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12, color: 'var(--text-muted)' } as const;
+
+export function DeadlineCalendarPanel({ today }: { today: string }) {
+  const [loaded] = useState(loadDeadlineSettings);
+  const [settings, setSettings] = useState<DeadlineSettings>(loaded.settings);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // 保存できなくても、選んだ内容は画面に残す (保存できなかったことを言う)。
+  const apply = (next: DeadlineSettings): void => {
+    const saved = saveDeadlineSettings(next);
+    setSaveError(saved.ok ? null : saved.message);
+    setSettings(next);
+  };
+
+  const deadlines = upcomingDeadlines(settings, today);
+
+  return (
+    <div data-deadline-calendar={deadlines.length} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+        <label style={FIELD}>
+          事業の形
+          <select
+            aria-label="事業の形"
+            data-deadline-field="entity"
+            value={settings.entity ?? ''}
+            onChange={(e) => apply(withDeadlineChoice(settings, 'entity', e.target.value))}
+          >
+            <option value="">選んでください</option>
+            {DEADLINE_ENTITIES.map((e) => (
+              <option key={e} value={e}>
+                {DEADLINE_ENTITY_LABEL[e]}
+              </option>
+            ))}
+          </select>
+        </label>
+        {settings.entity === 'corporation' && (
+          <label style={FIELD}>
+            決算月
+            <select
+              aria-label="決算月"
+              data-deadline-field="fiscalEndMonth"
+              value={settings.fiscalEndMonth ?? ''}
+              onChange={(e) => apply(withDeadlineChoice(settings, 'fiscalEndMonth', e.target.value))}
+            >
+              <option value="">選んでください</option>
+              {FISCAL_MONTHS.map((m) => (
+                <option key={m} value={m}>
+                  {m} 月
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label style={FIELD}>
+          源泉所得税の納め方
+          <select
+            aria-label="源泉所得税の納め方"
+            data-deadline-field="withholding"
+            value={settings.withholding}
+            onChange={(e) => apply(withDeadlineChoice(settings, 'withholding', e.target.value))}
+          >
+            {WITHHOLDING_MODES.map((m) => (
+              <option key={m} value={m}>
+                {WITHHOLDING_MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {loaded.note !== null && (
+        <p role="alert" style={MUTED} data-deadline-read-note>
+          {loaded.note}
+        </p>
+      )}
+      {saveError !== null && (
+        <p role="alert" style={MUTED} data-deadline-save-error>
+          {saveError}
+        </p>
+      )}
+
+      {settings.entity === null ? (
+        <p style={MUTED} data-deadline-unset>
+          {DEADLINE_UNSET_NOTE}
+        </p>
+      ) : (
+        <>
+          {settings.entity === 'corporation' && settings.fiscalEndMonth === null && (
+            <p style={MUTED} data-deadline-month-unset>
+              {DEADLINE_FISCAL_MONTH_NOTE}
+            </p>
+          )}
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+            {deadlines.map((d) => (
+              <li key={d.id} style={ROW} data-deadline={d.id} data-deadline-date={d.date} data-deadline-done={d.done ? 'true' : 'false'}>
+                {d.done ? (
+                  <span className="badge ok">済み</span>
+                ) : (
+                  d.level !== null && <span className={d.level === 'now' ? 'badge warn' : 'badge'}>{deadlineDaysText(d.daysLeft)}</span>
+                )}
+                <div style={{ flex: '1 1 240px', fontSize: 13, color: 'var(--text)' }}>
+                  <strong>
+                    {d.date} {d.title}
+                  </strong>
+                  {d.note !== null && <div style={MUTED}>{d.note}</div>}
+                </div>
+                <button type="button" data-deadline-toggle={d.id} onClick={() => apply(withDeadlineDone(settings, d, !d.done))} style={{ fontSize: 12 }}>
+                  {d.done ? '戻す' : '済んだ'}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p style={MUTED}>{DEADLINE_WEEKEND_NOTE}</p>
+        </>
+      )}
+      <p style={MUTED}>{DEADLINE_SCOPE_NOTE}</p>
+    </div>
+  );
+}

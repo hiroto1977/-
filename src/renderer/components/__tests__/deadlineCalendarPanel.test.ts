@@ -1,0 +1,222 @@
+/** @vitest-environment jsdom */
+/**
+ * 期限のカレンダー (経営サマリーの枠 · 2026-12-10) —— 実物の部品を描いて、選んで、押す。
+ *
+ * 今日の日付は引数で渡す (壁時計に依らない)。保存先は実物の localStorage (jsdom)。
+ * 選ぶ → 一覧が変わる → 端末に残る → 描き直すと戻る、を通しで見る。
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { DeadlineCalendarPanel } from '../DeadlineCalendarPanel';
+import {
+  DEADLINE_FISCAL_MONTH_NOTE,
+  DEADLINE_SCOPE_NOTE,
+  DEADLINE_UNSET_NOTE,
+  DEADLINE_WEEKEND_NOTE,
+} from '../../data/deadlineCalendar';
+import { DEADLINE_SETTINGS_KEY, loadDeadlineSettings, saveDeadlineSettings } from '../../data/deadlineStore';
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeEach(() => {
+  localStorage.clear();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await act(async () => root?.unmount());
+  root = null;
+  container.remove();
+});
+
+async function mount(today = '2026-12-10'): Promise<void> {
+  root = createRoot(container);
+  await act(async () => {
+    root!.render(createElement(DeadlineCalendarPanel, { today }));
+  });
+}
+
+async function remount(today = '2026-12-10'): Promise<void> {
+  await act(async () => root?.unmount());
+  await mount(today);
+}
+
+const field = (name: string): HTMLSelectElement => {
+  const el = container.querySelector<HTMLSelectElement>(`select[data-deadline-field="${name}"]`);
+  if (el === null) throw new Error(`選ぶ欄 ${name} が無い`);
+  return el;
+};
+
+async function choose(name: string, value: string): Promise<void> {
+  const el = field(name);
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+    setter?.call(el, value);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+const rows = (): string[] =>
+  [...container.querySelectorAll('[data-deadline]')].map((e) => `${e.getAttribute('data-deadline')} ${e.getAttribute('data-deadline-date')}`);
+const row = (id: string): HTMLElement => {
+  const el = container.querySelector<HTMLElement>(`[data-deadline="${id}"]`);
+  if (el === null) throw new Error(`一覧に ${id} が無い (出ているのは ${rows().join(', ')})`);
+  return el;
+};
+const stored = (): unknown => JSON.parse(localStorage.getItem(DEADLINE_SETTINGS_KEY) ?? 'null');
+
+describe('★ 何も選んでいない端末', () => {
+  it('選ぶよう促し、一覧は出さない。出す範囲の断りは最初から出す', async () => {
+    await mount();
+    expect(container.querySelector('[data-deadline-unset]')?.textContent).toBe(DEADLINE_UNSET_NOTE);
+    expect(rows()).toEqual([]);
+    expect(container.textContent).toContain(DEADLINE_SCOPE_NOTE);
+    expect(container.textContent).not.toContain(DEADLINE_WEEKEND_NOTE);
+    expect(field('entity').value).toBe('');
+    expect(field('withholding').value).toBe('none');
+    // 決算月の欄は、法人を選ぶまで出さない。
+    expect(container.querySelector('select[data-deadline-field="fiscalEndMonth"]')).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    // 描いただけでは、端末に何も書かない。
+    expect(localStorage.getItem(DEADLINE_SETTINGS_KEY)).toBeNull();
+  });
+
+  it('選ぶ欄は名前を持つ', async () => {
+    await mount();
+    expect(field('entity').getAttribute('aria-label')).toBe('事業の形');
+    expect(field('withholding').getAttribute('aria-label')).toBe('源泉所得税の納め方');
+    await choose('entity', 'corporation');
+    expect(field('fiscalEndMonth').getAttribute('aria-label')).toBe('決算月');
+  });
+});
+
+describe('★ 選ぶと、一覧が出て、端末に残る', () => {
+  it('法人 → 決算月 → 源泉所得税の順に選ぶ', async () => {
+    await mount();
+    await choose('entity', 'corporation');
+    expect(container.querySelector('[data-deadline-unset]')).toBeNull();
+    expect(container.querySelector('[data-deadline-month-unset]')?.textContent).toBe(DEADLINE_FISCAL_MONTH_NOTE);
+    expect(rows()).toEqual(['depreciable-asset 2027-01-31']);
+    expect(container.textContent).toContain(DEADLINE_WEEKEND_NOTE);
+
+    await choose('fiscalEndMonth', '3');
+    expect(container.querySelector('[data-deadline-month-unset]')).toBeNull();
+    expect(rows()).toEqual(['depreciable-asset 2027-01-31', 'corp-tax 2027-05-31', 'corp-consumption 2027-05-31']);
+    expect(row('corp-consumption').textContent).toContain('消費税を納める事業者 (課税事業者) だけです。');
+
+    await choose('withholding', 'monthly');
+    expect(rows()[0]).toBe('withholding-monthly 2026-12-10');
+    expect(row('withholding-monthly').textContent).toContain('今日が期限です');
+    expect(row('withholding-monthly').querySelector('.badge.warn')).not.toBeNull();
+    // まだ先の期限には、残りの日数の札を付けない。
+    expect(row('corp-tax').querySelector('.badge')).toBeNull();
+
+    expect(stored()).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: {} });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('描き直すと、選んだ内容が戻る', async () => {
+    await mount();
+    await choose('entity', 'sole-proprietor');
+    await choose('withholding', 'semiannual');
+    await remount();
+    expect(field('entity').value).toBe('sole-proprietor');
+    expect(field('withholding').value).toBe('semiannual');
+    expect(rows()).toEqual([
+      'withholding-second-half 2027-01-20',
+      'withholding-slip 2027-01-31',
+      'depreciable-asset 2027-01-31',
+      'income-tax 2027-03-15',
+      'sole-consumption 2027-03-31',
+      'withholding-first-half 2027-07-10',
+    ]);
+  });
+
+  it('近い期限 (早めに) は、急ぎと違う札で残りの日数を出す', async () => {
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', done: {} });
+    await mount('2027-01-05');
+    const badge = row('depreciable-asset').querySelector('.badge');
+    expect(badge?.textContent).toBe('あと 26 日');
+    expect(badge?.classList.contains('warn')).toBe(false);
+  });
+});
+
+describe('★ 済んだ印', () => {
+  it('押すと「済み」になり端末に残る。「戻す」で元に戻る', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: {} });
+    await mount();
+    const toggle = (): HTMLButtonElement => row('withholding-monthly').querySelector<HTMLButtonElement>('button')!;
+    expect(toggle().textContent).toBe('済んだ');
+    await act(async () => toggle().click());
+    expect(row('withholding-monthly').getAttribute('data-deadline-done')).toBe('true');
+    expect(row('withholding-monthly').querySelector('.badge.ok')?.textContent).toBe('済み');
+    expect(row('withholding-monthly').textContent).not.toContain('今日が期限です');
+    expect(toggle().textContent).toBe('戻す');
+    expect(loadDeadlineSettings().settings.done).toEqual({ 'withholding-monthly': '2026-12-10' });
+    // ほかの行は変わらない。
+    expect(row('corp-tax').getAttribute('data-deadline-done')).toBe('false');
+
+    await act(async () => toggle().click());
+    expect(row('withholding-monthly').getAttribute('data-deadline-done')).toBe('false');
+    expect(row('withholding-monthly').textContent).toContain('今日が期限です');
+    expect(loadDeadlineSettings().settings.done).toEqual({});
+  });
+
+  it('次の回の日付になると、印は効かない (また出る)', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: { 'withholding-monthly': '2026-12-10' } });
+    await mount('2026-12-11');
+    expect(row('withholding-monthly').getAttribute('data-deadline-date')).toBe('2027-01-10');
+    expect(row('withholding-monthly').getAttribute('data-deadline-done')).toBe('false');
+  });
+});
+
+describe('★ 端末の保存先が使えないとき', () => {
+  it('保存できなければそう言い、選んだ内容は画面に残す', async () => {
+    await mount();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' });
+    });
+    await choose('entity', 'sole-proprietor');
+    const alert = container.querySelector('[data-deadline-save-error]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect((alert?.textContent ?? '').length).toBeGreaterThan(10);
+    expect(field('entity').value).toBe('sole-proprietor');
+    expect(rows()).toContain('income-tax 2027-03-15');
+
+    // 保存できるようになったら、断りは消える。
+    vi.restoreAllMocks();
+    await choose('withholding', 'monthly');
+    expect(container.querySelector('[data-deadline-save-error]')).toBeNull();
+    expect(stored()).toEqual({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', done: {} });
+  });
+
+  it('読めなければそう言い、何も選んでいない状態で始める', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', done: {} });
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw Object.assign(new Error('blocked'), { name: 'SecurityError' });
+    });
+    await mount();
+    const note = container.querySelector('[data-deadline-read-note]');
+    expect(note?.getAttribute('role')).toBe('alert');
+    expect(note?.textContent).toContain('端末の保存領域を読めません');
+    expect(field('entity').value).toBe('');
+    expect(rows()).toEqual([]);
+  });
+
+  it('壊れた保存値は「選んでいない」として読む (投げない・断りも出さない)', async () => {
+    localStorage.setItem(DEADLINE_SETTINGS_KEY, '{"entity":');
+    await mount();
+    expect(field('entity').value).toBe('');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    localStorage.setItem(DEADLINE_SETTINGS_KEY, JSON.stringify({ entity: 'corporation', fiscalEndMonth: 99, withholding: 7, done: 'x' }));
+    await remount();
+    expect(field('entity').value).toBe('corporation');
+    expect(field('fiscalEndMonth').value).toBe('');
+    expect(field('withholding').value).toBe('none');
+  });
+});

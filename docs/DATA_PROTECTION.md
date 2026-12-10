@@ -88,7 +88,7 @@ GitHub Pages のユーザーリポジトリは `https://hiroto1977.github.io/<re
   復号はできないが、PBKDF2 60 万回に対する総当たりの標的にはなる）
 - 同じ保存領域を**上書きできる**。`meta.salt` を固定値へ差し替える形は
   本 PR の #69 で塞いだ判定の対象そのものである
-- localStorage 26 キーを平文で読める
+- localStorage 27 キーを平文で読める
 - **偽の解錠画面を出してマスターパスワードを取れる。** 生成元が同じなら
   利用者にも同一生成元ポリシーにも区別できない
 
@@ -242,7 +242,9 @@ API キー（Anthropic / OpenAI / Gemini / 互換）・サービストークン�
 残りは配色 (アシスタントの `assistant-theme`・画面全体の `servicehub.theme` = ライト / ダーク / OS に合わせる · パス 317)・デザイン (`servicehub.design` = すっきり / かわいい · 2026-09-26)・お気に入り・最近開いたサービス・プラン・招待コードの引き換え状態・
 Ollama の接続先とポート・銘柄のウォッチリスト・クライアント ID 2 種
 （`google-client-id` / `ms365-client-id` — **これらは秘密ではない**）・グーグルアナリティクスで最後に選んだプロパティ ID
-（`servicehub.googleAnalytics.propertyId` — 数字だけで**秘密ではない** · 2026-11-22）。
+（`servicehub.googleAnalytics.propertyId` — 数字だけで**秘密ではない** · 2026-11-22）・
+期限のカレンダーの設定（`servicehub.deadlines.v1` — 法人か個人事業か・決算月・源泉所得税の納め方・済んだ印だけで、
+名前も金額も入らない · 2026-12-10）。
 
 ### sessionStorage（タブを閉じれば消える）
 
@@ -259,7 +261,7 @@ Ollama の接続先とポート・銘柄のウォッチリスト・クライア�
 ### ハードリセット（「すべてのデータを削除」）が消す範囲（2026-09-09 · パス 136）
 
 設定画面の「⚠ すべてのデータを削除 (ハードリセット)」は、**上の在庫の全行**を消す:
-IndexedDB 4 つ（業務レコード / 保管庫 / ライブラリ / preferences）・Cache Storage・localStorage 26 鍵・
+IndexedDB 4 つ（業務レコード / 保管庫 / ライブラリ / preferences）・Cache Storage・localStorage 27 鍵・
 sessionStorage 4 鍵。消す物の一覧は `src/renderer/security/eraseAll.ts` にあり、`lint:storage` の規則 11 が
 台帳 (`STORES`) と両方向で突き合わせる —— 台帳に行を足せば、在庫に足すまでゲートが落ちる。
 2026-09-09 までは保管庫 1 つしか消しておらず、「最初のセットアップ画面」の裏に前の人の業務レコードが平文で残っていた。

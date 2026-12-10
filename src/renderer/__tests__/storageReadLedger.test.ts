@@ -88,6 +88,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.encryptedCopy.last'],
     why: '入口 (readLocalJson) を通す。控えの目印を読めなければ loadCopyMarker が readable: false を返し、画面は「最新」とも「古い」とも言わず、確かめられないと言う (2026-11-11)。壊れた目印は readCopyMarker が「無い」へ倒す —— 控えを書き直せば戻る。',
   },
+  'src/renderer/data/deadlineStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.deadlines.v1'],
+    why: '入口 (readLocalJson) を通す。読めなければ「何も選んでいない」として描き、期限のカレンダーがその理由を言う (2026-12-10)。壊れた保存値は sanitizeDeadlineSettings が欄ごとに「選んでいない」へ倒す。',
+  },
   'src/renderer/data/googleAnalyticsProperty.ts': {
     policy: 'three-state',
     keys: ['servicehub.googleAnalytics.propertyId'],

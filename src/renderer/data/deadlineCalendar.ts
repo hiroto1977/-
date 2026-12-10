@@ -1,0 +1,313 @@
+/**
+ * 期限のカレンダー (2026-12-10) —— 申告と納付の期限を、選んだ設定と今日の日付から出す。
+ *
+ * 利用者が選ぶのは 3 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方)。そこから
+ * 「次の期限はいつか」を暦の計算だけで出す。AI も網も使わない純関数で、記録は読まない。
+ *
+ * ## 根拠
+ * どの期限も、確証済みの法務知識 (`complianceKnowledge.ts` · 独立 2 出典) の 1 項目を `basis` に持つ。
+ * 期限の決まり (2 か月以内・翌月 10 日・3 月 15 日 ほか) がその項目の本文に在ることは
+ * `deadlineCalendar.test.ts` が突き合わせる —— 知識の側が改正で変わったら、ここが古いと鳴る。
+ * 知識そのものは import しない (読むのは検査だけ。軽量版に 1 バイトも足さない)。
+ *
+ * ## 出す日付は「延びる前の日付」
+ * 国税の期限は、土日・祝日に当たると次の開庁日まで延びる。祝日の表を持たないので、ここでは
+ * 暦どおりの日付を出す —— 本当の期限より遅い日付を出すことは無い (早い側へ倒す)。
+ *
+ * ## 出さない物 (画面の断りが名指しする)
+ * 中間申告・住民税・社会保険・労働保険は出さない。申告期限の延長・設立 1 年目・決算期の変更・
+ * 月末でない決算日は扱わない (決算月の末日を事業年度の終わりとして数える)。
+ */
+import { isCalendarDate, parseIsoDate, utcMsFromParts } from '../../shared/isoDate';
+
+export type DeadlineEntity = 'corporation' | 'sole-proprietor';
+
+export const DEADLINE_ENTITIES: readonly DeadlineEntity[] = ['corporation', 'sole-proprietor'];
+
+export const DEADLINE_ENTITY_LABEL: Readonly<Record<DeadlineEntity, string>> = Object.freeze({
+  corporation: '法人',
+  'sole-proprietor': '個人事業',
+});
+
+export type WithholdingMode = 'none' | 'monthly' | 'semiannual';
+
+export const WITHHOLDING_MODES: readonly WithholdingMode[] = ['none', 'monthly', 'semiannual'];
+
+export const WITHHOLDING_MODE_LABEL: Readonly<Record<WithholdingMode, string>> = Object.freeze({
+  none: '給与や報酬を払っていない',
+  monthly: '毎月納める',
+  semiannual: '年 2 回にまとめて納める (納期の特例)',
+});
+
+export const DEADLINE_IDS = [
+  'corp-tax',
+  'corp-consumption',
+  'income-tax',
+  'sole-consumption',
+  'withholding-monthly',
+  'withholding-first-half',
+  'withholding-second-half',
+  'withholding-slip',
+  'depreciable-asset',
+] as const;
+
+export type DeadlineId = (typeof DEADLINE_IDS)[number];
+
+/** 期限ごとの根拠 —— 確証済みの法務知識の id (検査が実在と本文を突き合わせる)。 */
+export const DEADLINE_BASIS: Readonly<Record<DeadlineId, string>> = Object.freeze({
+  'corp-tax': 'tax-corp-tax-return-deadline',
+  'corp-consumption': 'tax-consumption-final-return',
+  'income-tax': 'tax-filing-deadline',
+  'sole-consumption': 'tax-filing-deadline',
+  'withholding-monthly': 'tax-withholding',
+  'withholding-first-half': 'tax-withholding-payment-special',
+  'withholding-second-half': 'tax-withholding-payment-special',
+  'withholding-slip': 'tax-withholding-slip',
+  'depreciable-asset': 'tax-depreciable-asset-filing',
+});
+
+/** 年に 1〜2 回の期限を知らせ始める日数と、「急ぎ」に変える日数。 */
+export const DEADLINE_NOTICE_DAYS = 30;
+export const DEADLINE_URGENT_DAYS = 7;
+/** 毎月の期限 (源泉所得税) は、30 日前から出すと 1 年じゅう出たままになるので短くする。 */
+export const MONTHLY_NOTICE_DAYS = 7;
+export const MONTHLY_URGENT_DAYS = 3;
+
+export interface DeadlineSettings {
+  /** まだ選んでいなければ `null` (そのときは 1 件も出さない)。 */
+  readonly entity: DeadlineEntity | null;
+  /** 法人の決算月 (1〜12)。個人事業では使わない。 */
+  readonly fiscalEndMonth: number | null;
+  readonly withholding: WithholdingMode;
+  /** 「済んだ」と押した期限 —— 期限の id → その期限の日付。日付が次の回へ進むと、また出る。 */
+  readonly done: Readonly<Partial<Record<DeadlineId, string>>>;
+}
+
+export const EMPTY_DEADLINE_SETTINGS: DeadlineSettings = Object.freeze({
+  entity: null,
+  fiscalEndMonth: null,
+  withholding: 'none',
+  done: Object.freeze({}),
+});
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+function readDone(raw: unknown): DeadlineSettings['done'] {
+  if (!isRecord(raw)) return {};
+  const out: Partial<Record<DeadlineId, string>> = {};
+  for (const id of DEADLINE_IDS) {
+    const date = Object.hasOwn(raw, id) ? raw[id] : undefined;
+    if (isCalendarDate(date)) out[id] = date;
+  }
+  return out;
+}
+
+/**
+ * 保存値を読む。読めない欄は「選んでいない」へ倒す (欄ごと —— 1 欄が壊れても他は残す)。
+ * 何を渡しても投げない。
+ */
+export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
+  if (!isRecord(raw)) return EMPTY_DEADLINE_SETTINGS;
+  const entity = DEADLINE_ENTITIES.find((e) => e === raw.entity) ?? null;
+  const month = raw.fiscalEndMonth;
+  const fiscalEndMonth = typeof month === 'number' && Number.isInteger(month) && month >= 1 && month <= 12 ? month : null;
+  const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
+  return { entity, fiscalEndMonth, withholding, done: readDone(raw.done) };
+}
+
+export type DeadlineLevel = 'now' | 'soon';
+
+export interface Deadline {
+  readonly id: DeadlineId;
+  /** 暦どおりの日付 (YYYY-MM-DD)。土日・祝日で延びる前の日付。 */
+  readonly date: string;
+  readonly title: string;
+  /** 当てはまる条件 (課税事業者だけ ほか)。無ければ `null`。 */
+  readonly note: string | null;
+  readonly basis: string;
+  readonly daysLeft: number;
+  /** 知らせる段階。まだ先なら `null`。 */
+  readonly level: DeadlineLevel | null;
+  readonly done: boolean;
+}
+
+interface Day {
+  readonly y: number;
+  readonly m: number;
+  readonly d: number;
+}
+
+function pad(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function isoOf(p: Day): string {
+  return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
+}
+
+function daysBetween(from: Day, to: Day): number {
+  return Math.round((utcMsFromParts(to.y, to.m, to.d) - utcMsFromParts(from.y, from.m, from.d)) / 86_400_000);
+}
+
+function isLeapYear(y: number): boolean {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+
+function daysInMonth(y: number, m: number): number {
+  if (m === 2) return isLeapYear(y) ? 29 : 28;
+  return m === 4 || m === 6 || m === 9 || m === 11 ? 30 : 31;
+}
+
+/** 毎年同じ月日の期限の、今日以後で最初の回。 */
+function nextAnnual(today: Day, m: number, d: number): Day {
+  const thisYear = { y: today.y, m, d };
+  return daysBetween(today, thisYear) >= 0 ? thisYear : { y: today.y + 1, m, d };
+}
+
+/** 毎月 10 日の期限の、今日以後で最初の回。 */
+function nextTenth(today: Day): Day {
+  if (today.d <= 10) return { y: today.y, m: today.m, d: 10 };
+  return today.m === 12 ? { y: today.y + 1, m: 1, d: 10 } : { y: today.y, m: today.m + 1, d: 10 };
+}
+
+/**
+ * 法人の申告と納付の期限 —— 事業年度が終わった日の翌日から 2 か月以内。
+ * 決算月の末日を事業年度の終わりとして数えるので、期限は「決算月の 2 か月後の末日」になる
+ * (3 月決算 → 5 月 31 日・12 月決算 → 翌年 2 月末日)。
+ */
+function corporateDue(fiscalEndYear: number, fiscalEndMonth: number): Day {
+  const m = fiscalEndMonth + 2;
+  const y = m > 12 ? fiscalEndYear + 1 : fiscalEndYear;
+  const month = m > 12 ? m - 12 : m;
+  return { y, m: month, d: daysInMonth(y, month) };
+}
+
+function nextCorporateDue(today: Day, fiscalEndMonth: number): Day {
+  // 11・12 月決算は、前の年に終わった事業年度の期限が今年に来る。
+  const fromLastYear = corporateDue(today.y - 1, fiscalEndMonth);
+  if (daysBetween(today, fromLastYear) >= 0) return fromLastYear;
+  const fromThisYear = corporateDue(today.y, fiscalEndMonth);
+  return daysBetween(today, fromThisYear) >= 0 ? fromThisYear : corporateDue(today.y + 1, fiscalEndMonth);
+}
+
+const CONSUMPTION_NOTE = '消費税を納める事業者 (課税事業者) だけです。';
+
+interface Candidate {
+  readonly id: DeadlineId;
+  readonly day: Day;
+  readonly title: string;
+  readonly note: string | null;
+  readonly monthly: boolean;
+}
+
+function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
+  const out: Candidate[] = [];
+  if (s.entity === 'corporation' && s.fiscalEndMonth !== null) {
+    const day = nextCorporateDue(today, s.fiscalEndMonth);
+    out.push({ id: 'corp-tax', day, title: '法人税の確定申告と納付', note: null, monthly: false });
+    out.push({ id: 'corp-consumption', day, title: '消費税の確定申告と納付', note: CONSUMPTION_NOTE, monthly: false });
+  }
+  if (s.entity === 'sole-proprietor') {
+    out.push({ id: 'income-tax', day: nextAnnual(today, 3, 15), title: '所得税の確定申告と納付', note: null, monthly: false });
+    out.push({ id: 'sole-consumption', day: nextAnnual(today, 3, 31), title: '消費税の確定申告と納付', note: CONSUMPTION_NOTE, monthly: false });
+  }
+  if (s.withholding === 'monthly') {
+    const day = nextTenth(today);
+    const withheldMonth = day.m === 1 ? 12 : day.m - 1;
+    out.push({ id: 'withholding-monthly', day, title: `源泉所得税の納付 (${withheldMonth} 月に差し引いた分)`, note: null, monthly: true });
+  }
+  if (s.withholding === 'semiannual') {
+    out.push({ id: 'withholding-first-half', day: nextAnnual(today, 7, 10), title: '源泉所得税の納付 (1〜6 月に差し引いた分)', note: null, monthly: false });
+    out.push({ id: 'withholding-second-half', day: nextAnnual(today, 1, 20), title: '源泉所得税の納付 (7〜12 月に差し引いた分)', note: null, monthly: false });
+  }
+  if (s.withholding !== 'none') {
+    out.push({ id: 'withholding-slip', day: nextAnnual(today, 1, 31), title: '源泉徴収票を本人へ渡す', note: '給与を払った相手ごとに作ります。', monthly: false });
+  }
+  out.push({ id: 'depreciable-asset', day: nextAnnual(today, 1, 31), title: '償却資産の申告 (市町村へ)', note: '事業用の機械や備品を持っている場合です。', monthly: false });
+  return out;
+}
+
+function levelOf(daysLeft: number, monthly: boolean): DeadlineLevel | null {
+  if (daysLeft <= (monthly ? MONTHLY_URGENT_DAYS : DEADLINE_URGENT_DAYS)) return 'now';
+  return daysLeft <= (monthly ? MONTHLY_NOTICE_DAYS : DEADLINE_NOTICE_DAYS) ? 'soon' : null;
+}
+
+/**
+ * 今日以後で最初に来る期限を、近い順に並べる (同じ日は上の定義の順)。
+ * 法人か個人事業かを選んでいない・今日の日付が読めないときは 1 件も出さない。
+ */
+export function upcomingDeadlines(settings: DeadlineSettings, today: string): readonly Deadline[] {
+  const t = parseIsoDate(today);
+  if (settings.entity === null || t === null || t.day === null) return [];
+  const day: Day = { y: t.year, m: t.month, d: t.day };
+  return candidates(settings, day)
+    .map((c): Deadline => {
+      const date = isoOf(c.day);
+      const daysLeft = daysBetween(day, c.day);
+      return {
+        id: c.id,
+        date,
+        title: c.title,
+        note: c.note,
+        basis: DEADLINE_BASIS[c.id],
+        daysLeft,
+        level: levelOf(daysLeft, c.monthly),
+        done: settings.done[c.id] === date,
+      };
+    })
+    .sort((a, b) => a.daysLeft - b.daysLeft);
+}
+
+export interface DeadlineAlert {
+  /** 知らせる期限のうち、いちばん近い物。 */
+  readonly deadline: Deadline;
+  /** ほかに知らせる段階に入っている期限の数。 */
+  readonly others: number;
+}
+
+/** 「今やること」へ渡す 1 件 —— 済んでいない・知らせる段階に入った期限のうち、いちばん近い物。 */
+export function deadlineAlert(deadlines: readonly Deadline[]): DeadlineAlert | null {
+  const due = deadlines.filter((d) => !d.done && d.level !== null);
+  const first = due[0];
+  return first === undefined ? null : { deadline: first, others: due.length - 1 };
+}
+
+export function deadlineDaysText(daysLeft: number): string {
+  return daysLeft === 0 ? '今日が期限です' : `あと ${daysLeft} 日`;
+}
+
+/** 「済んだ」を押した・戻した後の設定。 */
+export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, 'id' | 'date'>, done: boolean): DeadlineSettings {
+  const rest = Object.fromEntries(Object.entries(settings.done).filter(([id]) => id !== d.id));
+  return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
+}
+
+export const FISCAL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding';
+
+/**
+ * 選ぶ欄 (select) の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
+ * (一覧に無い値・空は「選んでいない」へ倒れる)。
+ */
+export function withDeadlineChoice(settings: DeadlineSettings, field: DeadlineChoice, value: string): DeadlineSettings {
+  if (field === 'fiscalEndMonth') {
+    return { ...settings, fiscalEndMonth: FISCAL_MONTHS.find((m) => String(m) === value) ?? null };
+  }
+  return sanitizeDeadlineSettings({ ...settings, [field]: value });
+}
+
+export const DEADLINE_UNSET_NOTE = '法人か個人事業かを選ぶと、申告と納付の期限を出します。';
+
+export const DEADLINE_FISCAL_MONTH_NOTE = '決算月を選ぶと、法人税と消費税の期限を出します。';
+
+export const DEADLINE_WEEKEND_NOTE =
+  '日付は暦どおりです。国税の期限は、土日・祝日に当たると次の開庁日まで延びます (ここに出るのは、延びる前の日付です)。';
+
+export const DEADLINE_SCOPE_NOTE =
+  'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告だけです。'
+  + '中間申告・住民税・社会保険・労働保険の期限は出ません。'
+  + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
+  + '正確な期限は、税理士か税務署に確かめてください。';

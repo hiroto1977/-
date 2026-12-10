@@ -23,6 +23,7 @@ import { HIGHLIGHT_SETTINGS_COLLECTION } from '../../data/highlightSettings';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
+import { saveDeadlineSettings } from '../../data/deadlineStore';
 import { SERVICES } from '../../services';
 
 beforeAll(() => {
@@ -230,5 +231,50 @@ describe('★ しきい値と数値パラメータは、経営サマリーと同
       '上書きした開始年が届く',
     );
     expect(item('goal-before').textContent).not.toContain('2027-01');
+  });
+});
+
+describe('★ 期限のカレンダー —— 端末に残した設定から、近い期限を出す', () => {
+  it('何も選んでいなければ、期限は出さない', async () => {
+    await mount('2027-05-28');
+    expect(shown()).not.toContain('deadline-now');
+    expect(shown()).not.toContain('deadline-soon');
+  });
+
+  it('日が無い期限は「急ぎ」で守りの最重要のすぐ後に出し、押すと経営サマリーへ移る', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', done: {} });
+    await mount('2027-05-28');
+    expect(shown().slice(0, 2)).toEqual(['security-critical', 'deadline-now']);
+    expect(item('deadline-now').getAttribute('data-next-level')).toBe('now');
+    expect(item('deadline-now').textContent).toContain('期限が近づいています: 法人税の確定申告と納付 — 2027-05-31 (あと 3 日)');
+    expect(item('deadline-now').textContent).toContain('ほかに 1 件の期限が近づいています。');
+
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const open = item('deadline-now').querySelector<HTMLButtonElement>('button')!;
+    expect(open.textContent).toBe(labelOf('overview'));
+    await act(async () => open.click());
+    off();
+    expect(seen).toEqual(['overview']);
+  });
+
+  it('近い期限は「早めに」で出す。済んだ印を付けた期限は出さない', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', done: {} });
+    await mount('2027-05-10');
+    expect(shown()).toContain('deadline-soon');
+    expect(item('deadline-soon').getAttribute('data-next-level')).toBe('soon');
+    expect(item('deadline-soon').textContent).toContain('あと 21 日');
+
+    await act(async () => root?.unmount());
+    saveDeadlineSettings({
+      entity: 'corporation',
+      fiscalEndMonth: 3,
+      withholding: 'none',
+      done: { 'corp-tax': '2027-05-31', 'corp-consumption': '2027-05-31' },
+    });
+    await mount('2027-05-10');
+    expect(shown()).not.toContain('deadline-soon');
+    // 標本: 印が無ければ出る (上で確かめた)。まだ先の期限 (償却資産 2028-01-31) は知らせない。
+    expect(shown()).not.toContain('deadline-now');
   });
 });

@@ -22,6 +22,7 @@ import {
   nextActionsHiddenNote,
   type NextActionInputs,
 } from '../nextActions';
+import type { Deadline, DeadlineAlert } from '../deadlineCalendar';
 import { monthClose, type MonthClose } from '../monthClose';
 import type { DeclineStreak, TrendAlerts } from '../trendAlerts';
 
@@ -54,7 +55,21 @@ const QUIET: NextActionInputs = {
   monthClose: null,
   consultations: { count: 0, target: null, oldest: null },
   improvement: null,
+  deadline: null,
 };
+
+const deadlineOf = (patch: Partial<Deadline>): Deadline => ({
+  id: 'corp-tax',
+  date: '2027-05-31',
+  title: '法人税の確定申告と納付',
+  note: null,
+  basis: 'tax-corp-tax-return-deadline',
+  daysLeft: 20,
+  level: 'soon',
+  done: false,
+  ...patch,
+});
+const alertOf = (patch: Partial<Deadline>, others = 0): DeadlineAlert => ({ deadline: deadlineOf(patch), others });
 /** 2027-02 の締め —— 売上の記録だけが在る (残りは KPI 実績・貸借対照表・控え)。 */
 const closeOf = (patch: { sales?: boolean; kpi?: boolean; all?: boolean }): MonthClose => {
   const c = monthClose({
@@ -75,6 +90,56 @@ describe('何も無ければ、何も出さない', () => {
   it('静かな入力は 0 件・切った件数も 0', () => {
     expect(run({})).toEqual({ actions: [], hidden: 0 });
     expect(nextActionsHiddenNote(run({}))).toBeNull();
+  });
+});
+
+describe('期限のカレンダー', () => {
+  const LAST = '済ませたら、経営サマリーの「期限のカレンダー」で済んだ印を付けると、ここから消えます。';
+
+  it('近い期限を「早めに」で出す (条件の断りが無く、ほかの期限も無い)', () => {
+    expect(run({ deadline: alertOf({}) }).actions).toEqual([
+      {
+        id: 'deadline-soon',
+        level: 'soon',
+        title: '期限が近づいています: 法人税の確定申告と納付 — 2027-05-31 (あと 20 日)',
+        why: LAST,
+        target: 'overview',
+      },
+    ]);
+  });
+
+  it('日が無い期限は「急ぎ」で出す (条件の断りと、ほかの期限の数を添える)', () => {
+    const note = '消費税を納める事業者 (課税事業者) だけです。';
+    expect(run({ deadline: alertOf({ level: 'now', daysLeft: 0, note }, 2) }).actions).toEqual([
+      {
+        id: 'deadline-now',
+        level: 'now',
+        title: '期限が近づいています: 法人税の確定申告と納付 — 2027-05-31 (今日が期限です)',
+        why: `${note}ほかに 2 件の期限が近づいています。${LAST}`,
+        target: 'overview',
+      },
+    ]);
+  });
+
+  it('知らせる段階に入っていない期限は出さない', () => {
+    expect(ids({ deadline: alertOf({ level: null, daysLeft: 200 }) })).toEqual([]);
+  });
+
+  it('「急ぎ」は守りの最重要の後・粗利の目標の前、「早めに」は月の締めの後・士業への相談の前に並ぶ', () => {
+    expect(
+      ids({
+        securityChecks: [check('encryption', 'critical', '暗号化')],
+        deadline: alertOf({ level: 'now', daysLeft: 3 }),
+        goal: goalAt('2026-12-09', []),
+      }),
+    ).toEqual(['security-critical', 'deadline-now', 'goal-before']);
+    expect(
+      ids({
+        monthClose: closeOf({ sales: true }),
+        deadline: alertOf({}),
+        consultations: { count: 1, target: 'lawyer', oldest: null },
+      }),
+    ).toEqual(['month-close', 'deadline-soon', 'consultations-open']);
   });
 });
 
@@ -420,12 +485,16 @@ describe('順位と上限', () => {
         consultations: { count: 1, target: 'lawyer', oldest: null },
         improvement: { kind: 'await', period: '2027-02' },
       }),
+      ...ids({ deadline: alertOf({ level: 'now', daysLeft: 1 }) }),
+      ...ids({ deadline: alertOf({}) }),
     ]);
     expect([...seen].sort()).toEqual([
       'backup',
       'claims-harassment',
       'claims-open',
       'consultations-open',
+      'deadline-now',
+      'deadline-soon',
       'goal-before',
       'goal-behind',
       'goal-missing',
@@ -448,8 +517,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 11,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 13,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。
