@@ -2,7 +2,7 @@
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
  * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・
- * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字・業務の割当 —— を
+ * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字・業務の割当・売上の記録の止まり —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
  * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
@@ -19,7 +19,14 @@ import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from 
 import { effectiveClaimLevel } from './claimCases';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
-import { WEEKLY_NUMBERS_QUIET_AFTER_WEEKS, type ImprovementWait, type OpenConsultations, type WeeklyNumbersGap } from './openLoops';
+import {
+  SALES_GAP_QUIET_AFTER_DAYS,
+  WEEKLY_NUMBERS_QUIET_AFTER_WEEKS,
+  type ImprovementWait,
+  type OpenConsultations,
+  type SalesRecordGap,
+  type WeeklyNumbersGap,
+} from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
 import type { TrendAlerts } from './trendAlerts';
 
@@ -68,12 +75,16 @@ export interface NextActionInputs {
   readonly weeklyNumbers: WeeklyNumbersGap | null;
   /** 業務の割当の集計 (`shared/workAssignment.ts` の `assignmentLoad`。チームの画面と同じ 1 つ)。 */
   readonly assignments: AssignmentLoad;
+  /** 売上の記録の止まり (`openLoops.ts`。無ければ `null`)。 */
+  readonly salesGap: SalesRecordGap | null;
 }
 
 export interface NextActions {
   readonly actions: readonly NextAction[];
   /** 上限で切って出さなかった件数。 */
   readonly hidden: number;
+  /** 段階ごとの件数 (上限で切った分も数える)。 */
+  readonly counts: Readonly<Record<NextActionLevel, number>>;
 }
 
 /** 1 度に出す件数。多すぎる一覧は読まれない。 */
@@ -82,7 +93,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -246,6 +257,18 @@ function trendDecline(i: NextActionInputs): NextAction | null {
   };
 }
 
+function salesGap(i: NextActionInputs): NextAction | null {
+  const g = i.salesGap;
+  if (g === null) return null;
+  return {
+    id: 'sales-gap',
+    level: 'soon',
+    title: `売上の記録が ${g.days} 日、止まっています`,
+    why: `最後の売上の記録は ${g.lastDate} です。入れ忘れが在れば、まとめて入れると月の締めと粗利の目標に届きます。売上が無かっただけなら、そのままで構いません (${SALES_GAP_QUIET_AFTER_DAYS} 日を過ぎると、この知らせは出なくなります)。`,
+    target: 'sales',
+  };
+}
+
 function weeklyNumbers(i: NextActionInputs): NextAction | null {
   const g = i.weeklyNumbers;
   if (g === null) return null;
@@ -286,6 +309,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   improvementLoop,
   assignmentsLoad,
   trendDecline,
+  salesGap,
   weeklyNumbers,
   goalBefore,
 ];
@@ -295,7 +319,25 @@ export const NEXT_ACTION_RULE_COUNT = RULES.length;
 
 export function nextActions(input: NextActionInputs): NextActions {
   const all = RULES.map((rule) => rule(input)).filter((a) => a !== null);
-  return { actions: all.slice(0, MAX_NEXT_ACTIONS), hidden: Math.max(all.length, MAX_NEXT_ACTIONS) - MAX_NEXT_ACTIONS };
+  const now = all.filter((a) => a.level === 'now').length;
+  return {
+    actions: all.slice(0, MAX_NEXT_ACTIONS),
+    hidden: Math.max(all.length, MAX_NEXT_ACTIONS) - MAX_NEXT_ACTIONS,
+    counts: { now, soon: all.length - now },
+  };
+}
+
+/**
+ * 一覧の先頭に置くまとめの 1 文 —— 段階ごとの件数 (上限で切った分も数える) と、最初に取りかかる 1 件。
+ * 1 件も無ければ null (そのときは `NEXT_ACTIONS_EMPTY_NOTE` が出る)。
+ */
+export function nextActionsSummary(n: NextActions): string | null {
+  const first = n.actions[0];
+  if (first === undefined) return null;
+  const { now, soon } = n.counts;
+  const urgent = now === 0 ? '急ぎの用事はありません。' : `急ぎが ${now} 件あります。`;
+  const later = soon === 0 ? '' : `早めに片付けたい用事が ${soon} 件あります。`;
+  return `${urgent}${later}最初の 1 件: ${first.title}`;
 }
 
 /** 切った件数を述べる文 (0 件なら null)。 */

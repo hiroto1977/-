@@ -372,3 +372,49 @@ describe('★ 業務の割当 —— チームの画面と同じ集計から、�
     expect(shown()).not.toContain('assignments-skew');
   });
 });
+
+describe('★ 売上の記録の止まり —— 売上集計の記録から、しばらく入っていないことを出す', () => {
+  const sale = (date: string) => ({ date, channel: 'direct', amount: 1000, orders: 1 });
+
+  // 2026-12-09 は粗利の目標の開始前 —— 一覧が上限 (5 件) に収まり、止まりの知らせまで見える。
+  it('最後の記録から 14 日たつと「早めに」で出し、押すと売上集計へ移る', async () => {
+    await getRecordStore().insert(SALES_COLLECTION, sale('2026-11-20'));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'month-close', 'sales-gap', 'goal-before']);
+    expect(item('sales-gap').getAttribute('data-next-level')).toBe('soon');
+    expect(item('sales-gap').textContent).toContain('売上の記録が 19 日、止まっています');
+    expect(item('sales-gap').textContent).toContain('最後の売上の記録は 2026-11-20 です。');
+
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const open = item('sales-gap').querySelector<HTMLButtonElement>('button')!;
+    expect(open.textContent).toBe(labelOf('sales'));
+    await act(async () => open.click());
+    off();
+    expect(seen).toEqual(['sales']);
+  });
+
+  it('新しい記録が在れば出さない', async () => {
+    await getRecordStore().insert(SALES_COLLECTION, sale('2026-11-20'));
+    await getRecordStore().insert(SALES_COLLECTION, sale('2026-12-05'));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'month-close', 'goal-before']);
+  });
+});
+
+describe('★ まとめの 1 文 —— 一覧の先頭に、件数と最初の 1 件を出す', () => {
+  const summary = (): string => container.querySelector('[data-next-summary]')?.textContent ?? '';
+
+  it('何も記録が無い端末: 急ぎ 1 件 (守り)・早めに 2 件 (控え・目標の開始)', async () => {
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+    expect(summary()).toContain('急ぎが 1 件あります。早めに片付けたい用事が 2 件あります。最初の 1 件: 守りの最重要の項目が未達です');
+  });
+
+  it('まとめは一覧より前に出る (読む順)', async () => {
+    await mount('2026-12-09');
+    const s = container.querySelector('[data-next-summary]')!;
+    const list = container.querySelector('.home-next-list')!;
+    expect(s.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+});
