@@ -56,6 +56,7 @@ const QUIET: NextActionInputs = {
   consultations: { count: 0, target: null, oldest: null },
   improvement: null,
   deadline: null,
+  weeklyNumbers: null,
 };
 
 const deadlineOf = (patch: Partial<Deadline>): Deadline => ({
@@ -422,6 +423,40 @@ describe('KPI 改善サイクル', () => {
   });
 });
 
+describe('週ごとの数字 (見張りアシスタント)', () => {
+  it('先週ぶんが抜けていれば知らせる (1 週だけなら、抜けた週の数は言わない)', () => {
+    expect(run({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }).actions).toEqual([
+      {
+        id: 'weekly-numbers',
+        level: 'soon',
+        title: '先週 (2027-03-01 の週) の数字が、まだ記録されていません',
+        why: '最後の記録は 2027-02-22 の週です。エックス・広告・アナリティクスの数字を写すと、前の週と比べた週次レポートが出ます。4 週より長くあくと、この知らせは出なくなります。',
+        target: 'watch',
+      },
+    ]);
+  });
+
+  it('2 週以上抜けていれば、抜けた週の数を言う', () => {
+    expect(run({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-08', missed: 3 } }).actions[0]?.why).toBe(
+      '最後の記録は 2027-02-08 の週です。記録が 3 週ぶん抜けています。エックス・広告・アナリティクスの数字を写すと、前の週と比べた週次レポートが出ます。4 週より長くあくと、この知らせは出なくなります。',
+    );
+  });
+
+  it('抜けていなければ出さない', () => {
+    expect(ids({ weeklyNumbers: null })).toEqual([]);
+  });
+
+  it('売上の下落の後・粗利の目標 (開始前) の前に並ぶ', () => {
+    expect(
+      ids({
+        trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+        weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 },
+        goal: goalAt('2026-12-09', []),
+      }),
+    ).toEqual(['trend-revenue', 'weekly-numbers', 'goal-before']);
+  });
+});
+
 describe('順位と上限', () => {
   const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
   const everything: Partial<NextActionInputs> = {
@@ -487,6 +522,7 @@ describe('順位と上限', () => {
       }),
       ...ids({ deadline: alertOf({ level: 'now', daysLeft: 1 }) }),
       ...ids({ deadline: alertOf({}) }),
+      ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
     ]);
     expect([...seen].sort()).toEqual([
       'backup',
@@ -502,6 +538,7 @@ describe('順位と上限', () => {
       'month-close',
       'security-critical',
       'trend-revenue',
+      'weekly-numbers',
     ]);
     // 改善サイクルの規則が 1 度に出す名前は片方だけ (「止まった」の側は上の describe が通す)。
     expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
@@ -517,8 +554,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 13,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 14,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。

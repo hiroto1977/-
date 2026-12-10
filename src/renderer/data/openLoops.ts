@@ -1,19 +1,21 @@
 /**
  * やりかけの用事 (ホームの「今やること」が読む · 2026-12-10)。
  *
- * 別々の画面に在る「途中のまま」を数える —— 士業への相談 (完了になっていない) と、
- * KPI 改善サイクル (結果待ち・止まった)。純関数で、AI も網も使わない。読むだけで、どの記録も書き換えない。
+ * 別々の画面に在る「途中のまま」を数える —— 士業への相談 (完了になっていない)・
+ * KPI 改善サイクル (結果待ち・止まった)・見張りアシスタントの週ごとの数字 (先週ぶんの書き忘れ)。
+ * 純関数で、AI も網も使わない。読むだけで、どの記録も書き換えない。
  *
  * 判定は既に在る物を借りる: 改善サイクルの次の一手は `kpiImprovementLoop.nextStep` (KPI の画面と同じ 1 つ)。
  */
 import { displayField } from '../../shared/apiResponse';
-import { isCalendarDate } from '../../shared/isoDate';
+import { addIsoDays, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
 import { type KpiActual } from './kpiActuals';
 import { monthSnapshots, nextStep } from './kpiImprovementLoop';
 import { improvementState, type ImprovementRecord } from './kpiImprovementStore';
 import { PROFESSIONAL_IDS, type ProfessionalId } from './professionalMap';
 import { MAX_CONSULTATION_TOPIC_CHARS } from './shigyoDirectory';
 import type { StoredRecord } from './store';
+import { weekStartOf } from './watchWeekly';
 
 /** 相談が済んだ状態 (`CONSULTATION_STATUSES` の最後)。 */
 const DONE_STATUS = '完了';
@@ -81,4 +83,42 @@ export function improvementWait(
   // 種類の判定が有っても無くても同じ答えになる (検査で見分けられない形)。
   if (step.kind === 'await-actuals' && !(step.period >= thisMonth)) return { kind: 'await', period: step.period };
   return null;
+}
+
+/**
+ * 何週ぶん抜けたら知らせをやめるか。これより長くあいた記録は「使うのをやめた」と見る ——
+ * 1 度試しただけの人に、いつまでも「書き忘れ」と言い続けない。
+ */
+export const WEEKLY_NUMBERS_QUIET_AFTER_WEEKS = 4;
+
+/** 見張りアシスタントの週ごとの数字の書き忘れ。 */
+export interface WeeklyNumbersGap {
+  /** まだ記録していない、いちばん新しい終わった週 (先週の月曜日)。 */
+  readonly week: string;
+  /** 最後に記録した週 (月曜日)。 */
+  readonly lastRecorded: string;
+  /** 記録が抜けている週の数 (1 以上)。 */
+  readonly missed: number;
+}
+
+/**
+ * 週ごとの数字が、先週ぶんまで記録されているか。抜けていれば、その様子を返す。
+ * - 記録が 1 件も無い (始めていない) → null。週の日付が読めない行は数えない (読める行だけで決める)。
+ * - 今週はまだ終わっていないので数えない —— 先週ぶん (か今週ぶん) が在れば null。
+ * - `WEEKLY_NUMBERS_QUIET_AFTER_WEEKS` 週より長く抜けていれば null (使うのをやめたと見る)。
+ */
+export function weeklyNumbersGap(rows: readonly Readonly<Record<string, unknown>>[], today: string): WeeklyNumbersGap | null {
+  const thisWeek = weekStartOf(today);
+  const last = rows
+    .flatMap((r) => weekStartOf(r.week) ?? [])
+    .sort()
+    .pop();
+  const days = isoDaysBetween(last, thisWeek);
+  // Stryker disable next-line ConditionalExpression: 等価 —— 読めないとき (null) は下の計算が -1 になり、同じく知らせない (型の絞り込みのためだけに在る)
+  if (days === null) return null;
+  // どちらも月曜日なので 7 で割り切れる。今週ぶんは数えない。
+  const missed = days / 7 - 1;
+  if (!(missed >= 1) || missed > WEEKLY_NUMBERS_QUIET_AFTER_WEEKS) return null;
+  // `days` が出たので、`last` も `thisWeek` も暦に在る日である。
+  return { week: addIsoDays(thisWeek, -7) as string, lastRecorded: last as string, missed };
 }
