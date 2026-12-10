@@ -38,6 +38,36 @@ export const NEXT_ACTION_LEVEL_LABEL: Readonly<Record<NextActionLevel, string>> 
   soon: '早めに',
 });
 
+/**
+ * 用事の種類 (2026-12-10)。
+ * - 定量: 数字を見て、どうするかを決める用事 (目標への遅れ・売上の下落・割当の時間 ほか)。
+ * - 定型: 開いた画面の手順どおりに済ませる用事 (記録を入れる・印を付ける・設定する ほか)。
+ */
+export type NextActionKind = 'measure' | 'routine';
+
+export const NEXT_ACTION_KIND_LABEL: Readonly<Record<NextActionKind, string>> = Object.freeze({
+  measure: '定量',
+  routine: '定型',
+});
+
+/**
+ * 用事の種類を、規則の名前 (`NextAction.id`) から決める。
+ * 定量に数えるのは「数字を見ないと次の手が決まらない」用事だけで、それ以外は定型。
+ * 規則を足したら `nextActions.test.ts` の一覧 (全部の id × 種類) に足す —— 一覧に無い id は検査が落とす。
+ */
+export function nextActionKind(id: string): NextActionKind {
+  switch (id) {
+    case 'goal-behind':
+    case 'improvement-stopped':
+    case 'assignments-over':
+    case 'assignments-skew':
+    case 'trend-revenue':
+      return 'measure';
+    default:
+      return 'routine';
+  }
+}
+
 export interface NextAction {
   /** 規則の名前 (同じ規則は 1 度に 1 件だけ出す)。 */
   readonly id: string;
@@ -338,6 +368,17 @@ export function nextActionsSummary(n: NextActions): string | null {
   const urgent = now === 0 ? '急ぎの用事はありません。' : `急ぎが ${now} 件あります。`;
   const later = soon === 0 ? '' : `早めに片付けたい用事が ${soon} 件あります。`;
   return `${urgent}${later}最初の 1 件: ${first.title}`;
+}
+
+/**
+ * 一覧に出ている用事を、定型と定量に分けて数える 1 文 (1 件も無ければ null)。
+ * 数えるのは画面に出ている分だけ (上限で切った分は「ほかに N 件」が別に述べる)。
+ */
+export function nextActionsKindNote(n: NextActions): string | null {
+  if (n.actions.length === 0) return null;
+  const measure = n.actions.filter((a) => nextActionKind(a.id) === 'measure').length;
+  const routine = n.actions.length - measure;
+  return `この一覧のうち、定型 (手順どおりに済ませる用事) が ${routine} 件、定量 (数字を見て決める用事) が ${measure} 件です。定型は続けて片付け、定量は数字を見てから決めます。`;
 }
 
 /** 切った件数を述べる文 (0 件なら null)。 */

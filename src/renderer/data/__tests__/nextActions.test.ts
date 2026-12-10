@@ -4,7 +4,9 @@
  * 文は値ごと留める (断片の `toContain` では、繋ぎ目を変える変異体が通る)。
  * 今日の日付は引数で渡す (壁時計に依らない)。
  */
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readOriginalSource } from '../../../shared/__tests__/originalSource';
 import { rereadModule } from '../../../shared/__tests__/rereadModule';
 import type { SecurityCheck } from '../../../shared/dbSecurityPosture';
 import {
@@ -17,9 +19,12 @@ import {
 } from '../../../shared/grossProfitGoal';
 import {
   MAX_NEXT_ACTIONS,
+  NEXT_ACTION_KIND_LABEL,
   NEXT_ACTION_RULE_COUNT,
+  nextActionKind,
   nextActions,
   nextActionsHiddenNote,
+  nextActionsKindNote,
   nextActionsSummary,
   type NextActionInputs,
 } from '../nextActions';
@@ -680,12 +685,92 @@ describe('順位と上限', () => {
   });
 });
 
+describe('定型と定量の仕分け', () => {
+  const falling = (streak: number, dropFromPeakPct: number | null): DeclineStreak => ({ streak, hasSeries: true, latest: 80, peak: 100, dropFromPeakPct });
+
+  /** 規則が出しうる id の全部 × 種類。規則を足したら、ここにも足す。 */
+  const KINDS: Readonly<Record<string, 'measure' | 'routine'>> = {
+    'claims-harassment': 'routine',
+    'security-critical': 'routine',
+    'deadline-now': 'routine',
+    'deadline-soon': 'routine',
+    'goal-missing': 'routine',
+    'goal-behind': 'measure',
+    'claims-open': 'routine',
+    backup: 'routine',
+    'month-close': 'routine',
+    'consultations-open': 'routine',
+    'improvement-stopped': 'measure',
+    'improvement-await': 'routine',
+    'assignments-over': 'measure',
+    'assignments-skew': 'measure',
+    'trend-revenue': 'measure',
+    'sales-gap': 'routine',
+    'weekly-numbers': 'routine',
+    'goal-before': 'routine',
+  };
+
+  it('id ごとの種類は一覧のとおり', () => {
+    for (const [id, kind] of Object.entries(KINDS)) expect([id, nextActionKind(id)]).toEqual([id, kind]);
+    expect(Object.values(KINDS).filter((k) => k === 'measure')).toHaveLength(5);
+  });
+
+  it('★ 製品のコードが名乗る id は、どれも一覧に在る (規則を足して一覧を忘れたら落ちる)', () => {
+    const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
+    const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
+    const found = new Set([...literal, 'deadline-now', 'deadline-soon']);
+    // 針が生きていること: 素の字面の id は 16 個 (deadline だけはテンプレートで組む)。
+    expect(literal).toHaveLength(16);
+    expect(src).toContain('id: `deadline-${level}`');
+    expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
+  });
+
+  it('知らない id は定型に倒す', () => {
+    expect(nextActionKind('')).toBe('routine');
+    expect(nextActionKind('unknown')).toBe('routine');
+  });
+
+  it('札の字', () => {
+    expect(NEXT_ACTION_KIND_LABEL).toEqual({ measure: '定量', routine: '定型' });
+  });
+
+  it('1 文: 画面に出ている分を、定型と定量に分けて数える', () => {
+    const mixed = run({
+      claimRows: [{ status: 'open', level: 'normal' }],
+      trend: trendOf(falling(3, 20)),
+      declineWarnStreak: 3,
+      salesGap: { lastDate: '2027-02-20', days: 18 },
+    });
+    expect(mixed.actions.map((a) => [a.id, nextActionKind(a.id)])).toEqual([
+      ['claims-open', 'routine'],
+      ['trend-revenue', 'measure'],
+      ['sales-gap', 'routine'],
+    ]);
+    expect(nextActionsKindNote(mixed)).toBe(
+      'この一覧のうち、定型 (手順どおりに済ませる用事) が 2 件、定量 (数字を見て決める用事) が 1 件です。定型は続けて片付け、定量は数字を見てから決めます。',
+    );
+  });
+
+  it('1 文: 片方が 0 件でも数を言う・1 件も無ければ null', () => {
+    const routineOnly = run({ claimRows: [{ status: 'open', level: 'normal' }] });
+    expect(nextActionsKindNote(routineOnly)).toBe(
+      'この一覧のうち、定型 (手順どおりに済ませる用事) が 1 件、定量 (数字を見て決める用事) が 0 件です。定型は続けて片付け、定量は数字を見てから決めます。',
+    );
+    const measureOnly = run({ trend: trendOf(falling(3, 20)), declineWarnStreak: 3 });
+    expect(nextActionsKindNote(measureOnly)).toBe(
+      'この一覧のうち、定型 (手順どおりに済ませる用事) が 0 件、定量 (数字を見て決める用事) が 1 件です。定型は続けて片付け、定量は数字を見てから決めます。',
+    );
+    expect(nextActionsKindNote(run({}))).toBeNull();
+  });
+});
+
 describe('★ 読み直しても同じ答え (直下の値をすべて主張する)', () => {
   it('札・上限・文は記録した値のまま', async () => {
     const m = await rereadModule<typeof import('../nextActions')>(import.meta.url, '../nextActions');
     const values = Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v !== 'function'));
     expect(values).toEqual({
       NEXT_ACTION_LEVEL_LABEL: { now: '急ぎ', soon: '早めに' },
+      NEXT_ACTION_KIND_LABEL: { measure: '定量', routine: '定型' },
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
@@ -693,6 +778,7 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       NEXT_ACTION_RULE_COUNT: 16,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
+    expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。
     expect(
       m.nextActions({

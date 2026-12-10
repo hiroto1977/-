@@ -420,3 +420,42 @@ describe('★ まとめの 1 文 —— 一覧の先頭に、件数と最初の 
     expect(s.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 });
+
+describe('★ 定型と定量の仕分け —— 用事ごとの札と、数えた 1 文', () => {
+  const kindOf = (id: string): string | null =>
+    container.querySelector(`[data-next-action="${id}"] [data-next-kind]`)?.getAttribute('data-next-kind') ?? null;
+  const badgeOf = (id: string): string =>
+    container.querySelector(`[data-next-action="${id}"] [data-next-kind]`)?.textContent ?? '';
+
+  it('何も記録が無い端末: 3 件とも定型', async () => {
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+    expect(shown().map(kindOf)).toEqual(['routine', 'routine', 'routine']);
+    expect(badgeOf('backup')).toBe('定型');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toBe(
+      'この一覧のうち、定型 (手順どおりに済ませる用事) が 3 件、定量 (数字を見て決める用事) が 0 件です。定型は続けて片付け、定量は数字を見てから決めます。',
+    );
+  });
+
+  it('割当が偏っているとき: その用事だけが定量', async () => {
+    await getRecordStore().insert(MEMBERS_COLLECTION, { name: 'A', email: 'a@example.com', role: 'member' });
+    await getRecordStore().insert(MEMBERS_COLLECTION, { name: 'B', email: 'b@example.com', role: 'member' });
+    await getRecordStore().insert(WORK_ASSIGNMENTS_COLLECTION, { member: 'a@example.com', title: '受注', hoursPerWeek: 30, note: '' });
+    await getRecordStore().insert(WORK_ASSIGNMENTS_COLLECTION, { member: 'b@example.com', title: '発送', hoursPerWeek: 5, note: '' });
+    await mount('2026-12-09');
+    expect(shown()).toContain('assignments-skew');
+    expect(kindOf('assignments-skew')).toBe('measure');
+    expect(badgeOf('assignments-skew')).toBe('定量');
+    expect(kindOf('backup')).toBe('routine');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('定量 (数字を見て決める用事) が 1 件です。');
+  });
+
+  it('数えた 1 文は、まとめの後・一覧の前に出る', async () => {
+    await mount('2026-12-09');
+    const s = container.querySelector('[data-next-summary]')!;
+    const k = container.querySelector('[data-next-kinds]')!;
+    const list = container.querySelector('.home-next-list')!;
+    expect(s.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(k.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+  });
+});
