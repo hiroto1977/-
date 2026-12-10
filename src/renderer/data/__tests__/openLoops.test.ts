@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import type { KpiActual } from '../kpiActuals';
 import { MAX_CONSECUTIVE_MISSES } from '../kpiImprovementLoop';
 import { parseCycle, parseGoal, type ImprovementRecord } from '../kpiImprovementStore';
-import { improvementWait, openConsultations } from '../openLoops';
+import { improvementWait, openConsultations, weeklyNumbersGap, WEEKLY_NUMBERS_QUIET_AFTER_WEEKS } from '../openLoops';
 import { MAX_CONSULTATION_TOPIC_CHARS } from '../shigyoDirectory';
 import type { StoredRecord } from '../store';
 
@@ -131,5 +131,66 @@ describe('KPI 改善サイクル', () => {
     expect(improvementWait([goal(30)], [actual('2027-01', 1000, 500)], '2027-03')).toBeNull();
     // 実績が 1 件も無い
     expect(improvementWait([goal(30)], [], '2027-03')).toBeNull();
+  });
+});
+
+describe('週ごとの数字の書き忘れ (見張りアシスタント)', () => {
+  // 2027-03-10 は水曜日。今週の月曜日は 03-08・先週の月曜日は 03-01。
+  const week = (w: unknown) => ({ week: w, xPosts: 1 });
+
+  it('記録が 1 件も無ければ知らせない (始めていない)', () => {
+    expect(weeklyNumbersGap([], TODAY)).toBeNull();
+  });
+
+  it('先週ぶんが在れば知らせない・今週ぶんだけ在っても知らせない', () => {
+    expect(weeklyNumbersGap([week('2027-03-01')], TODAY)).toBeNull();
+    expect(weeklyNumbersGap([week('2027-03-08')], TODAY)).toBeNull();
+  });
+
+  it('最後の記録が先々週なら、先週ぶんの 1 週が抜けている', () => {
+    expect(weeklyNumbersGap([week('2027-02-22')], TODAY)).toEqual({ week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 });
+  });
+
+  it('いちばん新しい記録で決める (並びの順に依らない)', () => {
+    expect(weeklyNumbersGap([week('2027-02-08'), week('2027-02-15'), week('2027-02-01')], TODAY)).toEqual({
+      week: '2027-03-01',
+      lastRecorded: '2027-02-15',
+      missed: 2,
+    });
+  });
+
+  it(`${WEEKLY_NUMBERS_QUIET_AFTER_WEEKS} 週ぶんの抜けまでは知らせ、それより長ければ知らせない (使うのをやめたと見る)`, () => {
+    expect(WEEKLY_NUMBERS_QUIET_AFTER_WEEKS).toBe(4);
+    expect(weeklyNumbersGap([week('2027-02-01')], TODAY)).toEqual({ week: '2027-03-01', lastRecorded: '2027-02-01', missed: 4 });
+    expect(weeklyNumbersGap([week('2027-01-25')], TODAY)).toBeNull();
+  });
+
+  it('月曜日でない日付の記録は、その週の月曜日として読む', () => {
+    expect(weeklyNumbersGap([week('2027-02-25')], TODAY)).toEqual({ week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 });
+  });
+
+  it('週の日付が読めない行は数えない (読める行だけで決める)', () => {
+    expect(weeklyNumbersGap([week('2027-02-31'), week(20270222), week(undefined)], TODAY)).toBeNull();
+    expect(weeklyNumbersGap([week('2027-02-31'), week('2027-02-22'), week(null)], TODAY)).toEqual({
+      week: '2027-03-01',
+      lastRecorded: '2027-02-22',
+      missed: 1,
+    });
+  });
+
+  it('先の週の記録 (日付の打ち間違い) が在れば知らせない', () => {
+    expect(weeklyNumbersGap([week('2027-02-22'), week('2027-04-05')], TODAY)).toBeNull();
+  });
+
+  it('今日の日付が読めなければ知らせない', () => {
+    expect(weeklyNumbersGap([week('2027-02-22')], '2027-02-31')).toBeNull();
+    expect(weeklyNumbersGap([week('2027-02-22')], '')).toBeNull();
+  });
+
+  it('月曜日・日曜日でも、今週と先週の境目は月曜始まりで決める', () => {
+    // 03-08 (月): 今週は 03-08・先週は 03-01。
+    expect(weeklyNumbersGap([week('2027-02-22')], '2027-03-08')).toEqual({ week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 });
+    // 03-07 (日): 今週は 03-01・先週は 02-22 —— 02-22 の記録が在るので知らせない。
+    expect(weeklyNumbersGap([week('2027-02-22')], '2027-03-07')).toBeNull();
   });
 });

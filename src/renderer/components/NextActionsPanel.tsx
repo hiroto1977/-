@@ -26,12 +26,13 @@ import {
   nextActions,
   nextActionsHiddenNote,
 } from '../data/nextActions';
-import { improvementWait, openConsultations } from '../data/openLoops';
+import { improvementWait, openConsultations, weeklyNumbersGap } from '../data/openLoops';
 import { useParameters } from '../data/parameterOverrides';
 import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from '../data/shigyoDirectory';
 import { computeTrendAlerts } from '../data/trendAlerts';
 import { useCollection } from '../data/useCollection';
 import { useMonthClose } from '../data/useMonthClose';
+import { WATCH_WEEKLY_COLLECTION, type WatchWeekEntry } from '../data/watchWeekly';
 import { navigateTo } from '../navigate';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import { SERVICES } from '../services';
@@ -44,6 +45,7 @@ export function NextActionsPanel({ today }: { today: string }) {
   const thresholds = useCollection<HighlightSettings>(HIGHLIGHT_SETTINGS_COLLECTION);
   const consultations = useCollection<ShigyoConsultationEntry>(SHIGYO_CONSULTATIONS_COLLECTION);
   const improvement = useCollection<ImprovementRecord>(KPI_IMPROVEMENT_COLLECTION);
+  const weekly = useCollection<WatchWeekEntry>(WATCH_WEEKLY_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -61,11 +63,12 @@ export function NextActionsPanel({ today }: { today: string }) {
       improvement: improvementWait(improvement.records, rows, isoMonthOf(today) ?? ''),
       // 期限のカレンダーの設定は端末の小さな設定 (同期で読める)。この部品が描かれるたびに読み直す。
       deadline: deadlineAlert(upcomingDeadlines(loadDeadlineSettings().settings, today)),
+      weeklyNumbers: weeklyNumbersGap(weekly.records.map((r) => r.data), today),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
 

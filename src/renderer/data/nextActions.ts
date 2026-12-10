@@ -2,7 +2,7 @@
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
  * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・
- * KPI 改善サイクル・KPI 実績の連続下落 —— を
+ * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字 —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
  * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
@@ -18,7 +18,7 @@ import type { ServiceId } from '../../shared/serviceId';
 import { effectiveClaimLevel } from './claimCases';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
-import type { ImprovementWait, OpenConsultations } from './openLoops';
+import { WEEKLY_NUMBERS_QUIET_AFTER_WEEKS, type ImprovementWait, type OpenConsultations, type WeeklyNumbersGap } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
 import type { TrendAlerts } from './trendAlerts';
 
@@ -63,6 +63,8 @@ export interface NextActionInputs {
   readonly improvement: ImprovementWait;
   /** 期限のカレンダーの、知らせる段階に入った期限 (無ければ `null`)。 */
   readonly deadline: DeadlineAlert | null;
+  /** 見張りアシスタントの週ごとの数字の書き忘れ (`openLoops.ts`。無ければ `null`)。 */
+  readonly weeklyNumbers: WeeklyNumbersGap | null;
 }
 
 export interface NextActions {
@@ -77,7 +79,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -224,6 +226,19 @@ function trendDecline(i: NextActionInputs): NextAction | null {
   };
 }
 
+function weeklyNumbers(i: NextActionInputs): NextAction | null {
+  const g = i.weeklyNumbers;
+  if (g === null) return null;
+  const more = g.missed === 1 ? '' : `記録が ${g.missed} 週ぶん抜けています。`;
+  return {
+    id: 'weekly-numbers',
+    level: 'soon',
+    title: `先週 (${g.week} の週) の数字が、まだ記録されていません`,
+    why: `最後の記録は ${g.lastRecorded} の週です。${more}エックス・広告・アナリティクスの数字を写すと、前の週と比べた週次レポートが出ます。${WEEKLY_NUMBERS_QUIET_AFTER_WEEKS} 週より長くあくと、この知らせは出なくなります。`,
+    target: 'watch',
+  };
+}
+
 function goalBefore(i: NextActionInputs): NextAction | null {
   const g = i.goal;
   if (g === null || g.phase !== 'before') return null;
@@ -250,6 +265,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   consultationsOpen,
   improvementLoop,
   trendDecline,
+  weeklyNumbers,
   goalBefore,
 ];
 

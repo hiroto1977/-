@@ -24,6 +24,7 @@ import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
 import { saveDeadlineSettings } from '../../data/deadlineStore';
+import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
 import { SERVICES } from '../../services';
 
 beforeAll(() => {
@@ -276,5 +277,44 @@ describe('★ 期限のカレンダー —— 端末に残した設定から、�
     expect(shown()).not.toContain('deadline-soon');
     // 標本: 印が無ければ出る (上で確かめた)。まだ先の期限 (償却資産 2028-01-31) は知らせない。
     expect(shown()).not.toContain('deadline-now');
+  });
+});
+
+describe('★ 週ごとの数字 —— 見張りアシスタントの記録から、先週ぶんの書き忘れを出す', () => {
+  // 2027-03-10 は水曜日。先週の月曜日は 03-01。
+  it('記録が 1 件も無ければ出さない', async () => {
+    await mount('2027-03-10');
+    expect(shown()).not.toContain('weekly-numbers');
+  });
+
+  it('先週ぶんが抜けていれば「早めに」で出し、押すと見張りアシスタントへ移る', async () => {
+    await getRecordStore().insert(WATCH_WEEKLY_COLLECTION, { week: '2027-02-22', xPosts: 3 });
+    await mount('2027-03-10');
+    expect(shown()).toContain('weekly-numbers');
+    expect(item('weekly-numbers').getAttribute('data-next-level')).toBe('soon');
+    expect(item('weekly-numbers').textContent).toContain('先週 (2027-03-01 の週) の数字が、まだ記録されていません');
+    expect(item('weekly-numbers').textContent).toContain('最後の記録は 2027-02-22 の週です。');
+
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const open = item('weekly-numbers').querySelector<HTMLButtonElement>('button')!;
+    expect(open.textContent).toBe(labelOf('watch'));
+    await act(async () => open.click());
+    off();
+    expect(seen).toEqual(['watch']);
+  });
+
+  it('先週ぶんを記録すると、一覧から消える (開いたままの一覧に届く)', async () => {
+    await getRecordStore().insert(WATCH_WEEKLY_COLLECTION, { week: '2027-02-22', xPosts: 3 });
+    await mount('2027-03-10');
+    expect(shown()).toContain('weekly-numbers');
+    await act(async () => {
+      await getRecordStore().insert(WATCH_WEEKLY_COLLECTION, { week: '2027-03-01', xPosts: 5 });
+    });
+    await waitForElement(
+      () => (container.querySelector('[data-next-action="weekly-numbers"]') === null ? container.querySelector('[data-next-actions]') : null),
+      '先週ぶんを入れたら、書き忘れの知らせが消える',
+    );
+    expect(shown()).not.toContain('weekly-numbers');
   });
 });
