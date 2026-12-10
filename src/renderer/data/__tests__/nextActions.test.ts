@@ -80,6 +80,7 @@ const deadlineOf = (patch: Partial<Deadline>): Deadline => ({
   id: 'corp-tax',
   date: '2027-05-31',
   weekend: null,
+  holiday: null,
   title: '法人税の確定申告と納付',
   note: null,
   basis: 'tax-corp-tax-return-deadline',

@@ -20,8 +20,8 @@ import {
   SOCIAL_INSURANCE_LABEL,
   WITHHOLDING_MODES,
   WITHHOLDING_MODE_LABEL,
+  deadlineClosedText,
   deadlineDaysText,
-  deadlineWeekendText,
   upcomingDeadlines,
   withDeadlineChoice,
   withDeadlineDone,
@@ -166,9 +166,9 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
                     {d.date} {d.title}
                   </strong>
                   {d.note !== null && <div style={MUTED}>{d.note}</div>}
-                  {d.weekend !== null && (
-                    <div style={MUTED} data-deadline-weekend={d.weekend}>
-                      {deadlineWeekendText(d.weekend)}
+                  {(d.weekend !== null || d.holiday !== null) && (
+                    <div style={MUTED} data-deadline-closed data-deadline-weekend={d.weekend ?? undefined} data-deadline-holiday={d.holiday ?? undefined}>
+                      {deadlineClosedText(d.weekend, d.holiday)}
                     </div>
                   )}
                 </div>
