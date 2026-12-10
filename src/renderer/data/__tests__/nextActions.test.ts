@@ -23,6 +23,7 @@ import {
   type NextActionInputs,
 } from '../nextActions';
 import type { Deadline, DeadlineAlert } from '../deadlineCalendar';
+import { assignmentImbalanceNote, assignmentLoad, overStatutoryNote } from '../../../shared/workAssignment';
 import { monthClose, type MonthClose } from '../monthClose';
 import type { DeclineStreak, TrendAlerts } from '../trendAlerts';
 
@@ -57,7 +58,14 @@ const QUIET: NextActionInputs = {
   improvement: null,
   deadline: null,
   weeklyNumbers: null,
+  assignments: assignmentLoad([], [], 40),
 };
+
+const ROSTER = [
+  { key: 'a@example.com', name: 'A' },
+  { key: 'b@example.com', name: 'B' },
+];
+const assign = (member: string, hoursPerWeek: number) => ({ member, title: '業務', hoursPerWeek, note: '' });
 
 const deadlineOf = (patch: Partial<Deadline>): Deadline => ({
   id: 'corp-tax',
@@ -457,6 +465,67 @@ describe('週ごとの数字 (見張りアシスタント)', () => {
   });
 });
 
+describe('業務の割当', () => {
+  const over = assignmentLoad([assign('a@example.com', 45), assign('b@example.com', 40)], ROSTER, 40);
+  const overAndSkew = assignmentLoad([assign('a@example.com', 50), assign('b@example.com', 5)], ROSTER, 40);
+  const skew = assignmentLoad([assign('a@example.com', 30), assign('b@example.com', 5)], ROSTER, 40);
+  const even = assignmentLoad([assign('a@example.com', 20), assign('b@example.com', 20)], ROSTER, 40);
+
+  it('標本: 4 つの場面は、チームの画面の文で見分けが付く', () => {
+    expect([overStatutoryNote(over) !== null, assignmentImbalanceNote(over) !== null]).toEqual([true, false]);
+    expect([overStatutoryNote(overAndSkew) !== null, assignmentImbalanceNote(overAndSkew) !== null]).toEqual([true, true]);
+    expect([overStatutoryNote(skew) !== null, assignmentImbalanceNote(skew) !== null]).toEqual([false, true]);
+    expect([overStatutoryNote(even) !== null, assignmentImbalanceNote(even) !== null]).toEqual([false, false]);
+  });
+
+  it('法定労働時間を超える人が居れば知らせる —— 文はチームの画面と同じ物', () => {
+    expect(run({ assignments: over }).actions).toEqual([
+      {
+        id: 'assignments-over',
+        level: 'soon',
+        title: '業務の割当どおりに働くと、週の法定労働時間を超える人がいます',
+        why: overStatutoryNote(over),
+        target: 'team',
+      },
+    ]);
+    expect(overStatutoryNote(over)).toContain('A さん（週 45 時間）');
+  });
+
+  it('超える人が居て偏りも在れば、偏りの文を続ける (知らせは 1 件)', () => {
+    const r = run({ assignments: overAndSkew }).actions;
+    expect(r.map((a) => a.id)).toEqual(['assignments-over']);
+    expect(r[0]?.why).toBe(`${overStatutoryNote(overAndSkew)}${assignmentImbalanceNote(overAndSkew)}`);
+  });
+
+  it('超える人が居なくても、偏っていれば知らせる', () => {
+    expect(run({ assignments: skew }).actions).toEqual([
+      {
+        id: 'assignments-skew',
+        level: 'soon',
+        title: '業務の割当の時間が、1 人に偏っています',
+        why: assignmentImbalanceNote(skew),
+        target: 'team',
+      },
+    ]);
+    expect(assignmentImbalanceNote(skew)).toContain('A さんに割当の時間が偏っています');
+  });
+
+  it('超えも偏りも無ければ出さない・割当が 1 件も無ければ出さない', () => {
+    expect(ids({ assignments: even })).toEqual([]);
+    expect(ids({ assignments: assignmentLoad([], ROSTER, 40) })).toEqual([]);
+  });
+
+  it('改善サイクルの後・売上の下落の前に並ぶ', () => {
+    expect(
+      ids({
+        improvement: { kind: 'await', period: '2027-02' },
+        assignments: skew,
+        trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+      }),
+    ).toEqual(['improvement-await', 'assignments-skew', 'trend-revenue']);
+  });
+});
+
 describe('順位と上限', () => {
   const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
   const everything: Partial<NextActionInputs> = {
@@ -523,8 +592,10 @@ describe('順位と上限', () => {
       ...ids({ deadline: alertOf({ level: 'now', daysLeft: 1 }) }),
       ...ids({ deadline: alertOf({}) }),
       ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
+      ...ids({ assignments: assignmentLoad([assign('a@example.com', 45), assign('b@example.com', 40)], ROSTER, 40) }),
     ]);
     expect([...seen].sort()).toEqual([
+      'assignments-over',
       'backup',
       'claims-harassment',
       'claims-open',
@@ -540,7 +611,7 @@ describe('順位と上限', () => {
       'trend-revenue',
       'weekly-numbers',
     ]);
-    // 改善サイクルの規則が 1 度に出す名前は片方だけ (「止まった」の側は上の describe が通す)。
+    // 改善サイクルと業務の割当の規則が 1 度に出す名前は片方だけ (もう片方は上の describe が通す)。
     expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
   });
 });
@@ -554,8 +625,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 14,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 15,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。
