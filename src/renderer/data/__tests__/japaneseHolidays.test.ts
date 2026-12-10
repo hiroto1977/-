@@ -27,8 +27,8 @@ function nthMondayByWalking(y: number, m: number, n: number): number {
 }
 
 describe('月日で決まる祝日', () => {
-  it('14 日のうち月日が固定の 10 日を、名前つきで言う', () => {
-    expect(label('2027-01-01')).toBe(YEAR_END); // 元日は年末年始の休みの中
+  it('月日が固定の 9 日を名前つきで言う (元日は、年末年始の休みとして答える)', () => {
+    expect(label('2027-01-01')).toBe(YEAR_END);
     expect(label('2027-02-11')).toBe('祝日「建国記念の日」');
     expect(label('2027-02-23')).toBe('祝日「天皇誕生日」');
     expect(label('2027-04-29')).toBe('祝日「昭和の日」');
@@ -53,9 +53,12 @@ describe('月日で決まる祝日', () => {
     }
   });
 
-  it('元日の名前は、年末年始の休みの外へは出ない (1 月 1 日以外の「1 日」は祝日ではない)', () => {
+  it('1 月 1 日以外の「1 日」は祝日ではない・1 月 4 日は振替休日にならない', () => {
     expect(label('2027-02-01')).toBeNull();
     expect(label('2027-06-01')).toBeNull();
+    // 2023-01-01 は日曜。振替の 1 月 2 日は年末年始の休みの中で、1 月 4 日までは延びない。
+    expect(label('2023-01-02')).toBe(YEAR_END);
+    expect(label('2023-01-04')).toBeNull();
   });
 });
 
