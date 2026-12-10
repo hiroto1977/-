@@ -111,7 +111,7 @@ const ROWS: readonly Row[] = [
     file: 'lite.html',
     reach: 'entry-link',
     why:
-      '軽量版 (学術コーパス非搭載)。pages.yml が「10MB のフル版はスマホ回線で開けないため」と'
+      '軽量版 (学術コーパスと経済史は非搭載)。pages.yml が「10MB のフル版はスマホ回線で開けないため」と'
       + ' publish の理由を書いている当の版で、2026-09-26 まで入口から辿れなかった。',
   },
   {
@@ -190,7 +190,22 @@ describe('公開したアプリ本体は入口から辿れる (パス 480)', () 
   it('★ 選択の説明は「何が違うか」を述べる (大きさだけを並べない)', () => {
     const note = landing.buildChoiceNote(74);
     expect(note, '軽量版の違い (学術コーパス) を述べていない').toContain('学術コーパス');
+    expect(note, '軽量版の違い (経済史) を述べていない').toContain('経済史');
     expect(note, 'サービス数を渡した値から出していない').toContain('74');
+  });
+
+  it('★ 説明が名乗る「積まない物」は、ビルドの LITE 分岐が空にする物と一致する', () => {
+    /*
+     * 2026-12-10 に経済史も LITE から外した。説明の文とビルドの分岐を別々に書くので、
+     * 片方だけ直すと「積んでいないのに積んでいると言う」(または逆) になる。
+     * 分岐が空にする export の名前を設定から拾い、説明が名乗る語と 1 対 1 で突き合わせる。
+     */
+    const config = readOriginalSource(path.join(REPO, 'vite.config.ts'));
+    const stripped = [...config.matchAll(/code: 'export const ([A-Z_]+) = \[\];\\n'/g)].map((m) => m[1]).sort();
+    expect(stripped, 'LITE 分岐が空にする export が変わった —— 説明の文も直すこと').toEqual(['ECONOMIC_HISTORY', 'VERIFIED_CONCEPTS']);
+    const NAMES: Record<string, string> = { ECONOMIC_HISTORY: '経済史', VERIFIED_CONCEPTS: '学術コーパス' };
+    const note = landing.buildChoiceNote(74);
+    for (const name of stripped) expect(note, `${name} を外すのに、説明が「${NAMES[name!]}」を名乗っていない`).toContain(NAMES[name!]);
   });
 
   it('★ その説明が実際にランディングへ出ている (関数が在るだけでは足りない)', () => {

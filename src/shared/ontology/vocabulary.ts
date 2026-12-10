@@ -101,7 +101,7 @@ export const BUILDS: readonly BuildSpec[] = [
     label: 'ブラウザ単体 LITE (standalone-lite.html)',
     zones: ['renderer', 'shared'],
     bridge: 'web-shim.ts',
-    note: '学術コーパスを積まない以外は FULL と同じ。両方が同じだけ増えるのは共有モジュールだから。',
+    note: '学術コーパスと経済史を積まない以外は FULL と同じ。両方が同じだけ増えるのは共有モジュールだから。',
   },
 ];
 

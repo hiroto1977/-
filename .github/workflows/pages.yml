@@ -40,7 +40,7 @@ jobs:
           cache: 'npm'
       - run: npm ci
       - run: npm run build:web
-      # フル版を退避してからモバイル用ライト版 (学術コーパス非搭載・~2MB) を
+      # フル版を退避してからモバイル用ライト版 (学術コーパスと経済史は非搭載) を
       # 生成する。vite build は dist/ を空にするため順序と退避が必須。
       - run: cp dist/standalone.html /tmp/standalone-full.html
       - run: npm run build:web:lite

@@ -37,6 +37,8 @@ function academicJsonParse(): Plugin {
     assertPureDataModule: (code: string, opts: { exportName: string; label?: string }) => void;
   };
   const TARGET = /[/\\]academicKnowledge\.ts$/;
+  // 経済史のコーパス。読むのは AI アシスタントの文脈 (`assistantContext.ts`) だけで、画面には出ない。
+  const ECON_TARGET = /[/\\]economicHistoryKnowledge\.ts$/;
   // U+2028 / U+2029 are illegal un-escaped in JS string literals on older
   // engines; built from an ASCII string to avoid embedding the raw chars here.
   const LINE_SEPARATORS = new RegExp('[\\u2028\\u2029]', 'g');
@@ -45,11 +47,20 @@ function academicJsonParse(): Plugin {
     enforce: 'pre',
     apply: 'build',
     async transform(code, id) {
+      // LITE ビルドは経済史のコーパス (約 22 万バイト) も空にする (2026-12-10)。
+      // 軽量版の上限 (4,000,000 B) まで残り約 3 万バイトになり、次の機能を載せられなくなったため。
+      // 空にするのは `ECONOMIC_HISTORY` だけ —— 他の export を読む物が増えたら、LITE のビルドが
+      // 「export が無い」で落ちる (黙って空の値を渡さない)。フル版は実ソースのまま。
+      if (ECON_TARGET.test(id)) {
+        if (process.env.SERVICE_HUB_LITE !== '1') return null;
+        this.warn('LITE build: economic-history corpus stripped (ECONOMIC_HISTORY = [])');
+        return { code: 'export const ECONOMIC_HISTORY = [];\n', map: null };
+      }
       if (!TARGET.test(id)) return null;
       // LITE ビルド (SERVICE_HUB_LITE=1): 学術コーパス (~8.2MB) を空にして
       // モバイル回線・WebView でも開けるサイズ (~2MB) の standalone を作る。
       // 型は tsc が実ソースで検査済みなので、ランタイム export のみ空にする。
-      // コンプラ/補助金/相談窓口/経済史の各ナレッジはそのまま搭載される。
+      // コンプラ/補助金/相談窓口の各ナレッジはそのまま搭載される (経済史は上の分岐で空にする)。
       if (process.env.SERVICE_HUB_LITE === '1') {
         this.warn('LITE build: academic corpus stripped (VERIFIED_CONCEPTS = [])');
         return { code: 'export const VERIFIED_CONCEPTS = [];\n', map: null };

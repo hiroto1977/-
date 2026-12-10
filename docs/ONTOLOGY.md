@@ -23,7 +23,7 @@
 |---|---|---|---|---|
 | `desktop` | Electron デスクトップ | `main` `preload` `renderer` `shared` | `ipcMain.handle (main.ts)` | 3 プロセス。secrets は OS のキーチェーン (safeStorage)。状態ファイルは userData。 |
 | `browser-full` | ブラウザ単体 (standalone.html) | `renderer` `shared` | `web-shim.ts` | 単一 HTML。資格情報は WebCrypto の保管庫。学術コーパスを積む。 |
-| `browser-lite` | ブラウザ単体 LITE (standalone-lite.html) | `renderer` `shared` | `web-shim.ts` | 学術コーパスを積まない以外は FULL と同じ。両方が同じだけ増えるのは共有モジュールだから。 |
+| `browser-lite` | ブラウザ単体 LITE (standalone-lite.html) | `renderer` `shared` | `web-shim.ts` | 学術コーパスと経済史を積まない以外は FULL と同じ。両方が同じだけ増えるのは共有モジュールだから。 |
 
 import の許可表は `scripts/check-import-boundaries.cjs` の `ALLOW` と一致する (`ontologyFacets.test.ts` が留める)。
 
