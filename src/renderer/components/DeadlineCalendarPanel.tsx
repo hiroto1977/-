@@ -21,6 +21,7 @@ import {
   WITHHOLDING_MODES,
   WITHHOLDING_MODE_LABEL,
   deadlineDaysText,
+  deadlineWeekendText,
   upcomingDeadlines,
   withDeadlineChoice,
   withDeadlineDone,
@@ -165,6 +166,11 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
                     {d.date} {d.title}
                   </strong>
                   {d.note !== null && <div style={MUTED}>{d.note}</div>}
+                  {d.weekend !== null && (
+                    <div style={MUTED} data-deadline-weekend={d.weekend}>
+                      {deadlineWeekendText(d.weekend)}
+                    </div>
+                  )}
                 </div>
                 <button type="button" data-deadline-toggle={d.id} onClick={() => apply(withDeadlineDone(settings, d, !d.done))} style={{ fontSize: 12 }}>
                   {d.done ? '戻す' : '済んだ'}
