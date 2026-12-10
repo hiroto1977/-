@@ -23,7 +23,7 @@
 ### 1. ブラウザだけで動かす (最速・インストール不要)
 
 `dist/standalone.html` (単一ファイル・2026-12-09 実測 約 12.5 MB) をブラウザでダブルクリックするだけ。
-学術コーパスを外した軽量版 `npm run build:web:lite` (同 約 3.9 MB) もあります。
+学術コーパスと経済史を外した軽量版 `npm run build:web:lite` (同 約 3.9 MB) もあります。
 Node.js も Electron も不要、Chrome / Edge / Safari / Firefox どこでも動きます。
 
 ```bash

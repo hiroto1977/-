@@ -52,6 +52,8 @@ const QUIET: NextActionInputs = {
   trend: trendOf(flat),
   declineWarnStreak: 2,
   monthClose: null,
+  consultations: { count: 0, target: null, oldest: null },
+  improvement: null,
 };
 /** 2027-02 の締め —— 売上の記録だけが在る (残りは KPI 実績・貸借対照表・控え)。 */
 const closeOf = (patch: { sales?: boolean; kpi?: boolean; all?: boolean }): MonthClose => {
@@ -298,6 +300,63 @@ describe('月の締め', () => {
   });
 });
 
+describe('士業への相談', () => {
+  it('完了になっていない相談を数え、いちばん古い相談の士業の画面へ送る', () => {
+    expect(
+      run({ consultations: { count: 2, target: 'lawyer', oldest: { date: '2027-01-15', topic: '契約書の確認' } } }).actions,
+    ).toEqual([
+      {
+        id: 'consultations-open',
+        level: 'soon',
+        title: '士業への相談が 2 件、完了になっていません',
+        why: 'いちばん古いのは 2027-01-15 の「契約書の確認」です。済んだ相談を「完了」に変えると、ここから消えます。',
+        target: 'lawyer',
+      },
+    ]);
+  });
+
+  it('日付が読める相談が無ければ、いちばん古い相談は言わない', () => {
+    expect(run({ consultations: { count: 1, target: 'cpa', oldest: null } }).actions).toEqual([
+      {
+        id: 'consultations-open',
+        level: 'soon',
+        title: '士業への相談が 1 件、完了になっていません',
+        why: '済んだ相談を「完了」に変えると、ここから消えます。',
+        target: 'cpa',
+      },
+    ]);
+  });
+
+  it('0 件なら出さない・開く画面が決まらなければ出さない', () => {
+    expect(ids({ consultations: { count: 0, target: 'cpa', oldest: null } })).toEqual([]);
+    expect(ids({ consultations: { count: 1, target: null, oldest: null } })).toEqual([]);
+  });
+});
+
+describe('KPI 改善サイクル', () => {
+  it('止まっていれば、止まった理由をそのまま言う', () => {
+    expect(run({ improvement: { kind: 'stopped', reason: '見直してください。' } }).actions).toEqual([
+      { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: '見直してください。', target: 'kpi' },
+    ]);
+  });
+
+  it('結果待ちなら、要る月を言う', () => {
+    expect(run({ improvement: { kind: 'await', period: '2027-02' } }).actions).toEqual([
+      {
+        id: 'improvement-await',
+        level: 'soon',
+        title: '選んだ打ち手の結果を見るには、2027-02 の KPI 実績が要ります',
+        why: '実績を入れると、打ち手が見込みどおり効いたかを判定します。',
+        target: 'kpi',
+      },
+    ]);
+  });
+
+  it('途中でなければ出さない', () => {
+    expect(ids({ improvement: null })).toEqual([]);
+  });
+});
+
 describe('順位と上限', () => {
   const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
   const everything: Partial<NextActionInputs> = {
@@ -335,6 +394,17 @@ describe('順位と上限', () => {
     ).toEqual(['backup', 'month-close', 'trend-revenue']);
   });
 
+  it('やりかけ (士業への相談 → 改善サイクル) は、月の締めの後・売上の下落の前に並ぶ', () => {
+    expect(
+      ids({
+        monthClose: closeOf({ sales: true }),
+        consultations: { count: 1, target: 'lawyer', oldest: null },
+        improvement: { kind: 'await', period: '2027-02' },
+        trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+      }),
+    ).toEqual(['month-close', 'consultations-open', 'improvement-await', 'trend-revenue']);
+  });
+
   it('「急ぎ」は必ず「早めに」より上に並ぶ', () => {
     const levels = run(everything).actions.map((a) => a.level);
     expect(levels).toEqual(['now', 'now', 'now', 'soon', 'soon']);
@@ -344,11 +414,27 @@ describe('順位と上限', () => {
     const seen = new Set([
       ...ids(everything),
       ...ids({ ...everything, claimRows: [] }),
-      ...ids({ goal: goalAt('2026-12-09', []), monthClose: closeOf({ kpi: true }) }),
+      ...ids({
+        goal: goalAt('2026-12-09', []),
+        monthClose: closeOf({ kpi: true }),
+        consultations: { count: 1, target: 'lawyer', oldest: null },
+        improvement: { kind: 'await', period: '2027-02' },
+      }),
     ]);
-    expect([...seen].sort()).toEqual(
-      ['backup', 'claims-harassment', 'claims-open', 'goal-before', 'goal-behind', 'goal-missing', 'month-close', 'security-critical', 'trend-revenue'],
-    );
+    expect([...seen].sort()).toEqual([
+      'backup',
+      'claims-harassment',
+      'claims-open',
+      'consultations-open',
+      'goal-before',
+      'goal-behind',
+      'goal-missing',
+      'improvement-await',
+      'month-close',
+      'security-critical',
+      'trend-revenue',
+    ]);
+    // 改善サイクルの規則が 1 度に出す名前は片方だけ (「止まった」の側は上の describe が通す)。
     expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
   });
 });
@@ -362,8 +448,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 9,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 11,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。

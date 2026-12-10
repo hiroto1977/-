@@ -4,9 +4,9 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 595
+- ブロック数: 596
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `ab2961d331714cb0f7a8b2c25aa3290038c9d25ae6b2e818ee174807153fee87`
+- 末尾(tip)ハッシュ: `fc3e8541505193d11bd637daf13ad1d6b21b9b68481d471a9114c71728cdf742`
 - 保護対象: 225 ファイル
 
 ## ブロック
@@ -608,6 +608,7 @@
 | 592 | `efb35b3baefd1888` | `50a720ade0515eee` | `50ed4455a2935986` | update checker.ts |
 | 593 | `0ef7fa6082d84ba5` | `50ed4455a2935986` | `543088c802f29a4e` | update ci.yml,dependency-audit.yml,e2e.yml,gateway-browser.yml,knowledge-auto.yml,mutation.yml |
 | 594 | `caa6f323cab7d2ad` | `543088c802f29a4e` | `ab2961d331714cb0` | update 00-project.mdc,manifest.webmanifest |
+| 595 | `826e6a281e97b203` | `ab2961d331714cb0` | `fc3e8541505193d1` | update pages.yml,build-landing.cjs,vite.config.ts |
 
 ## 保護対象ファイル
 

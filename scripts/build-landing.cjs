@@ -329,7 +329,7 @@ const esc = (s) =>
  * **公開した成果物のうち、入口から辿れないものを作らない。** (2026-09-26 / パス 480)
  *
  * `pages.yml` は 3 つのアプリ HTML を publish する: `app.html` (フル版) /
- * `standalone.html` (同じ物の別名) / `lite.html` (学術コーパス非搭載の軽量版)。
+ * `standalone.html` (同じ物の別名) / `lite.html` (学術コーパスと経済史を積まない軽量版)。
  * そして同じ workflow が軽量版を publish する理由をこう書いている ——
  * 「スマホ用ライト版: /lite.html (10MB のフル版はスマホ回線で開けないため)」。
  *
@@ -368,13 +368,14 @@ function megabytes(bytes) {
 
 /**
  * 2 つの版の違いを 1 文で述べ、転送量は**測れたときだけ**続ける。
- * 違いは `vite.config.ts` の LITE 分岐 (`VERIFIED_CONCEPTS = []`) ただ 1 つで、
- * それ以外のナレッジ (コンプライアンス / 補助金 / 相談窓口 / 経済史) は両版に載る。
+ * 違いは `vite.config.ts` の LITE 分岐 2 つ (`VERIFIED_CONCEPTS = []` / `ECONOMIC_HISTORY = []`) で、
+ * それ以外のナレッジ (コンプライアンス / 補助金 / 相談窓口) は両版に載る。
+ * 積まない物の名前と LITE 分岐の一致は `mobileEntryPointReachable.test.ts` が見る。
  */
 function buildChoiceNote(total) {
   const base =
-    `\u{1F4F1} 軽量版は学術コーパス (AI アシスタントが根拠に引く学術概念) を積んでいません。`
-    + `その 1 点を除き ${total} サービスはフル版と同じで、実機の E2E も両版に同じ件数を通しています。`;
+    `\u{1F4F1} 軽量版は学術コーパスと経済史 (どちらも AI アシスタントが根拠に引く知識) を積んでいません。`
+    + `その点を除き ${total} サービスはフル版と同じで、実機の E2E も両版に同じ件数を通しています。`;
   const full = transferBytes('dist/standalone.html');
   const lite = transferBytes('dist/standalone-lite.html');
   if (full === null || lite === null) return base;

@@ -1,7 +1,8 @@
 /**
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
- * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績の連続下落 —— を
+ * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・
+ * KPI 改善サイクル・KPI 実績の連続下落 —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
  * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
@@ -16,6 +17,7 @@ import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProg
 import type { ServiceId } from '../../shared/serviceId';
 import { effectiveClaimLevel } from './claimCases';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
+import type { ImprovementWait, OpenConsultations } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
 import type { TrendAlerts } from './trendAlerts';
 
@@ -54,6 +56,10 @@ export interface NextActionInputs {
   readonly declineWarnStreak: number;
   /** 先月の締めの進み具合 (`monthClose.ts`。算定できなければ null)。 */
   readonly monthClose: MonthClose | null;
+  /** 完了になっていない士業への相談 (`openLoops.ts`)。 */
+  readonly consultations: OpenConsultations;
+  /** KPI 改善サイクルの途中 (`openLoops.ts`。途中でなければ null)。 */
+  readonly improvement: ImprovementWait;
 }
 
 export interface NextActions {
@@ -68,7 +74,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -149,6 +155,34 @@ function monthCloseLeft(i: NextActionInputs): NextAction | null {
   };
 }
 
+function consultationsOpen(i: NextActionInputs): NextAction | null {
+  const c = i.consultations;
+  if (c.count === 0 || c.target === null) return null;
+  const oldest = c.oldest === null ? '' : `いちばん古いのは ${c.oldest.date} の「${c.oldest.topic}」です。`;
+  return {
+    id: 'consultations-open',
+    level: 'soon',
+    title: `士業への相談が ${c.count} 件、完了になっていません`,
+    why: oldest + '済んだ相談を「完了」に変えると、ここから消えます。',
+    target: c.target,
+  };
+}
+
+function improvementLoop(i: NextActionInputs): NextAction | null {
+  const w = i.improvement;
+  if (w === null) return null;
+  if (w.kind === 'stopped') {
+    return { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: w.reason, target: 'kpi' };
+  }
+  return {
+    id: 'improvement-await',
+    level: 'soon',
+    title: `選んだ打ち手の結果を見るには、${w.period} の KPI 実績が要ります`,
+    why: '実績を入れると、打ち手が見込みどおり効いたかを判定します。',
+    target: 'kpi',
+  };
+}
+
 function trendDecline(i: NextActionInputs): NextAction | null {
   const r = i.trend.revenue;
   // 保存値のしきい値が数として読めないとき (比べが偽) は知らせない —— 経営サマリーの判定と同じ側へ倒す。
@@ -184,6 +218,8 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimsOpen,
   backup,
   monthCloseLeft,
+  consultationsOpen,
+  improvementLoop,
   trendDecline,
   goalBefore,
 ];

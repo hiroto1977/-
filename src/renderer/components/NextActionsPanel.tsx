@@ -7,12 +7,14 @@
  * (答える前の空の一覧で「やることは無い」と言わないため)。
  */
 import { useMemo, useSyncExternalStore } from 'react';
+import { isoMonthOf } from '../../shared/isoDate';
 import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { grossProfitGoalParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
+import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
 import { latestRecord } from '../data/latestRecord';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
 import {
@@ -22,7 +24,9 @@ import {
   nextActions,
   nextActionsHiddenNote,
 } from '../data/nextActions';
+import { improvementWait, openConsultations } from '../data/openLoops';
 import { useParameters } from '../data/parameterOverrides';
+import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from '../data/shigyoDirectory';
 import { computeTrendAlerts } from '../data/trendAlerts';
 import { useCollection } from '../data/useCollection';
 import { useMonthClose } from '../data/useMonthClose';
@@ -36,6 +40,8 @@ export function NextActionsPanel({ today }: { today: string }) {
   // 月の締めが集めた KPI 実績と苦情の記録を、そのまま使う (同じ collection を 2 度購読しない)。
   const { close, loading, kpiRows, claimRows } = useMonthClose(today);
   const thresholds = useCollection<HighlightSettings>(HIGHLIGHT_SETTINGS_COLLECTION);
+  const consultations = useCollection<ShigyoConsultationEntry>(SHIGYO_CONSULTATIONS_COLLECTION);
+  const improvement = useCollection<ImprovementRecord>(KPI_IMPROVEMENT_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -49,11 +55,13 @@ export function NextActionsPanel({ today }: { today: string }) {
       trend: computeTrendAlerts(rows),
       declineWarnStreak: (latestRecord(thresholds.records)?.data ?? DEFAULT_HIGHLIGHT_THRESHOLDS).declineWarnStreak,
       monthClose: close,
+      consultations: openConsultations(consultations.records.map((r) => r.data), today),
+      improvement: improvementWait(improvement.records, rows, isoMonthOf(today) ?? ''),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, close, thresholds.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
 
