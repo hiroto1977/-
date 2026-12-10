@@ -180,9 +180,27 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     expect(mark('labor-insurance-renewal')?.getAttribute('data-deadline-weekend')).toBe('sat');
     expect(mark('labor-insurance-renewal')?.textContent).toBe('この日は土曜日です。延びた後の期限は、提出先に確かめてください。');
     expect(mark('depreciable-asset')?.getAttribute('data-deadline-weekend')).toBe('sun');
+    expect(mark('depreciable-asset')?.hasAttribute('data-deadline-holiday')).toBe(false);
     expect(mark('depreciable-asset')?.textContent).toBe('この日は日曜日です。延びた後の期限は、提出先に確かめてください。');
     expect(mark('corp-tax')).toBeNull();
     expect(row('labor-insurance-renewal').getAttribute('data-deadline-date')).toBe('2027-07-10');
+  });
+
+  it('祝日・年末年始の休みに当たる期限の行に、その名前の 1 文を出す', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 10, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', done: {} });
+    await mount('2028-01-05');
+    // 2028-01-10 は成人の日 (月曜)・2028-12-31 は日曜で年末年始の休み・2028-01-31 は月曜の平日。
+    const mark = (id: string): Element | null => row(id).querySelector('[data-deadline-closed]');
+    expect(mark('withholding-monthly')?.getAttribute('data-deadline-holiday')).toBe('祝日「成人の日」');
+    expect(mark('withholding-monthly')?.hasAttribute('data-deadline-weekend')).toBe(false);
+    expect(mark('withholding-monthly')?.textContent).toBe('この日は祝日「成人の日」です。延びた後の期限は、提出先に確かめてください。');
+    expect(mark('corp-tax')?.getAttribute('data-deadline-weekend')).toBe('sun');
+    expect(mark('corp-tax')?.getAttribute('data-deadline-holiday')).toBe('年末年始 (12 月 29 日〜1 月 3 日) の休み');
+    expect(mark('corp-tax')?.textContent).toBe(
+      'この日は日曜日で、年末年始 (12 月 29 日〜1 月 3 日) の休みでもあります。延びた後の期限は、提出先に確かめてください。',
+    );
+    expect(mark('depreciable-asset')).toBeNull();
+    expect(row('withholding-monthly').getAttribute('data-deadline-date')).toBe('2028-01-10');
   });
 
   it('近い期限 (早めに) は、急ぎと違う札で残りの日数を出す', async () => {

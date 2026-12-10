@@ -14,8 +14,8 @@ import {
   DEADLINE_WEEKEND_NOTE,
   EMPTY_DEADLINE_SETTINGS,
   deadlineAlert,
+  deadlineClosedText,
   deadlineDaysText,
-  deadlineWeekendText,
   sanitizeDeadlineSettings,
   upcomingDeadlines,
   withDeadlineChoice,
@@ -127,6 +127,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
         id: 'depreciable-asset',
         date: '2027-01-31',
         weekend: 'sun',
+        holiday: null,
         title: '償却資産の申告 (市町村へ)',
         note: '事業用の機械や備品を持っている場合です。',
         basis: 'tax-depreciable-asset-filing',
@@ -138,6 +139,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
         id: 'corp-tax',
         date: '2027-05-31',
         weekend: null,
+        holiday: null,
         title: '法人税の確定申告と納付',
         note: null,
         basis: 'tax-corp-tax-return-deadline',
@@ -149,6 +151,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
         id: 'corp-consumption',
         date: '2027-05-31',
         weekend: null,
+        holiday: null,
         title: '消費税の確定申告と納付',
         note: '消費税を納める事業者 (課税事業者) だけです。',
         basis: 'tax-consumption-final-return',
@@ -211,6 +214,7 @@ describe('個人事業 —— 所得税は 3 月 15 日・消費税は 3 月 31 
     expect(one(sole(), '2027-03-15', 'income-tax')).toMatchObject({
       date: '2027-03-15',
       weekend: null,
+      holiday: null,
       title: '所得税の確定申告と納付',
       daysLeft: 0,
       level: 'now',
@@ -221,6 +225,7 @@ describe('個人事業 —— 所得税は 3 月 15 日・消費税は 3 月 31 
     expect(one(sole(), '2027-03-15', 'sole-consumption')).toMatchObject({
       date: '2027-03-31',
       weekend: null,
+      holiday: null,
       daysLeft: 16,
       level: 'soon',
       title: '消費税の確定申告と納付',
@@ -245,6 +250,7 @@ describe('源泉所得税', () => {
       id: 'withholding-monthly',
       date: '2026-12-10',
       weekend: null,
+      holiday: null,
       title: '源泉所得税の納付 (11 月に差し引いた分)',
       note: null,
       basis: 'tax-withholding',
@@ -271,6 +277,7 @@ describe('源泉所得税', () => {
     expect(one(s, '2027-01-20', 'withholding-second-half')).toMatchObject({
       date: '2027-01-20',
       weekend: null,
+      holiday: null,
       title: '源泉所得税の納付 (7〜12 月に差し引いた分)',
       basis: 'tax-withholding-payment-special',
       note: null,
@@ -279,6 +286,7 @@ describe('源泉所得税', () => {
     expect(one(s, '2027-01-21', 'withholding-first-half')).toMatchObject({
       date: '2027-07-10',
       weekend: 'sat',
+      holiday: null,
       title: '源泉所得税の納付 (1〜6 月に差し引いた分)',
       basis: 'tax-withholding-payment-special',
       note: null,
@@ -293,6 +301,7 @@ describe('源泉所得税', () => {
         id: 'withholding-slip',
         date: '2027-01-31',
         weekend: 'sun',
+        holiday: null,
         title: '源泉徴収票を本人へ渡す',
         note: '給与を払った相手ごとに作ります。',
         basis: 'tax-withholding-slip',
@@ -316,6 +325,7 @@ describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
       id: 'labor-insurance-renewal',
       date: '2027-07-10',
       weekend: 'sat',
+      holiday: null,
       title: '労働保険の年度更新 (保険料の申告と納付)',
       note: '受付は 6 月 1 日からです。',
       basis: 'labor-workers-comp',
@@ -331,6 +341,7 @@ describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
       id: 'social-insurance-santei',
       date: '2027-07-10',
       weekend: 'sat',
+      holiday: null,
       title: '社会保険の算定基礎届',
       note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。',
       basis: 'labor-standard-remuneration',
@@ -375,8 +386,56 @@ describe('土曜・日曜に当たる期限', () => {
   });
 
   it('行に添える文は、曜日を言い切り、確かめる先を言う', () => {
-    expect(deadlineWeekendText('sat')).toBe('この日は土曜日です。延びた後の期限は、提出先に確かめてください。');
-    expect(deadlineWeekendText('sun')).toBe('この日は日曜日です。延びた後の期限は、提出先に確かめてください。');
+    expect(deadlineClosedText('sat', null)).toBe('この日は土曜日です。延びた後の期限は、提出先に確かめてください。');
+    expect(deadlineClosedText('sun', null)).toBe('この日は日曜日です。延びた後の期限は、提出先に確かめてください。');
+  });
+});
+
+describe('祝日・年末年始の休みに当たる期限', () => {
+  const monthly = (): DeadlineSettings => sole({ withholding: 'monthly' });
+
+  it('毎月 10 日が成人の日・スポーツの日に当たる年は、その名前を持つ', () => {
+    // 2028-01-10 は第 2 月曜 (成人の日)・2033-10-10 は第 2 月曜 (スポーツの日)。
+    expect(one(monthly(), '2028-01-05', 'withholding-monthly')).toMatchObject({ date: '2028-01-10', weekend: null, holiday: '祝日「成人の日」' });
+    expect(one(monthly(), '2033-10-05', 'withholding-monthly')).toMatchObject({ date: '2033-10-10', weekend: null, holiday: '祝日「スポーツの日」' });
+    // 対照: 2027-01-10 は日曜 (成人の日は翌 11 日) —— 祝日とは言わない。
+    expect(one(monthly(), '2027-01-05', 'withholding-monthly')).toMatchObject({ date: '2027-01-10', weekend: 'sun', holiday: null });
+  });
+
+  it('2 月決算の法人の期限 (4 月 30 日) が振替休日に当たる年', () => {
+    // 2029-04-29 (昭和の日) が日曜 → 4 月 30 日は振替休日。
+    expect(one(corp(2), '2029-04-01', 'corp-tax')).toMatchObject({ date: '2029-04-30', weekend: null, holiday: '振替休日' });
+    expect(one(corp(2), '2029-04-01', 'corp-consumption').holiday).toBe('振替休日');
+    expect(one(corp(2), '2027-04-01', 'corp-tax')).toMatchObject({ date: '2027-04-30', weekend: null, holiday: null });
+  });
+
+  it('10 月決算の法人の期限 (12 月 31 日) は、毎年、年末年始の休みに当たる', () => {
+    const yearEnd = '年末年始 (12 月 29 日〜1 月 3 日) の休み';
+    expect(one(corp(10), '2027-12-01', 'corp-tax')).toMatchObject({ date: '2027-12-31', weekend: null, holiday: yearEnd });
+    // 2028-12-31 は日曜 —— 曜日と休みの両方を持つ。
+    expect(one(corp(10), '2028-12-01', 'corp-tax')).toMatchObject({ date: '2028-12-31', weekend: 'sun', holiday: yearEnd });
+  });
+
+  it('当たらない期限は null (平日の 3 月 15 日・7 月 10 日)', () => {
+    expect(one(sole(), '2027-03-01', 'income-tax')).toMatchObject({ date: '2027-03-15', weekend: null, holiday: null });
+    expect(one(sole({ laborInsurance: 'yes' }), '2026-06-01', 'labor-insurance-renewal').holiday).toBeNull();
+  });
+
+  it('日付は動かさない (延びた後の日付を出さない)', () => {
+    const d = one(monthly(), '2028-01-05', 'withholding-monthly');
+    expect(d.date).toBe('2028-01-10');
+    expect(d.daysLeft).toBe(5);
+  });
+
+  it('行に添える文: 休みだけ・曜日と休みの両方・どちらでもない', () => {
+    const tail = '延びた後の期限は、提出先に確かめてください。';
+    expect(deadlineClosedText(null, '祝日「成人の日」')).toBe(`この日は祝日「成人の日」です。${tail}`);
+    expect(deadlineClosedText(null, '振替休日')).toBe(`この日は振替休日です。${tail}`);
+    expect(deadlineClosedText('sun', '年末年始 (12 月 29 日〜1 月 3 日) の休み')).toBe(
+      `この日は日曜日で、年末年始 (12 月 29 日〜1 月 3 日) の休みでもあります。${tail}`,
+    );
+    expect(deadlineClosedText('sat', '振替休日')).toBe(`この日は土曜日で、振替休日でもあります。${tail}`);
+    expect(deadlineClosedText(null, null)).toBeNull();
   });
 });
 

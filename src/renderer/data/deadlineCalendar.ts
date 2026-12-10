@@ -12,8 +12,10 @@
  * 知識そのものは import しない (読むのは検査だけ。軽量版に 1 バイトも足さない)。
  *
  * ## 出す日付は「延びる前の日付」
- * 国税の期限は、土日・祝日に当たると次の開庁日まで延びる。祝日の表を持たないので、ここでは
- * 暦どおりの日付を出す —— 本当の期限より遅い日付を出すことは無い (早い側へ倒す)。
+ * 国税の期限は、土日・祝日に当たると次の開庁日まで延びる。ここでは暦どおりの日付を出す ——
+ * 本当の期限より遅い日付を出すことは無い (早い側へ倒す)。その日が土日・祝日・年末年始の休みに
+ * 当たるときは、行に 1 文を添える (祝日の判定は `japaneseHolidays.ts` —— 春分の日・秋分の日は見ない)。
+ * 延びた後の日付は出さない (提出先ごとの決まりをここでは確かめていない)。
  *
  * ## 出さない物 (画面の断りが名指しする)
  * 中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届は出さない (労働保険と社会保険は、
@@ -21,6 +23,7 @@
  * 月末でない決算日は扱わない (決算月の末日を事業年度の終わりとして数える)。
  */
 import { isCalendarDate, parseIsoDate, utcMsFromParts } from '../../shared/isoDate';
+import { closedDayLabel } from './japaneseHolidays';
 
 export type DeadlineEntity = 'corporation' | 'sole-proprietor';
 
@@ -149,7 +152,7 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
 
 export type DeadlineLevel = 'now' | 'soon';
 
-/** 期限の日が土曜・日曜のどちらに当たるか (祝日は見ない —— 祝日の表を持たない)。 */
+/** 期限の日が土曜・日曜のどちらに当たるか (祝日と年末年始は `Deadline.holiday` が持つ)。 */
 export type DeadlineWeekend = 'sat' | 'sun';
 
 export interface Deadline {
@@ -158,6 +161,11 @@ export interface Deadline {
   readonly date: string;
   /** 暦どおりの日付が土曜・日曜なら、その曜日。平日なら `null`。 */
   readonly weekend: DeadlineWeekend | null;
+  /**
+   * 暦どおりの日付が祝日・振替休日・年末年始の休みなら、その名前 (文へそのまま入る形)。
+   * 当たらない・分からない (春分の日と秋分の日の近く) なら `null`。
+   */
+  readonly holiday: string | null;
   readonly title: string;
   /** 当てはまる条件 (課税事業者だけ ほか)。無ければ `null`。 */
   readonly note: string | null;
@@ -288,6 +296,7 @@ export function upcomingDeadlines(settings: DeadlineSettings, today: string): re
         id: c.id,
         date,
         weekend: weekendOf(c.day),
+        holiday: closedDayLabel(c.day.y, c.day.m, c.day.d),
         title: c.title,
         note: c.note,
         basis: DEADLINE_BASIS[c.id],
@@ -320,12 +329,15 @@ export function deadlineDaysText(daysLeft: number): string {
 }
 
 /**
- * 期限の日が土日に当たるときに、その行へ添える 1 文。
- * 曜日は暦の事実なので言い切る。延びた後の日付は出さない (祝日の表を持たず、提出先ごとの決まりも
+ * 期限の日が土日・祝日・年末年始の休みに当たるときに、その行へ添える 1 文。どれにも当たらなければ `null`。
+ * 曜日と祝日は暦の事実なので言い切る。延びた後の日付は出さない (提出先ごとの決まりを
  * ここでは確かめていない) —— 確かめる先を言う。
  */
-export function deadlineWeekendText(weekend: DeadlineWeekend): string {
-  return `この日は${weekend === 'sat' ? '土曜日' : '日曜日'}です。延びた後の期限は、提出先に確かめてください。`;
+export function deadlineClosedText(weekend: DeadlineWeekend | null, holiday: string | null): string | null {
+  const tail = '延びた後の期限は、提出先に確かめてください。';
+  if (weekend === null) return holiday === null ? null : `この日は${holiday}です。${tail}`;
+  const dayName = weekend === 'sat' ? '土曜日' : '日曜日';
+  return holiday === null ? `この日は${dayName}です。${tail}` : `この日は${dayName}で、${holiday}でもあります。${tail}`;
 }
 
 /** 「済んだ」を押した・戻した後の設定。 */
