@@ -181,7 +181,7 @@ function deadlineAction(i: NextActionInputs, level: DeadlineLevel): NextAction |
   return {
     id: `deadline-${level}`,
     level,
-    title: `期限が近づいています: ${d.title} — ${d.date} (${deadlineDaysText(d.daysLeft)})`,
+    title: `${d.daysLeft < 0 ? '期限を過ぎています' : '期限が近づいています'}: ${d.title} — ${d.date} (${deadlineDaysText(d.daysLeft)})`,
     why: `${d.note ?? ''}${others}済ませたら、経営サマリーの「期限のカレンダー」で済んだ印を付けると、ここから消えます。`,
     target: 'overview',
   };

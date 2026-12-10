@@ -1,7 +1,7 @@
 /**
  * 期限のカレンダー (経営サマリーの枠 · 2026-12-10)。
  *
- * 選ぶ欄 5 つ (法人か個人事業か・決算月・源泉所得税の納め方・労働保険・社会保険) と、次に来る期限の一覧。
+ * 選ぶ欄 5 つ (法人か個人事業か・決算月・源泉所得税の納め方・労働保険・社会保険)・日付の欄 1 つ (雇った日) と、期限の一覧。
  * 期限の計算と文は `data/deadlineCalendar.ts`、保存は `data/deadlineStore.ts` が持つ
  * (この部品は並べるだけ —— `.tsx` は変異検査の外なので、判定をここに書かない)。
  * 売上や顧客の記録は読まない・書かない。書くのは、ここで選んだ設定と「済んだ」の印だけ。
@@ -114,6 +114,18 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
             ))}
           </select>
         </label>
+        {settings.laborInsurance === 'yes' && (
+          <label style={FIELD}>
+            いちばん最近、人を雇った日 (任意)
+            <input
+              type="date"
+              aria-label="いちばん最近、人を雇った日"
+              data-deadline-field="hiredOn"
+              value={settings.hiredOn ?? ''}
+              onChange={(e) => apply(withDeadlineChoice(settings, 'hiredOn', e.target.value))}
+            />
+          </label>
+        )}
         <label style={FIELD}>
           社会保険
           <select
