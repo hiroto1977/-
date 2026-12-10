@@ -274,7 +274,9 @@ export function deadlineAlert(deadlines: readonly Deadline[]): DeadlineAlert | n
   return first === undefined ? null : { deadline: first, others: due.length - 1 };
 }
 
+/** 残りの日数の文。整数でない値 (NaN・小数) には日数を名乗らない (「あと NaN 日」と刷らない)。 */
 export function deadlineDaysText(daysLeft: number): string {
+  if (!Number.isInteger(daysLeft)) return '残りの日数が読めません';
   return daysLeft === 0 ? '今日が期限です' : `あと ${daysLeft} 日`;
 }
 

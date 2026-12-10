@@ -326,6 +326,8 @@ describe('「今やること」へ渡す 1 件', () => {
     expect(deadlineDaysText(0)).toBe('今日が期限です');
     expect(deadlineDaysText(1)).toBe('あと 1 日');
     expect(deadlineDaysText(30)).toBe('あと 30 日');
+    // 整数でない値には、日数を名乗らない。
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1.5]) expect(deadlineDaysText(bad)).toBe('残りの日数が読めません');
   });
 });
 

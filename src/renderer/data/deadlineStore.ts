@@ -9,7 +9,7 @@
  * - 読む: `sanitizeDeadlineSettings` を通った物だけ。読めない欄は「選んでいない」へ倒れる。
  *   保存領域そのものが読めないときは、その理由を返す (画面が言う)。
  */
-import { EMPTY_DEADLINE_SETTINGS, sanitizeDeadlineSettings, type DeadlineSettings } from './deadlineCalendar';
+import { sanitizeDeadlineSettings, type DeadlineSettings } from './deadlineCalendar';
 import { readLocalJson, writeLocalJson, type LocalWriteResult } from './localWrite';
 
 export const DEADLINE_SETTINGS_KEY = 'servicehub.deadlines.v1';
@@ -21,7 +21,8 @@ export interface LoadedDeadlineSettings {
 }
 
 export function loadDeadlineSettings(): LoadedDeadlineSettings {
-  const r = readLocalJson<DeadlineSettings>(DEADLINE_SETTINGS_KEY, (raw) => (raw === null ? EMPTY_DEADLINE_SETTINGS : sanitizeDeadlineSettings(raw)));
+  // 保存値が無い (null) ときも `sanitizeDeadlineSettings` が「選んでいない」を返す。
+  const r = readLocalJson(DEADLINE_SETTINGS_KEY, sanitizeDeadlineSettings);
   return { settings: r.value, note: r.readable ? null : r.message };
 }
 

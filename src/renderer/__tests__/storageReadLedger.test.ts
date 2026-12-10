@@ -88,6 +88,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.encryptedCopy.last'],
     why: '入口 (readLocalJson) を通す。控えの目印を読めなければ loadCopyMarker が readable: false を返し、画面は「最新」とも「古い」とも言わず、確かめられないと言う (2026-11-11)。壊れた目印は readCopyMarker が「無い」へ倒す —— 控えを書き直せば戻る。',
   },
+  'src/renderer/data/coachStore.ts': {
+    policy: 'three-state',
+    keys: ['coach-state'],
+    why: '入口 (readLocalJson) を通す。保存領域を読めなければ loadCoachState が理由 (note) を返し、会話が「保存していたコーチの目標を読み出せませんでした」と言う。読めない保存値は sanitizeCoachState が捨てて始めから。2026-12-10 まで、型引数つきの呼び出しを針が見ておらず台帳に無かった。',
+  },
   'src/renderer/data/deadlineStore.ts': {
     policy: 'three-state',
     keys: ['servicehub.deadlines.v1'],
@@ -173,7 +178,9 @@ interface Site {
 }
 
 const RAW_READ = /(?:localStorage|sessionStorage)\.getItem\(/;
-const ENTRANCE_CALL = /\breadLocal(?:Json|String)\(/;
+// 型引数つきの呼び出し (`readLocalJson<T>(…)`) も数える (2026-12-10) —— 直す前は `(` が名前の直後に
+// 在る形しか見ず、`coachStore.ts` の読み (型引数つき) が台帳にも走査にも 1 度も現れなかった。
+const ENTRANCE_CALL = /\breadLocal(?:Json|String)\s*(?:<[^()]*>)?\s*\(/;
 
 /** 走査本体。`files` は絶対パス。 */
 export function findReadSites(files: readonly string[]): Site[] {
@@ -286,6 +293,19 @@ describe('端末からの読み取りの台帳 (パス 310)', () => {
     // 数えないこと (ここ) と、実際のコードなら数えること (すぐ下の対照)。
     const mention = findReadSites([join(__dirname, 'fixtures', 'mentionOnlyRead.txt')]);
     expect(mention).toEqual([]);
+  });
+
+  it('標本: 型引数つきの入口の呼び出しも数える (2026-12-10)', () => {
+    // 直す前の針は `readLocalJson(` の綴りしか見ず、`readLocalJson<T>(…)` を 1 件も数えなかった。
+    for (const line of ['const r = readLocalJson<State | null>(KEY, read);', 'readLocalString(KEY)', 'readLocalJson <T> (KEY, f)']) {
+      expect(ENTRANCE_CALL.test(line), line).toBe(true);
+    }
+    // 対照: 入口でない名前は数えない。
+    for (const line of ['readLocalJsonLater(KEY)', 'const readLocalJson = 1;', 'unreadLocalString(KEY)']) {
+      expect(ENTRANCE_CALL.test(line), line).toBe(false);
+    }
+    // 実物: 型引数つきで読む `coachStore.ts` が走査に現れる。
+    expect(SITES.filter((s) => s.file === 'src/renderer/data/coachStore.ts').map((s) => s.via)).toEqual(['entrance']);
   });
 
   it('対照: 台帳に無いファイルを混ぜると鳴る', () => {
