@@ -44,7 +44,7 @@ export function openConsultations(rows: readonly Readonly<Record<string, unknown
     const service = professionalOf(r.serviceId);
     if (service === null || r.status === DONE_STATUS) continue;
     const date = isCalendarDate(r.date) ? r.date : null;
-    if (date !== null && date > today) continue;
+    if ((date ?? '') > today) continue;
     count += 1;
     if (target === null) target = service;
     if (date !== null && (oldest === null || date < oldest.date)) {
@@ -77,6 +77,8 @@ export function improvementWait(
   if (state.targetMarginPct === null) return null;
   const step = nextStep(state.targetMarginPct, monthSnapshots(actuals).snapshots, state.cycles);
   if (step.kind === 'stop-for-human') return { kind: 'stopped', reason: step.reason };
-  if (step.kind === 'await-actuals' && step.period < thisMonth) return { kind: 'await', period: step.period };
+  // 「過ぎた」は「今月以降ではない」で問う —— `<` で書くと、種類の判定を外しても他の種類は月を持たず偽になり、
+  // 種類の判定が有っても無くても同じ答えになる (検査で見分けられない形)。
+  if (step.kind === 'await-actuals' && !(step.period >= thisMonth)) return { kind: 'await', period: step.period };
   return null;
 }
