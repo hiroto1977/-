@@ -17,6 +17,8 @@ import { onNavigate, takeNavigationIntent } from '../../navigate';
 import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
 import { KPI_ACTUALS_COLLECTION } from '../../data/kpiActuals';
 import { SALES_COLLECTION } from '../../data/sales';
+import { SHIGYO_CONSULTATIONS_COLLECTION } from '../../data/shigyoDirectory';
+import { KPI_IMPROVEMENT_COLLECTION } from '../../data/kpiImprovementStore';
 import { HIGHLIGHT_SETTINGS_COLLECTION } from '../../data/highlightSettings';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
@@ -152,6 +154,49 @@ describe('★ 月の締めが残っていれば、経営サマリーへ送る', 
     await mount('2027-03-10');
     expect(shown()).not.toContain('month-close');
     expect(shown()).toContain('backup');
+  });
+});
+
+describe('★ やりかけの用事 (士業への相談・KPI 改善サイクル) が届く', () => {
+  it('完了になっていない相談は、その士業の画面へ送る', async () => {
+    const store = getRecordStore();
+    await store.insert(SHIGYO_CONSULTATIONS_COLLECTION, { serviceId: 'lawyer', date: '2026-12-01', topic: '契約書の確認', status: '相談中' });
+    await store.insert(SHIGYO_CONSULTATIONS_COLLECTION, { serviceId: 'lawyer', date: '2026-11-01', topic: '済んだ相談', status: '完了' });
+    await mount('2026-12-09');
+    await waitForElement(() => container.querySelector('[data-next-action="consultations-open"]'), '相談が届く');
+    expect(shown()).toEqual(['security-critical', 'backup', 'consultations-open', 'goal-before']);
+    expect(item('consultations-open').textContent).toContain('士業への相談が 1 件、完了になっていません');
+    expect(item('consultations-open').textContent).toContain('2026-12-01 の「契約書の確認」');
+    const button = item('consultations-open').querySelector<HTMLButtonElement>('button')!;
+    expect(button.textContent).toBe(labelOf('lawyer'));
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => button.click());
+    expect(seen).toEqual(['lawyer']);
+    off();
+  });
+
+  it('打ち手の結果待ちの月が過ぎていれば、KPI の画面へ送る', async () => {
+    const store = getRecordStore();
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2026-10', 1000, 900));
+    await store.insert(KPI_IMPROVEMENT_COLLECTION, { kind: 'goal', targetMarginPct: 30 });
+    await store.insert(KPI_IMPROVEMENT_COLLECTION, { kind: 'cycle', leverId: 'cogs', expectedGainPt: 5, beforePeriod: '2026-10', afterPeriod: '2026-11' });
+    await mount('2026-12-09');
+    await waitForElement(() => container.querySelector('[data-next-action="improvement-await"]'), '改善サイクルが届く');
+    expect(shown()).toEqual(['security-critical', 'backup', 'improvement-await', 'goal-before']);
+    expect(item('improvement-await').textContent).toContain('2026-11 の KPI 実績が要ります');
+    expect(item('improvement-await').querySelector('button')?.textContent).toBe(labelOf('kpi'));
+  });
+
+  it('結果待ちの月が今月なら、まだ知らせない', async () => {
+    const store = getRecordStore();
+    await store.insert(KPI_ACTUALS_COLLECTION, kpi('2026-11', 1000, 900));
+    await store.insert(KPI_IMPROVEMENT_COLLECTION, { kind: 'goal', targetMarginPct: 30 });
+    await store.insert(KPI_IMPROVEMENT_COLLECTION, { kind: 'cycle', leverId: 'cogs', expectedGainPt: 5, beforePeriod: '2026-11', afterPeriod: '2026-12' });
+    await mount('2026-12-09');
+    // 先月 (2026-11) の KPI 実績が在るので、月の締めは届く —— それが出たあとでも改善サイクルは出ない。
+    await waitForElement(() => container.querySelector('[data-next-action="month-close"]'), '月の締めが届く');
+    expect(shown()).toEqual(['security-critical', 'backup', 'month-close', 'goal-before']);
   });
 });
 

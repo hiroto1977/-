@@ -133,7 +133,8 @@
 | 指示のティア | `scripts/task-tier.cjs` | 指示の重さを 3 段で案内する | 仕事の重さに手間を合わせるため |
 | 数値パラメータの台帳 | `src/shared/parameters.ts` | 計算の固定の数字 155 項目 | 前提を自社に合わせ、画面と計算を一致させるため |
 | 粗利の目標 | `src/shared/grossProfitGoal.ts` | 目標と実績の差・月あたりに要る額の逆算 | 目標を、毎月の入力から測れる形にするため |
-| 今やること | `src/renderer/data/nextActions.ts` | 苦情・守り・粗利の目標・月の締め・売上の下落を 1 つの順位へ束ねる | 別々の画面の状態を、開かずに知るため |
+| 今やること | `src/renderer/data/nextActions.ts` | 苦情・守り・粗利の目標・月の締め・士業への相談・KPI 改善サイクル・売上の下落を 1 つの順位へ束ねる | 別々の画面の状態を、開かずに知るため |
+| やりかけの用事 | `src/renderer/data/openLoops.ts` | 完了になっていない士業への相談と、KPI 改善サイクルの結果待ち・止まりを数える | 途中のままの用事を、ホームから見つけるため |
 | 月の締め | `src/renderer/data/monthClose.ts` | 先月の売上の記録・KPI 実績・貸借対照表・苦情・控えが揃ったかを並べる | 月ごとの入れ忘れを、数字が出る前に見つけるため |
 | クレーム一次対応 | `src/shared/claimShield.ts` | 判定・伏せ字・下書き | 従業員を守り、最後の判断を人に残すため |
 | 依存の毎日の点検 | `.github/workflows/dependency-audit.yml` | 勧告と床を測り、Issue にまとめる | PR の門の外側を、毎日見るため |
@@ -358,7 +359,7 @@
   - `isMock` を名乗る中身は緑にしません。
   - 失敗したときは、最後に取得できた内容を見せます。
 - 殻は `?ui=village` がちょうど 1 つのときだけ村になり、それ以外は旧画面です (`src/renderer/shellMode.ts`)。
-- 軽量版は `SERVICE_HUB_LITE=1` で学術コーパスを空にし、`standalone-lite.html` へ名前を変えます (`package.json`・`vite.config.ts`)。
+- 軽量版は `SERVICE_HUB_LITE=1` で学術コーパスと経済史を空にし、`standalone-lite.html` へ名前を変えます (`package.json`・`vite.config.ts`)。
 - カカオ・クラフトチョコは、水耕栽培の画面の 4 つ目の面です。サイドバーには出ませんが、索引で見つかります (`src/renderer/data/screenViews.ts`・`src/renderer/appKnowledgeIndex.ts`)。
 
 ### 6.2 計算と書類 【論理】
