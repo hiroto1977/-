@@ -302,6 +302,7 @@
     "src/shared/funding.ts",
     "src/shared/grossProfitGoal.ts",
     "src/renderer/data/nextActions.ts",
+    "src/renderer/data/monthClose.ts",
     "src/shared/fxCurrency.ts",
     "src/shared/headerValue.ts",
     "src/shared/httpLimits.ts",

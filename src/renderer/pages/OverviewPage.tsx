@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { Section } from '../components/StatusBar';
 import { GrossProfitGoalPanel } from '../components/GrossProfitGoalPanel';
+import { MonthClosePanel } from '../components/MonthClosePanel';
 import { UNDETERMINED } from '../components/Stat';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
@@ -1242,6 +1243,10 @@ export function OverviewPage() {
 
       <Section title="粗利の目標">
         <GrossProfitGoalPanel rows={readableKpi.rows} aov={overview.sales.aov} params={goalParams} today={localIsoDate()} />
+      </Section>
+
+      <Section title="月の締め">
+        <MonthClosePanel today={localIsoDate()} />
       </Section>
 
       <Section title={`経営サマリー — ${overview.plan.label} プラン（${overview.plan.audience}）`}>

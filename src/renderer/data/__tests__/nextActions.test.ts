@@ -22,6 +22,7 @@ import {
   nextActionsHiddenNote,
   type NextActionInputs,
 } from '../nextActions';
+import { monthClose, type MonthClose } from '../monthClose';
 import type { DeclineStreak, TrendAlerts } from '../trendAlerts';
 
 const flat: DeclineStreak = { streak: 0, hasSeries: true, latest: 100, peak: 100, dropFromPeakPct: null };
@@ -50,6 +51,20 @@ const QUIET: NextActionInputs = {
   goal: null,
   trend: trendOf(flat),
   declineWarnStreak: 2,
+  monthClose: null,
+};
+/** 2027-02 の締め —— 売上の記録だけが在る (残りは KPI 実績・貸借対照表・控え)。 */
+const closeOf = (patch: { sales?: boolean; kpi?: boolean; all?: boolean }): MonthClose => {
+  const c = monthClose({
+    month: '2027-02',
+    sales: patch.sales || patch.all ? [{ date: '2027-02-03', channel: 'shopify', amount: 1000, orders: 1 }] : [],
+    kpi: patch.kpi || patch.all ? [{ period: '2027-02', unit: '全社', revenue: 1000, cogs: 400, advertising: 0, sga: 0, depreciation: 0 }] : [],
+    balanceSheets: patch.all ? [{ asOf: '2027-02-28' }] : [],
+    claimRows: [],
+    lastCopyDate: patch.all ? '2027-03-02' : null,
+  });
+  if (c === null) throw new Error('締めが null');
+  return c;
 };
 const run = (patch: Partial<NextActionInputs>) => nextActions({ ...QUIET, ...patch });
 const ids = (patch: Partial<NextActionInputs>): string[] => run(patch).actions.map((a) => a.id);
@@ -256,6 +271,33 @@ describe('売上の連続下落', () => {
   });
 });
 
+describe('月の締め', () => {
+  it('締め始めた月に残りが在れば知らせる —— 残りの項目の名前を言う', () => {
+    expect(run({ monthClose: closeOf({ sales: true }) }).actions).toEqual([
+      {
+        id: 'month-close',
+        level: 'soon',
+        title: '2027-02 の締めが、あと 3 項目残っています',
+        why: '残り: KPI 実績 (売上高と売上原価)・貸借対照表・暗号化した控え',
+        target: 'overview',
+      },
+    ]);
+  });
+
+  it('売上の記録も KPI 実績も無い月は知らせない (まだ締める物が無い)', () => {
+    const c = closeOf({});
+    expect(c.started).toBe(false);
+    expect(c.done).toBeLessThan(c.steps.length);
+    expect(ids({ monthClose: c })).toEqual([]);
+  });
+
+  it('全部揃った月は知らせない', () => {
+    const c = closeOf({ all: true });
+    expect(c.done).toBe(c.steps.length);
+    expect(ids({ monthClose: c })).toEqual([]);
+  });
+});
+
 describe('順位と上限', () => {
   const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
   const everything: Partial<NextActionInputs> = {
@@ -283,15 +325,29 @@ describe('順位と上限', () => {
     expect(nextActionsHiddenNote(five)).toBeNull();
   });
 
+  it('月の締めは、控えの後・売上の下落の前に並ぶ', () => {
+    expect(
+      ids({
+        securityChecks: [check('backup-fresh', 'medium', '控え')],
+        monthClose: closeOf({ sales: true }),
+        trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+      }),
+    ).toEqual(['backup', 'month-close', 'trend-revenue']);
+  });
+
   it('「急ぎ」は必ず「早めに」より上に並ぶ', () => {
     const levels = run(everything).actions.map((a) => a.level);
     expect(levels).toEqual(['now', 'now', 'now', 'soon', 'soon']);
   });
 
   it('この検査は規則を全部通している (規則を足したら、ここに場面を足す)', () => {
-    const seen = new Set([...ids(everything), ...ids({ ...everything, claimRows: [] }), ...ids({ goal: goalAt('2026-12-09', []) })]);
+    const seen = new Set([
+      ...ids(everything),
+      ...ids({ ...everything, claimRows: [] }),
+      ...ids({ goal: goalAt('2026-12-09', []), monthClose: closeOf({ kpi: true }) }),
+    ]);
     expect([...seen].sort()).toEqual(
-      ['backup', 'claims-harassment', 'claims-open', 'goal-before', 'goal-behind', 'goal-missing', 'security-critical', 'trend-revenue'],
+      ['backup', 'claims-harassment', 'claims-open', 'goal-before', 'goal-behind', 'goal-missing', 'month-close', 'security-critical', 'trend-revenue'],
     );
     expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
   });
@@ -306,8 +362,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 8,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・KPI 実績) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 9,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。
