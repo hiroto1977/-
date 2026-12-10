@@ -25,6 +25,8 @@ import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
 import { saveDeadlineSettings } from '../../data/deadlineStore';
 import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
+import { MEMBERS_COLLECTION } from '../../data/members';
+import { WORK_ASSIGNMENTS_COLLECTION } from '../../../shared/workAssignment';
 import { SERVICES } from '../../services';
 
 beforeAll(() => {
@@ -316,5 +318,57 @@ describe('★ 週ごとの数字 —— 見張りアシスタントの記録か�
       '先週ぶんを入れたら、書き忘れの知らせが消える',
     );
     expect(shown()).not.toContain('weekly-numbers');
+  });
+});
+
+describe('★ 業務の割当 —— チームの画面と同じ集計から、法定労働時間の超えと偏りを出す', () => {
+  const seedTeam = async (hoursA: number, hoursB: number): Promise<void> => {
+    await getRecordStore().insert(MEMBERS_COLLECTION, { name: '甲', email: 'a@example.com', role: 'owner' });
+    await getRecordStore().insert(MEMBERS_COLLECTION, { name: '乙', email: 'b@example.com', role: 'member' });
+    await getRecordStore().insert(WORK_ASSIGNMENTS_COLLECTION, { member: 'a@example.com', title: '受注対応', hoursPerWeek: hoursA });
+    await getRecordStore().insert(WORK_ASSIGNMENTS_COLLECTION, { member: 'b@example.com', title: '経理', hoursPerWeek: hoursB });
+  };
+
+  it('割当が 1 件も無ければ出さない', async () => {
+    await mount('2027-03-10');
+    expect(shown()).not.toContain('assignments-over');
+    expect(shown()).not.toContain('assignments-skew');
+  });
+
+  it('法定労働時間を超える割当は「早めに」で出し、押すとチーム管理へ移る', async () => {
+    await seedTeam(45, 40);
+    await mount('2027-03-10');
+    expect(shown()).toContain('assignments-over');
+    expect(item('assignments-over').getAttribute('data-next-level')).toBe('soon');
+    expect(item('assignments-over').textContent).toContain('甲 さん（週 45 時間）は、この割当どおりに働くと週の法定労働時間（40 時間）を超えます。');
+
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const open = item('assignments-over').querySelector<HTMLButtonElement>('button')!;
+    expect(open.textContent).toBe(labelOf('team'));
+    await act(async () => open.click());
+    off();
+    expect(seen).toEqual(['team']);
+  });
+
+  it('法定労働時間の設定を上書きすると、同じ割当でも超えと言わない (チームの画面と同じ値を読む)', async () => {
+    await seedTeam(45, 40);
+    await getRecordStore().insert(PARAMETER_OVERRIDES_COLLECTION, { values: { 'team.weeklyStatutoryHours': 48 } });
+    await mount('2027-03-10');
+    expect(shown()).not.toContain('assignments-over');
+  });
+
+  it('超える人が居なくても、1 人に偏っていれば出す', async () => {
+    await seedTeam(30, 5);
+    await mount('2027-03-10');
+    expect(shown()).toContain('assignments-skew');
+    expect(item('assignments-skew').textContent).toContain('甲 さんに割当の時間が偏っています');
+  });
+
+  it('名簿に居ない人への割当だけなら出さない (集計から外れる)', async () => {
+    await getRecordStore().insert(WORK_ASSIGNMENTS_COLLECTION, { member: 'gone@example.com', title: '受注対応', hoursPerWeek: 60 });
+    await mount('2027-03-10');
+    expect(shown()).not.toContain('assignments-over');
+    expect(shown()).not.toContain('assignments-skew');
   });
 });

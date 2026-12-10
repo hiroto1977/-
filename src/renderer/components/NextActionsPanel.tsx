@@ -12,6 +12,7 @@ import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { grossProfitGoalParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
+import { assignmentLoad, WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
 import { loadDeadlineSettings } from '../data/deadlineStore';
@@ -19,6 +20,8 @@ import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/h
 import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
 import { latestRecord } from '../data/latestRecord';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
+import { MEMBERS_COLLECTION, type Member } from '../data/members';
+import { mentorRoster } from '../data/mentorRoster';
 import {
   NEXT_ACTION_LEVEL_LABEL,
   NEXT_ACTIONS_EMPTY_NOTE,
@@ -46,6 +49,8 @@ export function NextActionsPanel({ today }: { today: string }) {
   const consultations = useCollection<ShigyoConsultationEntry>(SHIGYO_CONSULTATIONS_COLLECTION);
   const improvement = useCollection<ImprovementRecord>(KPI_IMPROVEMENT_COLLECTION);
   const weekly = useCollection<WatchWeekEntry>(WATCH_WEEKLY_COLLECTION);
+  const members = useCollection<Member>(MEMBERS_COLLECTION);
+  const assignments = useCollection<WorkAssignment>(WORK_ASSIGNMENTS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -64,11 +69,13 @@ export function NextActionsPanel({ today }: { today: string }) {
       // 期限のカレンダーの設定は端末の小さな設定 (同期で読める)。この部品が描かれるたびに読み直す。
       deadline: deadlineAlert(upcomingDeadlines(loadDeadlineSettings().settings, today)),
       weeklyNumbers: weeklyNumbersGap(weekly.records.map((r) => r.data), today),
+      // チームの画面と同じ集計 (名簿・法定労働時間の設定も同じ物を渡す)。
+      assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
 

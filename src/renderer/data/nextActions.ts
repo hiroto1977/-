@@ -2,7 +2,7 @@
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
  * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・
- * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字 —— を
+ * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字・業務の割当 —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
  * 順位は規則の並びそのもの (`RULES` の上が先)。件数は `MAX_NEXT_ACTIONS` で切り、切った数は
@@ -15,6 +15,7 @@
 import type { SecurityCheck } from '../../shared/dbSecurityPosture';
 import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import type { ServiceId } from '../../shared/serviceId';
+import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
@@ -65,6 +66,8 @@ export interface NextActionInputs {
   readonly deadline: DeadlineAlert | null;
   /** 見張りアシスタントの週ごとの数字の書き忘れ (`openLoops.ts`。無ければ `null`)。 */
   readonly weeklyNumbers: WeeklyNumbersGap | null;
+  /** 業務の割当の集計 (`shared/workAssignment.ts` の `assignmentLoad`。チームの画面と同じ 1 つ)。 */
+  readonly assignments: AssignmentLoad;
 }
 
 export interface NextActions {
@@ -79,7 +82,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -212,6 +215,23 @@ function improvementLoop(i: NextActionInputs): NextAction | null {
   };
 }
 
+/** 業務の割当 —— 法定労働時間を超える人が居ればそれを、居なければ偏りを知らせる (文はチームの画面と同じ物)。 */
+function assignmentsLoad(i: NextActionInputs): NextAction | null {
+  const over = overStatutoryNote(i.assignments);
+  const skew = assignmentImbalanceNote(i.assignments);
+  if (over !== null) {
+    return {
+      id: 'assignments-over',
+      level: 'soon',
+      title: '業務の割当どおりに働くと、週の法定労働時間を超える人がいます',
+      why: over + (skew ?? ''),
+      target: 'team',
+    };
+  }
+  if (skew === null) return null;
+  return { id: 'assignments-skew', level: 'soon', title: '業務の割当の時間が、1 人に偏っています', why: skew, target: 'team' };
+}
+
 function trendDecline(i: NextActionInputs): NextAction | null {
   const r = i.trend.revenue;
   // 保存値のしきい値が数として読めないとき (比べが偽) は知らせない —— 経営サマリーの判定と同じ側へ倒す。
@@ -264,6 +284,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   deadlineSoon,
   consultationsOpen,
   improvementLoop,
+  assignmentsLoad,
   trendDecline,
   weeklyNumbers,
   goalBefore,
