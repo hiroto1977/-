@@ -39,20 +39,32 @@ const one = (s: DeadlineSettings, today: string, id: DeadlineId): Deadline => {
 describe('設定の読み (何を渡しても投げない)', () => {
   it('物でない値は「選んでいない」', () => {
     for (const raw of [null, undefined, 'x', 42, true, [], [{ entity: 'corporation' }]]) {
-      expect(sanitizeDeadlineSettings(raw)).toEqual({ entity: null, fiscalEndMonth: null, withholding: 'none', done: {} });
+      expect(sanitizeDeadlineSettings(raw)).toEqual({ entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     }
   });
 
   it('読める欄はそのまま受ける', () => {
     expect(
       sanitizeDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'semiannual', done: { 'corp-tax': '2027-05-31' } }),
-    ).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'semiannual', done: { 'corp-tax': '2027-05-31' } });
-    expect(sanitizeDeadlineSettings({ entity: 'sole-proprietor', withholding: 'monthly' })).toEqual({
+    ).toEqual({
+      entity: 'corporation',
+      fiscalEndMonth: 3,
+      withholding: 'semiannual',
+      laborInsurance: 'no',
+      socialInsurance: 'no',
+      done: { 'corp-tax': '2027-05-31' },
+    });
+    expect(sanitizeDeadlineSettings({ entity: 'sole-proprietor', withholding: 'monthly', laborInsurance: 'yes', socialInsurance: 'yes' })).toEqual({
       entity: 'sole-proprietor',
       fiscalEndMonth: null,
       withholding: 'monthly',
+      laborInsurance: 'yes',
+      socialInsurance: 'yes',
       done: {},
     });
+    // 2 つの欄は別々に読む (片方だけ「入っている」)。
+    expect(sanitizeDeadlineSettings({ laborInsurance: 'yes' })).toMatchObject({ laborInsurance: 'yes', socialInsurance: 'no' });
+    expect(sanitizeDeadlineSettings({ socialInsurance: 'yes' })).toMatchObject({ laborInsurance: 'no', socialInsurance: 'yes' });
   });
 
   it('読めない欄だけを倒す (他の欄は残す)', () => {
@@ -60,9 +72,14 @@ describe('設定の読み (何を渡しても投げない)', () => {
       entity: null,
       fiscalEndMonth: 3,
       withholding: 'monthly',
+      laborInsurance: 'no',
+      socialInsurance: 'no',
       done: {},
     });
     expect(sanitizeDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'weekly' }).withholding).toBe('none');
+    for (const bad of [true, 1, 'はい', 'YES', null]) {
+      expect(sanitizeDeadlineSettings({ laborInsurance: bad, socialInsurance: bad })).toMatchObject({ laborInsurance: 'no', socialInsurance: 'no' });
+    }
   });
 
   it('決算月は 1〜12 の整数だけ', () => {
@@ -278,6 +295,53 @@ describe('源泉所得税', () => {
   });
 });
 
+describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
+  it('入っていなければ出さない (既定)', () => {
+    expect(list(sole(), '2027-06-01')).not.toContain('labor-insurance-renewal 2027-07-10');
+    expect(list(sole(), '2027-06-01').some((l) => l.startsWith('labor-insurance-renewal') || l.startsWith('social-insurance-santei'))).toBe(false);
+  });
+
+  it('労働保険に入っていれば、年度更新を出す (社会保険の届は出さない)', () => {
+    expect(one(sole({ laborInsurance: 'yes' }), '2027-06-01', 'labor-insurance-renewal')).toEqual({
+      id: 'labor-insurance-renewal',
+      date: '2027-07-10',
+      title: '労働保険の年度更新 (保険料の申告と納付)',
+      note: '受付は 6 月 1 日からです。',
+      basis: 'labor-workers-comp',
+      daysLeft: 39,
+      level: null,
+      done: false,
+    });
+    expect(list(sole({ laborInsurance: 'yes' }), '2027-06-01').some((l) => l.startsWith('social-insurance-santei'))).toBe(false);
+  });
+
+  it('社会保険に入っていれば、算定基礎届を出す (労働保険の年度更新は出さない)', () => {
+    expect(one(corp(3, { socialInsurance: 'yes' }), '2027-06-01', 'social-insurance-santei')).toEqual({
+      id: 'social-insurance-santei',
+      date: '2027-07-10',
+      title: '社会保険の算定基礎届',
+      note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。',
+      basis: 'labor-standard-remuneration',
+      daysLeft: 39,
+      level: null,
+      done: false,
+    });
+    expect(list(corp(3, { socialInsurance: 'yes' }), '2027-06-01').some((l) => l.startsWith('labor-insurance-renewal'))).toBe(false);
+  });
+
+  it('当日は今年の回・翌日からは翌年の回', () => {
+    const both = sole({ laborInsurance: 'yes', socialInsurance: 'yes' });
+    expect(one(both, '2027-07-10', 'labor-insurance-renewal')).toMatchObject({ date: '2027-07-10', daysLeft: 0, level: 'now' });
+    expect(one(both, '2027-07-11', 'labor-insurance-renewal').date).toBe('2028-07-10');
+    expect(one(both, '2027-07-10', 'social-insurance-santei')).toMatchObject({ date: '2027-07-10', daysLeft: 0, level: 'now' });
+    expect(one(both, '2027-07-11', 'social-insurance-santei').date).toBe('2028-07-10');
+  });
+
+  it('事業の形を選んでいなければ出さない (保険だけ選んでいても)', () => {
+    expect(upcomingDeadlines(settings({ laborInsurance: 'yes', socialInsurance: 'yes' }), '2027-06-01')).toEqual([]);
+  });
+});
+
 describe('知らせる段階と並び', () => {
   it('年に 1〜2 回の期限は 30 日前から知らせ、7 日前から急ぎ', () => {
     const level = (today: string) => one(sole(), today, 'depreciable-asset').level;
@@ -298,6 +362,8 @@ describe('知らせる段階と並び', () => {
       [sole({ withholding: 'semiannual' }), '2026-12-31', 'withholding-second-half'],
       [sole({ withholding: 'monthly' }), '2027-01-11', 'withholding-slip'],
       [sole(), '2027-01-11', 'depreciable-asset'],
+      [sole({ laborInsurance: 'yes' }), '2027-06-20', 'labor-insurance-renewal'],
+      [sole({ socialInsurance: 'yes' }), '2027-06-20', 'social-insurance-santei'],
     ];
     for (const [s, today, id] of cases) expect(one(s, today, id), id).toMatchObject({ daysLeft: 20, level: 'soon' });
     // 対照: 毎月の期限は、20 日前にはまだ知らせない。
@@ -377,6 +443,9 @@ describe('画面からの操作', () => {
     expect(withDeadlineChoice(base, 'withholding', 'x').withholding).toBe('none');
     expect(withDeadlineChoice(base, 'fiscalEndMonth', '12')).toEqual({ ...base, fiscalEndMonth: 12 });
     for (const bad of ['', '0', '13', '03', 'x']) expect(withDeadlineChoice(base, 'fiscalEndMonth', bad).fiscalEndMonth).toBeNull();
+    expect(withDeadlineChoice(base, 'laborInsurance', 'yes')).toEqual({ ...base, laborInsurance: 'yes' });
+    expect(withDeadlineChoice(base, 'socialInsurance', 'yes')).toEqual({ ...base, socialInsurance: 'yes' });
+    expect(withDeadlineChoice({ ...base, laborInsurance: 'yes' }, 'laborInsurance', 'x').laborInsurance).toBe('no');
   });
 });
 
@@ -392,6 +461,8 @@ describe('★ 根拠 —— 期限の決まりは、確証済みの法務知識�
     'withholding-second-half': '7月〜12月分は翌年1月20日',
     'withholding-slip': '翌年1月31日まで',
     'depreciable-asset': '毎年1月31日までに',
+    'labor-insurance-renewal': '年度更新として毎年6月1日から7月10日までに行う',
+    'social-insurance-santei': '提出期間は7月1日から7月10日',
   };
   const fact = (id: string) => VERIFIED_COMPLIANCE.find((c) => c.value.id === id);
 
@@ -435,7 +506,12 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         'withholding-second-half',
         'withholding-slip',
         'depreciable-asset',
+        'labor-insurance-renewal',
+        'social-insurance-santei',
       ],
+      INSURANCE_CHOICES: ['no', 'yes'],
+      LABOR_INSURANCE_LABEL: { no: '入っていない (従業員を雇っていない)', yes: '入っている (従業員を雇っている)' },
+      SOCIAL_INSURANCE_LABEL: { no: '入っていない', yes: '入っている (健康保険・厚生年金)' },
       DEADLINE_BASIS: {
         'corp-tax': 'tax-corp-tax-return-deadline',
         'corp-consumption': 'tax-consumption-final-return',
@@ -446,26 +522,31 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         'withholding-second-half': 'tax-withholding-payment-special',
         'withholding-slip': 'tax-withholding-slip',
         'depreciable-asset': 'tax-depreciable-asset-filing',
+        'labor-insurance-renewal': 'labor-workers-comp',
+        'social-insurance-santei': 'labor-standard-remuneration',
       },
       DEADLINE_NOTICE_DAYS: 30,
       DEADLINE_URGENT_DAYS: 7,
       MONTHLY_NOTICE_DAYS: 7,
       MONTHLY_URGENT_DAYS: 3,
-      EMPTY_DEADLINE_SETTINGS: { entity: null, fiscalEndMonth: null, withholding: 'none', done: {} },
+      EMPTY_DEADLINE_SETTINGS: { entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} },
       FISCAL_MONTHS: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       DEADLINE_UNSET_NOTE: '法人か個人事業かを選ぶと、申告と納付の期限を出します。',
       DEADLINE_FISCAL_MONTH_NOTE: '決算月を選ぶと、法人税と消費税の期限を出します。',
       DEADLINE_WEEKEND_NOTE:
         '日付は暦どおりです。国税の期限は、土日・祝日に当たると次の開庁日まで延びます (ここに出るのは、延びる前の日付です)。',
       DEADLINE_SCOPE_NOTE:
-        'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告だけです。'
-        + '中間申告・住民税・社会保険・労働保険の期限は出ません。'
+        'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
+        + '労働保険の年度更新、社会保険の算定基礎届だけです。'
+        + '中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
         + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
-        + '正確な期限は、税理士か税務署に確かめてください。',
+        + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。',
     });
     expect(Object.isFrozen(m.EMPTY_DEADLINE_SETTINGS)).toBe(true);
     expect(Object.isFrozen(m.EMPTY_DEADLINE_SETTINGS.done)).toBe(true);
     expect(Object.isFrozen(m.DEADLINE_BASIS)).toBe(true);
+    expect(Object.isFrozen(m.LABOR_INSURANCE_LABEL)).toBe(true);
+    expect(Object.isFrozen(m.SOCIAL_INSURANCE_LABEL)).toBe(true);
     // 読み直した計算も、同じ日付を出す。
     expect(m.upcomingDeadlines({ ...m.EMPTY_DEADLINE_SETTINGS, entity: 'corporation', fiscalEndMonth: 3 }, '2026-12-10').map((d) => d.date)).toEqual([
       '2027-01-31',

@@ -1,7 +1,7 @@
 /**
  * 期限のカレンダー (経営サマリーの枠 · 2026-12-10)。
  *
- * 選ぶ欄 3 つ (法人か個人事業か・決算月・源泉所得税の納め方) と、次に来る期限の一覧。
+ * 選ぶ欄 5 つ (法人か個人事業か・決算月・源泉所得税の納め方・労働保険・社会保険) と、次に来る期限の一覧。
  * 期限の計算と文は `data/deadlineCalendar.ts`、保存は `data/deadlineStore.ts` が持つ
  * (この部品は並べるだけ —— `.tsx` は変異検査の外なので、判定をここに書かない)。
  * 売上や顧客の記録は読まない・書かない。書くのは、ここで選んだ設定と「済んだ」の印だけ。
@@ -15,6 +15,9 @@ import {
   DEADLINE_UNSET_NOTE,
   DEADLINE_WEEKEND_NOTE,
   FISCAL_MONTHS,
+  INSURANCE_CHOICES,
+  LABOR_INSURANCE_LABEL,
+  SOCIAL_INSURANCE_LABEL,
   WITHHOLDING_MODES,
   WITHHOLDING_MODE_LABEL,
   deadlineDaysText,
@@ -91,6 +94,36 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
             {WITHHOLDING_MODES.map((m) => (
               <option key={m} value={m}>
                 {WITHHOLDING_MODE_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={FIELD}>
+          労働保険 (労災保険・雇用保険)
+          <select
+            aria-label="労働保険 (労災保険・雇用保険)"
+            data-deadline-field="laborInsurance"
+            value={settings.laborInsurance}
+            onChange={(e) => apply(withDeadlineChoice(settings, 'laborInsurance', e.target.value))}
+          >
+            {INSURANCE_CHOICES.map((c) => (
+              <option key={c} value={c}>
+                {LABOR_INSURANCE_LABEL[c]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label style={FIELD}>
+          社会保険
+          <select
+            aria-label="社会保険"
+            data-deadline-field="socialInsurance"
+            value={settings.socialInsurance}
+            onChange={(e) => apply(withDeadlineChoice(settings, 'socialInsurance', e.target.value))}
+          >
+            {INSURANCE_CHOICES.map((c) => (
+              <option key={c} value={c}>
+                {SOCIAL_INSURANCE_LABEL[c]}
               </option>
             ))}
           </select>

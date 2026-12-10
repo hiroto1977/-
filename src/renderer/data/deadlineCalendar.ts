@@ -1,7 +1,8 @@
 /**
  * 期限のカレンダー (2026-12-10) —— 申告と納付の期限を、選んだ設定と今日の日付から出す。
  *
- * 利用者が選ぶのは 3 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方)。そこから
+ * 利用者が選ぶのは 5 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方・労働保険と社会保険に
+ * 入っているか)。そこから
  * 「次の期限はいつか」を暦の計算だけで出す。AI も網も使わない純関数で、記録は読まない。
  *
  * ## 根拠
@@ -15,7 +16,8 @@
  * 暦どおりの日付を出す —— 本当の期限より遅い日付を出すことは無い (早い側へ倒す)。
  *
  * ## 出さない物 (画面の断りが名指しする)
- * 中間申告・住民税・社会保険・労働保険は出さない。申告期限の延長・設立 1 年目・決算期の変更・
+ * 中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届は出さない (労働保険と社会保険は、
+ * 年に 1 度の年度更新と算定基礎届だけを出す)。申告期限の延長・設立 1 年目・決算期の変更・
  * 月末でない決算日は扱わない (決算月の末日を事業年度の終わりとして数える)。
  */
 import { isCalendarDate, parseIsoDate, utcMsFromParts } from '../../shared/isoDate';
@@ -39,6 +41,21 @@ export const WITHHOLDING_MODE_LABEL: Readonly<Record<WithholdingMode, string>> =
   semiannual: '年 2 回にまとめて納める (納期の特例)',
 });
 
+/** 入っているか・いないかを選ぶ欄 (労働保険・社会保険)。 */
+export type InsuranceChoice = 'no' | 'yes';
+
+export const INSURANCE_CHOICES: readonly InsuranceChoice[] = ['no', 'yes'];
+
+export const LABOR_INSURANCE_LABEL: Readonly<Record<InsuranceChoice, string>> = Object.freeze({
+  no: '入っていない (従業員を雇っていない)',
+  yes: '入っている (従業員を雇っている)',
+});
+
+export const SOCIAL_INSURANCE_LABEL: Readonly<Record<InsuranceChoice, string>> = Object.freeze({
+  no: '入っていない',
+  yes: '入っている (健康保険・厚生年金)',
+});
+
 export const DEADLINE_IDS = [
   'corp-tax',
   'corp-consumption',
@@ -49,6 +66,8 @@ export const DEADLINE_IDS = [
   'withholding-second-half',
   'withholding-slip',
   'depreciable-asset',
+  'labor-insurance-renewal',
+  'social-insurance-santei',
 ] as const;
 
 export type DeadlineId = (typeof DEADLINE_IDS)[number];
@@ -64,6 +83,8 @@ export const DEADLINE_BASIS: Readonly<Record<DeadlineId, string>> = Object.freez
   'withholding-second-half': 'tax-withholding-payment-special',
   'withholding-slip': 'tax-withholding-slip',
   'depreciable-asset': 'tax-depreciable-asset-filing',
+  'labor-insurance-renewal': 'labor-workers-comp',
+  'social-insurance-santei': 'labor-standard-remuneration',
 });
 
 /** 年に 1〜2 回の期限を知らせ始める日数と、「急ぎ」に変える日数。 */
@@ -81,6 +102,10 @@ export interface DeadlineSettings {
   /** 法人の決算月 (1〜12)。個人事業では使わない。 */
   readonly fiscalEndMonth: number | null;
   readonly withholding: WithholdingMode;
+  /** 労働保険 (労災保険・雇用保険) に入っているか。 */
+  readonly laborInsurance: InsuranceChoice;
+  /** 社会保険 (健康保険・厚生年金) に入っているか。 */
+  readonly socialInsurance: InsuranceChoice;
   /** 「済んだ」と押した期限 —— 期限の id → その期限の日付。日付が次の回へ進むと、また出る。 */
   readonly done: Readonly<Partial<Record<DeadlineId, string>>>;
 }
@@ -89,6 +114,8 @@ export const EMPTY_DEADLINE_SETTINGS: DeadlineSettings = Object.freeze({
   entity: null,
   fiscalEndMonth: null,
   withholding: 'none',
+  laborInsurance: 'no',
+  socialInsurance: 'no',
   done: Object.freeze({}),
 });
 
@@ -115,7 +142,9 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
   const entity = DEADLINE_ENTITIES.find((e) => e === raw.entity) ?? null;
   const fiscalEndMonth = FISCAL_MONTHS.find((m) => m === raw.fiscalEndMonth) ?? null;
   const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
-  return { entity, fiscalEndMonth, withholding, done: readDone(raw.done) };
+  const laborInsurance = INSURANCE_CHOICES.find((c) => c === raw.laborInsurance) ?? 'no';
+  const socialInsurance = INSURANCE_CHOICES.find((c) => c === raw.socialInsurance) ?? 'no';
+  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, done: readDone(raw.done) };
 }
 
 export type DeadlineLevel = 'now' | 'soon';
@@ -218,6 +247,12 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
     out.push({ id: 'withholding-slip', day: nextAnnual(today, 1, 31), title: '源泉徴収票を本人へ渡す', note: '給与を払った相手ごとに作ります。', monthly: false });
   }
   out.push({ id: 'depreciable-asset', day: nextAnnual(today, 1, 31), title: '償却資産の申告 (市町村へ)', note: '事業用の機械や備品を持っている場合です。', monthly: false });
+  if (s.laborInsurance === 'yes') {
+    out.push({ id: 'labor-insurance-renewal', day: nextAnnual(today, 7, 10), title: '労働保険の年度更新 (保険料の申告と納付)', note: '受付は 6 月 1 日からです。', monthly: false });
+  }
+  if (s.socialInsurance === 'yes') {
+    out.push({ id: 'social-insurance-santei', day: nextAnnual(today, 7, 10), title: '社会保険の算定基礎届', note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。', monthly: false });
+  }
   return out;
 }
 
@@ -278,7 +313,7 @@ export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, '
   return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
 }
 
-export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding';
+export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'laborInsurance' | 'socialInsurance';
 
 /**
  * 選ぶ欄 (select) の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
@@ -299,7 +334,8 @@ export const DEADLINE_WEEKEND_NOTE =
   '日付は暦どおりです。国税の期限は、土日・祝日に当たると次の開庁日まで延びます (ここに出るのは、延びる前の日付です)。';
 
 export const DEADLINE_SCOPE_NOTE =
-  'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告だけです。'
-  + '中間申告・住民税・社会保険・労働保険の期限は出ません。'
+  'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
+  + '労働保険の年度更新、社会保険の算定基礎届だけです。'
+  + '中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
   + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
-  + '正確な期限は、税理士か税務署に確かめてください。';
+  + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。';
