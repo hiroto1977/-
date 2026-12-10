@@ -26,6 +26,8 @@ export interface UseMonthClose {
   readonly kpiRows: readonly KpiActual[];
   /** 集めた苦情の記録。 */
   readonly claimRows: readonly ClaimCase[];
+  /** 集めた売上の記録 (保管層の行のまま)。 */
+  readonly salesRows: readonly SalesEntry[];
 }
 
 /** 控えを最後に書いた日 (端末の暦で)。目印が無い・読めないなら null。 */
@@ -42,18 +44,19 @@ export function useMonthClose(today: string): UseMonthClose {
 
   const kpiRows = useMemo(() => readableKpiRows(kpi.records.map((r) => r.data)).rows, [kpi.records]);
   const claimRows = useMemo(() => claims.records.map((r) => r.data), [claims.records]);
+  const salesRows = useMemo(() => sales.records.map((r) => r.data), [sales.records]);
   const close = useMemo(() => {
     const month = previousMonth(isoMonthOf(today) ?? '');
     if (month === null) return null;
     return monthClose({
       month,
-      sales: sales.records.map((r) => r.data),
+      sales: salesRows,
       kpi: kpiRows,
       balanceSheets: balanceSheets.records.map((r) => r.data),
       claimRows,
       lastCopyDate: lastCopyDate(),
     });
-  }, [today, sales.records, kpiRows, balanceSheets.records, claimRows]);
+  }, [today, salesRows, kpiRows, balanceSheets.records, claimRows]);
 
-  return { close, loading: sales.loading || kpi.loading || balanceSheets.loading || claims.loading, kpiRows, claimRows };
+  return { close, loading: sales.loading || kpi.loading || balanceSheets.loading || claims.loading, kpiRows, claimRows, salesRows };
 }

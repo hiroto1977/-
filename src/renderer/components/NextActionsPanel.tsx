@@ -28,8 +28,9 @@ import {
   NEXT_ACTIONS_SCOPE_NOTE,
   nextActions,
   nextActionsHiddenNote,
+  nextActionsSummary,
 } from '../data/nextActions';
-import { improvementWait, openConsultations, weeklyNumbersGap } from '../data/openLoops';
+import { improvementWait, openConsultations, salesRecordGap, weeklyNumbersGap } from '../data/openLoops';
 import { useParameters } from '../data/parameterOverrides';
 import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from '../data/shigyoDirectory';
 import { computeTrendAlerts } from '../data/trendAlerts';
@@ -43,8 +44,8 @@ import { SERVICES } from '../services';
 const nameOf = (id: ServiceId): string => SERVICES.find((s) => s.id === id)?.label ?? id;
 
 export function NextActionsPanel({ today }: { today: string }) {
-  // 月の締めが集めた KPI 実績と苦情の記録を、そのまま使う (同じ collection を 2 度購読しない)。
-  const { close, loading, kpiRows, claimRows } = useMonthClose(today);
+  // 月の締めが集めた KPI 実績・苦情・売上の記録を、そのまま使う (同じ collection を 2 度購読しない)。
+  const { close, loading, kpiRows, claimRows, salesRows } = useMonthClose(today);
   const thresholds = useCollection<HighlightSettings>(HIGHLIGHT_SETTINGS_COLLECTION);
   const consultations = useCollection<ShigyoConsultationEntry>(SHIGYO_CONSULTATIONS_COLLECTION);
   const improvement = useCollection<ImprovementRecord>(KPI_IMPROVEMENT_COLLECTION);
@@ -69,19 +70,26 @@ export function NextActionsPanel({ today }: { today: string }) {
       // 期限のカレンダーの設定は端末の小さな設定 (同期で読める)。この部品が描かれるたびに読み直す。
       deadline: deadlineAlert(upcomingDeadlines(loadDeadlineSettings().settings, today)),
       weeklyNumbers: weeklyNumbersGap(weekly.records.map((r) => r.data), today),
+      salesGap: salesRecordGap(salesRows, today),
       // チームの画面と同じ集計 (名簿・法定労働時間の設定も同じ物を渡す)。
       assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, values, today, autoLockActive]);
 
   if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
+  const summary = nextActionsSummary(result);
 
   return (
     <section className="home-next" aria-label="今やること" data-next-actions={result.actions.length}>
       <h3 className="home-start-title">今やること</h3>
+      {summary !== null && (
+        <p className="home-start-lead" data-next-summary>
+          {summary}
+        </p>
+      )}
       {result.actions.length === 0 ? (
         <p className="home-start-lead" data-next-empty>
           {NEXT_ACTIONS_EMPTY_NOTE}

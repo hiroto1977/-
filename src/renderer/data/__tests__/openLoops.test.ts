@@ -7,7 +7,15 @@ import { describe, expect, it } from 'vitest';
 import type { KpiActual } from '../kpiActuals';
 import { MAX_CONSECUTIVE_MISSES } from '../kpiImprovementLoop';
 import { parseCycle, parseGoal, type ImprovementRecord } from '../kpiImprovementStore';
-import { improvementWait, openConsultations, weeklyNumbersGap, WEEKLY_NUMBERS_QUIET_AFTER_WEEKS } from '../openLoops';
+import {
+  improvementWait,
+  openConsultations,
+  SALES_GAP_NOTICE_DAYS,
+  SALES_GAP_QUIET_AFTER_DAYS,
+  salesRecordGap,
+  weeklyNumbersGap,
+  WEEKLY_NUMBERS_QUIET_AFTER_WEEKS,
+} from '../openLoops';
 import { MAX_CONSULTATION_TOPIC_CHARS } from '../shigyoDirectory';
 import type { StoredRecord } from '../store';
 
@@ -192,5 +200,47 @@ describe('週ごとの数字の書き忘れ (見張りアシスタント)', () =
     expect(weeklyNumbersGap([week('2027-02-22')], '2027-03-08')).toEqual({ week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 });
     // 03-07 (日): 今週は 03-01・先週は 02-22 —— 02-22 の記録が在るので知らせない。
     expect(weeklyNumbersGap([week('2027-02-22')], '2027-03-07')).toBeNull();
+  });
+});
+
+describe('売上の記録の止まり', () => {
+  const sale = (date: unknown) => ({ date, channel: 'direct', amount: 1000, orders: 1 });
+
+  it('記録が 1 件も無ければ知らせない (始めていない)', () => {
+    expect(salesRecordGap([], TODAY)).toBeNull();
+  });
+
+  it(`最後の記録から ${SALES_GAP_NOTICE_DAYS} 日たつまでは知らせない・ちょうどその日から知らせる`, () => {
+    expect(SALES_GAP_NOTICE_DAYS).toBe(14);
+    // 2027-03-10 の 13 日前は 02-25・14 日前は 02-24。
+    expect(salesRecordGap([sale('2027-02-25')], TODAY)).toBeNull();
+    expect(salesRecordGap([sale('2027-02-24')], TODAY)).toEqual({ lastDate: '2027-02-24', days: 14 });
+  });
+
+  it(`${SALES_GAP_QUIET_AFTER_DAYS} 日ちょうどまでは知らせ、過ぎたら知らせない (使うのをやめたと見る)`, () => {
+    expect(SALES_GAP_QUIET_AFTER_DAYS).toBe(45);
+    // 45 日前は 01-24・46 日前は 01-23。
+    expect(salesRecordGap([sale('2027-01-24')], TODAY)).toEqual({ lastDate: '2027-01-24', days: 45 });
+    expect(salesRecordGap([sale('2027-01-23')], TODAY)).toBeNull();
+  });
+
+  it('いちばん新しい記録で決める (並びの順に依らない)', () => {
+    expect(salesRecordGap([sale('2027-02-01'), sale('2027-02-20'), sale('2027-01-15')], TODAY)).toEqual({ lastDate: '2027-02-20', days: 18 });
+    // 新しい記録が 1 件在れば、古い記録が何件在っても知らせない。
+    expect(salesRecordGap([sale('2027-02-01'), sale('2027-03-09')], TODAY)).toBeNull();
+  });
+
+  it('日付が読めない行は数えない (読める行だけで決める)', () => {
+    expect(salesRecordGap([sale('2027-02-31'), sale(20270220), sale(undefined)], TODAY)).toBeNull();
+    expect(salesRecordGap([sale('2027-02-31'), sale('2027-02-20'), sale(null)], TODAY)).toEqual({ lastDate: '2027-02-20', days: 18 });
+  });
+
+  it('今日より先の日付の記録が在れば知らせない', () => {
+    expect(salesRecordGap([sale('2027-02-20'), sale('2027-04-01')], TODAY)).toBeNull();
+  });
+
+  it('今日の日付が読めなければ知らせない', () => {
+    expect(salesRecordGap([sale('2027-02-20')], '2027-02-31')).toBeNull();
+    expect(salesRecordGap([sale('2027-02-20')], '')).toBeNull();
   });
 });

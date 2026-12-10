@@ -20,6 +20,7 @@ import {
   NEXT_ACTION_RULE_COUNT,
   nextActions,
   nextActionsHiddenNote,
+  nextActionsSummary,
   type NextActionInputs,
 } from '../nextActions';
 import type { Deadline, DeadlineAlert } from '../deadlineCalendar';
@@ -59,6 +60,7 @@ const QUIET: NextActionInputs = {
   deadline: null,
   weeklyNumbers: null,
   assignments: assignmentLoad([], [], 40),
+  salesGap: null,
 };
 
 const ROSTER = [
@@ -97,8 +99,9 @@ const ids = (patch: Partial<NextActionInputs>): string[] => run(patch).actions.m
 
 describe('何も無ければ、何も出さない', () => {
   it('静かな入力は 0 件・切った件数も 0', () => {
-    expect(run({})).toEqual({ actions: [], hidden: 0 });
+    expect(run({})).toEqual({ actions: [], hidden: 0, counts: { now: 0, soon: 0 } });
     expect(nextActionsHiddenNote(run({}))).toBeNull();
+    expect(nextActionsSummary(run({}))).toBeNull();
   });
 });
 
@@ -526,6 +529,59 @@ describe('業務の割当', () => {
   });
 });
 
+describe('売上の記録の止まり', () => {
+  it('止まっていれば、日数と最後の記録の日を言う', () => {
+    expect(run({ salesGap: { lastDate: '2027-02-20', days: 18 } }).actions).toEqual([
+      {
+        id: 'sales-gap',
+        level: 'soon',
+        title: '売上の記録が 18 日、止まっています',
+        why: '最後の売上の記録は 2027-02-20 です。入れ忘れが在れば、まとめて入れると月の締めと粗利の目標に届きます。売上が無かっただけなら、そのままで構いません (45 日を過ぎると、この知らせは出なくなります)。',
+        target: 'sales',
+      },
+    ]);
+  });
+
+  it('止まっていなければ出さない', () => {
+    expect(ids({ salesGap: null })).toEqual([]);
+  });
+
+  it('売上の下落の後・週ごとの数字の前に並ぶ', () => {
+    expect(
+      ids({
+        trend: trendOf({ streak: 2, hasSeries: true, latest: 1, peak: 2, dropFromPeakPct: 50 }),
+        salesGap: { lastDate: '2027-02-20', days: 18 },
+        weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 },
+      }),
+    ).toEqual(['trend-revenue', 'sales-gap', 'weekly-numbers']);
+  });
+});
+
+describe('まとめの 1 文', () => {
+  const urgent: Partial<NextActionInputs> = { claimRows: [{ status: 'open', level: 'harassment' }] };
+  const later: Partial<NextActionInputs> = { salesGap: { lastDate: '2027-02-20', days: 18 } };
+
+  it('急ぎだけ: 件数と最初の 1 件', () => {
+    const r = run(urgent);
+    expect(r.counts).toEqual({ now: 1, soon: 0 });
+    expect(nextActionsSummary(r)).toBe('急ぎが 1 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません');
+  });
+
+  it('早めにだけ: 急ぎは無いと言う', () => {
+    const r = run(later);
+    expect(r.counts).toEqual({ now: 0, soon: 1 });
+    expect(nextActionsSummary(r)).toBe('急ぎの用事はありません。早めに片付けたい用事が 1 件あります。最初の 1 件: 売上の記録が 18 日、止まっています');
+  });
+
+  it('両方: 急ぎ → 早めに の順で数え、最初の 1 件は一覧の先頭', () => {
+    const r = run({ ...urgent, ...later, weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } });
+    expect(r.counts).toEqual({ now: 1, soon: 2 });
+    expect(nextActionsSummary(r)).toBe(
+      '急ぎが 1 件あります。早めに片付けたい用事が 2 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません',
+    );
+  });
+});
+
 describe('順位と上限', () => {
   const behind = goalAt('2027-03-10', [row('2027-01', 2_000_000, 1_000_000)]);
   const everything: Partial<NextActionInputs> = {
@@ -540,6 +596,11 @@ describe('順位と上限', () => {
     expect(r.actions.map((a) => a.id)).toEqual(['claims-harassment', 'security-critical', 'goal-missing', 'goal-behind', 'claims-open']);
     expect(r.actions).toHaveLength(MAX_NEXT_ACTIONS);
     expect(r.hidden).toBe(2);
+    // 件数は、上限で切った分も数える (急ぎ 3 件 + 早めに 4 件 = 当たった 7 件)。
+    expect(r.counts).toEqual({ now: 3, soon: 4 });
+    expect(nextActionsSummary(r)).toBe(
+      '急ぎが 3 件あります。早めに片付けたい用事が 4 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません',
+    );
     expect(nextActionsHiddenNote(r)).toBe('ほかに 2 件あります (上の用事が片付くと、ここに出ます)。');
   });
 
@@ -593,6 +654,7 @@ describe('順位と上限', () => {
       ...ids({ deadline: alertOf({}) }),
       ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
       ...ids({ assignments: assignmentLoad([assign('a@example.com', 45), assign('b@example.com', 40)], ROSTER, 40) }),
+      ...ids({ salesGap: { lastDate: '2027-02-20', days: 18 } }),
     ]);
     expect([...seen].sort()).toEqual([
       'assignments-over',
@@ -607,6 +669,7 @@ describe('順位と上限', () => {
       'goal-missing',
       'improvement-await',
       'month-close',
+      'sales-gap',
       'security-critical',
       'trend-revenue',
       'weekly-numbers',
@@ -625,8 +688,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 15,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 16,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。

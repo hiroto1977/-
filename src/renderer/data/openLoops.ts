@@ -2,7 +2,8 @@
  * やりかけの用事 (ホームの「今やること」が読む · 2026-12-10)。
  *
  * 別々の画面に在る「途中のまま」を数える —— 士業への相談 (完了になっていない)・
- * KPI 改善サイクル (結果待ち・止まった)・見張りアシスタントの週ごとの数字 (先週ぶんの書き忘れ)。
+ * KPI 改善サイクル (結果待ち・止まった)・見張りアシスタントの週ごとの数字 (先週ぶんの書き忘れ)・
+ * 売上の記録 (しばらく止まっている)。
  * 純関数で、AI も網も使わない。読むだけで、どの記録も書き換えない。
  *
  * 判定は既に在る物を借りる: 改善サイクルの次の一手は `kpiImprovementLoop.nextStep` (KPI の画面と同じ 1 つ)。
@@ -121,4 +122,40 @@ export function weeklyNumbersGap(rows: readonly Readonly<Record<string, unknown>
   if (!(missed >= 1) || missed > WEEKLY_NUMBERS_QUIET_AFTER_WEEKS) return null;
   // `days` が出たので、`last` も `thisWeek` も暦に在る日である。
   return { week: addIsoDays(thisWeek, -7) as string, lastRecorded: last as string, missed };
+}
+
+/** 売上の記録が何日止まったら知らせるか (最後の記録の日から数える)。 */
+export const SALES_GAP_NOTICE_DAYS = 14;
+/**
+ * 何日止まったら知らせをやめるか。これより長く止まった記録は「売上の記録を使うのをやめた」と見る ——
+ * いつまでも「入れ忘れ」と言い続けない。
+ */
+export const SALES_GAP_QUIET_AFTER_DAYS = 45;
+
+/** 売上の記録の止まり。 */
+export interface SalesRecordGap {
+  /** 最後の売上の記録の日付。 */
+  readonly lastDate: string;
+  /** その日から今日までの日数。 */
+  readonly days: number;
+}
+
+/**
+ * 売上の記録が止まっているか。止まっていれば、最後の記録の日と日数を返す。
+ * - 記録が 1 件も無い (始めていない) → null。日付が読めない行は数えない (読める行だけで決める)。
+ * - 最後の記録から `SALES_GAP_NOTICE_DAYS` 日たつまでは null。
+ * - `SALES_GAP_QUIET_AFTER_DAYS` 日を過ぎたら null (使うのをやめたと見る)。
+ * - 今日より先の日付の記録が在れば null (日数が負になる)。
+ */
+export function salesRecordGap(rows: readonly Readonly<Record<string, unknown>>[], today: string): SalesRecordGap | null {
+  const last = rows
+    .flatMap((r) => (isCalendarDate(r.date) ? r.date : []))
+    .sort()
+    .pop();
+  const days = isoDaysBetween(last, today);
+  // Stryker disable next-line ConditionalExpression: 等価 —— 読めないとき (null) は下の比べが 0 として真になり、同じく知らせない (型の絞り込みのためだけに在る)
+  if (days === null) return null;
+  if (days < SALES_GAP_NOTICE_DAYS || days > SALES_GAP_QUIET_AFTER_DAYS) return null;
+  // `days` が出たので、`last` は暦に在る日である。
+  return { lastDate: last as string, days };
 }
