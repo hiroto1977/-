@@ -24,6 +24,9 @@ import { MEMBERS_COLLECTION, type Member } from '../data/members';
 import { mentorRoster } from '../data/mentorRoster';
 import {
   NEXT_ACTION_LEVEL_LABEL,
+  nextActionKind,
+  nextActionKindBadge,
+  nextActionsKindNote,
   NEXT_ACTIONS_EMPTY_NOTE,
   NEXT_ACTIONS_SCOPE_NOTE,
   nextActions,
@@ -81,6 +84,7 @@ export function NextActionsPanel({ today }: { today: string }) {
 
   const hidden = nextActionsHiddenNote(result);
   const summary = nextActionsSummary(result);
+  const kinds = nextActionsKindNote(result);
 
   return (
     <section className="home-next" aria-label="今やること" data-next-actions={result.actions.length}>
@@ -88,6 +92,11 @@ export function NextActionsPanel({ today }: { today: string }) {
       {summary !== null && (
         <p className="home-start-lead" data-next-summary>
           {summary}
+        </p>
+      )}
+      {kinds !== null && (
+        <p className="home-start-lead" data-next-kinds>
+          {kinds}
         </p>
       )}
       {result.actions.length === 0 ? (
@@ -99,6 +108,9 @@ export function NextActionsPanel({ today }: { today: string }) {
           {result.actions.map((a) => (
             <li key={a.id} className="home-next-item" data-next-action={a.id} data-next-level={a.level}>
               <span className={a.level === 'now' ? 'badge warn' : 'badge'}>{NEXT_ACTION_LEVEL_LABEL[a.level]}</span>
+              <span className="badge" data-next-kind={nextActionKind(a.id)}>
+                {nextActionKindBadge(a.id)}
+              </span>
               <div className="home-next-body">
                 <strong>{a.title}</strong>
                 <p>{a.why}</p>

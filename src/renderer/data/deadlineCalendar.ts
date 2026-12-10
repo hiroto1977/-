@@ -149,10 +149,15 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
 
 export type DeadlineLevel = 'now' | 'soon';
 
+/** 期限の日が土曜・日曜のどちらに当たるか (祝日は見ない —— 祝日の表を持たない)。 */
+export type DeadlineWeekend = 'sat' | 'sun';
+
 export interface Deadline {
   readonly id: DeadlineId;
   /** 暦どおりの日付 (YYYY-MM-DD)。土日・祝日で延びる前の日付。 */
   readonly date: string;
+  /** 暦どおりの日付が土曜・日曜なら、その曜日。平日なら `null`。 */
+  readonly weekend: DeadlineWeekend | null;
   readonly title: string;
   /** 当てはまる条件 (課税事業者だけ ほか)。無ければ `null`。 */
   readonly note: string | null;
@@ -256,6 +261,12 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   return out;
 }
 
+function weekendOf(d: Day): DeadlineWeekend | null {
+  const dow = new Date(utcMsFromParts(d.y, d.m, d.d)).getUTCDay();
+  if (dow === 6) return 'sat';
+  return dow === 0 ? 'sun' : null;
+}
+
 function levelOf(daysLeft: number, monthly: boolean): DeadlineLevel | null {
   if (daysLeft <= (monthly ? MONTHLY_URGENT_DAYS : DEADLINE_URGENT_DAYS)) return 'now';
   return daysLeft <= (monthly ? MONTHLY_NOTICE_DAYS : DEADLINE_NOTICE_DAYS) ? 'soon' : null;
@@ -276,6 +287,7 @@ export function upcomingDeadlines(settings: DeadlineSettings, today: string): re
       return {
         id: c.id,
         date,
+        weekend: weekendOf(c.day),
         title: c.title,
         note: c.note,
         basis: DEADLINE_BASIS[c.id],
@@ -305,6 +317,15 @@ export function deadlineAlert(deadlines: readonly Deadline[]): DeadlineAlert | n
 export function deadlineDaysText(daysLeft: number): string {
   if (!Number.isInteger(daysLeft)) return '残りの日数が読めません';
   return daysLeft === 0 ? '今日が期限です' : `あと ${daysLeft} 日`;
+}
+
+/**
+ * 期限の日が土日に当たるときに、その行へ添える 1 文。
+ * 曜日は暦の事実なので言い切る。延びた後の日付は出さない (祝日の表を持たず、提出先ごとの決まりも
+ * ここでは確かめていない) —— 確かめる先を言う。
+ */
+export function deadlineWeekendText(weekend: DeadlineWeekend): string {
+  return `この日は${weekend === 'sat' ? '土曜日' : '日曜日'}です。延びた後の期限は、提出先に確かめてください。`;
 }
 
 /** 「済んだ」を押した・戻した後の設定。 */

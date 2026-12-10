@@ -15,6 +15,7 @@ import {
   EMPTY_DEADLINE_SETTINGS,
   deadlineAlert,
   deadlineDaysText,
+  deadlineWeekendText,
   sanitizeDeadlineSettings,
   upcomingDeadlines,
   withDeadlineChoice,
@@ -125,6 +126,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
       {
         id: 'depreciable-asset',
         date: '2027-01-31',
+        weekend: 'sun',
         title: '償却資産の申告 (市町村へ)',
         note: '事業用の機械や備品を持っている場合です。',
         basis: 'tax-depreciable-asset-filing',
@@ -135,6 +137,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
       {
         id: 'corp-tax',
         date: '2027-05-31',
+        weekend: null,
         title: '法人税の確定申告と納付',
         note: null,
         basis: 'tax-corp-tax-return-deadline',
@@ -145,6 +148,7 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
       {
         id: 'corp-consumption',
         date: '2027-05-31',
+        weekend: null,
         title: '消費税の確定申告と納付',
         note: '消費税を納める事業者 (課税事業者) だけです。',
         basis: 'tax-consumption-final-return',
@@ -206,6 +210,7 @@ describe('個人事業 —— 所得税は 3 月 15 日・消費税は 3 月 31 
   it('当日は今年の回・翌日からは翌年の回', () => {
     expect(one(sole(), '2027-03-15', 'income-tax')).toMatchObject({
       date: '2027-03-15',
+      weekend: null,
       title: '所得税の確定申告と納付',
       daysLeft: 0,
       level: 'now',
@@ -215,6 +220,7 @@ describe('個人事業 —— 所得税は 3 月 15 日・消費税は 3 月 31 
     expect(one(sole(), '2027-03-16', 'income-tax').date).toBe('2028-03-15');
     expect(one(sole(), '2027-03-15', 'sole-consumption')).toMatchObject({
       date: '2027-03-31',
+      weekend: null,
       daysLeft: 16,
       level: 'soon',
       title: '消費税の確定申告と納付',
@@ -238,6 +244,7 @@ describe('源泉所得税', () => {
     expect(one(s, '2026-12-10', 'withholding-monthly')).toEqual({
       id: 'withholding-monthly',
       date: '2026-12-10',
+      weekend: null,
       title: '源泉所得税の納付 (11 月に差し引いた分)',
       note: null,
       basis: 'tax-withholding',
@@ -263,6 +270,7 @@ describe('源泉所得税', () => {
     const s = corp(3, { withholding: 'semiannual' });
     expect(one(s, '2027-01-20', 'withholding-second-half')).toMatchObject({
       date: '2027-01-20',
+      weekend: null,
       title: '源泉所得税の納付 (7〜12 月に差し引いた分)',
       basis: 'tax-withholding-payment-special',
       note: null,
@@ -270,6 +278,7 @@ describe('源泉所得税', () => {
     expect(one(s, '2027-01-21', 'withholding-second-half').date).toBe('2028-01-20');
     expect(one(s, '2027-01-21', 'withholding-first-half')).toMatchObject({
       date: '2027-07-10',
+      weekend: 'sat',
       title: '源泉所得税の納付 (1〜6 月に差し引いた分)',
       basis: 'tax-withholding-payment-special',
       note: null,
@@ -283,6 +292,7 @@ describe('源泉所得税', () => {
       expect(one(sole({ withholding }), '2026-12-10', 'withholding-slip')).toEqual({
         id: 'withholding-slip',
         date: '2027-01-31',
+        weekend: 'sun',
         title: '源泉徴収票を本人へ渡す',
         note: '給与を払った相手ごとに作ります。',
         basis: 'tax-withholding-slip',
@@ -305,6 +315,7 @@ describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
     expect(one(sole({ laborInsurance: 'yes' }), '2027-06-01', 'labor-insurance-renewal')).toEqual({
       id: 'labor-insurance-renewal',
       date: '2027-07-10',
+      weekend: 'sat',
       title: '労働保険の年度更新 (保険料の申告と納付)',
       note: '受付は 6 月 1 日からです。',
       basis: 'labor-workers-comp',
@@ -319,6 +330,7 @@ describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
     expect(one(corp(3, { socialInsurance: 'yes' }), '2027-06-01', 'social-insurance-santei')).toEqual({
       id: 'social-insurance-santei',
       date: '2027-07-10',
+      weekend: 'sat',
       title: '社会保険の算定基礎届',
       note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。',
       basis: 'labor-standard-remuneration',
@@ -339,6 +351,32 @@ describe('労働保険と社会保険 —— どちらも 7 月 10 日', () => {
 
   it('事業の形を選んでいなければ出さない (保険だけ選んでいても)', () => {
     expect(upcomingDeadlines(settings({ laborInsurance: 'yes', socialInsurance: 'yes' }), '2027-06-01')).toEqual([]);
+  });
+});
+
+describe('土曜・日曜に当たる期限', () => {
+  it('曜日は暦から出す (土曜・日曜・平日)', () => {
+    // 2027-07-10 は土曜・2027-01-31 は日曜・2027-05-31 は月曜。
+    expect(one(sole({ laborInsurance: 'yes' }), '2027-06-01', 'labor-insurance-renewal').weekend).toBe('sat');
+    expect(one(sole(), '2027-01-05', 'depreciable-asset').weekend).toBe('sun');
+    expect(one(corp(3), '2027-04-01', 'corp-tax').weekend).toBeNull();
+    // 金曜 (2026-07-10) と月曜 (2028-07-10) は平日 —— 土日の隣を取り違えない。
+    expect(one(sole({ laborInsurance: 'yes' }), '2026-06-01', 'labor-insurance-renewal')).toMatchObject({ date: '2026-07-10', weekend: null });
+    expect(one(sole({ laborInsurance: 'yes' }), '2027-07-11', 'labor-insurance-renewal')).toMatchObject({ date: '2028-07-10', weekend: null });
+    // 日曜 (2022-07-10) の隣: 土曜 (2021-07-10) も別に見る。
+    expect(one(sole({ laborInsurance: 'yes' }), '2022-07-01', 'labor-insurance-renewal')).toMatchObject({ date: '2022-07-10', weekend: 'sun' });
+    expect(one(sole({ laborInsurance: 'yes' }), '2021-07-01', 'labor-insurance-renewal')).toMatchObject({ date: '2021-07-10', weekend: 'sat' });
+  });
+
+  it('日付は動かさない (延びた後の日付を出さない)', () => {
+    const d = one(sole({ laborInsurance: 'yes' }), '2027-06-01', 'labor-insurance-renewal');
+    expect(d.date).toBe('2027-07-10');
+    expect(d.daysLeft).toBe(39);
+  });
+
+  it('行に添える文は、曜日を言い切り、確かめる先を言う', () => {
+    expect(deadlineWeekendText('sat')).toBe('この日は土曜日です。延びた後の期限は、提出先に確かめてください。');
+    expect(deadlineWeekendText('sun')).toBe('この日は日曜日です。延びた後の期限は、提出先に確かめてください。');
   });
 });
 

@@ -4,7 +4,9 @@
  * 文は値ごと留める (断片の `toContain` では、繋ぎ目を変える変異体が通る)。
  * 今日の日付は引数で渡す (壁時計に依らない)。
  */
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readOriginalSource } from '../../../shared/__tests__/originalSource';
 import { rereadModule } from '../../../shared/__tests__/rereadModule';
 import type { SecurityCheck } from '../../../shared/dbSecurityPosture';
 import {
@@ -17,9 +19,14 @@ import {
 } from '../../../shared/grossProfitGoal';
 import {
   MAX_NEXT_ACTIONS,
+  NEXT_ACTION_KIND_LABEL,
   NEXT_ACTION_RULE_COUNT,
+  nextActionKind,
+  nextActionKindBadge,
+  nextActionMeasure,
   nextActions,
   nextActionsHiddenNote,
+  nextActionsKindNote,
   nextActionsSummary,
   type NextActionInputs,
 } from '../nextActions';
@@ -72,6 +79,7 @@ const assign = (member: string, hoursPerWeek: number) => ({ member, title: '業�
 const deadlineOf = (patch: Partial<Deadline>): Deadline => ({
   id: 'corp-tax',
   date: '2027-05-31',
+  weekend: null,
   title: '法人税の確定申告と納付',
   note: null,
   basis: 'tax-corp-tax-return-deadline',
@@ -679,12 +687,112 @@ describe('順位と上限', () => {
   });
 });
 
+describe('定型・定量・判断の仕分け', () => {
+  const falling = (streak: number, dropFromPeakPct: number | null): DeclineStreak => ({ streak, hasSeries: true, latest: 80, peak: 100, dropFromPeakPct });
+
+  /** 規則が出しうる id の全部 × 種類 × (定量なら) 見る数字。規則を足したら、ここにも足す。 */
+  const KINDS: Readonly<Record<string, readonly ['measure' | 'judge' | 'routine', string | null]>> = {
+    'claims-harassment': ['judge', null],
+    'security-critical': ['routine', null],
+    'deadline-now': ['routine', null],
+    'deadline-soon': ['routine', null],
+    'goal-missing': ['routine', null],
+    'goal-behind': ['measure', '粗利のペース'],
+    'claims-open': ['judge', null],
+    backup: ['routine', null],
+    'month-close': ['routine', null],
+    'consultations-open': ['routine', null],
+    'improvement-stopped': ['measure', 'KPI 実績の利益率'],
+    'improvement-await': ['routine', null],
+    'assignments-over': ['measure', '週あたりの割当時間'],
+    'assignments-skew': ['measure', '週あたりの割当時間'],
+    'trend-revenue': ['measure', '売上の推移'],
+    'sales-gap': ['routine', null],
+    'weekly-numbers': ['routine', null],
+    'goal-before': ['routine', null],
+  };
+
+  it('id ごとの種類と見る数字は一覧のとおり', () => {
+    for (const [id, [kind, measure]] of Object.entries(KINDS)) {
+      expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
+    }
+    const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([5, 2, 11]);
+  });
+
+  it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
+    for (const id of Object.keys(KINDS)) {
+      expect([id, nextActionMeasure(id) !== null]).toEqual([id, nextActionKind(id) === 'measure']);
+    }
+  });
+
+  it('★ 製品のコードが名乗る id は、どれも一覧に在る (規則を足して一覧を忘れたら落ちる)', () => {
+    const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
+    const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
+    const found = new Set([...literal, 'deadline-now', 'deadline-soon']);
+    // 針が生きていること: 素の字面の id は 16 個 (deadline だけはテンプレートで組む)。
+    expect(literal).toHaveLength(16);
+    expect(src).toContain('id: `deadline-${level}`');
+    expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
+  });
+
+  it('知らない id は定型に倒す (見る数字は名乗らない)', () => {
+    for (const id of ['', 'unknown', 'claims', 'claims-openx']) {
+      expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, 'routine', null]);
+    }
+  });
+
+  it('札の字: 定量は見る数字を添える', () => {
+    expect(NEXT_ACTION_KIND_LABEL).toEqual({ measure: '定量', judge: '判断', routine: '定型' });
+    expect(nextActionKindBadge('trend-revenue')).toBe('定量 · 売上の推移');
+    expect(nextActionKindBadge('goal-behind')).toBe('定量 · 粗利のペース');
+    expect(nextActionKindBadge('assignments-over')).toBe('定量 · 週あたりの割当時間');
+    expect(nextActionKindBadge('improvement-stopped')).toBe('定量 · KPI 実績の利益率');
+    expect(nextActionKindBadge('claims-harassment')).toBe('判断');
+    expect(nextActionKindBadge('claims-open')).toBe('判断');
+    expect(nextActionKindBadge('backup')).toBe('定型');
+  });
+
+  it('1 文: 画面に出ている分の内訳を、定型 → 定量 → 判断 の順に言う', () => {
+    const mixed = run({
+      claimRows: [{ status: 'open', level: 'normal' }],
+      trend: trendOf(falling(3, 20)),
+      declineWarnStreak: 3,
+      salesGap: { lastDate: '2027-02-20', days: 18 },
+      weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 },
+    });
+    expect(mixed.actions.map((a) => [a.id, nextActionKind(a.id)])).toEqual([
+      ['claims-open', 'judge'],
+      ['trend-revenue', 'measure'],
+      ['sales-gap', 'routine'],
+      ['weekly-numbers', 'routine'],
+    ]);
+    expect(nextActionsKindNote(mixed)).toBe(
+      'この一覧の内訳: 定型 2 件・定量 1 件・判断 1 件。定型は手順どおりに続けて片付けます。定量は数字を見てから決めます。判断は相手や責任者と話してから決めます。',
+    );
+  });
+
+  it('1 文: 0 件の種類は名乗らず、進め方も在る種類の分だけ・1 件も無ければ null', () => {
+    expect(nextActionsKindNote(run({ salesGap: { lastDate: '2027-02-20', days: 18 } }))).toBe(
+      'この一覧の内訳: 定型 1 件。定型は手順どおりに続けて片付けます。',
+    );
+    expect(nextActionsKindNote(run({ trend: trendOf(falling(3, 20)), declineWarnStreak: 3 }))).toBe(
+      'この一覧の内訳: 定量 1 件。定量は数字を見てから決めます。',
+    );
+    expect(nextActionsKindNote(run({ claimRows: [{ status: 'open', level: 'harassment' }] }))).toBe(
+      'この一覧の内訳: 判断 1 件。判断は相手や責任者と話してから決めます。',
+    );
+    expect(nextActionsKindNote(run({}))).toBeNull();
+  });
+});
+
 describe('★ 読み直しても同じ答え (直下の値をすべて主張する)', () => {
   it('札・上限・文は記録した値のまま', async () => {
     const m = await rereadModule<typeof import('../nextActions')>(import.meta.url, '../nextActions');
     const values = Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v !== 'function'));
     expect(values).toEqual({
       NEXT_ACTION_LEVEL_LABEL: { now: '急ぎ', soon: '早めに' },
+      NEXT_ACTION_KIND_LABEL: { measure: '定量', judge: '判断', routine: '定型' },
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
@@ -692,6 +800,7 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       NEXT_ACTION_RULE_COUNT: 16,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
+    expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);
     // 読み直した規則の並びも、元と同じ順位を出す。
     expect(
       m.nextActions({

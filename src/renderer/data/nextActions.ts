@@ -38,6 +38,57 @@ export const NEXT_ACTION_LEVEL_LABEL: Readonly<Record<NextActionLevel, string>> 
   soon: '早めに',
 });
 
+/**
+ * 用事の種類 (2026-12-10)。
+ * - 定量: 数字を見て、どうするかを決める用事 (目標への遅れ・売上の下落・割当の時間 ほか)。
+ * - 判断: 数字ではなく、相手や責任者と話して決める用事 (苦情)。
+ * - 定型: 開いた画面の手順どおりに済ませる用事 (記録を入れる・印を付ける・設定する ほか)。
+ */
+export type NextActionKind = 'measure' | 'judge' | 'routine';
+
+export const NEXT_ACTION_KIND_LABEL: Readonly<Record<NextActionKind, string>> = Object.freeze({
+  measure: '定量',
+  judge: '判断',
+  routine: '定型',
+});
+
+/**
+ * 定量の用事で見る数字の名前を、規則の名前 (`NextAction.id`) から引く。定量でなければ null。
+ * 定量に数えるのは「数字を見ないと次の手が決まらない」用事だけ —— だから見る数字を必ず名乗る
+ * (名乗れない用事は定量ではない)。
+ */
+export function nextActionMeasure(id: string): string | null {
+  switch (id) {
+    case 'goal-behind':
+      return '粗利のペース';
+    case 'improvement-stopped':
+      return 'KPI 実績の利益率';
+    case 'assignments-over':
+    case 'assignments-skew':
+      return '週あたりの割当時間';
+    case 'trend-revenue':
+      return '売上の推移';
+    default:
+      return null;
+  }
+}
+
+/**
+ * 用事の種類を、規則の名前から決める。見る数字が在れば定量・苦情は判断・それ以外は定型。
+ * 規則を足したら `nextActions.test.ts` の一覧 (全部の id × 種類) に足す —— 一覧に無い id は検査が落とす。
+ */
+export function nextActionKind(id: string): NextActionKind {
+  if (nextActionMeasure(id) !== null) return 'measure';
+  return id === 'claims-harassment' || id === 'claims-open' ? 'judge' : 'routine';
+}
+
+/** 札の字 —— 定量は見る数字も添える (「定量 · 売上の推移」)。 */
+export function nextActionKindBadge(id: string): string {
+  const measure = nextActionMeasure(id);
+  const label = NEXT_ACTION_KIND_LABEL[nextActionKind(id)];
+  return measure === null ? label : `${label} · ${measure}`;
+}
+
 export interface NextAction {
   /** 規則の名前 (同じ規則は 1 度に 1 件だけ出す)。 */
   readonly id: string;
@@ -338,6 +389,26 @@ export function nextActionsSummary(n: NextActions): string | null {
   const urgent = now === 0 ? '急ぎの用事はありません。' : `急ぎが ${now} 件あります。`;
   const later = soon === 0 ? '' : `早めに片付けたい用事が ${soon} 件あります。`;
   return `${urgent}${later}最初の 1 件: ${first.title}`;
+}
+
+function kindAdvice(kind: NextActionKind): string {
+  if (kind === 'routine') return '定型は手順どおりに続けて片付けます。';
+  return kind === 'measure' ? '定量は数字を見てから決めます。' : '判断は相手や責任者と話してから決めます。';
+}
+
+/**
+ * 一覧に出ている用事の内訳を述べる 1 文 (1 件も無ければ null)。
+ * 数えるのは画面に出ている分だけ (上限で切った分は「ほかに N 件」が別に述べる)。
+ * 0 件の種類は名乗らず、進め方の文も在る種類の分だけ出す。
+ */
+export function nextActionsKindNote(n: NextActions): string | null {
+  if (n.actions.length === 0) return null;
+  const order: readonly NextActionKind[] = ['routine', 'measure', 'judge'];
+  const present = order.map((kind) => ({ kind, count: n.actions.filter((a) => nextActionKind(a.id) === kind).length })).filter(
+    (k) => k.count > 0,
+  );
+  const parts = present.map((k) => `${NEXT_ACTION_KIND_LABEL[k.kind]} ${k.count} 件`).join('・');
+  return `この一覧の内訳: ${parts}。${present.map((k) => kindAdvice(k.kind)).join('')}`;
 }
 
 /** 切った件数を述べる文 (0 件なら null)。 */

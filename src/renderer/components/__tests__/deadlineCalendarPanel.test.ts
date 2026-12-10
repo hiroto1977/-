@@ -172,6 +172,19 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     expect(rows()).toContain('social-insurance-santei 2027-07-10');
   });
 
+  it('土曜・日曜に当たる期限の行にだけ、曜日の 1 文を出す', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'yes', socialInsurance: 'no', done: {} });
+    await mount('2027-01-05');
+    // 2027-07-10 は土曜・2027-01-31 は日曜・2027-05-31 は月曜。
+    const mark = (id: string): Element | null => row(id).querySelector('[data-deadline-weekend]');
+    expect(mark('labor-insurance-renewal')?.getAttribute('data-deadline-weekend')).toBe('sat');
+    expect(mark('labor-insurance-renewal')?.textContent).toBe('この日は土曜日です。延びた後の期限は、提出先に確かめてください。');
+    expect(mark('depreciable-asset')?.getAttribute('data-deadline-weekend')).toBe('sun');
+    expect(mark('depreciable-asset')?.textContent).toBe('この日は日曜日です。延びた後の期限は、提出先に確かめてください。');
+    expect(mark('corp-tax')).toBeNull();
+    expect(row('labor-insurance-renewal').getAttribute('data-deadline-date')).toBe('2027-07-10');
+  });
+
   it('近い期限 (早めに) は、急ぎと違う札で残りの日数を出す', async () => {
     saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     await mount('2027-01-05');
