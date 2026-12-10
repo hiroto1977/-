@@ -13,6 +13,8 @@ import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { grossProfitGoalParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
 import { currentDbSecurityInputs } from '../data/dbPosture';
+import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
+import { loadDeadlineSettings } from '../data/deadlineStore';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
 import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
 import { latestRecord } from '../data/latestRecord';
@@ -57,6 +59,8 @@ export function NextActionsPanel({ today }: { today: string }) {
       monthClose: close,
       consultations: openConsultations(consultations.records.map((r) => r.data), today),
       improvement: improvementWait(improvement.records, rows, isoMonthOf(today) ?? ''),
+      // 期限のカレンダーの設定は端末の小さな設定 (同期で読める)。この部品が描かれるたびに読み直す。
+      deadline: deadlineAlert(upcomingDeadlines(loadDeadlineSettings().settings, today)),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
   }, [kpiRows, claimRows, close, thresholds.records, consultations.records, improvement.records, values, today, autoLockActive]);
