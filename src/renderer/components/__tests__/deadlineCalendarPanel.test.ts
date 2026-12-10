@@ -115,7 +115,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     // まだ先の期限には、残りの日数の札を付けない。
     expect(row('corp-tax').querySelector('.badge')).toBeNull();
 
-    expect(stored()).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: {} });
+    expect(stored()).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -136,8 +136,44 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     ]);
   });
 
+  it('労働保険・社会保険の欄は「入っていない」で始まり、選ぶと 7 月 10 日の期限が並んで保存される', async () => {
+    await mount();
+    await choose('entity', 'sole-proprietor');
+    expect(field('laborInsurance').value).toBe('no');
+    expect(field('socialInsurance').value).toBe('no');
+    expect(field('laborInsurance').getAttribute('aria-label')).toBe('労働保険 (労災保険・雇用保険)');
+    expect(field('socialInsurance').getAttribute('aria-label')).toBe('社会保険');
+    expect(rows().some((r) => r.startsWith('labor-insurance-renewal') || r.startsWith('social-insurance-santei'))).toBe(false);
+
+    await choose('laborInsurance', 'yes');
+    expect(rows()).toContain('labor-insurance-renewal 2027-07-10');
+    expect(rows().some((r) => r.startsWith('social-insurance-santei'))).toBe(false);
+    expect(row('labor-insurance-renewal').textContent).toContain('労働保険の年度更新');
+    expect(row('labor-insurance-renewal').textContent).toContain('受付は 6 月 1 日からです。');
+
+    await choose('socialInsurance', 'yes');
+    expect(rows()).toContain('social-insurance-santei 2027-07-10');
+    expect(row('social-insurance-santei').textContent).toContain('社会保険の算定基礎届');
+    expect(stored()).toEqual({
+      entity: 'sole-proprietor',
+      fiscalEndMonth: null,
+      withholding: 'none',
+      laborInsurance: 'yes',
+      socialInsurance: 'yes',
+      done: {},
+    });
+
+    await remount();
+    expect(field('laborInsurance').value).toBe('yes');
+    expect(field('socialInsurance').value).toBe('yes');
+
+    await choose('laborInsurance', 'no');
+    expect(rows().some((r) => r.startsWith('labor-insurance-renewal'))).toBe(false);
+    expect(rows()).toContain('social-insurance-santei 2027-07-10');
+  });
+
   it('近い期限 (早めに) は、急ぎと違う札で残りの日数を出す', async () => {
-    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', done: {} });
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     await mount('2027-01-05');
     const badge = row('depreciable-asset').querySelector('.badge');
     expect(badge?.textContent).toBe('あと 26 日');
@@ -147,7 +183,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
 
 describe('★ 済んだ印', () => {
   it('押すと「済み」になり端末に残る。「戻す」で元に戻る', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     await mount();
     const toggle = (): HTMLButtonElement => row('withholding-monthly').querySelector<HTMLButtonElement>('button')!;
     expect(toggle().textContent).toBe('済んだ');
@@ -167,7 +203,7 @@ describe('★ 済んだ印', () => {
   });
 
   it('次の回の日付になると、印は効かない (また出る)', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', done: { 'withholding-monthly': '2026-12-10' } });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', done: { 'withholding-monthly': '2026-12-10' } });
     await mount('2026-12-11');
     expect(row('withholding-monthly').getAttribute('data-deadline-date')).toBe('2027-01-10');
     expect(row('withholding-monthly').getAttribute('data-deadline-done')).toBe('false');
@@ -191,11 +227,11 @@ describe('★ 端末の保存先が使えないとき', () => {
     vi.restoreAllMocks();
     await choose('withholding', 'monthly');
     expect(container.querySelector('[data-deadline-save-error]')).toBeNull();
-    expect(stored()).toEqual({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', done: {} });
+    expect(stored()).toEqual({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', done: {} });
   });
 
   it('読めなければそう言い、何も選んでいない状態で始める', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw Object.assign(new Error('blocked'), { name: 'SecurityError' });
     });
