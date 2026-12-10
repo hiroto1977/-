@@ -187,7 +187,14 @@ describe('法人 —— 決算月の 2 か月後の末日', () => {
 
 describe('個人事業 —— 所得税は 3 月 15 日・消費税は 3 月 31 日', () => {
   it('当日は今年の回・翌日からは翌年の回', () => {
-    expect(one(sole(), '2027-03-15', 'income-tax')).toMatchObject({ date: '2027-03-15', daysLeft: 0, level: 'now', note: null, basis: 'tax-filing-deadline' });
+    expect(one(sole(), '2027-03-15', 'income-tax')).toMatchObject({
+      date: '2027-03-15',
+      title: '所得税の確定申告と納付',
+      daysLeft: 0,
+      level: 'now',
+      note: null,
+      basis: 'tax-filing-deadline',
+    });
     expect(one(sole(), '2027-03-16', 'income-tax').date).toBe('2028-03-15');
     expect(one(sole(), '2027-03-15', 'sole-consumption')).toMatchObject({
       date: '2027-03-31',
@@ -279,6 +286,22 @@ describe('知らせる段階と並び', () => {
     expect(level('2027-01-23')).toBe('soon');
     expect(level('2027-01-24')).toBe('now');
     expect(level('2027-01-31')).toBe('now');
+  });
+
+  it('年に 1〜2 回の期限は、どれも 20 日前に「早めに」になる (毎月の期限の短い幅を借りない)', () => {
+    const cases: readonly (readonly [DeadlineSettings, string, DeadlineId])[] = [
+      [corp(3), '2027-05-11', 'corp-tax'],
+      [corp(3), '2027-05-11', 'corp-consumption'],
+      [sole(), '2027-02-23', 'income-tax'],
+      [sole(), '2027-03-11', 'sole-consumption'],
+      [sole({ withholding: 'semiannual' }), '2027-06-20', 'withholding-first-half'],
+      [sole({ withholding: 'semiannual' }), '2026-12-31', 'withholding-second-half'],
+      [sole({ withholding: 'monthly' }), '2027-01-11', 'withholding-slip'],
+      [sole(), '2027-01-11', 'depreciable-asset'],
+    ];
+    for (const [s, today, id] of cases) expect(one(s, today, id), id).toMatchObject({ daysLeft: 20, level: 'soon' });
+    // 対照: 毎月の期限は、20 日前にはまだ知らせない。
+    expect(one(sole({ withholding: 'monthly' }), '2027-01-21', 'withholding-monthly')).toMatchObject({ daysLeft: 20, level: null });
   });
 
   it('近い順に並べる。同じ日は定義の順', () => {

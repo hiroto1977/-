@@ -73,6 +73,8 @@ export const DEADLINE_URGENT_DAYS = 7;
 export const MONTHLY_NOTICE_DAYS = 7;
 export const MONTHLY_URGENT_DAYS = 3;
 
+export const FISCAL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
 export interface DeadlineSettings {
   /** まだ選んでいなければ `null` (そのときは 1 件も出さない)。 */
   readonly entity: DeadlineEntity | null;
@@ -111,8 +113,7 @@ function readDone(raw: unknown): DeadlineSettings['done'] {
 export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
   if (!isRecord(raw)) return EMPTY_DEADLINE_SETTINGS;
   const entity = DEADLINE_ENTITIES.find((e) => e === raw.entity) ?? null;
-  const month = raw.fiscalEndMonth;
-  const fiscalEndMonth = typeof month === 'number' && Number.isInteger(month) && month >= 1 && month <= 12 ? month : null;
+  const fiscalEndMonth = FISCAL_MONTHS.find((m) => m === raw.fiscalEndMonth) ?? null;
   const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
   return { entity, fiscalEndMonth, withholding, done: readDone(raw.done) };
 }
@@ -175,24 +176,14 @@ function nextTenth(today: Day): Day {
 /**
  * 法人の申告と納付の期限 —— 事業年度が終わった日の翌日から 2 か月以内。
  * 決算月の末日を事業年度の終わりとして数えるので、期限は「決算月の 2 か月後の末日」になる
- * (3 月決算 → 5 月 31 日・12 月決算 → 翌年 2 月末日)。
+ * (3 月決算 → 5 月 31 日・11 月決算 → 翌年 1 月 31 日・12 月決算 → 翌年 2 月末日)。
+ * 毎年同じ月の末日に来るので、今日以後で最初のその日を返す (末日はうるう年で変わるので年ごとに数える)。
  */
-function corporateDue(fiscalEndYear: number, fiscalEndMonth: number): Day {
-  const m = fiscalEndMonth + 2;
-  const y = m > 12 ? fiscalEndYear + 1 : fiscalEndYear;
-  const month = m > 12 ? m - 12 : m;
-  return { y, m: month, d: daysInMonth(y, month) };
-}
-
 function nextCorporateDue(today: Day, fiscalEndMonth: number): Day {
-  // 11・12 月決算は、前の年に終わった事業年度の期限が今年に来る。
-  const fromLastYear = corporateDue(today.y - 1, fiscalEndMonth);
-  if (daysBetween(today, fromLastYear) >= 0) return fromLastYear;
-  const fromThisYear = corporateDue(today.y, fiscalEndMonth);
-  return daysBetween(today, fromThisYear) >= 0 ? fromThisYear : corporateDue(today.y + 1, fiscalEndMonth);
+  const month = fiscalEndMonth > 10 ? fiscalEndMonth - 10 : fiscalEndMonth + 2;
+  const thisYear = { y: today.y, m: month, d: daysInMonth(today.y, month) };
+  return daysBetween(today, thisYear) >= 0 ? thisYear : { y: today.y + 1, m: month, d: daysInMonth(today.y + 1, month) };
 }
-
-const CONSUMPTION_NOTE = '消費税を納める事業者 (課税事業者) だけです。';
 
 interface Candidate {
   readonly id: DeadlineId;
@@ -203,15 +194,16 @@ interface Candidate {
 }
 
 function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
+  const consumptionNote = '消費税を納める事業者 (課税事業者) だけです。';
   const out: Candidate[] = [];
   if (s.entity === 'corporation' && s.fiscalEndMonth !== null) {
     const day = nextCorporateDue(today, s.fiscalEndMonth);
     out.push({ id: 'corp-tax', day, title: '法人税の確定申告と納付', note: null, monthly: false });
-    out.push({ id: 'corp-consumption', day, title: '消費税の確定申告と納付', note: CONSUMPTION_NOTE, monthly: false });
+    out.push({ id: 'corp-consumption', day, title: '消費税の確定申告と納付', note: consumptionNote, monthly: false });
   }
   if (s.entity === 'sole-proprietor') {
     out.push({ id: 'income-tax', day: nextAnnual(today, 3, 15), title: '所得税の確定申告と納付', note: null, monthly: false });
-    out.push({ id: 'sole-consumption', day: nextAnnual(today, 3, 31), title: '消費税の確定申告と納付', note: CONSUMPTION_NOTE, monthly: false });
+    out.push({ id: 'sole-consumption', day: nextAnnual(today, 3, 31), title: '消費税の確定申告と納付', note: consumptionNote, monthly: false });
   }
   if (s.withholding === 'monthly') {
     const day = nextTenth(today);
@@ -285,8 +277,6 @@ export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, '
   const rest = Object.fromEntries(Object.entries(settings.done).filter(([id]) => id !== d.id));
   return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
 }
-
-export const FISCAL_MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding';
 
