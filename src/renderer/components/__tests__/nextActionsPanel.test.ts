@@ -421,7 +421,7 @@ describe('★ まとめの 1 文 —— 一覧の先頭に、件数と最初の 
   });
 });
 
-describe('★ 定型と定量の仕分け —— 用事ごとの札と、数えた 1 文', () => {
+describe('★ 定型・定量・判断の仕分け —— 用事ごとの札と、内訳の 1 文', () => {
   const kindOf = (id: string): string | null =>
     container.querySelector(`[data-next-action="${id}"] [data-next-kind]`)?.getAttribute('data-next-kind') ?? null;
   const badgeOf = (id: string): string =>
@@ -432,9 +432,7 @@ describe('★ 定型と定量の仕分け —— 用事ごとの札と、数え�
     expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
     expect(shown().map(kindOf)).toEqual(['routine', 'routine', 'routine']);
     expect(badgeOf('backup')).toBe('定型');
-    expect(container.querySelector('[data-next-kinds]')?.textContent).toBe(
-      'この一覧のうち、定型 (手順どおりに済ませる用事) が 3 件、定量 (数字を見て決める用事) が 0 件です。定型は続けて片付け、定量は数字を見てから決めます。',
-    );
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toBe('この一覧の内訳: 定型 3 件。定型は手順どおりに続けて片付けます。');
   });
 
   it('割当が偏っているとき: その用事だけが定量', async () => {
@@ -445,9 +443,20 @@ describe('★ 定型と定量の仕分け —— 用事ごとの札と、数え�
     await mount('2026-12-09');
     expect(shown()).toContain('assignments-skew');
     expect(kindOf('assignments-skew')).toBe('measure');
-    expect(badgeOf('assignments-skew')).toBe('定量');
+    expect(badgeOf('assignments-skew')).toBe('定量 · 週あたりの割当時間');
     expect(kindOf('backup')).toBe('routine');
-    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('定量 (数字を見て決める用事) が 1 件です。');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('定量 1 件。');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('定量は数字を見てから決めます。');
+  });
+
+  it('苦情が在るとき: その用事は「判断」', async () => {
+    await getRecordStore().insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'normal', receivedAt: '2026-12-01' });
+    await mount('2026-12-09');
+    expect(shown()).toContain('claims-open');
+    expect(kindOf('claims-open')).toBe('judge');
+    expect(badgeOf('claims-open')).toBe('判断');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('判断 1 件。');
+    expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('判断は相手や責任者と話してから決めます。');
   });
 
   it('数えた 1 文は、まとめの後・一覧の前に出る', async () => {

@@ -23,9 +23,9 @@ import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
 import { MEMBERS_COLLECTION, type Member } from '../data/members';
 import { mentorRoster } from '../data/mentorRoster';
 import {
-  NEXT_ACTION_KIND_LABEL,
   NEXT_ACTION_LEVEL_LABEL,
   nextActionKind,
+  nextActionKindBadge,
   nextActionsKindNote,
   NEXT_ACTIONS_EMPTY_NOTE,
   NEXT_ACTIONS_SCOPE_NOTE,
@@ -109,7 +109,7 @@ export function NextActionsPanel({ today }: { today: string }) {
             <li key={a.id} className="home-next-item" data-next-action={a.id} data-next-level={a.level}>
               <span className={a.level === 'now' ? 'badge warn' : 'badge'}>{NEXT_ACTION_LEVEL_LABEL[a.level]}</span>
               <span className="badge" data-next-kind={nextActionKind(a.id)}>
-                {NEXT_ACTION_KIND_LABEL[nextActionKind(a.id)]}
+                {nextActionKindBadge(a.id)}
               </span>
               <div className="home-next-body">
                 <strong>{a.title}</strong>
