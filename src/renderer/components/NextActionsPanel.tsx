@@ -15,6 +15,8 @@ import type { ServiceId } from '../../shared/serviceId';
 import { assignmentLoad, WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
+import { goalPlanRatios } from '../data/goalPlan';
+import { loadGoalPlan } from '../data/goalPlanStore';
 import { loadDeadlineSettings } from '../data/deadlineStore';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
 import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
@@ -64,7 +66,8 @@ export function NextActionsPanel({ today }: { today: string }) {
     return nextActions({
       claimRows,
       securityChecks: buildDbSecurityReport(currentDbSecurityInputs()).actionable,
-      goal: grossProfitGoalProgress(rows, today, null, grossProfitGoalParams(values)),
+      // 開業前の見込みは端末の小さな設定 (同期で読める)。目標の枠と同じ物を渡す。
+      goal: grossProfitGoalProgress(rows, today, null, grossProfitGoalParams(values), goalPlanRatios(loadGoalPlan().plan)),
       trend: computeTrendAlerts(rows),
       declineWarnStreak: (latestRecord(thresholds.records)?.data ?? DEFAULT_HIGHLIGHT_THRESHOLDS).declineWarnStreak,
       monthClose: close,

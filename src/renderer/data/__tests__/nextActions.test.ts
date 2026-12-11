@@ -12,8 +12,11 @@ import type { SecurityCheck } from '../../../shared/dbSecurityPosture';
 import {
   goalMissingNote,
   goalPaceLine,
+  goalPlanReachLine,
   goalStatusLine,
   grossProfitGoalProgress,
+  NO_GOAL_PLAN,
+  type GoalPlanRatios,
   type GoalActualRow,
   type GrossProfitGoalProgress,
 } from '../../../shared/grossProfitGoal';
@@ -49,8 +52,8 @@ const check = (id: string, severity: SecurityCheck['severity'], label: string): 
 });
 
 const row = (period: string, revenue: number, cogs: number): GoalActualRow => ({ period, revenue, cogs });
-const goalAt = (today: string, rows: readonly GoalActualRow[]): GrossProfitGoalProgress => {
-  const g = grossProfitGoalProgress(rows, today, null);
+const goalAt = (today: string, rows: readonly GoalActualRow[], plan: GoalPlanRatios = NO_GOAL_PLAN): GrossProfitGoalProgress => {
+  const g = grossProfitGoalProgress(rows, today, null, undefined, plan);
   if (g === null) throw new Error('進み具合が null');
   return g;
 };
@@ -291,6 +294,49 @@ describe('粗利の目標', () => {
       },
     ]);
     expect(goalPaceLine(g)).not.toBeNull();
+  });
+
+  it('★ 開業前の見込みの月の粗利が、月あたりに要る額に届かなければ「早めに」—— 文は目標の枠と同じ物', () => {
+    // 目標 5,000 万円 / 6 か月 → 月あたり 8,333,334 円。見込みの月の粗利 786 万円では 47 万円ほど足りない。
+    const g = goalAt('2026-12-09', [], { marginRatio: 0.593, unitPrice: 150, monthlyGross: 7_867_586 });
+    const reach = goalPlanReachLine(g);
+    expect(reach).toContain('足りません');
+    expect(run({ goal: g }).actions).toEqual([
+      {
+        id: 'goal-plan-short',
+        level: 'soon',
+        title: '見込みの月の粗利では、粗利の目標に届きません',
+        why: `${reach}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
+        target: 'overview',
+      },
+      {
+        id: 'goal-before',
+        level: 'soon',
+        title: '粗利の目標は 2027-01 に始まります',
+        why: '始まる前に売上の記録を 1 件入れてみると、見込みではなく実績の受注単価で、月あたりに要る件数を逆算し直します。',
+        target: 'sales',
+      },
+    ]);
+  });
+
+  it('対照: 見込みの月の粗利が届くなら出さない (境目ちょうども届く)', () => {
+    const exact = goalAt('2026-12-09', [], { marginRatio: null, unitPrice: null, monthlyGross: 8_333_334 });
+    expect(goalPlanReachLine(exact)).toContain('届きます');
+    expect(ids({ goal: exact })).toEqual(['goal-before']);
+    const short = goalAt('2026-12-09', [], { marginRatio: null, unitPrice: null, monthlyGross: 8_333_333 });
+    expect(ids({ goal: short })).toEqual(['goal-plan-short', 'goal-before']);
+  });
+
+  it('対照: 見込みが無ければ出さない・単価の見込みが無ければ開始前の文は今までのまま', () => {
+    const g = goalAt('2026-12-09', []);
+    expect(ids({ goal: g })).toEqual(['goal-before']);
+    expect(run({ goal: g }).actions[0]?.why).toBe('始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。');
+  });
+
+  it('対照: 期間が終われば、見込みが足りなくても出さない (月あたりに要る額が無い)', () => {
+    const g = goalAt('2027-08-01', [], { marginRatio: null, unitPrice: null, monthlyGross: 1 });
+    expect(g.requiredPerMonth).toBeNull();
+    expect(ids({ goal: g })).not.toContain('goal-plan-short');
   });
 
   it('ペースより先なら出さない', () => {
@@ -666,6 +712,7 @@ describe('順位と上限', () => {
         consultations: { count: 1, target: 'lawyer', oldest: null },
         improvement: { kind: 'await', period: '2027-02' },
       }),
+      ...ids({ goal: goalAt('2026-12-09', [], { marginRatio: null, unitPrice: null, monthlyGross: 1 }) }),
       ...ids({ deadline: alertOf({ level: 'now', daysLeft: 1 }) }),
       ...ids({ deadline: alertOf({}) }),
       ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
@@ -683,6 +730,7 @@ describe('順位と上限', () => {
       'goal-before',
       'goal-behind',
       'goal-missing',
+      'goal-plan-short',
       'improvement-await',
       'month-close',
       'sales-gap',
@@ -706,6 +754,7 @@ describe('定型・定量・判断の仕分け', () => {
     'deadline-soon': ['routine', null],
     'goal-missing': ['routine', null],
     'goal-behind': ['measure', '粗利のペース'],
+    'goal-plan-short': ['measure', '見込みの月の粗利'],
     'claims-open': ['judge', null],
     backup: ['routine', null],
     'month-close': ['routine', null],
@@ -725,7 +774,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([5, 2, 11]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([6, 2, 11]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -738,8 +787,8 @@ describe('定型・定量・判断の仕分け', () => {
     const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
     const found = new Set([...literal, 'deadline-now', 'deadline-soon']);
-    // 針が生きていること: 素の字面の id は 16 個 (deadline だけはテンプレートで組む)。
-    expect(literal).toHaveLength(16);
+    // 針が生きていること: 素の字面の id は 17 個 (deadline だけはテンプレートで組む)。
+    expect(literal).toHaveLength(17);
     expect(src).toContain('id: `deadline-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
   });
@@ -804,8 +853,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 16,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 17,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);
