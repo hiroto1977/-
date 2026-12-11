@@ -275,17 +275,33 @@ export function goalUnitPriceNote(g: GrossProfitGoalProgress): string | null {
     : `見込みの単価 ${jpyWhole(g.unitPriceUsed)} (売上集計に記録が入ると実績を使います)`;
 }
 
+/** 見込みの月の粗利と、月あたりに要る粗利 (枠の数と同じ切り上げた額)。 */
+export interface GoalPlanGap {
+  readonly plan: number;
+  readonly need: number;
+}
+
 /**
- * 見込みの月の粗利で目標に届くか。比べる物が無い (見込みを入れていない・月あたりに要る額が出ない) なら `null`。
- * 比べるのは枠の数と同じ切り上げた額 —— 枠と文が違う額を言わないため。
+ * 見込みの月の粗利と月あたりに要る額の組。比べる物が無い (見込みを入れていない・月あたりに要る額が出ない) なら `null`。
+ * 比べるのは枠の数と同じ切り上げた額 —— 枠と文が違う額を言わないため。「今やること」も同じ組で比べる。
  */
-export function goalPlanReachLine(g: GrossProfitGoalProgress): string | null {
+export function goalPlanGap(g: GrossProfitGoalProgress): GoalPlanGap | null {
   if (g.planMonthlyGross === null || g.requiredPerMonth === null) return null;
-  const need = Math.ceil(g.requiredPerMonth);
-  const head = `見込みの月の粗利 ${jpyWhole(g.planMonthlyGross)}`;
-  return g.planMonthlyGross >= need
-    ? `${head} なら、月あたりに要る ${jpyWhole(need)} に届きます (月 ${jpyWhole(g.planMonthlyGross - need)} の余裕)。`
-    : `${head} では、月あたりに要る ${jpyWhole(need)} に ${jpyWhole(need - g.planMonthlyGross)} 足りません。`;
+  return { plan: g.planMonthlyGross, need: Math.ceil(g.requiredPerMonth) };
+}
+
+/** 見込みの月の粗利で目標に届くかの 1 文。 */
+export function goalPlanReachText(gap: GoalPlanGap): string {
+  const head = `見込みの月の粗利 ${jpyWhole(gap.plan)}`;
+  return gap.plan >= gap.need
+    ? `${head} なら、月あたりに要る ${jpyWhole(gap.need)} に届きます (月 ${jpyWhole(gap.plan - gap.need)} の余裕)。`
+    : `${head} では、月あたりに要る ${jpyWhole(gap.need)} に ${jpyWhole(gap.need - gap.plan)} 足りません。`;
+}
+
+/** 見込みの月の粗利で目標に届くか。比べる物が無ければ `null`。 */
+export function goalPlanReachLine(g: GrossProfitGoalProgress): string | null {
+  const gap = goalPlanGap(g);
+  return gap === null ? null : goalPlanReachText(gap);
 }
 
 /** 画面の末尾の断り。 */

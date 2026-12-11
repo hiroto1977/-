@@ -9,7 +9,9 @@ import {
   goalOrdersBlankReason,
   goalPaceLine,
   goalPeriods,
+  goalPlanGap,
   goalPlanReachLine,
+  goalPlanReachText,
   goalRevenueBlankReason,
   goalStatusLine,
   goalUnitPriceNote,
@@ -108,6 +110,16 @@ describe('★ 開業前の見込み (実績が無い間だけ使う)', () => {
     const g = must(grossProfitGoalProgress([], '2026-12-11', null, P, { marginRatio: 0.593, unitPrice: 150, monthlyGross: 7_867_586 }));
     expect(g.requiredOrdersPerMonth).toBe(93_686);
     expect(goalPlanReachLine(g)).toBe('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
+  });
+
+  it('比べる組は月あたりに要る額を切り上げて持ち、文はその組から組む (「今やること」も同じ組で比べる)', () => {
+    const g = must(grossProfitGoalProgress([], '2026-12-11', null, P, { marginRatio: null, unitPrice: null, monthlyGross: 7_867_586 }));
+    const gap = goalPlanGap(g);
+    expect(g.requiredPerMonth).not.toBe(Math.ceil(g.requiredPerMonth ?? 0));
+    expect(gap).toEqual({ plan: 7_867_586, need: 8_333_334 });
+    expect(goalPlanReachText({ plan: 9, need: 9 })).toBe('見込みの月の粗利 ¥9 なら、月あたりに要る ¥9 に届きます (月 ¥0 の余裕)。');
+    expect(goalPlanReachText({ plan: 8, need: 9 })).toBe('見込みの月の粗利 ¥8 では、月あたりに要る ¥9 に ¥1 足りません。');
+    expect(goalPlanGap(must(grossProfitGoalProgress([], '2026-12-11', null, P)))).toBeNull();
   });
 });
 

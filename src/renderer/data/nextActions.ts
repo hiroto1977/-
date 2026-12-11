@@ -13,7 +13,7 @@
  * (`NEXT_ACTIONS_SCOPE_NOTE` が画面でそう述べる)。
  */
 import type { SecurityCheck } from '../../shared/dbSecurityPosture';
-import { goalMissingNote, goalPaceLine, goalPlanReachLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
+import { goalMissingNote, goalPaceLine, goalPlanGap, goalPlanReachText, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
@@ -215,20 +215,17 @@ function goalBehind(i: NextActionInputs): NextAction | null {
 
 /**
  * 開業前の見込み (粗利の目標の枠で入れる月の粗利) では、月あたりに要る粗利に届かない (2026-12-11)。
- * 文は目標の枠と同じ 1 つ (`goalPlanReachLine`) —— 届くときはその文が「届きます」になるので出さない。
+ * 比べる組と文は目標の枠と同じ 1 つ (`goalPlanGap` / `goalPlanReachText`) —— 届くときはその文が「届きます」になるので出さない。
  * 期間が終わった後は月あたりに要る額が無いので出ない。
  */
 function goalPlanShort(i: NextActionInputs): NextAction | null {
-  const g = i.goal;
-  if (g === null || g.planMonthlyGross === null || g.requiredPerMonth === null) return null;
-  if (g.planMonthlyGross >= Math.ceil(g.requiredPerMonth)) return null;
-  const reach = goalPlanReachLine(g);
-  if (reach === null) return null;
+  const gap = i.goal === null ? null : goalPlanGap(i.goal);
+  if (gap === null || gap.plan >= gap.need) return null;
   return {
     id: 'goal-plan-short',
     level: 'soon',
     title: '見込みの月の粗利では、粗利の目標に届きません',
-    why: `${reach}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
+    why: `${goalPlanReachText(gap)}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
     target: 'overview',
   };
 }
