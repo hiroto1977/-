@@ -3,13 +3,18 @@ import { rereadModule } from './rereadModule';
 import {
   DEFAULT_GROSS_PROFIT_GOAL_PARAMS,
   GOAL_DISCLAIMER,
+  NO_GOAL_PLAN,
+  goalMarginNote,
   goalMissingNote,
   goalOrdersBlankReason,
   goalPaceLine,
   goalPeriods,
+  goalPlanReachLine,
   goalRevenueBlankReason,
   goalStatusLine,
+  goalUnitPriceNote,
   grossProfitGoalProgress,
+  type GoalPlanRatios,
   type GoalActualRow,
   type GrossProfitGoalParams,
   type GrossProfitGoalProgress,
@@ -21,6 +26,90 @@ const must = (g: GrossProfitGoalProgress | null): GrossProfitGoalProgress => {
   if (g === null) throw new Error('進み具合が null');
   return g;
 };
+
+describe('★ 開業前の見込み (実績が無い間だけ使う)', () => {
+  const PLAN: GoalPlanRatios = { marginRatio: 0.4, unitPrice: 5_000, monthlyGross: 8_000_000 };
+  const ACTUAL = [row('2027-01', 20_000_000, 12_000_000), row('2027-02', 15_000_000, 8_000_000)];
+
+  it('実績が無い開始前は、見込みの粗利率と単価で逆算し、どちらも「見込み」と名乗る', () => {
+    const g = must(grossProfitGoalProgress([], '2026-12-09', null, P, PLAN));
+    expect(g.grossMarginRatio).toBeNull();
+    expect(g.marginRatioUsed).toBe(0.4);
+    expect(g.marginSource).toBe('plan');
+    expect(g.unitPriceUsed).toBe(5_000);
+    expect(g.unitPriceSource).toBe('plan');
+    expect(g.planMonthlyGross).toBe(8_000_000);
+    expect(g.requiredRevenuePerMonth).toBeCloseTo(20_833_333.333, 2);
+    expect(g.requiredOrdersPerMonth).toBe(4167);
+    expect(goalRevenueBlankReason(g)).toBeNull();
+    expect(goalOrdersBlankReason(g)).toBeNull();
+    expect(goalMarginNote(g)).toBe('見込みの粗利率 40.0% (実績が入ると実績を使います)');
+    expect(goalUnitPriceNote(g)).toBe('見込みの単価 ¥5,000 (売上集計に記録が入ると実績を使います)');
+    expect(goalPlanReachLine(g)).toBe('見込みの月の粗利 ¥8,000,000 では、月あたりに要る ¥8,333,334 に ¥333,334 足りません。');
+  });
+
+  it('実績が在れば、見込みを入れていても実績を使う (粗利率も単価も)', () => {
+    const g = must(grossProfitGoalProgress(ACTUAL, '2027-03-15', 50_000, P, { marginRatio: 0.9, unitPrice: 1_000, monthlyGross: null }));
+    expect(g.marginSource).toBe('actual');
+    expect(g.marginRatioUsed).toBe(g.grossMarginRatio);
+    expect(g.unitPriceSource).toBe('actual');
+    expect(g.unitPriceUsed).toBe(50_000);
+    expect(goalMarginNote(g)).toBe(`実績の粗利率 ${(Math.round(g.grossMarginRatio! * 1000) / 10).toFixed(1)}%`);
+    expect(goalUnitPriceNote(g)).toBe('平均受注単価 ¥50,000');
+    expect(goalPlanReachLine(g)).toBeNull();
+  });
+
+  it('粗利率だけ実績・単価は見込み (売上の記録が無い) —— 欄ごとに出どころを分ける', () => {
+    const g = must(grossProfitGoalProgress(ACTUAL, '2027-03-15', null, P, PLAN));
+    expect(g.marginSource).toBe('actual');
+    expect(g.unitPriceSource).toBe('plan');
+    expect(g.requiredOrdersPerMonth).toBe(Math.ceil(g.requiredRevenuePerMonth! / 5_000));
+  });
+
+  it('平均受注単価が 0 以下なら実績の単価として使わない (見込みへ倒す・無ければ算定しない)', () => {
+    const withPlan = must(grossProfitGoalProgress([], '2026-12-09', 0, P, PLAN));
+    expect(withPlan.unitPriceSource).toBe('plan');
+    expect(withPlan.unitPriceUsed).toBe(5_000);
+    const none = must(grossProfitGoalProgress([], '2026-12-09', 0, P, { ...PLAN, unitPrice: null }));
+    expect(none.unitPriceSource).toBeNull();
+    expect(none.unitPriceUsed).toBeNull();
+    expect(none.requiredOrdersPerMonth).toBeNull();
+    expect(goalUnitPriceNote(none)).toBeNull();
+    expect(goalOrdersBlankReason(none)).toBe('必要な受注件数は、売上集計に記録が入るか、見込みの単価を入れると算定します (単価で割ります)。');
+  });
+
+  it('見込みを入れていなければ今までどおり (出どころは null・逆算は空)', () => {
+    const g = must(grossProfitGoalProgress([], '2026-12-09', null, P));
+    expect(g.marginSource).toBeNull();
+    expect(g.marginRatioUsed).toBeNull();
+    expect(g.unitPriceSource).toBeNull();
+    expect(g.planMonthlyGross).toBeNull();
+    expect(g.requiredRevenuePerMonth).toBeNull();
+    expect(goalMarginNote(g)).toBeNull();
+    expect(goalPlanReachLine(g)).toBeNull();
+    expect(must(grossProfitGoalProgress([], '2026-12-09', null, P, NO_GOAL_PLAN))).toEqual(g);
+  });
+
+  it('見込みの月の粗利で届くか: 足りない・ちょうど・余裕 (比べるのは枠と同じ切り上げた額)', () => {
+    const reach = (monthlyGross: number): string | null =>
+      goalPlanReachLine(must(grossProfitGoalProgress([], '2026-12-09', null, P, { ...PLAN, monthlyGross })));
+    expect(reach(8_333_333)).toBe('見込みの月の粗利 ¥8,333,333 では、月あたりに要る ¥8,333,334 に ¥1 足りません。');
+    expect(reach(8_333_334)).toBe('見込みの月の粗利 ¥8,333,334 なら、月あたりに要る ¥8,333,334 に届きます (月 ¥0 の余裕)。');
+    expect(reach(9_000_000)).toBe('見込みの月の粗利 ¥9,000,000 なら、月あたりに要る ¥8,333,334 に届きます (月 ¥666,666 の余裕)。');
+  });
+
+  it('達成済み・残りの月が無い (月あたりに要る額が出ない) なら比べない', () => {
+    const reached = must(grossProfitGoalProgress([row('2027-01', 70_000_000, 10_000_000)], '2027-02-01', null, P, PLAN));
+    expect(reached.requiredPerMonth).toBeNull();
+    expect(goalPlanReachLine(reached)).toBeNull();
+  });
+
+  it('★ 水耕栽培の試算の数字 (営業利益率 59.3%・1 株 150 円・月 7,867,586 円) なら', () => {
+    const g = must(grossProfitGoalProgress([], '2026-12-11', null, P, { marginRatio: 0.593, unitPrice: 150, monthlyGross: 7_867_586 }));
+    expect(g.requiredOrdersPerMonth).toBe(93_686);
+    expect(goalPlanReachLine(g)).toBe('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
+  });
+});
 
 describe('期間の月', () => {
   it('既定は 2027 年 1 月から 6 か月', () => {
@@ -252,11 +341,11 @@ describe('画面の文', () => {
 
   it('★ 空欄の理由は 1 つだけ言う: 売上高が空ならその理由・件数だけ空ならその理由・埋まっていれば言わない', () => {
     const noMargin = must(grossProfitGoalProgress([], '2027-01-10', null, P));
-    expect(goalRevenueBlankReason(noMargin)).toBe('必要な売上高は、期間内に粗利の実績が入ると算定します (実績の粗利率で割ります)。');
+    expect(goalRevenueBlankReason(noMargin)).toBe('必要な売上高は、期間内に粗利の実績が入るか、見込みの粗利率を入れると算定します (粗利率で割ります)。');
     expect(goalOrdersBlankReason(noMargin)).toBeNull(); // 売上高の側が先に空 —— 理由を重ねない
     const noAov = must(grossProfitGoalProgress(ROWS, '2027-03-15', null, P));
     expect(goalRevenueBlankReason(noAov)).toBeNull();
-    expect(goalOrdersBlankReason(noAov)).toBe('必要な受注件数は、売上集計に記録が入ると算定します (平均受注単価で割ります)。');
+    expect(goalOrdersBlankReason(noAov)).toBe('必要な受注件数は、売上集計に記録が入るか、見込みの単価を入れると算定します (単価で割ります)。');
     const full = must(grossProfitGoalProgress(ROWS, '2027-03-15', 50_000, P));
     expect(goalRevenueBlankReason(full)).toBeNull();
     expect(goalOrdersBlankReason(full)).toBeNull();
@@ -287,9 +376,11 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       GROSS_PROFIT_GOAL_START_YEAR: 2027,
       GROSS_PROFIT_GOAL_START_MONTH: 1,
       DEFAULT_GROSS_PROFIT_GOAL_PARAMS: { goalYen: 50_000_000, months: 6, startYear: 2027, startMonth: 1 },
+      NO_GOAL_PLAN: { marginRatio: null, unitPrice: null, monthlyGross: null },
       GOAL_DISCLAIMER:
         'これは目標と実績の差を示す計算です。達成を約束するものではありません —— 売上・原価の実績が入るほど、逆算は実態に近づきます。',
     });
     expect(Object.isFrozen(m.DEFAULT_GROSS_PROFIT_GOAL_PARAMS)).toBe(true);
+    expect(Object.isFrozen(m.NO_GOAL_PLAN)).toBe(true);
   });
 });

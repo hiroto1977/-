@@ -1,0 +1,178 @@
+/**
+ * 粗利の目標の「開業前の見込み」(2026-12-11) —— 保存値の選別・入力欄から組む・水耕栽培の試算から組む。
+ */
+import { describe, expect, it } from 'vitest';
+import { rereadModule } from '../../../shared/__tests__/rereadModule';
+import {
+  EMPTY_GOAL_PLAN,
+  GOAL_MARGIN_SPEC,
+  GOAL_MONTHLY_GROSS_SPEC,
+  GOAL_UNIT_PRICE_SPEC,
+  HYDROPONICS_INDUSTRY,
+  MAX_GOAL_INDUSTRY_CHARS,
+  MAX_GOAL_PLAN_YEN,
+  goalPlanForm,
+  goalPlanFromForm,
+  goalPlanFromHydroponics,
+  goalPlanRatios,
+  industryRefusal,
+  isEmptyGoalPlan,
+  sanitizeGoalPlan,
+  type GoalPlan,
+  type GoalPlanForm,
+} from '../goalPlan';
+
+const FULL: GoalPlan = { industry: '水耕栽培', marginPct: 40, unitPrice: 5_000, monthlyGross: 8_000_000 };
+const form = (patch: Partial<GoalPlanForm> = {}): GoalPlanForm => ({ industry: '', marginPct: '', unitPrice: '', monthlyGross: '', ...patch });
+
+describe('保存値の選別', () => {
+  it('正しい値はそのまま・業種は前後の空白を落とす', () => {
+    expect(sanitizeGoalPlan(FULL)).toEqual(FULL);
+    expect(sanitizeGoalPlan({ ...FULL, industry: '  水耕栽培 ' }).industry).toBe('水耕栽培');
+  });
+
+  it('物でない保存値 (null・配列・文字列・数) は空の見込み', () => {
+    for (const raw of [null, undefined, [FULL], 'x', 42]) expect(sanitizeGoalPlan(raw)).toEqual(EMPTY_GOAL_PLAN);
+  });
+
+  it('読めない欄だけ「入れていない」へ倒し、行ごとは捨てない', () => {
+    expect(sanitizeGoalPlan({ ...FULL, marginPct: '40' })).toEqual({ ...FULL, marginPct: null });
+    expect(sanitizeGoalPlan({ ...FULL, unitPrice: Number.NaN })).toEqual({ ...FULL, unitPrice: null });
+    expect(sanitizeGoalPlan({ ...FULL, monthlyGross: Number.POSITIVE_INFINITY })).toEqual({ ...FULL, monthlyGross: null });
+    expect(sanitizeGoalPlan({ ...FULL, industry: 42 })).toEqual({ ...FULL, industry: null });
+  });
+
+  it('境目: 粗利率は 0 を断り 100 まで・円は 0 を断り上限まで・業種は空と上限超えを断る', () => {
+    expect(sanitizeGoalPlan({ marginPct: 0 }).marginPct).toBeNull();
+    expect(sanitizeGoalPlan({ marginPct: -5 }).marginPct).toBeNull();
+    expect(sanitizeGoalPlan({ marginPct: 100 }).marginPct).toBe(100);
+    expect(sanitizeGoalPlan({ marginPct: 100.1 }).marginPct).toBeNull();
+    expect(sanitizeGoalPlan({ unitPrice: 0 }).unitPrice).toBeNull();
+    expect(sanitizeGoalPlan({ unitPrice: MAX_GOAL_PLAN_YEN }).unitPrice).toBe(MAX_GOAL_PLAN_YEN);
+    expect(sanitizeGoalPlan({ unitPrice: MAX_GOAL_PLAN_YEN * 2 }).unitPrice).toBeNull();
+    expect(sanitizeGoalPlan({ monthlyGross: 0.5 }).monthlyGross).toBe(0.5);
+    expect(sanitizeGoalPlan({ industry: '   ' }).industry).toBeNull();
+    expect(sanitizeGoalPlan({ industry: 'あ'.repeat(MAX_GOAL_INDUSTRY_CHARS) }).industry).toBe('あ'.repeat(MAX_GOAL_INDUSTRY_CHARS));
+    expect(sanitizeGoalPlan({ industry: 'あ'.repeat(MAX_GOAL_INDUSTRY_CHARS + 1) }).industry).toBeNull();
+    // 文字で数える (絵文字 1 字は 2 コード単位)。
+    expect(sanitizeGoalPlan({ industry: '🌱'.repeat(MAX_GOAL_INDUSTRY_CHARS) }).industry).toBe('🌱'.repeat(MAX_GOAL_INDUSTRY_CHARS));
+  });
+});
+
+describe('空かどうか・計算へ渡す形・入力欄の文字列', () => {
+  it('どれか 1 つでも入っていれば空ではない', () => {
+    expect(isEmptyGoalPlan(EMPTY_GOAL_PLAN)).toBe(true);
+    for (const key of ['industry', 'marginPct', 'unitPrice', 'monthlyGross'] as const) {
+      expect(isEmptyGoalPlan({ ...EMPTY_GOAL_PLAN, [key]: FULL[key] })).toBe(false);
+    }
+  });
+
+  it('粗利率は 0〜1 へ・他はそのまま・業種は計算へ渡さない', () => {
+    expect(goalPlanRatios(FULL)).toEqual({ marginRatio: 0.4, unitPrice: 5_000, monthlyGross: 8_000_000 });
+    expect(goalPlanRatios(EMPTY_GOAL_PLAN)).toEqual({ marginRatio: null, unitPrice: null, monthlyGross: null });
+  });
+
+  it('入力欄の文字列: 入れていない欄は空欄', () => {
+    expect(goalPlanForm(FULL)).toEqual({ industry: '水耕栽培', marginPct: '40', unitPrice: '5000', monthlyGross: '8000000' });
+    expect(goalPlanForm(EMPTY_GOAL_PLAN)).toEqual(form());
+  });
+});
+
+describe('入力欄から組む', () => {
+  it('全部空欄は空の見込み (どれも任意)', () => {
+    expect(goalPlanFromForm(form())).toEqual({ plan: EMPTY_GOAL_PLAN });
+  });
+
+  it('全角・桁区切り・% も読み、業種の空白は落とす', () => {
+    expect(goalPlanFromForm(form({ industry: ' 水耕栽培 ', marginPct: '４０%', unitPrice: '5,000', monthlyGross: '8,000,000' }))).toEqual({
+      plan: FULL,
+    });
+  });
+
+  it('⛔ の欄が在れば保存しない (理由は欄の名前つき・在る分だけ)', () => {
+    const r = goalPlanFromForm(form({ marginPct: '0', unitPrice: '5千円', monthlyGross: '-1' }));
+    expect('refusals' in r && r.refusals).toEqual([
+      `${GOAL_MARGIN_SPEC.label}: 0 % では計算できません。直すまで保存できません。`,
+      `${GOAL_UNIT_PRICE_SPEC.label}: 「5千円」は単位付きのため読み取れません。直すまで保存できません。単位を付けず 円 の数値だけを入力してください。`,
+      `${GOAL_MONTHLY_GROSS_SPEC.label}: マイナスの値（-1）は指定できません。直すまで保存できません。`,
+    ]);
+  });
+
+  it('粗利率は 100 % まで・業種は上限まで (超えると断る)', () => {
+    expect('refusals' in goalPlanFromForm(form({ marginPct: '100' }))).toBe(false);
+    expect(goalPlanFromForm(form({ marginPct: '101' }))).toEqual({
+      refusals: [`${GOAL_MARGIN_SPEC.label}: 100 % 以下で入力してください（現在 101）。直すまで保存できません。`],
+    });
+    const long = 'あ'.repeat(MAX_GOAL_INDUSTRY_CHARS + 1);
+    expect(industryRefusal(long)).toBe(`業種は ${MAX_GOAL_INDUSTRY_CHARS} 文字までです。保存できません。`);
+    expect(industryRefusal(` ${'あ'.repeat(MAX_GOAL_INDUSTRY_CHARS)} `)).toBeNull();
+    expect(goalPlanFromForm(form({ industry: long }))).toEqual({ refusals: [`業種は ${MAX_GOAL_INDUSTRY_CHARS} 文字までです。保存できません。`] });
+  });
+
+  it('⚠ (桁の問い) だけなら保存する —— 断るのは ⛔ だけ', () => {
+    expect(goalPlanFromForm(form({ unitPrice: String(MAX_GOAL_PLAN_YEN) }))).toEqual({ plan: { ...EMPTY_GOAL_PLAN, unitPrice: MAX_GOAL_PLAN_YEN } });
+  });
+});
+
+describe('水耕栽培の試算から組む', () => {
+  it('★ 経営サマリーの試算 (1 株 150 円・営業利益 7,867,586 円・営業利益率 59.28%)', () => {
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 })).toEqual({
+      industry: HYDROPONICS_INDUSTRY,
+      marginPct: 59.3,
+      unitPrice: 150,
+      monthlyGross: 7_867_586,
+    });
+  });
+
+  it('赤字・率が読めない試算からは粗利率と月の粗利を取り込まない (欄は空のまま)', () => {
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: -1_000, operatingMarginPct: -2 })).toEqual({
+      industry: HYDROPONICS_INDUSTRY,
+      marginPct: null,
+      unitPrice: 150,
+      monthlyGross: null,
+    });
+    expect(goalPlanFromHydroponics({ unitPriceYen: 0, operatingProfit: 0, operatingMarginPct: null })).toEqual({
+      industry: HYDROPONICS_INDUSTRY,
+      marginPct: null,
+      unitPrice: null,
+      monthlyGross: null,
+    });
+  });
+
+  it('境目: 営業利益率がちょうど 0、または丸めて 0 になるなら粗利率は取り込まない', () => {
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 0, operatingMarginPct: 0 }).marginPct).toBeNull();
+    // 丸めると 0 になる率も取り込まない (欄に「0」を入れると保存できないため)・0.05 は 0.1 に丸める。
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.04 }).marginPct).toBeNull();
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.05 }).marginPct).toBe(0.1);
+  });
+
+  it('取り込んだ見込みは、そのまま保存値の選別を通る (入力欄へ入れて保存しても同じ)', () => {
+    const p = goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 });
+    expect(sanitizeGoalPlan(p)).toEqual(p);
+    expect(goalPlanFromForm(goalPlanForm(p))).toEqual({ plan: p });
+  });
+});
+
+describe('★ 読み直しても同じ答え (直下の値をすべて主張する)', () => {
+  it('欄の宣言・文・上限は記録した値のまま', async () => {
+    const m = await rereadModule<typeof import('../goalPlan')>(import.meta.url, '../goalPlan');
+    const values = Object.fromEntries(Object.entries(m).filter(([, v]) => typeof v !== 'function'));
+    expect(values).toEqual({
+      EMPTY_GOAL_PLAN: { industry: null, marginPct: null, unitPrice: null, monthlyGross: null },
+      MAX_GOAL_INDUSTRY_CHARS: 40,
+      MAX_GOAL_PLAN_YEN: 1e13,
+      GOAL_MARGIN_SPEC: { label: '見込みの粗利率 (%)', kind: 'percent', allowEmpty: true, allowZero: false, absent: 'null', refusedBy: 'save', min: 0, max: 100 },
+      GOAL_UNIT_PRICE_SPEC: { label: '見込みの単価 (円・1 件あたりの売上)', kind: 'money', allowEmpty: true, allowZero: false, absent: 'null', refusedBy: 'save', max: 1e13 },
+      GOAL_MONTHLY_GROSS_SPEC: { label: '見込みの月の粗利 (円)', kind: 'money', allowEmpty: true, allowZero: false, absent: 'null', refusedBy: 'save', max: 1e13 },
+      GOAL_PLAN_NOTE:
+        'まだ実績が無い間は、ここに入れた見込みで「月あたりに要る売上高・件数」を逆算します。実績が入ると、実績を使います。'
+        + 'どの欄も任意で、後から入れられます。業種はメモで、計算には使いません。',
+      GOAL_PERIOD_NOTE: '期間 (開始の年・月と、何か月か) と目標額は、設定の数値パラメータで変えられます。',
+      HYDROPONICS_IMPORT_NOTE:
+        '水耕栽培の試算から取り込むと、単価は 1 株の販売単価、粗利率と月の粗利は試算の営業利益率と営業利益になります'
+        + ' (試算の費用をすべて売上原価とみなすため —— 販管費が別に在れば、本当の粗利率はこれより高くなります)。',
+      HYDROPONICS_INDUSTRY: '水耕栽培 (植物工場)',
+    });
+    expect(Object.isFrozen(m.EMPTY_GOAL_PLAN)).toBe(true);
+  });
+});

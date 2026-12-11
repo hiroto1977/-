@@ -203,6 +203,10 @@ const READER_LEDGER: Readonly<Record<string, string>> = {
  * が書き手 × 欄 × 標本の総当たりで留める。
  */
 const NO_LOCAL_READER: Readonly<Record<string, { readonly writers: readonly string[]; readonly why: string }>> = {
+  'renderer/components/GrossProfitGoalPanel.tsx': {
+    writers: ['goalPlanFromForm'],
+    why: '開業前の見込みの下書きを、そのまま書き手へ渡す (書き手は readNumberOrNull で読み、⛔ の欄が在れば保存しない · 2026-12-11)',
+  },
   'renderer/components/ManualDataSection.tsx': {
     writers: ['parseBusinessUnit', 'parseManualMetric', 'parseOverrideValue'],
     why: '事業の登録・任意項目・計算値の置き換えの下書きを、そのまま書き手へ渡す',
