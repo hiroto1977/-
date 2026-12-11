@@ -5,20 +5,45 @@
  * 判定をここに書かない)。目標・期間・開始月は数値パラメータの台帳から来る。
  *
  * 下の「次にやること」は、目標に効く画面への入口である。名前は `SERVICES` から引く (書き写さない)。
+ *
+ * 「開業前の見込み」(2026-12-11) は、実績が無い間の逆算に使う前提 (業種・粗利率・単価・月の粗利)。
+ * 判定と文は `data/goalPlan.ts`、保存は `data/goalPlanStore.ts` が持つ。
  */
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   GOAL_DISCLAIMER,
   goalMissingNote,
   goalOrdersBlankReason,
+  goalMarginNote,
   goalPaceLine,
+  goalPlanReachLine,
   goalRevenueBlankReason,
   goalStatusLine,
+  goalUnitPriceNote,
   grossProfitGoalProgress,
   type GoalActualRow,
   type GrossProfitGoalParams,
 } from '../../shared/grossProfitGoal';
 import { jpyOrDash, jpyWhole, pctOrDash } from '../../shared/formatters';
+import {
+  EMPTY_GOAL_PLAN,
+  GOAL_MARGIN_SPEC,
+  GOAL_MONTHLY_GROSS_SPEC,
+  GOAL_PERIOD_NOTE,
+  GOAL_PLAN_NOTE,
+  GOAL_UNIT_PRICE_SPEC,
+  HYDROPONICS_IMPORT_NOTE,
+  goalPlanForm,
+  goalPlanFromForm,
+  goalPlanFromHydroponics,
+  goalPlanRatios,
+  industryRefusal,
+  isEmptyGoalPlan,
+  type GoalPlanForm,
+  type HydroponicsPlanSource,
+} from '../data/goalPlan';
+import { loadGoalPlan, saveGoalPlan } from '../data/goalPlanStore';
+import { GuardedNumber } from './GuardedNumber';
 import type { ServiceId } from '../../shared/serviceId';
 import { navigateTo } from '../navigate';
 import { SERVICES } from '../services';
@@ -58,14 +83,58 @@ export function GrossProfitGoalPanel({
   aov,
   params,
   today,
+  hydroponics = null,
 }: {
   rows: readonly GoalActualRow[];
   aov: number | null;
   params: GrossProfitGoalParams;
   today: string;
+  /** 経営サマリーの水耕栽培の試算 (保存した設定が在るときだけ)。 */
+  hydroponics?: HydroponicsPlanSource | null;
 }) {
-  const g = useMemo(() => grossProfitGoalProgress(rows, today, aov, params), [rows, today, aov, params]);
+  const [loaded] = useState(loadGoalPlan);
+  const [plan, setPlan] = useState(loaded.plan);
+  const [form, setForm] = useState<GoalPlanForm>(() => goalPlanForm(loaded.plan));
+  const [planMessage, setPlanMessage] = useState<string | null>(null);
+  const ratios = useMemo(() => goalPlanRatios(plan), [plan]);
+  const g = useMemo(() => grossProfitGoalProgress(rows, today, aov, params, ratios), [rows, today, aov, params, ratios]);
   if (g === null) return null;
+
+  const built = goalPlanFromForm(form);
+  const refusals = 'refusals' in built ? built.refusals : [];
+  const industryIssue = industryRefusal(form.industry);
+  const setField = (key: keyof GoalPlanForm) => (v: string) => {
+    setForm((f) => ({ ...f, [key]: v }));
+    setPlanMessage(null);
+  };
+  function savePlan(): void {
+    if (!('plan' in built)) return;
+    const r = saveGoalPlan(built.plan);
+    if (r.ok) {
+      setPlan(built.plan);
+      setPlanMessage('見込みを保存しました。');
+    } else {
+      setPlanMessage(`保存できませんでした: ${r.message}`);
+    }
+  }
+  function clearPlan(): void {
+    const r = saveGoalPlan(EMPTY_GOAL_PLAN);
+    if (r.ok) {
+      setPlan(EMPTY_GOAL_PLAN);
+      setForm(goalPlanForm(EMPTY_GOAL_PLAN));
+      setPlanMessage('見込みを消しました。');
+    } else {
+      setPlanMessage(`消せませんでした: ${r.message}`);
+    }
+  }
+  function importHydroponics(): void {
+    if (hydroponics === null) return;
+    setForm(goalPlanForm(goalPlanFromHydroponics(hydroponics)));
+    setPlanMessage('水耕栽培の試算の数字を欄に入れました。保存を押すと使います。');
+  }
+  const reach = goalPlanReachLine(g);
+  const marginNote = goalMarginNote(g);
+  const unitPriceNote = goalUnitPriceNote(g);
 
   const pace = goalPaceLine(g);
   const missing = goalMissingNote(g);
@@ -76,6 +145,7 @@ export function GrossProfitGoalPanel({
     <div data-goal-panel={g.phase} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
         {g.firstPeriod} 〜 {g.lastPeriod} の粗利 (売上 − 売上原価) で、{jpyWhole(g.goalYen)} を目指します。
+        {plan.industry !== null && <span data-goal-industry> (業種: {plan.industry})</span>}
       </div>
       <div data-goal-status style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>
         {goalStatusLine(g)}
@@ -98,14 +168,19 @@ export function GrossProfitGoalPanel({
         <Figure
           label="月あたりに要る売上高"
           value={jpyOrDash(g.requiredRevenuePerMonth === null ? null : Math.ceil(g.requiredRevenuePerMonth))}
-          sub={g.grossMarginRatio === null ? undefined : `実績の粗利率 ${pctOrDash(g.grossMarginRatio * 100, 1)}`}
+          sub={marginNote ?? undefined}
         />
         <Figure
           label="月あたりに要る受注件数"
           value={g.requiredOrdersPerMonth === null ? '—' : `${g.requiredOrdersPerMonth.toLocaleString('ja-JP')} 件`}
-          sub={aov === null ? undefined : `平均受注単価 ${jpyWhole(aov)}`}
+          sub={unitPriceNote ?? undefined}
         />
       </div>
+      {reach !== null && (
+        <div data-goal-plan-reach style={{ fontSize: 13, color: 'var(--text)' }}>
+          {reach}
+        </div>
+      )}
       {revenueBlank !== null && (
         <div data-goal-blank="revenue" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
           {revenueBlank}
@@ -135,6 +210,70 @@ export function GrossProfitGoalPanel({
           ))}
         </tbody>
       </table>
+
+      <div data-goal-plan style={{ ...BOX, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
+          開業前の見込み (後から入れられます){isEmptyGoalPlan(plan) ? ' —— まだ入れていません' : ''}
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{GOAL_PLAN_NOTE}</div>
+        {loaded.note !== null && (
+          <div data-goal-plan-unreadable role="alert" style={{ fontSize: 12, color: 'var(--text)' }}>
+            ⚠ {loaded.note}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            業種 (メモ)
+            <input
+              type="text"
+              aria-label="業種 (メモ)"
+              data-goal-plan-industry
+              value={form.industry}
+              placeholder="例: 水耕栽培"
+              onChange={(e) => setField('industry')(e.target.value)}
+              style={{
+                background: 'var(--bg-elev)',
+                border: `1px solid ${industryIssue === null ? 'var(--control-border)' : 'var(--danger)'}`,
+                borderRadius: 10,
+                color: 'var(--text)',
+                padding: '6px 8px',
+                fontSize: 13,
+                width: 160,
+              }}
+            />
+          </label>
+          <GuardedNumber spec={GOAL_MARGIN_SPEC} value={form.marginPct} onChange={setField('marginPct')} placeholder="例: 40" />
+          <GuardedNumber spec={GOAL_UNIT_PRICE_SPEC} value={form.unitPrice} onChange={setField('unitPrice')} placeholder="例: 5000" />
+          <GuardedNumber spec={GOAL_MONTHLY_GROSS_SPEC} value={form.monthlyGross} onChange={setField('monthlyGross')} placeholder="例: 8000000" />
+        </div>
+        {refusals.length > 0 && (
+          <ul data-goal-plan-refusals data-refused-fields role="alert" style={{ margin: 0, paddingLeft: 18, fontSize: 11, color: 'var(--text)' }}>
+            {refusals.map((r) => (
+              <li key={r}>⛔ {r}</li>
+            ))}
+          </ul>
+        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="soft" data-goal-plan-save disabled={refusals.length > 0} onClick={savePlan}>
+            見込みを保存
+          </button>
+          <button type="button" data-goal-plan-clear disabled={isEmptyGoalPlan(plan)} onClick={clearPlan}>
+            見込みを消す
+          </button>
+          {hydroponics !== null && (
+            <button type="button" data-goal-plan-hydroponics onClick={importHydroponics}>
+              水耕栽培の試算から入れる
+            </button>
+          )}
+        </div>
+        {planMessage !== null && (
+          <div data-goal-plan-message role="status" style={{ fontSize: 12, color: 'var(--text)' }}>
+            {planMessage}
+          </div>
+        )}
+        {hydroponics !== null && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{HYDROPONICS_IMPORT_NOTE}</div>}
+        <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{GOAL_PERIOD_NOTE}</div>
+      </div>
 
       <div>
         <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text)' }}>次にやること</div>

@@ -77,6 +77,7 @@ export const ERASE_LOCAL_STORAGE_KEYS: readonly string[] = [
   'servicehub.encryptedCopy.last',
   'servicehub.googleAnalytics.propertyId',
   'servicehub.deadlines.v1',
+  'servicehub.goalPlan.v1',
   'teamradar.state',
   'servicehub.talent.state.v1',
   'assistant-history',

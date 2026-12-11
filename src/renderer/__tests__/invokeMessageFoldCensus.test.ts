@@ -33,6 +33,16 @@ const DIRS = ['pages', 'components'] as const;
 /** 素で通してよい出現 —— `file::line-ish` ではなく「ファイル::その行の綴り」で名指しし、理由を書く。 */
 const LEDGER: ReadonlyArray<{ file: string; needle: string; why: string }> = [
   {
+    file: 'components/GrossProfitGoalPanel.tsx',
+    needle: '保存できませんでした: ${r.message}',
+    why: '`r` は saveGoalPlan (端末へ書いた結果 = LocalWriteResult) で invoke の結果ではない。message は describeStorageError が組むアプリ自身の文 (2026-12-11)。',
+  },
+  {
+    file: 'components/GrossProfitGoalPanel.tsx',
+    needle: '消せませんでした: ${r.message}',
+    why: '上と同じ —— 空の見込みを書いた結果 (LocalWriteResult) で、文はアプリ自身の物。',
+  },
+  {
     file: 'components/GoogleConnectCard.tsx',
     needle: "reason: r.message ?? ''",
     why: '`r` は readLocalString (端末の保存値を読んだ結果) で invoke の結果ではない。reason はアプリ自身の文。',

@@ -1243,7 +1243,21 @@ export function OverviewPage() {
       )}
 
       <Section title="粗利の目標">
-        <GrossProfitGoalPanel rows={readableKpi.rows} aov={overview.sales.aov} params={goalParams} today={localIsoDate()} />
+        <GrossProfitGoalPanel
+          rows={readableKpi.rows}
+          aov={overview.sales.aov}
+          params={goalParams}
+          today={localIsoDate()}
+          hydroponics={
+            hydroSetup !== null && overview.hydroponics !== null
+              ? {
+                  unitPriceYen: hydroSetup.unitPriceYen,
+                  operatingProfit: overview.hydroponics.operatingProfit,
+                  operatingMarginPct: overview.hydroponics.operatingMarginPct,
+                }
+              : null
+          }
+        />
       </Section>
 
       <Section title="月の締め">

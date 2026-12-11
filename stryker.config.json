@@ -306,6 +306,7 @@
     "src/renderer/data/openLoops.ts",
     "src/renderer/data/deadlineCalendar.ts",
     "src/renderer/data/deadlineIcs.ts",
+    "src/renderer/data/goalPlan.ts",
     "src/renderer/data/japaneseHolidays.ts",
     "src/shared/fxCurrency.ts",
     "src/shared/headerValue.ts",

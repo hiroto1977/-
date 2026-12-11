@@ -12,6 +12,10 @@
  *   (0 円と刷ると「その月は売れなかった」という事実の主張になる)。
  * - **粗利率は期間内の実績から取る。** 実績が無い・粗利が 0 以下なら算定しない (`null`) —— 率を仮に置かない。
  * - 目標・期間・開始月は数値パラメータの台帳 (`shared/parameters.ts`) が持ち、設定画面で変えられる。
+ * - **開業前の見込み (粗利率・単価) は、実績が無い間だけ使う** (2026-12-11)。実績の粗利率・平均受注単価が
+ *   在れば必ずそちらを使い、どちらを使ったかを `marginSource` / `unitPriceSource` で返す (画面がそう名乗る)。
+ *   見込みは利用者が入れた前提であって事実ではない —— 入れていなければ今までどおり算定しない。
+ *   見込みの値は呼び手が正の数へ選別してから渡す (`renderer/data/goalPlan.ts`)。
  */
 
 import { isoMonthOf } from './isoDate';
@@ -39,6 +43,21 @@ export const DEFAULT_GROSS_PROFIT_GOAL_PARAMS: GrossProfitGoalParams = Object.fr
   startYear: GROSS_PROFIT_GOAL_START_YEAR,
   startMonth: GROSS_PROFIT_GOAL_START_MONTH,
 });
+
+/** 開業前の見込み (呼び手が選別した正の数だけ。無ければ `null`)。 */
+export interface GoalPlanRatios {
+  /** 見込みの粗利率 (0 より大きく 1 以下)。 */
+  readonly marginRatio: number | null;
+  /** 見込みの単価 (1 件あたりの売上・円・正の数)。 */
+  readonly unitPrice: number | null;
+  /** 見込みの月の粗利 (円・正の数)。目標に届くかを比べるだけで、累計には足さない。 */
+  readonly monthlyGross: number | null;
+}
+
+export const NO_GOAL_PLAN: GoalPlanRatios = Object.freeze({ marginRatio: null, unitPrice: null, monthlyGross: null });
+
+/** 逆算に使った率・単価の出どころ。`null` は使える物が無く算定していない。 */
+export type GoalFigureSource = 'actual' | 'plan' | null;
 
 /** 目標の期間に入る月 (`YYYY-MM`) を、開始月から順に返す。 */
 export function goalPeriods(p: GrossProfitGoalParams): string[] {
@@ -89,6 +108,14 @@ export interface GrossProfitGoalProgress {
   readonly requiredPerMonth: number | null;
   /** 期間内の粗利率 (0〜1)。売上が無い・粗利が 0 以下なら `null`。 */
   readonly grossMarginRatio: number | null;
+  /** 売上高の逆算に使った粗利率 (実績が在れば実績・無ければ見込み)。 */
+  readonly marginRatioUsed: number | null;
+  readonly marginSource: GoalFigureSource;
+  /** 件数の逆算に使った単価 (平均受注単価が正なら実績・無ければ見込み)。 */
+  readonly unitPriceUsed: number | null;
+  readonly unitPriceSource: GoalFigureSource;
+  /** 見込みの月の粗利 (入れていなければ `null`)。 */
+  readonly planMonthlyGross: number | null;
   /** その粗利率で、月あたりに要る売上高。 */
   readonly requiredRevenuePerMonth: number | null;
   /** その平均受注単価で、月あたりに要る受注件数 (切り上げ)。 */
@@ -105,12 +132,14 @@ export interface GrossProfitGoalProgress {
  * @param rows 経営指標の実績 (読める行だけ)。期間の外の月は使わない。
  * @param today 今日 (`YYYY-MM-DD`)。暦に無い日付なら `null` を返す。
  * @param aov 売上集計の平均受注単価 (記録が無ければ `null`)。
+ * @param plan 開業前の見込み。実績の粗利率・単価が無い間だけ使う。
  */
 export function grossProfitGoalProgress(
   rows: readonly GoalActualRow[],
   today: string,
   aov: number | null,
   p: GrossProfitGoalParams = DEFAULT_GROSS_PROFIT_GOAL_PARAMS,
+  plan: GoalPlanRatios = NO_GOAL_PLAN,
 ): GrossProfitGoalProgress | null {
   const current = isoMonthOf(today);
   const periods = goalPeriods(p);
@@ -152,13 +181,17 @@ export function grossProfitGoalProgress(
   const remaining = reached ? 0 : p.goalYen - achieved;
   const requiredPerMonth = reached || monthsLeft === 0 ? null : remaining / monthsLeft;
   const grossMarginRatio = revenue > 0 && achieved > 0 ? achieved / revenue : null;
+  const marginRatioUsed = grossMarginRatio ?? plan.marginRatio;
+  const marginSource: GoalFigureSource = grossMarginRatio !== null ? 'actual' : plan.marginRatio !== null ? 'plan' : null;
   const requiredRevenuePerMonth =
-    requiredPerMonth === null || grossMarginRatio === null ? null : requiredPerMonth / grossMarginRatio;
-  // 単価が無い (`null`) は非有限の代表値 NaN に倒し、「正の数でなければ算定しない」の 1 つの判定に任せる
+    requiredPerMonth === null || marginRatioUsed === null ? null : requiredPerMonth / marginRatioUsed;
+  // 単価が無い (`null`) は非有限の代表値 NaN に倒し、「正の数でなければ実績を使わない」の 1 つの判定に任せる
   // (null を別に確かめると、同じ答えを出す判定が 2 つ並ぶ)。
-  const unitPrice = aov ?? Number.NaN;
+  const actualPrice = aov ?? Number.NaN;
+  const unitPriceUsed = actualPrice > 0 ? actualPrice : plan.unitPrice;
+  const unitPriceSource: GoalFigureSource = actualPrice > 0 ? 'actual' : plan.unitPrice !== null ? 'plan' : null;
   const requiredOrdersPerMonth =
-    requiredRevenuePerMonth === null || !(unitPrice > 0) ? null : Math.ceil(requiredRevenuePerMonth / unitPrice);
+    requiredRevenuePerMonth === null || unitPriceUsed === null ? null : Math.ceil(requiredRevenuePerMonth / unitPriceUsed);
   const expectedByNow = (p.goalYen * elapsed) / periods.length;
 
   let phase: GoalPhase = 'running';
@@ -178,6 +211,11 @@ export function grossProfitGoalProgress(
     missingPastPeriods,
     requiredPerMonth,
     grossMarginRatio,
+    marginRatioUsed,
+    marginSource,
+    unitPriceUsed,
+    unitPriceSource,
+    planMonthlyGross: plan.monthlyGross,
     requiredRevenuePerMonth,
     requiredOrdersPerMonth,
     expectedByNow,
@@ -213,13 +251,41 @@ export function goalMissingNote(g: GrossProfitGoalProgress): string | null {
 /** 必要な売上高を算定できない理由。算定できる・要らない (達成済みほか) なら `null`。 */
 export function goalRevenueBlankReason(g: GrossProfitGoalProgress): string | null {
   if (g.requiredPerMonth === null || g.requiredRevenuePerMonth !== null) return null;
-  return '必要な売上高は、期間内に粗利の実績が入ると算定します (実績の粗利率で割ります)。';
+  return '必要な売上高は、期間内に粗利の実績が入るか、見込みの粗利率を入れると算定します (粗利率で割ります)。';
 }
 
 /** 必要な受注件数を算定できない理由。算定できる・売上高の側が先に空なら `null` (理由は 1 つだけ言う)。 */
 export function goalOrdersBlankReason(g: GrossProfitGoalProgress): string | null {
   if (g.requiredRevenuePerMonth === null || g.requiredOrdersPerMonth !== null) return null;
-  return '必要な受注件数は、売上集計に記録が入ると算定します (平均受注単価で割ります)。';
+  return '必要な受注件数は、売上集計に記録が入るか、見込みの単価を入れると算定します (単価で割ります)。';
+}
+
+/** 逆算に使った粗利率の説明 (枠の下の小さな字)。使っていなければ `null`。 */
+export function goalMarginNote(g: GrossProfitGoalProgress): string | null {
+  if (g.marginRatioUsed === null) return null;
+  const pct = `${(Math.round(g.marginRatioUsed * 1000) / 10).toFixed(1)}%`;
+  return g.marginSource === 'actual' ? `実績の粗利率 ${pct}` : `見込みの粗利率 ${pct} (実績が入ると実績を使います)`;
+}
+
+/** 逆算に使った単価の説明。使っていなければ `null`。 */
+export function goalUnitPriceNote(g: GrossProfitGoalProgress): string | null {
+  if (g.unitPriceUsed === null) return null;
+  return g.unitPriceSource === 'actual'
+    ? `平均受注単価 ${jpyWhole(g.unitPriceUsed)}`
+    : `見込みの単価 ${jpyWhole(g.unitPriceUsed)} (売上集計に記録が入ると実績を使います)`;
+}
+
+/**
+ * 見込みの月の粗利で目標に届くか。比べる物が無い (見込みを入れていない・月あたりに要る額が出ない) なら `null`。
+ * 比べるのは枠の数と同じ切り上げた額 —— 枠と文が違う額を言わないため。
+ */
+export function goalPlanReachLine(g: GrossProfitGoalProgress): string | null {
+  if (g.planMonthlyGross === null || g.requiredPerMonth === null) return null;
+  const need = Math.ceil(g.requiredPerMonth);
+  const head = `見込みの月の粗利 ${jpyWhole(g.planMonthlyGross)}`;
+  return g.planMonthlyGross >= need
+    ? `${head} なら、月あたりに要る ${jpyWhole(need)} に届きます (月 ${jpyWhole(g.planMonthlyGross - need)} の余裕)。`
+    : `${head} では、月あたりに要る ${jpyWhole(need)} に ${jpyWhole(need - g.planMonthlyGross)} 足りません。`;
 }
 
 /** 画面の末尾の断り。 */

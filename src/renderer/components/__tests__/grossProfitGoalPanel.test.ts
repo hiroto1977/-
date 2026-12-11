@@ -11,6 +11,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { GrossProfitGoalPanel } from '../GrossProfitGoalPanel';
 import { DEFAULT_GROSS_PROFIT_GOAL_PARAMS, GOAL_DISCLAIMER, type GoalActualRow } from '../../../shared/grossProfitGoal';
 import { onNavigate } from '../../navigate';
+import { GOAL_PLAN_KEY } from '../../data/goalPlanStore';
+import { HYDROPONICS_IMPORT_NOTE, type HydroponicsPlanSource } from '../../data/goalPlan';
 import { SERVICES } from '../../services';
 
 const ROWS: readonly GoalActualRow[] = [
@@ -22,6 +24,7 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 
 beforeEach(() => {
+  localStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
 });
@@ -32,7 +35,12 @@ afterEach(async () => {
   container.remove();
 });
 
-async function render(props: { rows?: readonly GoalActualRow[]; aov?: number | null; today: string }): Promise<void> {
+async function render(props: {
+  rows?: readonly GoalActualRow[];
+  aov?: number | null;
+  today: string;
+  hydroponics?: HydroponicsPlanSource | null;
+}): Promise<void> {
   root = createRoot(container);
   await act(async () => {
     root!.render(
@@ -41,6 +49,7 @@ async function render(props: { rows?: readonly GoalActualRow[]; aov?: number | n
         aov: props.aov === undefined ? 50_000 : props.aov,
         params: DEFAULT_GROSS_PROFIT_GOAL_PARAMS,
         today: props.today,
+        hydroponics: props.hydroponics ?? null,
       }),
     );
   });
@@ -90,7 +99,7 @@ describe('★ 期間内 (3 月の半ば・実績 2 か月)', () => {
   it('売上の記録が無ければ、件数は「—」で理由を 1 つ言う', async () => {
     await render({ today: '2027-03-15', aov: null });
     expect(figure('月あたりに要る受注件数')).toEqual({ value: '—', sub: null });
-    expect(q('[data-goal-blank="orders"]')).toBe('必要な受注件数は、売上集計に記録が入ると算定します (平均受注単価で割ります)。');
+    expect(q('[data-goal-blank="orders"]')).toBe('必要な受注件数は、売上集計に記録が入るか、見込みの単価を入れると算定します (単価で割ります)。');
     expect(q('[data-goal-blank="revenue"]')).toBeNull();
   });
 });
@@ -105,7 +114,7 @@ describe('開始前・今日が読めない', () => {
     );
     expect(figure('月あたりに要る粗利').value).toBe('¥8,333,334');
     expect(figure('月あたりに要る売上高')).toEqual({ value: '—', sub: null });
-    expect(q('[data-goal-blank="revenue"]')).toBe('必要な売上高は、期間内に粗利の実績が入ると算定します (実績の粗利率で割ります)。');
+    expect(q('[data-goal-blank="revenue"]')).toBe('必要な売上高は、期間内に粗利の実績が入るか、見込みの粗利率を入れると算定します (粗利率で割ります)。');
     expect(q('[data-goal-blank="orders"]')).toBeNull();
     expect(q('[data-goal-pace]')).toBeNull();
   });
@@ -142,5 +151,126 @@ describe('★ 次にやること —— 入口は名乗った画面へ移る', (
     } finally {
       off();
     }
+  });
+});
+
+describe('★ 開業前の見込み (後から入れられる)', () => {
+  const input = (sel: string): HTMLInputElement => {
+    const el = container.querySelector<HTMLInputElement>(sel);
+    if (el === null) throw new Error(`欄 ${sel} が無い`);
+    return el;
+  };
+  const byLabel = (label: string): HTMLInputElement => input(`[data-goal-plan] input[aria-label="${label}"]`);
+  async function type(el: HTMLInputElement, value: string): Promise<void> {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+  const button = (sel: string): HTMLButtonElement => {
+    const el = container.querySelector<HTMLButtonElement>(sel);
+    if (el === null) throw new Error(`ボタン ${sel} が無い`);
+    return el;
+  };
+  const stored = (): unknown => JSON.parse(localStorage.getItem(GOAL_PLAN_KEY) ?? 'null');
+
+  it('入れていない間は「まだ入れていません」と言い、逆算は空のまま・消すは押せない・試算が無ければ取り込みも出さない', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11' });
+    expect(q('[data-goal-plan]')).toContain('開業前の見込み (後から入れられます) —— まだ入れていません');
+    expect(figure('月あたりに要る売上高').value).toBe('—');
+    expect(button('[data-goal-plan-clear]').disabled).toBe(true);
+    expect(container.querySelector('[data-goal-plan-hydroponics]')).toBeNull();
+    expect(container.querySelector('[data-goal-plan-reach]')).toBeNull();
+    expect(q('[data-goal-plan]')).toContain('期間 (開始の年・月と、何か月か) と目標額は、設定の数値パラメータで変えられます。');
+  });
+
+  it('入れて保存すると、端末に残り、見込みで逆算して「見込み」と名乗る。届くかも言う', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11' });
+    await type(byLabel('業種 (メモ)'), '水耕栽培');
+    await type(byLabel('見込みの粗利率 (%)'), '40');
+    await type(byLabel('見込みの単価 (円・1 件あたりの売上)'), '5,000');
+    await type(byLabel('見込みの月の粗利 (円)'), '8000000');
+    await act(async () => button('[data-goal-plan-save]').click());
+    expect(q('[data-goal-plan-message]')).toBe('見込みを保存しました。');
+    expect(stored()).toEqual({ industry: '水耕栽培', marginPct: 40, unitPrice: 5_000, monthlyGross: 8_000_000 });
+    expect(q('[data-goal-industry]')).toBe(' (業種: 水耕栽培)');
+    expect(figure('月あたりに要る売上高')).toEqual({ value: '¥20,833,334', sub: '見込みの粗利率 40.0% (実績が入ると実績を使います)' });
+    expect(figure('月あたりに要る受注件数')).toEqual({ value: '4,167 件', sub: '見込みの単価 ¥5,000 (売上集計に記録が入ると実績を使います)' });
+    expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥8,000,000 では、月あたりに要る ¥8,333,334 に ¥333,334 足りません。');
+    expect(container.querySelector('[data-goal-blank]')).toBeNull();
+  });
+
+  it('保存した見込みは、描き直しても読み戻す (欄にも入っている)', async () => {
+    localStorage.setItem(GOAL_PLAN_KEY, JSON.stringify({ industry: '小売', marginPct: 30, unitPrice: null, monthlyGross: null }));
+    await render({ rows: [], aov: null, today: '2026-12-11' });
+    expect(byLabel('業種 (メモ)').value).toBe('小売');
+    expect(byLabel('見込みの粗利率 (%)').value).toBe('30');
+    expect(byLabel('見込みの単価 (円・1 件あたりの売上)').value).toBe('');
+    expect(figure('月あたりに要る売上高').sub).toBe('見込みの粗利率 30.0% (実績が入ると実績を使います)');
+    // 単価は入れていないので、件数は空で理由を言う。
+    expect(q('[data-goal-blank="orders"]')).toBe('必要な受注件数は、売上集計に記録が入るか、見込みの単価を入れると算定します (単価で割ります)。');
+  });
+
+  it('⛔ の欄が在れば保存できない (押せず、理由を並べ、端末には書かない)', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11' });
+    await type(byLabel('見込みの粗利率 (%)'), '120');
+    expect(button('[data-goal-plan-save]').disabled).toBe(true);
+    expect(q('[data-goal-plan-refusals]')).toContain('見込みの粗利率 (%): 100 % 以下で入力してください（現在 120）。直すまで保存できません。');
+    await act(async () => button('[data-goal-plan-save]').click());
+    expect(localStorage.getItem(GOAL_PLAN_KEY)).toBeNull();
+  });
+
+  it('見込みを消すと、端末の値も欄も空になり、逆算も空へ戻る', async () => {
+    localStorage.setItem(GOAL_PLAN_KEY, JSON.stringify({ industry: '小売', marginPct: 30, unitPrice: 2_000, monthlyGross: 1_000 }));
+    await render({ rows: [], aov: null, today: '2026-12-11' });
+    await act(async () => button('[data-goal-plan-clear]').click());
+    expect(q('[data-goal-plan-message]')).toBe('見込みを消しました。');
+    expect(stored()).toEqual({ industry: null, marginPct: null, unitPrice: null, monthlyGross: null });
+    expect(byLabel('業種 (メモ)').value).toBe('');
+    expect(figure('月あたりに要る売上高').value).toBe('—');
+    expect(container.querySelector('[data-goal-industry]')).toBeNull();
+  });
+
+  it('★ 水耕栽培の試算から入れる: 欄に入るだけで、保存を押すまで使わない', async () => {
+    await render({
+      rows: [],
+      aov: null,
+      today: '2026-12-11',
+      hydroponics: { unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 },
+    });
+    expect(q('[data-goal-plan]')).toContain(HYDROPONICS_IMPORT_NOTE);
+    await act(async () => button('[data-goal-plan-hydroponics]').click());
+    expect(byLabel('業種 (メモ)').value).toBe('水耕栽培 (植物工場)');
+    expect(byLabel('見込みの粗利率 (%)').value).toBe('59.3');
+    expect(byLabel('見込みの単価 (円・1 件あたりの売上)').value).toBe('150');
+    expect(byLabel('見込みの月の粗利 (円)').value).toBe('7867586');
+    expect(q('[data-goal-plan-message]')).toBe('水耕栽培の試算の数字を欄に入れました。保存を押すと使います。');
+    expect(localStorage.getItem(GOAL_PLAN_KEY)).toBeNull();
+    expect(container.querySelector('[data-goal-plan-reach]')).toBeNull();
+    await act(async () => button('[data-goal-plan-save]').click());
+    expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
+    expect(figure('月あたりに要る受注件数').value).toBe('93,686 件');
+  });
+
+  it('実績が入れば、見込みを入れていても実績を使う (枠の小さな字が「実績」を名乗る)', async () => {
+    localStorage.setItem(GOAL_PLAN_KEY, JSON.stringify({ industry: null, marginPct: 90, unitPrice: 1_000, monthlyGross: null }));
+    await render({ today: '2027-03-15' });
+    expect(figure('月あたりに要る売上高').sub).toMatch(/^実績の粗利率 /);
+    expect(figure('月あたりに要る受注件数').sub).toBe('平均受注単価 ¥50,000');
+  });
+
+  it('保存領域が読めないときは、その理由を言う (見込みは入れていない扱い)', async () => {
+    const original = Storage.prototype.getItem;
+    Storage.prototype.getItem = function () {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    try {
+      await render({ rows: [], aov: null, today: '2026-12-11' });
+    } finally {
+      Storage.prototype.getItem = original;
+    }
+    expect(container.querySelector('[data-goal-plan-unreadable]')).not.toBeNull();
+    expect(q('[data-goal-plan]')).toContain('まだ入れていません');
   });
 });
