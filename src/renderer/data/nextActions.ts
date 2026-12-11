@@ -1,7 +1,7 @@
 /**
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
- * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・
+ * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・
  * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字・業務の割当・売上の記録の止まり —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
@@ -13,7 +13,7 @@
  * (`NEXT_ACTIONS_SCOPE_NOTE` が画面でそう述べる)。
  */
 import type { SecurityCheck } from '../../shared/dbSecurityPosture';
-import { goalMissingNote, goalPaceLine, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
+import { goalMissingNote, goalPaceLine, goalPlanGap, goalPlanReachText, goalStatusLine, type GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
@@ -61,6 +61,8 @@ export function nextActionMeasure(id: string): string | null {
   switch (id) {
     case 'goal-behind':
       return '粗利のペース';
+    case 'goal-plan-short':
+      return '見込みの月の粗利';
     case 'improvement-stopped':
       return 'KPI 実績の利益率';
     case 'assignments-over':
@@ -144,7 +146,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -209,6 +211,23 @@ function goalBehind(i: NextActionInputs): NextAction | null {
   const pace = goalPaceLine(g);
   if (pace === null) return null;
   return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: pace + goalStatusLine(g), target: 'overview' };
+}
+
+/**
+ * 開業前の見込み (粗利の目標の枠で入れる月の粗利) では、月あたりに要る粗利に届かない (2026-12-11)。
+ * 比べる組と文は目標の枠と同じ 1 つ (`goalPlanGap` / `goalPlanReachText`) —— 届くときはその文が「届きます」になるので出さない。
+ * 期間が終わった後は月あたりに要る額が無いので出ない。
+ */
+function goalPlanShort(i: NextActionInputs): NextAction | null {
+  const gap = i.goal === null ? null : goalPlanGap(i.goal);
+  if (gap === null || gap.plan >= gap.need) return null;
+  return {
+    id: 'goal-plan-short',
+    level: 'soon',
+    title: '見込みの月の粗利では、粗利の目標に届きません',
+    why: `${goalPlanReachText(gap)}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
+    target: 'overview',
+  };
 }
 
 function claimsOpen(i: NextActionInputs): NextAction | null {
@@ -340,7 +359,10 @@ function goalBefore(i: NextActionInputs): NextAction | null {
     id: 'goal-before',
     level: 'soon',
     title: `粗利の目標は ${g.firstPeriod} に始まります`,
-    why: '始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。',
+    why:
+      g.unitPriceSource === 'plan'
+        ? '始まる前に売上の記録を 1 件入れてみると、見込みではなく実績の受注単価で、月あたりに要る件数を逆算し直します。'
+        : '始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。',
     target: 'sales',
   };
 }
@@ -352,6 +374,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   deadlineUrgent,
   goalMissing,
   goalBehind,
+  goalPlanShort,
   claimsOpen,
   backup,
   monthCloseLeft,

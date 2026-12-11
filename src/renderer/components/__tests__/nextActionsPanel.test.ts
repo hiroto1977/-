@@ -24,6 +24,7 @@ import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../../data/managementHighlights';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
 import { saveDeadlineSettings } from '../../data/deadlineStore';
+import { saveGoalPlan } from '../../data/goalPlanStore';
 import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
 import { MEMBERS_COLLECTION } from '../../data/members';
 import { WORK_ASSIGNMENTS_COLLECTION } from '../../../shared/workAssignment';
@@ -234,6 +235,29 @@ describe('★ しきい値と数値パラメータは、経営サマリーと同
       '上書きした開始年が届く',
     );
     expect(item('goal-before').textContent).not.toContain('2027-01');
+  });
+});
+
+describe('★ 開業前の見込み —— 粗利の目標の枠で保存した見込みを読む', () => {
+  it('見込みの月の粗利が月あたりに要る額に届かなければ「早めに」で出し、押すと経営サマリーへ移る', async () => {
+    expect(saveGoalPlan({ industry: '水耕栽培 (植物工場)', marginPct: 59.3, unitPrice: 150, monthlyGross: 7_867_586 }).ok).toBe(true);
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'goal-plan-short', 'backup', 'goal-before']);
+    const el = item('goal-plan-short');
+    expect(el.textContent).toContain('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
+    expect(el.getAttribute('data-next-level')).toBe('soon');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => el.querySelector<HTMLButtonElement>('button')!.click());
+    off();
+    expect(seen).toEqual(['overview']);
+  });
+
+  it('対照: 見込みが届くなら出さず、開始前の文は「実績の単価で逆算し直す」と言う', async () => {
+    expect(saveGoalPlan({ industry: '', marginPct: 50, unitPrice: 10_000, monthlyGross: 9_000_000 }).ok).toBe(true);
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+    expect(item('goal-before').textContent).toContain('見込みではなく実績の受注単価で');
   });
 });
 
