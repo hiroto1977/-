@@ -1,7 +1,7 @@
 /**
  * 期限のカレンダー (経営サマリーの枠 · 2026-12-10)。
  *
- * 選ぶ欄 6 つ (法人か個人事業か・決算月・源泉所得税の納め方・従業員の住民税・労働保険・社会保険)・
+ * 選ぶ欄 7 つ (法人か個人事業か・決算月・法人税の中間申告・源泉所得税の納め方・従業員の住民税・労働保険・社会保険)・
  * 日付の欄 (雇った日・3 人分まで) と、期限の一覧。
  * 期限の計算と文は `data/deadlineCalendar.ts`、保存は `data/deadlineStore.ts` が持つ
  * (この部品は並べるだけ —— `.tsx` は変異検査の外なので、判定をここに書かない)。
@@ -17,6 +17,7 @@ import {
   DEADLINE_WEEKEND_NOTE,
   FISCAL_MONTHS,
   INSURANCE_CHOICES,
+  CORP_INTERIM_LABEL,
   LABOR_INSURANCE_LABEL,
   RESIDENT_TAX_LABEL,
   SOCIAL_INSURANCE_LABEL,
@@ -82,6 +83,23 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
               {FISCAL_MONTHS.map((m) => (
                 <option key={m} value={m}>
                   {m} 月
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {settings.entity === 'corporation' && (
+          <label style={FIELD}>
+            法人税の中間申告
+            <select
+              aria-label="法人税の中間申告"
+              data-deadline-field="corpInterim"
+              value={settings.corpInterim}
+              onChange={(e) => apply(withDeadlineChoice(settings, 'corpInterim', e.target.value))}
+            >
+              {INSURANCE_CHOICES.map((c) => (
+                <option key={c} value={c}>
+                  {CORP_INTERIM_LABEL[c]}
                 </option>
               ))}
             </select>
