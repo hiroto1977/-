@@ -240,7 +240,8 @@ function nextCorporateDue(today: Day, fiscalEndMonth: number): Day {
  * 雇用保険の資格取得届の期限 —— 被保険者になった日 (ふつうは雇った日) の属する月の、翌月 10 日。
  * 毎年くり返す期限ではないので、今日より前の日付になることがある (過ぎたことを言う)。
  */
-function enrollmentDue(hiredOn: string): { readonly hired: Day; readonly due: Day } | null {
+function enrollmentDue(hiredOn: string | null): { readonly hired: Day; readonly due: Day } | null {
+  // 入れていない (`null`) も、暦に無い綴りも、`parseIsoDate` が同じく `null` を返す (分けて確かめない)。
   const h = parseIsoDate(hiredOn);
   if (h === null || h.day === null) return null;
   const due = h.month === 12 ? { y: h.year + 1, m: 1, d: 10 } : { y: h.year, m: h.month + 1, d: 10 };
@@ -286,7 +287,7 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   if (s.socialInsurance === 'yes') {
     out.push({ id: 'social-insurance-santei', day: nextAnnual(today, 7, 10), title: '社会保険の算定基礎届', note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。', monthly: false });
   }
-  const enroll = s.laborInsurance === 'yes' && s.hiredOn !== null ? enrollmentDue(s.hiredOn) : null;
+  const enroll = s.laborInsurance === 'yes' ? enrollmentDue(s.hiredOn) : null;
   if (enroll !== null) {
     out.push({
       id: 'employment-insurance-enroll',
