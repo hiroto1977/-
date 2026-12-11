@@ -68,6 +68,10 @@ const SINKS: Record<string, { nameFrom: NameFrom; why: string }> = {
     nameFrom: 'literal',
     why: '`service-hub-backup-${localIsoDate()}${suffix}.json` —— 変数は日付と 2 択の接尾辞だけ。',
   },
+  'src/renderer/components/DeadlineCalendarPanel.tsx': {
+    nameFrom: 'built',
+    why: '期限をカレンダーアプリ用のファイル (.ics) として保存する (2026-12-11)。名前は `deadlineIcsFilename(today)` —— `service-hub-deadlines-<今日の日付>.ics`。暦に在る日付だけを名前へ入れ、読めなければ日付なしの名前にする (`data/deadlineIcs.ts`)。利用者の入力は名前に入れない。',
+  },
   'src/renderer/components/EncryptedCopyPanel.tsx': {
     nameFrom: 'built',
     why: '暗号化した控えのダウンロード (2026-11-21)。名前は `encryptedCopyFilename(localIsoDate(now))` —— 暦に在る日付だけを通す関門を持つ組み立て (`data/encryptedCopy.ts`)。',

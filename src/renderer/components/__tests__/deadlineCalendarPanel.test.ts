@@ -15,6 +15,7 @@ import {
   DEADLINE_UNSET_NOTE,
   DEADLINE_WEEKEND_NOTE,
 } from '../../data/deadlineCalendar';
+import { ICS_SCOPE_NOTE } from '../../data/deadlineIcs';
 import { DEADLINE_SETTINGS_KEY, loadDeadlineSettings, saveDeadlineSettings } from '../../data/deadlineStore';
 
 let container: HTMLDivElement;
@@ -380,6 +381,100 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     const badge = row('depreciable-asset').querySelector('.badge');
     expect(badge?.textContent).toBe('あと 26 日');
     expect(badge?.classList.contains('warn')).toBe(false);
+  });
+});
+
+describe('★ カレンダーアプリ用のファイルを保存する', () => {
+  interface Saved {
+    readonly name: string;
+    readonly type: string;
+    readonly body: string;
+  }
+  let saved: Saved[];
+  let revoked: string[];
+  let urlBefore: { create: unknown; revoke: unknown };
+
+  beforeEach(() => {
+    saved = [];
+    revoked = [];
+    let last: { type: string; body: string } = { type: '', body: '' };
+    // `URL` そのものは差し替えない。jsdom が持たない 2 つの口だけを、この検査の間だけ置く。
+    const urlStatics = URL as unknown as { createObjectURL?: unknown; revokeObjectURL?: unknown };
+    urlBefore = { create: urlStatics.createObjectURL, revoke: urlStatics.revokeObjectURL };
+    urlStatics.createObjectURL = (blob: Blob): string => {
+      last = { type: blob.type, body: (blob as unknown as { parts: string[] }).parts.join('') };
+      return 'blob:deadline-ics';
+    };
+    urlStatics.revokeObjectURL = (url: string): void => {
+      revoked.push(url);
+    };
+    const RealBlob = globalThis.Blob;
+    class RecordingBlob extends RealBlob {
+      readonly parts: string[];
+      constructor(parts: BlobPart[] = [], options?: BlobPropertyBag) {
+        super(parts, options);
+        this.parts = parts.map((part) => String(part));
+      }
+    }
+    vi.stubGlobal('Blob', RecordingBlob);
+    vi.spyOn(window.HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      saved.push({ name: this.download, type: last.type, body: last.body });
+    });
+  });
+
+  afterEach(() => {
+    const urlStatics = URL as unknown as Record<string, unknown>;
+    urlStatics.createObjectURL = urlBefore.create;
+    urlStatics.revokeObjectURL = urlBefore.revoke;
+    vi.unstubAllGlobals();
+  });
+
+  const icsButton = (): HTMLButtonElement | null => container.querySelector<HTMLButtonElement>('button[data-deadline-ics]');
+
+  it('何も選んでいない間は、ボタンを出さない', async () => {
+    await mount('2026-12-11');
+    expect(icsButton()).toBeNull();
+    expect(container.querySelector('[data-deadline-ics-note]')).toBeNull();
+  });
+
+  it('押すと、済んでいない期限だけを入れたファイルを、今日の日付の名前で保存する', async () => {
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: { 'withholding-slip': '2027-01-31' } });
+    await mount('2026-12-11');
+    expect(icsButton()?.textContent).toBe('カレンダーアプリ用に保存');
+    expect(icsButton()?.disabled).toBe(false);
+    expect(container.querySelector('[data-deadline-ics-note]')?.textContent).toBe(ICS_SCOPE_NOTE);
+
+    await act(async () => icsButton()?.click());
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.name).toBe('service-hub-deadlines-2026-12-11.ics');
+    expect(saved[0]?.type).toBe('text/calendar;charset=utf-8');
+    const lines = (saved[0]?.body ?? '').replace(/\r\n /g, '').split('\r\n');
+    expect(lines[0]).toBe('BEGIN:VCALENDAR');
+    // 一覧の順。済んだ「源泉徴収票」は入らない。
+    expect(lines.filter((l) => l.startsWith('UID:'))).toEqual([
+      'UID:withholding-monthly-20270110@service-hub.invalid',
+      'UID:statutory-reports-20270131@service-hub.invalid',
+      'UID:depreciable-asset-20270131@service-hub.invalid',
+      'UID:income-tax-20270315@service-hub.invalid',
+      'UID:sole-consumption-20270331@service-hub.invalid',
+    ]);
+    expect(lines).toContain('SUMMARY:源泉所得税の納付 (12 月に差し引いた分)');
+    // 保存の口へ渡した後、作った URL は捨てる。
+    expect(revoked).toEqual(['blob:deadline-ics']);
+    // 端末の設定は書き換えない。
+    expect(stored()).toMatchObject({ done: { 'withholding-slip': '2027-01-31' } });
+  });
+
+  it('入れる期限が無い (全部済んだ) ときは、押せない', async () => {
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: { 'depreciable-asset': '2027-01-31', 'income-tax': '2027-03-15', 'sole-consumption': '2027-03-31' } });
+    await mount('2026-12-11');
+    expect(rows()).toHaveLength(3);
+    expect(icsButton()?.disabled).toBe(true);
+    await act(async () => icsButton()?.click());
+    expect(saved).toEqual([]);
+    // 1 件戻すと、押せるようになる。
+    await act(async () => row('income-tax').querySelector<HTMLButtonElement>('[data-deadline-toggle]')?.click());
+    expect(icsButton()?.disabled).toBe(false);
   });
 });
 

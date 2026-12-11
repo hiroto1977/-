@@ -31,6 +31,7 @@ import {
   withDeadlineDone,
   type DeadlineSettings,
 } from '../data/deadlineCalendar';
+import { ICS_MIME, ICS_SCOPE_NOTE, deadlineIcsFilename, deadlinesToIcs } from '../data/deadlineIcs';
 import { loadDeadlineSettings, saveDeadlineSettings } from '../data/deadlineStore';
 
 const MUTED = { fontSize: 12, color: 'var(--text-muted)', margin: 0 } as const;
@@ -50,6 +51,19 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
   };
 
   const deadlines = upcomingDeadlines(settings, today);
+  const ics = deadlinesToIcs(deadlines, today);
+
+  // カレンダーアプリ用のファイルを保存する (端末の外へは送らない —— ブラウザの保存の口へ渡すだけ)。
+  function saveIcs(): void {
+    if (ics === null) return;
+    const blob = new Blob([ics], { type: ICS_MIME });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = deadlineIcsFilename(today);
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
     <div data-deadline-calendar={deadlines.length} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -227,6 +241,14 @@ export function DeadlineCalendarPanel({ today }: { today: string }) {
             ))}
           </ul>
           <p style={MUTED}>{DEADLINE_WEEKEND_NOTE}</p>
+          <div style={{ marginTop: 8 }}>
+            <button type="button" className="soft" data-deadline-ics disabled={ics === null} onClick={saveIcs}>
+              カレンダーアプリ用に保存
+            </button>
+            <p style={MUTED} data-deadline-ics-note>
+              {ICS_SCOPE_NOTE}
+            </p>
+          </div>
         </>
       )}
       <p style={MUTED}>{DEADLINE_SCOPE_NOTE}</p>
