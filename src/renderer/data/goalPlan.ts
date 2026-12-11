@@ -19,6 +19,7 @@
  * - 保存値は読むたびに選別する。読めない欄は「入れていない」へ倒す (行ごとは捨てない)。
  */
 import { moreThanChars } from '../../shared/inputCeiling';
+import { isFiniteNumber } from '../../shared/num';
 import type { GoalPlanRatios } from '../../shared/grossProfitGoal';
 import { guardNumber, readNumberOrNull, type NumSpec } from './inputGuards';
 
@@ -88,7 +89,7 @@ export const HYDROPONICS_IMPORT_NOTE =
 export const HYDROPONICS_INDUSTRY = '水耕栽培 (植物工場)';
 
 function positive(v: unknown, max: number): number | null {
-  return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= max ? v : null;
+  return isFiniteNumber(v) && v > 0 && v <= max ? v : null;
 }
 
 function industryOf(v: unknown): string | null {
@@ -131,9 +132,9 @@ export interface GoalPlanForm {
   readonly monthlyGross: string;
 }
 
-const text = (n: number | null): string => (n === null ? '' : String(n));
-
 export function goalPlanForm(p: GoalPlan): GoalPlanForm {
+  // 関数の中に置く —— モジュール直下の値は変異検査が読み込みより後に当てられず、測れない。
+  const text = (n: number | null): string => (n === null ? '' : String(n));
   return { industry: p.industry ?? '', marginPct: text(p.marginPct), unitPrice: text(p.unitPrice), monthlyGross: text(p.monthlyGross) };
 }
 
@@ -184,11 +185,13 @@ export interface HydroponicsPlanSource {
  * 営業利益が 0 以下・率が読めない試算からは粗利率と月の粗利を取り込まない (その欄は空のまま)。
  */
 export function goalPlanFromHydroponics(h: HydroponicsPlanSource): GoalPlan {
-  const margin = h.operatingMarginPct ?? Number.NaN;
+  // 小数 1 桁に丸めてから判定する —— 丸めると 0 になる率 (0.04% ほか) を「0 %」として欄に入れると、
+  // 保存の関門が「0 % では計算できません」と断る値を利用者に渡すことになる。
+  // 営業利益は売上を超えない (費用は 0 以上) ので、率は 100 を超えない —— 上の天井を写さない。
+  const margin = Math.round((h.operatingMarginPct ?? Number.NaN) * 10) / 10;
   return {
     industry: HYDROPONICS_INDUSTRY,
-    // 営業利益は売上を超えない (費用は 0 以上) ので、率は 100 を超えない —— 上の天井を写さない。
-    marginPct: margin > 0 ? Math.round(margin * 10) / 10 : null,
+    marginPct: margin > 0 ? margin : null,
     unitPrice: positive(h.unitPriceYen, MAX_GOAL_PLAN_YEN),
     monthlyGross: positive(h.operatingProfit, MAX_GOAL_PLAN_YEN),
   };

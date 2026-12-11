@@ -139,6 +139,13 @@ describe('水耕栽培の試算から組む', () => {
     });
   });
 
+  it('境目: 営業利益率がちょうど 0、または丸めて 0 になるなら粗利率は取り込まない', () => {
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 0, operatingMarginPct: 0 }).marginPct).toBeNull();
+    // 丸めると 0 になる率も取り込まない (欄に「0」を入れると保存できないため)・0.05 は 0.1 に丸める。
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.04 }).marginPct).toBeNull();
+    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.05 }).marginPct).toBe(0.1);
+  });
+
   it('取り込んだ見込みは、そのまま保存値の選別を通る (入力欄へ入れて保存しても同じ)', () => {
     const p = goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 });
     expect(sanitizeGoalPlan(p)).toEqual(p);
