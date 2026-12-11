@@ -194,7 +194,7 @@ describe('言わない日', () => {
   });
 
   it('★ 期限のカレンダーが出す日付は、その 7 日に 1 度も当たらない (全設定 × 2026〜2032 年の毎日)', () => {
-    const base = { withholding: 'monthly', laborInsurance: 'yes', socialInsurance: 'yes', hiredOn: '2026-03-15', done: {} } as const;
+    const base = { withholding: 'monthly', laborInsurance: 'yes', socialInsurance: 'yes', residentTax: 'yes', hiredOn: '2026-03-15', hiredOn2: '2027-08-31', hiredOn3: '2029-02-10', done: {} } as const;
     const all: DeadlineSettings[] = [
       { ...base, entity: 'sole-proprietor', fiscalEndMonth: null },
       { ...base, entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'semiannual' },

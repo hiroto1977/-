@@ -18,6 +18,7 @@ import {
   deadlineDaysText,
   sanitizeDeadlineSettings,
   upcomingDeadlines,
+  visibleHireSlots,
   withDeadlineChoice,
   withDeadlineDone,
   type Deadline,
@@ -40,7 +41,7 @@ const one = (s: DeadlineSettings, today: string, id: DeadlineId): Deadline => {
 describe('設定の読み (何を渡しても投げない)', () => {
   it('物でない値は「選んでいない」', () => {
     for (const raw of [null, undefined, 'x', 42, true, [], [{ entity: 'corporation' }]]) {
-      expect(sanitizeDeadlineSettings(raw)).toEqual({ entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', hiredOn: null, done: {} });
+      expect(sanitizeDeadlineSettings(raw)).toEqual({ entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     }
   });
 
@@ -52,8 +53,8 @@ describe('設定の読み (何を渡しても投げない)', () => {
       fiscalEndMonth: 3,
       withholding: 'semiannual',
       laborInsurance: 'no',
-      socialInsurance: 'no',
-      hiredOn: null,
+      socialInsurance: 'no', residentTax: 'no',
+      hiredOn: null, hiredOn2: null, hiredOn3: null,
       done: { 'corp-tax': '2027-05-31' },
     });
     expect(sanitizeDeadlineSettings({ entity: 'sole-proprietor', withholding: 'monthly', laborInsurance: 'yes', socialInsurance: 'yes' })).toEqual({
@@ -61,8 +62,8 @@ describe('設定の読み (何を渡しても投げない)', () => {
       fiscalEndMonth: null,
       withholding: 'monthly',
       laborInsurance: 'yes',
-      socialInsurance: 'yes',
-      hiredOn: null,
+      socialInsurance: 'yes', residentTax: 'no',
+      hiredOn: null, hiredOn2: null, hiredOn3: null,
       done: {},
     });
     // 2 つの欄は別々に読む (片方だけ「入っている」)。
@@ -76,8 +77,8 @@ describe('設定の読み (何を渡しても投げない)', () => {
       fiscalEndMonth: 3,
       withholding: 'monthly',
       laborInsurance: 'no',
-      socialInsurance: 'no',
-      hiredOn: null,
+      socialInsurance: 'no', residentTax: 'no',
+      hiredOn: null, hiredOn2: null, hiredOn3: null,
       done: {},
     });
     expect(sanitizeDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'weekly' }).withholding).toBe('none');
@@ -527,6 +528,156 @@ describe('雇った日から数える期限 (雇用保険の資格取得届)', (
   });
 });
 
+describe('雇った日は 3 人分まで (欄ごとに、別の期限として出す)', () => {
+  const hired3 = (a: string | null, b: string | null, c: string | null, patch: Partial<DeadlineSettings> = {}): DeadlineSettings =>
+    sole({ laborInsurance: 'yes', hiredOn: a, hiredOn2: b, hiredOn3: c, ...patch });
+  const enrolls = (s: DeadlineSettings, today: string): string[] =>
+    upcomingDeadlines(s, today)
+      .filter((d) => d.id.startsWith('employment-insurance-enroll'))
+      .map((d) => `${d.id} ${d.date} ${d.title}`);
+
+  it('3 人とも別の日なら、3 行 (期限の近い順)', () => {
+    expect(enrolls(hired3('2026-12-01', '2026-10-20', '2027-01-05'), '2026-12-10')).toEqual([
+      'employment-insurance-enroll-2 2026-11-10 雇用保険の資格取得届 (10 月 20 日に雇った人の分)',
+      'employment-insurance-enroll 2027-01-10 雇用保険の資格取得届 (12 月 1 日に雇った人の分)',
+      'employment-insurance-enroll-3 2027-02-10 雇用保険の資格取得届 (1 月 5 日に雇った人の分)',
+    ]);
+    const third = one(hired3('2026-12-01', '2026-10-20', '2027-01-05'), '2026-12-10', 'employment-insurance-enroll-3');
+    expect(third).toMatchObject({
+      basis: 'labor-employment-insurance',
+      note: '週 20 時間以上働き、31 日以上の雇用が見込まれる人が対象です。ハローワークへ出します。',
+      level: null,
+      done: false,
+    });
+  });
+
+  it('同じ日に雇った人は 1 行にまとめる (題が同じ行を並べない) —— 同じ月の別の日は別の行', () => {
+    expect(enrolls(hired3('2026-12-01', '2026-12-01', '2026-12-01'), '2026-12-10')).toEqual([
+      'employment-insurance-enroll 2027-01-10 雇用保険の資格取得届 (12 月 1 日に雇った人の分)',
+    ]);
+    expect(enrolls(hired3('2026-12-01', '2026-12-15', '2026-12-01'), '2026-12-10')).toEqual([
+      'employment-insurance-enroll 2027-01-10 雇用保険の資格取得届 (12 月 1 日に雇った人の分)',
+      'employment-insurance-enroll-2 2027-01-10 雇用保険の資格取得届 (12 月 15 日に雇った人の分)',
+    ]);
+    // 1 人目が空で、2 人目・3 人目が同じ日 → 2 人目の行だけ。
+    expect(enrolls(hired3(null, '2026-12-15', '2026-12-15'), '2026-12-10')).toEqual([
+      'employment-insurance-enroll-2 2027-01-10 雇用保険の資格取得届 (12 月 15 日に雇った人の分)',
+    ]);
+  });
+
+  it('2 人目・3 人目も、労働保険に入っていなければ出さない・暦に無い日付は出さない', () => {
+    expect(enrolls(hired3('2026-12-01', '2026-12-02', '2026-12-03', { laborInsurance: 'no' }), '2026-12-10')).toEqual([]);
+    expect(enrolls(hired3(null, '2026-02-31', '2026-12'), '2026-12-10')).toEqual([]);
+  });
+
+  it('★「済んだ」は欄ごと —— 同じ月の 2 人は期限の日付が同じでも、別々に付く', () => {
+    const s = hired3('2026-12-01', '2026-12-15', null);
+    const marked = withDeadlineDone(s, { id: 'employment-insurance-enroll', date: '2027-01-10' }, true);
+    expect(one(marked, '2026-12-20', 'employment-insurance-enroll').done).toBe(true);
+    expect(one(marked, '2026-12-20', 'employment-insurance-enroll-2').done).toBe(false);
+    const both = withDeadlineDone(marked, { id: 'employment-insurance-enroll-2', date: '2027-01-10' }, true);
+    // 2 人目の日付を入れ直すと、2 人目の印だけが外れる (1 人目の印は残る)。
+    const changed = withDeadlineChoice(both, 'hiredOn2', '2026-12-20');
+    expect(changed.hiredOn2).toBe('2026-12-20');
+    expect(changed.done).toEqual({ 'employment-insurance-enroll': '2027-01-10' });
+    // 3 人目の欄も同じ (自分の印だけを外す)。
+    const third = withDeadlineChoice({ ...both, done: { ...both.done, 'employment-insurance-enroll-3': '2027-02-10' } }, 'hiredOn3', '2027-01-05');
+    expect(third.hiredOn3).toBe('2027-01-05');
+    expect(third.done).toEqual({ 'employment-insurance-enroll': '2027-01-10', 'employment-insurance-enroll-2': '2027-01-10' });
+  });
+
+  it('日付の欄の値を読む (2 人目・3 人目も、暦に無い日付・空は「入れていない」)', () => {
+    const s = hired3('2026-12-01', null, null);
+    expect(withDeadlineChoice(s, 'hiredOn2', '2026-12-15')).toEqual({ ...s, hiredOn2: '2026-12-15' });
+    expect(withDeadlineChoice(s, 'hiredOn3', '2026-12-16')).toEqual({ ...s, hiredOn3: '2026-12-16' });
+    for (const bad of ['', '2026-02-31', '2026-12', 'x']) {
+      expect(withDeadlineChoice({ ...s, hiredOn2: '2026-12-15' }, 'hiredOn2', bad).hiredOn2).toBeNull();
+      expect(withDeadlineChoice({ ...s, hiredOn3: '2026-12-15' }, 'hiredOn3', bad).hiredOn3).toBeNull();
+    }
+  });
+
+  it('保存値の 2 人目・3 人目も、暦に在る日付だけを受ける', () => {
+    expect(sanitizeDeadlineSettings({ hiredOn2: '2026-12-01', hiredOn3: '2026-12-02' })).toMatchObject({ hiredOn: null, hiredOn2: '2026-12-01', hiredOn3: '2026-12-02' });
+    for (const bad of ['2026-02-31', '2026-12', 20261201, null, ['2026-12-01'], '']) {
+      expect(sanitizeDeadlineSettings({ hiredOn2: bad }).hiredOn2).toBeNull();
+      expect(sanitizeDeadlineSettings({ hiredOn3: bad }).hiredOn3).toBeNull();
+    }
+  });
+
+  it('画面に出す欄: 労働保険に入っているときだけ・次の欄は、前の欄か自分に日付が在るときに出す', () => {
+    const fields = (s: DeadlineSettings): string[] => visibleHireSlots(s).map((v) => `${v.field}=${v.value}`);
+    expect(visibleHireSlots(hired3('2026-12-01', '2026-12-02', '2026-12-03', { laborInsurance: 'no' }))).toEqual([]);
+    expect(visibleHireSlots(hired3(null, null, null))).toEqual([{ field: 'hiredOn', label: '人を雇った日 (1 人目)', value: '' }]);
+    expect(visibleHireSlots(hired3('2026-12-01', null, null))).toEqual([
+      { field: 'hiredOn', label: '人を雇った日 (1 人目)', value: '2026-12-01' },
+      { field: 'hiredOn2', label: '人を雇った日 (2 人目)', value: '' },
+    ]);
+    expect(fields(hired3('2026-12-01', '2026-12-02', null))).toEqual(['hiredOn=2026-12-01', 'hiredOn2=2026-12-02', 'hiredOn3=']);
+    expect(fields(hired3('2026-12-01', '2026-12-02', '2026-12-03'))).toEqual(['hiredOn=2026-12-01', 'hiredOn2=2026-12-02', 'hiredOn3=2026-12-03']);
+    // 前の欄を消しても、日付の在る欄は隠さない (隠すと、出ている期限の元が画面から消える)。
+    expect(fields(hired3(null, '2026-12-02', null))).toEqual(['hiredOn=', 'hiredOn2=2026-12-02', 'hiredOn3=']);
+    expect(fields(hired3(null, null, '2026-12-03'))).toEqual(['hiredOn=', 'hiredOn3=2026-12-03']);
+    expect(fields(hired3('2026-12-01', null, '2026-12-03'))).toEqual(['hiredOn=2026-12-01', 'hiredOn2=', 'hiredOn3=2026-12-03']);
+  });
+});
+
+describe('住民税の納入 (給与から天引きした分) —— 毎月 10 日', () => {
+  it('10 日までは今月の 10 日・11 日からは来月の 10 日 (差し引いた月を名乗る)', () => {
+    const s = sole({ residentTax: 'yes' });
+    expect(one(s, '2026-12-10', 'resident-tax-monthly')).toEqual({
+      id: 'resident-tax-monthly',
+      date: '2026-12-10',
+      weekend: null,
+      holiday: null,
+      title: '住民税の納入 (11 月に給与から差し引いた分)',
+      note: '従業員が住む市区町村へ納めます。毎月納めていない場合は、この日付ではありません。',
+      basis: 'tax-special-collection-resident',
+      daysLeft: 0,
+      level: 'now',
+      done: false,
+    });
+    expect(one(s, '2026-12-11', 'resident-tax-monthly')).toMatchObject({ date: '2027-01-10', title: '住民税の納入 (12 月に給与から差し引いた分)', daysLeft: 30, level: null });
+    expect(one(s, '2027-01-11', 'resident-tax-monthly')).toMatchObject({ date: '2027-02-10', title: '住民税の納入 (1 月に給与から差し引いた分)' });
+  });
+
+  it('毎月の期限なので、知らせるのは 7 日前から・3 日前から「今」', () => {
+    const s = sole({ residentTax: 'yes' });
+    expect(one(s, '2026-12-02', 'resident-tax-monthly').level).toBeNull();
+    expect(one(s, '2026-12-03', 'resident-tax-monthly').level).toBe('soon');
+    expect(one(s, '2026-12-06', 'resident-tax-monthly').level).toBe('soon');
+    expect(one(s, '2026-12-07', 'resident-tax-monthly').level).toBe('now');
+  });
+
+  it('選んでいなければ出さない・源泉所得税の選び方に依らない', () => {
+    const ids = (s: DeadlineSettings): string[] => upcomingDeadlines(s, '2026-12-05').map((d) => d.id);
+    expect(ids(sole())).not.toContain('resident-tax-monthly');
+    expect(ids(sole({ withholding: 'monthly' }))).not.toContain('resident-tax-monthly');
+    expect(ids(sole({ residentTax: 'yes' }))).not.toContain('withholding-monthly');
+    expect(ids(sole({ residentTax: 'yes', withholding: 'semiannual' }))).toContain('resident-tax-monthly');
+    expect(ids(corp(3, { residentTax: 'yes' }))).toContain('resident-tax-monthly');
+    // 源泉所得税 (毎月) と並ぶときは、同じ日付で 2 行。
+    expect(list(sole({ residentTax: 'yes', withholding: 'monthly' }), '2026-12-05').slice(0, 2)).toEqual([
+      'withholding-monthly 2026-12-10',
+      'resident-tax-monthly 2026-12-10',
+    ]);
+  });
+
+  it('設定の読みと画面からの操作 (知らない値は「天引きしていない」)', () => {
+    expect(sanitizeDeadlineSettings({ residentTax: 'yes' }).residentTax).toBe('yes');
+    for (const bad of ['monthly', 'YES', true, 1, null, ['yes']]) expect(sanitizeDeadlineSettings({ residentTax: bad }).residentTax).toBe('no');
+    const base = sole({ withholding: 'monthly' });
+    expect(withDeadlineChoice(base, 'residentTax', 'yes')).toEqual({ ...base, residentTax: 'yes' });
+    expect(withDeadlineChoice({ ...base, residentTax: 'yes' }, 'residentTax', 'x').residentTax).toBe('no');
+  });
+
+  it('「済んだ」は、その月の分にだけ付く (次の月の分には引き継がない)', () => {
+    const s = sole({ residentTax: 'yes' });
+    const marked = withDeadlineDone(s, { id: 'resident-tax-monthly', date: '2026-12-10' }, true);
+    expect(one(marked, '2026-12-05', 'resident-tax-monthly').done).toBe(true);
+    expect(one(marked, '2026-12-11', 'resident-tax-monthly')).toMatchObject({ date: '2027-01-10', done: false });
+  });
+});
+
 describe('知らせる段階と並び', () => {
   it('年に 1〜2 回の期限は 30 日前から知らせ、7 日前から急ぎ', () => {
     const level = (today: string) => one(sole(), today, 'depreciable-asset').level;
@@ -649,6 +800,9 @@ describe('★ 根拠 —— 期限の決まりは、確証済みの法務知識�
     'labor-insurance-renewal': '年度更新として毎年6月1日から7月10日までに行う',
     'social-insurance-santei': '提出期間は7月1日から7月10日',
     'employment-insurance-enroll': '属する月の翌月10日までに雇用保険被保険者資格取得届をハローワークへ提出する',
+    'employment-insurance-enroll-2': '属する月の翌月10日までに雇用保険被保険者資格取得届をハローワークへ提出する',
+    'employment-insurance-enroll-3': '属する月の翌月10日までに雇用保険被保険者資格取得届をハローワークへ提出する',
+    'resident-tax-monthly': '徴収した税額は翌月10日までに納入する',
   };
   const fact = (id: string) => VERIFIED_COMPLIANCE.find((c) => c.value.id === id);
 
@@ -695,10 +849,19 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         'labor-insurance-renewal',
         'social-insurance-santei',
         'employment-insurance-enroll',
+        'employment-insurance-enroll-2',
+        'employment-insurance-enroll-3',
+        'resident-tax-monthly',
       ],
       INSURANCE_CHOICES: ['no', 'yes'],
       LABOR_INSURANCE_LABEL: { no: '入っていない (従業員を雇っていない)', yes: '入っている (従業員を雇っている)' },
       SOCIAL_INSURANCE_LABEL: { no: '入っていない', yes: '入っている (健康保険・厚生年金)' },
+      RESIDENT_TAX_LABEL: { no: '給与から天引きしていない', yes: '給与から天引きして、毎月納めている' },
+      HIRE_SLOTS: [
+        { field: 'hiredOn', id: 'employment-insurance-enroll', label: '人を雇った日 (1 人目)' },
+        { field: 'hiredOn2', id: 'employment-insurance-enroll-2', label: '人を雇った日 (2 人目)' },
+        { field: 'hiredOn3', id: 'employment-insurance-enroll-3', label: '人を雇った日 (3 人目)' },
+      ],
       DEADLINE_BASIS: {
         'corp-tax': 'tax-corp-tax-return-deadline',
         'corp-consumption': 'tax-consumption-final-return',
@@ -712,12 +875,15 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         'labor-insurance-renewal': 'labor-workers-comp',
         'social-insurance-santei': 'labor-standard-remuneration',
         'employment-insurance-enroll': 'labor-employment-insurance',
+        'employment-insurance-enroll-2': 'labor-employment-insurance',
+        'employment-insurance-enroll-3': 'labor-employment-insurance',
+        'resident-tax-monthly': 'tax-special-collection-resident',
       },
       DEADLINE_NOTICE_DAYS: 30,
       DEADLINE_URGENT_DAYS: 7,
       MONTHLY_NOTICE_DAYS: 7,
       MONTHLY_URGENT_DAYS: 3,
-      EMPTY_DEADLINE_SETTINGS: { entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', hiredOn: null, done: {} },
+      EMPTY_DEADLINE_SETTINGS: { entity: null, fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} },
       FISCAL_MONTHS: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
       DEADLINE_UNSET_NOTE: '法人か個人事業かを選ぶと、申告と納付の期限を出します。',
       DEADLINE_FISCAL_MONTH_NOTE: '決算月を選ぶと、法人税と消費税の期限を出します。',
@@ -725,8 +891,9 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         '日付は暦どおりです。国税の期限は、土日・祝日に当たると次の開庁日まで延びます (ここに出るのは、延びる前の日付です)。',
       DEADLINE_SCOPE_NOTE:
         'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
+        + '住民税の納入 (給与から天引きした分)、'
         + '労働保険の年度更新、社会保険の算定基礎届、雇用保険の資格取得届 (雇った日を入れたとき) だけです。'
-        + '中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
+        + '中間申告・自分で納める住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
         + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
         + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。',
     });
@@ -735,6 +902,9 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
     expect(Object.isFrozen(m.DEADLINE_BASIS)).toBe(true);
     expect(Object.isFrozen(m.LABOR_INSURANCE_LABEL)).toBe(true);
     expect(Object.isFrozen(m.SOCIAL_INSURANCE_LABEL)).toBe(true);
+    expect(Object.isFrozen(m.RESIDENT_TAX_LABEL)).toBe(true);
+    expect(Object.isFrozen(m.HIRE_SLOTS)).toBe(true);
+    expect(m.HIRE_SLOTS.every((h) => Object.isFrozen(h))).toBe(true);
     // 読み直した計算も、同じ日付を出す。
     expect(m.upcomingDeadlines({ ...m.EMPTY_DEADLINE_SETTINGS, entity: 'corporation', fiscalEndMonth: 3 }, '2026-12-10').map((d) => d.date)).toEqual([
       '2027-01-31',

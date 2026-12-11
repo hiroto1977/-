@@ -1,8 +1,8 @@
 /**
  * 期限のカレンダー (2026-12-10) —— 申告と納付の期限を、選んだ設定と今日の日付から出す。
  *
- * 利用者が選ぶのは 5 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方・労働保険と社会保険に
- * 入っているか) と、任意の日付 1 つ (いちばん最近、人を雇った日)。そこから
+ * 利用者が選ぶのは 6 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方・住民税を給与から天引きして
+ * いるか・労働保険と社会保険に入っているか) と、任意の日付 (人を雇った日・3 人分まで)。そこから
  * 「次の期限はいつか」を暦の計算だけで出す。AI も網も使わない純関数で、記録は読まない。
  *
  * ## 根拠
@@ -59,6 +59,12 @@ export const SOCIAL_INSURANCE_LABEL: Readonly<Record<InsuranceChoice, string>> =
   yes: '入っている (健康保険・厚生年金)',
 });
 
+/** 従業員の住民税を給与から天引きして納めているか (特別徴収)。 */
+export const RESIDENT_TAX_LABEL: Readonly<Record<InsuranceChoice, string>> = Object.freeze({
+  no: '給与から天引きしていない',
+  yes: '給与から天引きして、毎月納めている',
+});
+
 export const DEADLINE_IDS = [
   'corp-tax',
   'corp-consumption',
@@ -72,6 +78,9 @@ export const DEADLINE_IDS = [
   'labor-insurance-renewal',
   'social-insurance-santei',
   'employment-insurance-enroll',
+  'employment-insurance-enroll-2',
+  'employment-insurance-enroll-3',
+  'resident-tax-monthly',
 ] as const;
 
 export type DeadlineId = (typeof DEADLINE_IDS)[number];
@@ -90,7 +99,22 @@ export const DEADLINE_BASIS: Readonly<Record<DeadlineId, string>> = Object.freez
   'labor-insurance-renewal': 'labor-workers-comp',
   'social-insurance-santei': 'labor-standard-remuneration',
   'employment-insurance-enroll': 'labor-employment-insurance',
+  'employment-insurance-enroll-2': 'labor-employment-insurance',
+  'employment-insurance-enroll-3': 'labor-employment-insurance',
+  'resident-tax-monthly': 'tax-special-collection-resident',
 });
+
+/**
+ * 人を雇った日の欄 (3 人分まで) と、その欄から出す期限の id。
+ * 欄ごとに id を分けるのは、「済んだ」を人ごとに付けるため (同じ月に雇った 2 人は期限の日付が同じ)。
+ */
+export const HIRE_SLOTS = Object.freeze([
+  Object.freeze({ field: 'hiredOn', id: 'employment-insurance-enroll', label: '人を雇った日 (1 人目)' }),
+  Object.freeze({ field: 'hiredOn2', id: 'employment-insurance-enroll-2', label: '人を雇った日 (2 人目)' }),
+  Object.freeze({ field: 'hiredOn3', id: 'employment-insurance-enroll-3', label: '人を雇った日 (3 人目)' }),
+] as const);
+
+export type HireField = (typeof HIRE_SLOTS)[number]['field'];
 
 /** 年に 1〜2 回の期限を知らせ始める日数と、「急ぎ」に変える日数。 */
 export const DEADLINE_NOTICE_DAYS = 30;
@@ -111,11 +135,15 @@ export interface DeadlineSettings {
   readonly laborInsurance: InsuranceChoice;
   /** 社会保険 (健康保険・厚生年金) に入っているか。 */
   readonly socialInsurance: InsuranceChoice;
+  /** 従業員の住民税を給与から天引きして、毎月納めているか。 */
+  readonly residentTax: InsuranceChoice;
   /**
-   * いちばん最近、人を雇った日 (YYYY-MM-DD)。入れていなければ `null`。
+   * 人を雇った日 (YYYY-MM-DD)・3 人分まで。入れていなければ `null`。
    * 労働保険に入っているときだけ使う (雇用保険の資格取得届の期限を、この日から数える)。
    */
   readonly hiredOn: string | null;
+  readonly hiredOn2: string | null;
+  readonly hiredOn3: string | null;
   /** 「済んだ」と押した期限 —— 期限の id → その期限の日付。日付が次の回へ進むと、また出る。 */
   readonly done: Readonly<Partial<Record<DeadlineId, string>>>;
 }
@@ -126,7 +154,10 @@ export const EMPTY_DEADLINE_SETTINGS: DeadlineSettings = Object.freeze({
   withholding: 'none',
   laborInsurance: 'no',
   socialInsurance: 'no',
+  residentTax: 'no',
   hiredOn: null,
+  hiredOn2: null,
+  hiredOn3: null,
   done: Object.freeze({}),
 });
 
@@ -155,8 +186,11 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
   const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
   const laborInsurance = INSURANCE_CHOICES.find((c) => c === raw.laborInsurance) ?? 'no';
   const socialInsurance = INSURANCE_CHOICES.find((c) => c === raw.socialInsurance) ?? 'no';
+  const residentTax = INSURANCE_CHOICES.find((c) => c === raw.residentTax) ?? 'no';
   const hiredOn = isCalendarDate(raw.hiredOn) ? raw.hiredOn : null;
-  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, hiredOn, done: readDone(raw.done) };
+  const hiredOn2 = isCalendarDate(raw.hiredOn2) ? raw.hiredOn2 : null;
+  const hiredOn3 = isCalendarDate(raw.hiredOn3) ? raw.hiredOn3 : null;
+  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, residentTax, hiredOn, hiredOn2, hiredOn3, done: readDone(raw.done) };
 }
 
 export type DeadlineLevel = 'now' | 'soon';
@@ -268,10 +302,20 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
     out.push({ id: 'income-tax', day: nextAnnual(today, 3, 15), title: '所得税の確定申告と納付', note: null, monthly: false });
     out.push({ id: 'sole-consumption', day: nextAnnual(today, 3, 31), title: '消費税の確定申告と納付', note: consumptionNote, monthly: false });
   }
+  // 毎月 10 日の期限 (源泉所得税・住民税) は、前の月に差し引いた分を納める。
+  const tenth = nextTenth(today);
+  const withheldMonth = tenth.m === 1 ? 12 : tenth.m - 1;
   if (s.withholding === 'monthly') {
-    const day = nextTenth(today);
-    const withheldMonth = day.m === 1 ? 12 : day.m - 1;
-    out.push({ id: 'withholding-monthly', day, title: `源泉所得税の納付 (${withheldMonth} 月に差し引いた分)`, note: null, monthly: true });
+    out.push({ id: 'withholding-monthly', day: tenth, title: `源泉所得税の納付 (${withheldMonth} 月に差し引いた分)`, note: null, monthly: true });
+  }
+  if (s.residentTax === 'yes') {
+    out.push({
+      id: 'resident-tax-monthly',
+      day: tenth,
+      title: `住民税の納入 (${withheldMonth} 月に給与から差し引いた分)`,
+      note: '従業員が住む市区町村へ納めます。毎月納めていない場合は、この日付ではありません。',
+      monthly: true,
+    });
   }
   if (s.withholding === 'semiannual') {
     out.push({ id: 'withholding-first-half', day: nextAnnual(today, 7, 10), title: '源泉所得税の納付 (1〜6 月に差し引いた分)', note: null, monthly: false });
@@ -287,15 +331,21 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   if (s.socialInsurance === 'yes') {
     out.push({ id: 'social-insurance-santei', day: nextAnnual(today, 7, 10), title: '社会保険の算定基礎届', note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。', monthly: false });
   }
-  const enroll = s.laborInsurance === 'yes' ? enrollmentDue(s.hiredOn) : null;
-  if (enroll !== null) {
-    out.push({
-      id: 'employment-insurance-enroll',
-      day: enroll.due,
-      title: `雇用保険の資格取得届 (${enroll.hired.m} 月 ${enroll.hired.d} 日に雇った人の分)`,
-      note: '週 20 時間以上働き、31 日以上の雇用が見込まれる人が対象です。ハローワークへ出します。',
-      monthly: false,
-    });
+  if (s.laborInsurance === 'yes') {
+    // 同じ日に雇った人は 1 行にまとめる (題が同じ行を 2 つ並べない)。
+    const seen = new Set<string>();
+    for (const slot of HIRE_SLOTS) {
+      const enroll = enrollmentDue(s[slot.field]);
+      if (enroll === null || seen.has(isoOf(enroll.hired))) continue;
+      seen.add(isoOf(enroll.hired));
+      out.push({
+        id: slot.id,
+        day: enroll.due,
+        title: `雇用保険の資格取得届 (${enroll.hired.m} 月 ${enroll.hired.d} 日に雇った人の分)`,
+        note: '週 20 時間以上働き、31 日以上の雇用が見込まれる人が対象です。ハローワークへ出します。',
+        monthly: false,
+      });
+    }
   }
   return out;
 }
@@ -382,23 +432,47 @@ export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, '
   return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
 }
 
-export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'laborInsurance' | 'socialInsurance' | 'hiredOn';
+export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'residentTax' | 'laborInsurance' | 'socialInsurance' | HireField;
 
 /**
  * 選ぶ欄 (select) と日付の欄の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
  * (一覧に無い値・暦に無い日付・空は「選んでいない」へ倒れる)。
- * 雇った日を変えたら、雇用保険の資格取得届の「済んだ」は外す (別の人の届出なので、前の印を引き継がない ——
- * 同じ月に雇った 2 人目は期限の日付が同じで、日付だけでは見分けられない)。
+ * 雇った日を変えたら、その欄の雇用保険の資格取得届の「済んだ」は外す (別の人の届出なので、前の印を引き継がない ——
+ * 同じ月に雇った別の人は期限の日付が同じで、日付だけでは見分けられない)。ほかの欄の印は動かさない。
  */
 export function withDeadlineChoice(settings: DeadlineSettings, field: DeadlineChoice, value: string): DeadlineSettings {
   if (field === 'fiscalEndMonth') {
     return { ...settings, fiscalEndMonth: FISCAL_MONTHS.find((m) => String(m) === value) ?? null };
   }
-  if (field === 'hiredOn') {
-    const done = Object.fromEntries(Object.entries(settings.done).filter(([id]) => id !== 'employment-insurance-enroll'));
-    return sanitizeDeadlineSettings({ ...settings, hiredOn: value, done });
+  const slot = HIRE_SLOTS.find((h) => h.field === field);
+  if (slot !== undefined) {
+    const done = Object.fromEntries(Object.entries(settings.done).filter(([id]) => id !== slot.id));
+    return sanitizeDeadlineSettings({ ...settings, [field]: value, done });
   }
   return sanitizeDeadlineSettings({ ...settings, [field]: value });
+}
+
+export interface HireSlotView {
+  readonly field: HireField;
+  readonly label: string;
+  /** 日付の欄へそのまま入れる値 (入れていなければ空)。 */
+  readonly value: string;
+}
+
+/**
+ * 画面に出す「人を雇った日」の欄。労働保険に入っているときだけ出す。
+ * 2 人目・3 人目の欄は、1 つ前の欄か自分の欄に日付が在るときに出す (最初から 3 つ並べない)。
+ */
+export function visibleHireSlots(settings: DeadlineSettings): readonly HireSlotView[] {
+  if (settings.laborInsurance !== 'yes') return [];
+  const out: HireSlotView[] = [];
+  let previousFilled = true;
+  for (const slot of HIRE_SLOTS) {
+    const value = settings[slot.field];
+    if (previousFilled || value !== null) out.push({ field: slot.field, label: slot.label, value: value ?? '' });
+    previousFilled = value !== null;
+  }
+  return out;
 }
 
 export const DEADLINE_UNSET_NOTE = '法人か個人事業かを選ぶと、申告と納付の期限を出します。';
@@ -410,7 +484,8 @@ export const DEADLINE_WEEKEND_NOTE =
 
 export const DEADLINE_SCOPE_NOTE =
   'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
+  + '住民税の納入 (給与から天引きした分)、'
   + '労働保険の年度更新、社会保険の算定基礎届、雇用保険の資格取得届 (雇った日を入れたとき) だけです。'
-  + '中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
+  + '中間申告・自分で納める住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
   + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
   + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。';
