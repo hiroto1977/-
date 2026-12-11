@@ -245,7 +245,7 @@ describe('★ 期限のカレンダー —— 端末に残した設定から、�
   });
 
   it('日が無い期限は「急ぎ」で守りの最重要のすぐ後に出し、押すと経営サマリーへ移る', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', hiredOn: null, done: {} });
     await mount('2027-05-28');
     expect(shown().slice(0, 2)).toEqual(['security-critical', 'deadline-now']);
     expect(item('deadline-now').getAttribute('data-next-level')).toBe('now');
@@ -262,7 +262,7 @@ describe('★ 期限のカレンダー —— 端末に残した設定から、�
   });
 
   it('近い期限は「早めに」で出す。済んだ印を付けた期限は出さない', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', hiredOn: null, done: {} });
     await mount('2027-05-10');
     expect(shown()).toContain('deadline-soon');
     expect(item('deadline-soon').getAttribute('data-next-level')).toBe('soon');
@@ -275,6 +275,7 @@ describe('★ 期限のカレンダー —— 端末に残した設定から、�
       withholding: 'none',
       laborInsurance: 'no',
       socialInsurance: 'no',
+      hiredOn: null,
       done: { 'corp-tax': '2027-05-31', 'corp-consumption': '2027-05-31' },
     });
     await mount('2027-05-10');

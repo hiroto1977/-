@@ -142,6 +142,13 @@ describe('期限のカレンダー', () => {
     ]);
   });
 
+  it('過ぎた期限は「近づいています」と言わない (過ぎた日数を言う)', () => {
+    const overdue = run({ deadline: alertOf({ level: 'now', daysLeft: -3, date: '2026-11-10', title: '雇用保険の資格取得届 (10 月 20 日に雇った人の分)' }) }).actions[0];
+    expect(overdue?.title).toBe('期限を過ぎています: 雇用保険の資格取得届 (10 月 20 日に雇った人の分) — 2026-11-10 (3 日過ぎています)');
+    // 境目: 当日はまだ「近づいています」。
+    expect(run({ deadline: alertOf({ level: 'now', daysLeft: 0 }) }).actions[0]?.title).toContain('期限が近づいています: ');
+  });
+
   it('知らせる段階に入っていない期限は出さない', () => {
     expect(ids({ deadline: alertOf({ level: null, daysLeft: 200 }) })).toEqual([]);
   });

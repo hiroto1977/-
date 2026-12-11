@@ -2,7 +2,7 @@
  * 期限のカレンダー (2026-12-10) —— 申告と納付の期限を、選んだ設定と今日の日付から出す。
  *
  * 利用者が選ぶのは 5 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方・労働保険と社会保険に
- * 入っているか)。そこから
+ * 入っているか) と、任意の日付 1 つ (いちばん最近、人を雇った日)。そこから
  * 「次の期限はいつか」を暦の計算だけで出す。AI も網も使わない純関数で、記録は読まない。
  *
  * ## 根拠
@@ -71,6 +71,7 @@ export const DEADLINE_IDS = [
   'depreciable-asset',
   'labor-insurance-renewal',
   'social-insurance-santei',
+  'employment-insurance-enroll',
 ] as const;
 
 export type DeadlineId = (typeof DEADLINE_IDS)[number];
@@ -88,6 +89,7 @@ export const DEADLINE_BASIS: Readonly<Record<DeadlineId, string>> = Object.freez
   'depreciable-asset': 'tax-depreciable-asset-filing',
   'labor-insurance-renewal': 'labor-workers-comp',
   'social-insurance-santei': 'labor-standard-remuneration',
+  'employment-insurance-enroll': 'labor-employment-insurance',
 });
 
 /** 年に 1〜2 回の期限を知らせ始める日数と、「急ぎ」に変える日数。 */
@@ -109,6 +111,11 @@ export interface DeadlineSettings {
   readonly laborInsurance: InsuranceChoice;
   /** 社会保険 (健康保険・厚生年金) に入っているか。 */
   readonly socialInsurance: InsuranceChoice;
+  /**
+   * いちばん最近、人を雇った日 (YYYY-MM-DD)。入れていなければ `null`。
+   * 労働保険に入っているときだけ使う (雇用保険の資格取得届の期限を、この日から数える)。
+   */
+  readonly hiredOn: string | null;
   /** 「済んだ」と押した期限 —— 期限の id → その期限の日付。日付が次の回へ進むと、また出る。 */
   readonly done: Readonly<Partial<Record<DeadlineId, string>>>;
 }
@@ -119,6 +126,7 @@ export const EMPTY_DEADLINE_SETTINGS: DeadlineSettings = Object.freeze({
   withholding: 'none',
   laborInsurance: 'no',
   socialInsurance: 'no',
+  hiredOn: null,
   done: Object.freeze({}),
 });
 
@@ -147,7 +155,8 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
   const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
   const laborInsurance = INSURANCE_CHOICES.find((c) => c === raw.laborInsurance) ?? 'no';
   const socialInsurance = INSURANCE_CHOICES.find((c) => c === raw.socialInsurance) ?? 'no';
-  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, done: readDone(raw.done) };
+  const hiredOn = isCalendarDate(raw.hiredOn) ? raw.hiredOn : null;
+  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, hiredOn, done: readDone(raw.done) };
 }
 
 export type DeadlineLevel = 'now' | 'soon';
@@ -227,6 +236,18 @@ function nextCorporateDue(today: Day, fiscalEndMonth: number): Day {
   return daysBetween(today, thisYear) >= 0 ? thisYear : { y: today.y + 1, m: month, d: daysInMonth(today.y + 1, month) };
 }
 
+/**
+ * 雇用保険の資格取得届の期限 —— 被保険者になった日 (ふつうは雇った日) の属する月の、翌月 10 日。
+ * 毎年くり返す期限ではないので、今日より前の日付になることがある (過ぎたことを言う)。
+ */
+function enrollmentDue(hiredOn: string | null): { readonly hired: Day; readonly due: Day } | null {
+  // 入れていない (`null`) も、暦に無い綴りも、`parseIsoDate` が同じく `null` を返す (分けて確かめない)。
+  const h = parseIsoDate(hiredOn);
+  if (h === null || h.day === null) return null;
+  const due = h.month === 12 ? { y: h.year + 1, m: 1, d: 10 } : { y: h.year, m: h.month + 1, d: 10 };
+  return { hired: { y: h.year, m: h.month, d: h.day }, due };
+}
+
 interface Candidate {
   readonly id: DeadlineId;
   readonly day: Day;
@@ -266,6 +287,16 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   if (s.socialInsurance === 'yes') {
     out.push({ id: 'social-insurance-santei', day: nextAnnual(today, 7, 10), title: '社会保険の算定基礎届', note: '受付は 7 月 1 日からです。4〜6 月に払った報酬を届け出ます。', monthly: false });
   }
+  const enroll = s.laborInsurance === 'yes' ? enrollmentDue(s.hiredOn) : null;
+  if (enroll !== null) {
+    out.push({
+      id: 'employment-insurance-enroll',
+      day: enroll.due,
+      title: `雇用保険の資格取得届 (${enroll.hired.m} 月 ${enroll.hired.d} 日に雇った人の分)`,
+      note: '週 20 時間以上働き、31 日以上の雇用が見込まれる人が対象です。ハローワークへ出します。',
+      monthly: false,
+    });
+  }
   return out;
 }
 
@@ -282,6 +313,7 @@ function levelOf(daysLeft: number, monthly: boolean): DeadlineLevel | null {
 
 /**
  * 今日以後で最初に来る期限を、近い順に並べる (同じ日は上の定義の順)。
+ * 雇った日から数える期限だけは、今日より前になることがある (残りの日数が負 —— いちばん上に並ぶ)。
  * 法人か個人事業かを選んでいない・今日の日付が読めないときは 1 件も出さない。
  */
 export function upcomingDeadlines(settings: DeadlineSettings, today: string): readonly Deadline[] {
@@ -322,9 +354,13 @@ export function deadlineAlert(deadlines: readonly Deadline[]): DeadlineAlert | n
   return first === undefined ? null : { deadline: first, others: due.length - 1 };
 }
 
-/** 残りの日数の文。整数でない値 (NaN・小数) には日数を名乗らない (「あと NaN 日」と刷らない)。 */
+/**
+ * 残りの日数の文。整数でない値 (NaN・小数) には日数を名乗らない (「あと NaN 日」と刷らない)。
+ * 負の値は、過ぎた日数として言う (「あと -3 日」と刷らない)。
+ */
 export function deadlineDaysText(daysLeft: number): string {
   if (!Number.isInteger(daysLeft)) return '残りの日数が読めません';
+  if (daysLeft < 0) return `${-daysLeft} 日過ぎています`;
   return daysLeft === 0 ? '今日が期限です' : `あと ${daysLeft} 日`;
 }
 
@@ -346,15 +382,21 @@ export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, '
   return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
 }
 
-export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'laborInsurance' | 'socialInsurance';
+export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'laborInsurance' | 'socialInsurance' | 'hiredOn';
 
 /**
- * 選ぶ欄 (select) の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
- * (一覧に無い値・空は「選んでいない」へ倒れる)。
+ * 選ぶ欄 (select) と日付の欄の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
+ * (一覧に無い値・暦に無い日付・空は「選んでいない」へ倒れる)。
+ * 雇った日を変えたら、雇用保険の資格取得届の「済んだ」は外す (別の人の届出なので、前の印を引き継がない ——
+ * 同じ月に雇った 2 人目は期限の日付が同じで、日付だけでは見分けられない)。
  */
 export function withDeadlineChoice(settings: DeadlineSettings, field: DeadlineChoice, value: string): DeadlineSettings {
   if (field === 'fiscalEndMonth') {
     return { ...settings, fiscalEndMonth: FISCAL_MONTHS.find((m) => String(m) === value) ?? null };
+  }
+  if (field === 'hiredOn') {
+    const done = Object.fromEntries(Object.entries(settings.done).filter(([id]) => id !== 'employment-insurance-enroll'));
+    return sanitizeDeadlineSettings({ ...settings, hiredOn: value, done });
   }
   return sanitizeDeadlineSettings({ ...settings, [field]: value });
 }
@@ -368,7 +410,7 @@ export const DEADLINE_WEEKEND_NOTE =
 
 export const DEADLINE_SCOPE_NOTE =
   'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
-  + '労働保険の年度更新、社会保険の算定基礎届だけです。'
+  + '労働保険の年度更新、社会保険の算定基礎届、雇用保険の資格取得届 (雇った日を入れたとき) だけです。'
   + '中間申告・住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
   + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
   + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。';
