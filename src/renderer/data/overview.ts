@@ -97,6 +97,8 @@ export interface HydroponicsOverview {
   readonly shippedKgPerYear: number;
   /** 月商 (円)。 */
   readonly revenue: number;
+  /** 月次の売上原価 (円・種・培養液・包装)。 */
+  readonly cogs: number;
   /** 月次の営業利益 (円)。 */
   readonly operatingProfit: number;
   /** 営業利益率 (%)。**月商 0 なら null = 算定不能** (0 に倒さない)。 */
@@ -565,6 +567,7 @@ function summarizeHydroponics(
     shippedPlantsPerDay: e.production.shippedPlantsPerDay,
     shippedKgPerYear: e.production.shippedKgPerYear,
     revenue: m.revenue,
+    cogs: m.cogs,
     operatingProfit: metrics.operatingProfit,
     operatingMarginPct: m.revenue > 0 ? (metrics.operatingProfit / m.revenue) * 100 : null,
     contributionRatio: metrics.contributionRatio,

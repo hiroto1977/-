@@ -8,12 +8,15 @@ import {
   GOAL_MARGIN_SPEC,
   GOAL_MONTHLY_GROSS_SPEC,
   GOAL_UNIT_PRICE_SPEC,
+  HYDROPONICS_BASIS_LABEL,
+  HYDROPONICS_COST_BASES,
   HYDROPONICS_INDUSTRY,
   MAX_GOAL_INDUSTRY_CHARS,
   MAX_GOAL_PLAN_YEN,
   goalPlanForm,
   goalPlanFromForm,
   goalPlanFromHydroponics,
+  hydroponicsMonthlyGross,
   goalPlanRatios,
   industryRefusal,
   isEmptyGoalPlan,
@@ -114,9 +117,12 @@ describe('入力欄から組む', () => {
   });
 });
 
-describe('水耕栽培の試算から組む', () => {
-  it('★ 経営サマリーの試算 (1 株 150 円・営業利益 7,867,586 円・営業利益率 59.28%)', () => {
-    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 })).toEqual({
+describe('水耕栽培の試算から組む (売上原価の数え方は利用者が選ぶ)', () => {
+  // 経営サマリーの試算 (月商 13,271,713 円・営業利益 7,867,586 円・限界利益率 88.7%) に近い数字。
+  const HYDRO = { unitPriceYen: 150, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
+
+  it('★ 費用を全部、売上原価に: 粗利は試算の営業利益 (慎重な側)', () => {
+    expect(goalPlanFromHydroponics(HYDRO, 'all-costs')).toEqual({
       industry: HYDROPONICS_INDUSTRY,
       marginPct: 59.3,
       unitPrice: 150,
@@ -124,14 +130,32 @@ describe('水耕栽培の試算から組む', () => {
     });
   });
 
-  it('赤字・率が読めない試算からは粗利率と月の粗利を取り込まない (欄は空のまま)', () => {
-    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: -1_000, operatingMarginPct: -2 })).toEqual({
+  it('★ 売上原価は種・培養液・包装だけ: 粗利は月商 − その 3 つ (試算の分け方どおり)', () => {
+    expect(goalPlanFromHydroponics(HYDRO, 'materials-only')).toEqual({
+      industry: HYDROPONICS_INDUSTRY,
+      marginPct: 88.7,
+      unitPrice: 150,
+      monthlyGross: 11_771_713,
+    });
+  });
+
+  it('画面に並べる 2 つの月の粗利は、取り込む値と同じ・慎重な側が先', () => {
+    expect(HYDROPONICS_COST_BASES).toEqual(['all-costs', 'materials-only']);
+    for (const basis of HYDROPONICS_COST_BASES) {
+      expect(hydroponicsMonthlyGross(HYDRO, basis)).toBe(goalPlanFromHydroponics(HYDRO, basis).monthlyGross);
+    }
+    expect(HYDROPONICS_BASIS_LABEL).toEqual({ 'all-costs': '費用を全部、売上原価に', 'materials-only': '売上原価は種・培養液・包装だけ' });
+  });
+
+  it('赤字・月商 0 の試算からは粗利率と月の粗利を取り込まない (欄は空のまま)', () => {
+    expect(goalPlanFromHydroponics({ ...HYDRO, operatingProfit: -1_000 }, 'all-costs')).toEqual({
       industry: HYDROPONICS_INDUSTRY,
       marginPct: null,
       unitPrice: 150,
       monthlyGross: null,
     });
-    expect(goalPlanFromHydroponics({ unitPriceYen: 0, operatingProfit: 0, operatingMarginPct: null })).toEqual({
+    expect(goalPlanFromHydroponics({ ...HYDRO, cogs: 20_000_000 }, 'materials-only').monthlyGross).toBeNull();
+    expect(goalPlanFromHydroponics({ unitPriceYen: 0, revenue: 0, cogs: 0, operatingProfit: 0 }, 'materials-only')).toEqual({
       industry: HYDROPONICS_INDUSTRY,
       marginPct: null,
       unitPrice: null,
@@ -139,17 +163,19 @@ describe('水耕栽培の試算から組む', () => {
     });
   });
 
-  it('境目: 営業利益率がちょうど 0、または丸めて 0 になるなら粗利率は取り込まない', () => {
-    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 0, operatingMarginPct: 0 }).marginPct).toBeNull();
-    // 丸めると 0 になる率も取り込まない (欄に「0」を入れると保存できないため)・0.05 は 0.1 に丸める。
-    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.04 }).marginPct).toBeNull();
-    expect(goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 1, operatingMarginPct: 0.05 }).marginPct).toBe(0.1);
+  it('境目: 粗利率がちょうど 0、または丸めて 0 になるなら粗利率は取り込まない', () => {
+    expect(goalPlanFromHydroponics({ ...HYDRO, revenue: 10_000, operatingProfit: 0 }, 'all-costs').marginPct).toBeNull();
+    // 丸めると 0 になる率も取り込まない (欄に「0」を入れると保存できないため)・0.05% は 0.1 に丸める。
+    expect(goalPlanFromHydroponics({ ...HYDRO, revenue: 10_000, operatingProfit: 4 }, 'all-costs').marginPct).toBeNull();
+    expect(goalPlanFromHydroponics({ ...HYDRO, revenue: 10_000, operatingProfit: 5 }, 'all-costs').marginPct).toBe(0.1);
   });
 
   it('取り込んだ見込みは、そのまま保存値の選別を通る (入力欄へ入れて保存しても同じ)', () => {
-    const p = goalPlanFromHydroponics({ unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 });
-    expect(sanitizeGoalPlan(p)).toEqual(p);
-    expect(goalPlanFromForm(goalPlanForm(p))).toEqual({ plan: p });
+    for (const basis of HYDROPONICS_COST_BASES) {
+      const p = goalPlanFromHydroponics(HYDRO, basis);
+      expect(sanitizeGoalPlan(p)).toEqual(p);
+      expect(goalPlanFromForm(goalPlanForm(p))).toEqual({ plan: p });
+    }
   });
 });
 
@@ -168,9 +194,12 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
         'まだ実績が無い間は、ここに入れた見込みで「月あたりに要る売上高・件数」を逆算します。実績が入ると、実績を使います。'
         + 'どの欄も任意で、後から入れられます。業種はメモで、計算には使いません。',
       GOAL_PERIOD_NOTE: '期間 (開始の年・月と、何か月か) と目標額は、設定の数値パラメータで変えられます。',
+      HYDROPONICS_BASIS_LABEL: { 'all-costs': '費用を全部、売上原価に', 'materials-only': '売上原価は種・培養液・包装だけ' },
+      HYDROPONICS_COST_BASES: ['all-costs', 'materials-only'],
       HYDROPONICS_IMPORT_NOTE:
-        '水耕栽培の試算から取り込むと、単価は 1 株の販売単価、粗利率と月の粗利は試算の営業利益率と営業利益になります'
-        + ' (試算の費用をすべて売上原価とみなすため —— 販管費が別に在れば、本当の粗利率はこれより高くなります)。',
+        '水耕栽培の試算から取り込むと、単価は 1 株の販売単価になります。粗利は売上原価に何を入れるかで変わります —— '
+        + '「費用を全部」は人件費・電気代・家賃・減価償却も製造の費用とみなす慎重な見方 (粗利 = 試算の営業利益)、'
+        + '「種・培養液・包装だけ」は試算の分け方どおりです。どちらで数えるかは、決算で売上原価をどう分けるかに合わせてください。',
       HYDROPONICS_INDUSTRY: '水耕栽培 (植物工場)',
     });
     expect(Object.isFrozen(m.EMPTY_GOAL_PLAN)).toBe(true);

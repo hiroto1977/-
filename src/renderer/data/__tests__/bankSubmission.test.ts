@@ -487,7 +487,7 @@ describe('buildBankSubmissionSheet — 各節の数値', () => {
     const withHydro: BusinessOverview = {
       ...base,
       hydroponics: {
-        shippedPlantsPerMonth: 12_000, shippedPlantsPerDay: 400, shippedKgPerYear: 14_400, revenue: 1_800_000,
+        shippedPlantsPerMonth: 12_000, shippedPlantsPerDay: 400, shippedKgPerYear: 14_400, revenue: 1_800_000, cogs: 300_000,
         operatingProfit: 250_000, operatingMarginPct: 13.9, contributionRatio: 55.5, bep: 1_400_000,
         breakEvenPlantsPerMonth: 9_333, meetsBreakEven: true, costPerShippedPlantYen: 85.4, energyKwhPerYear: 30_000,
         electricityYenPerYear: 900_000, electricityCostRatioPct: 22.1, lowPotassium: null,
@@ -522,7 +522,7 @@ describe('buildBankSubmissionSheet — 各節の数値', () => {
       // (最初はそれで空振りした —— `ReferenceError: base is not defined`)。
       ...overviewWith(),
       hydroponics: {
-        shippedPlantsPerMonth: 0, shippedPlantsPerDay: 0, shippedKgPerYear: 0, revenue: 0,
+        shippedPlantsPerMonth: 0, shippedPlantsPerDay: 0, shippedKgPerYear: 0, revenue: 0, cogs: 0,
         operatingProfit: -900_000, operatingMarginPct: null, contributionRatio: null, bep: 0,
         breakEvenPlantsPerMonth: 9_333, meetsBreakEven: false, costPerShippedPlantYen: null,
         energyKwhPerYear: 30_000, electricityYenPerYear: 900_000, electricityCostRatioPct: 22.1,
@@ -1596,7 +1596,7 @@ describe('金融機関等提出用の書面 — 変異検査が教えた所 (パ
     const noBep: BusinessOverview = {
       ...overviewWith(),
       hydroponics: {
-        shippedPlantsPerMonth: 12_000, shippedPlantsPerDay: 400, shippedKgPerYear: 14_400, revenue: 1_800_000,
+        shippedPlantsPerMonth: 12_000, shippedPlantsPerDay: 400, shippedKgPerYear: 14_400, revenue: 1_800_000, cogs: 300_000,
         operatingProfit: -250_000, operatingMarginPct: -13.9, contributionRatio: -5, bep: Number.POSITIVE_INFINITY,
         breakEvenPlantsPerMonth: null, meetsBreakEven: false, costPerShippedPlantYen: 85.4, energyKwhPerYear: 30_000,
         electricityYenPerYear: 900_000, electricityCostRatioPct: 22.1, lowPotassium: null,
