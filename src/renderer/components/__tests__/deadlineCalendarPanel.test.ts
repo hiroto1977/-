@@ -90,8 +90,13 @@ describe('★ 何も選んでいない端末', () => {
     expect(field('entity').getAttribute('aria-label')).toBe('事業の形');
     expect(field('withholding').getAttribute('aria-label')).toBe('源泉所得税の納め方');
     expect(field('residentTax').getAttribute('aria-label')).toBe('従業員の住民税');
+    // 法人税の中間申告の欄は、法人を選んだときだけ出る。
+    expect(container.querySelector('select[data-deadline-field="corpInterim"]')).toBeNull();
     await choose('entity', 'corporation');
     expect(field('fiscalEndMonth').getAttribute('aria-label')).toBe('決算月');
+    expect(field('corpInterim').getAttribute('aria-label')).toBe('法人税の中間申告');
+    await choose('entity', 'sole-proprietor');
+    expect(container.querySelector('select[data-deadline-field="corpInterim"]')).toBeNull();
   });
 });
 
@@ -116,7 +121,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     // まだ先の期限には、残りの日数の札を付けない。
     expect(row('corp-tax').querySelector('.badge')).toBeNull();
 
-    expect(stored()).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    expect(stored()).toEqual({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
@@ -130,6 +135,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     expect(rows()).toEqual([
       'withholding-second-half 2027-01-20',
       'withholding-slip 2027-01-31',
+      'statutory-reports 2027-01-31',
       'depreciable-asset 2027-01-31',
       'income-tax 2027-03-15',
       'sole-consumption 2027-03-31',
@@ -160,7 +166,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
       fiscalEndMonth: null,
       withholding: 'none',
       laborInsurance: 'yes',
-      socialInsurance: 'yes', residentTax: 'no',
+      socialInsurance: 'yes', corpInterim: 'no', residentTax: 'no',
       hiredOn: null, hiredOn2: null, hiredOn3: null,
       done: {},
     });
@@ -175,7 +181,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
   });
 
   it('土曜・日曜に当たる期限の行にだけ、曜日の 1 文を出す', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'yes', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'yes', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2027-01-05');
     // 2027-07-10 は土曜・2027-01-31 は日曜・2027-05-31 は月曜。
     const mark = (id: string): Element | null => row(id).querySelector('[data-deadline-weekend]');
@@ -189,7 +195,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
   });
 
   it('祝日・年末年始の休みに当たる期限の行に、その名前の 1 文を出す', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 10, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 10, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2028-01-05');
     // 2028-01-10 は成人の日 (月曜)・2028-12-31 は日曜で年末年始の休み・2028-01-31 は月曜の平日。
     const mark = (id: string): Element | null => row(id).querySelector('[data-deadline-closed]');
@@ -206,7 +212,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
   });
 
   it('雇った日の欄は、労働保険に入っているときだけ出る。入れると翌月 10 日の期限が並び、端末に残る', async () => {
-    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2026-12-10');
     const hiredField = (): HTMLInputElement | null => container.querySelector<HTMLInputElement>('input[data-deadline-field="hiredOn"]');
     const typeDate = async (value: string): Promise<void> => {
@@ -250,7 +256,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
   });
 
   it('雇った日は 3 人分まで: 前の欄に入れると次の欄が出て、欄ごとに 1 行ずつ並ぶ', async () => {
-    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'yes', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'yes', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2026-12-10');
     const dateFields = (): string[] =>
       [...container.querySelectorAll<HTMLInputElement>('input[type="date"][data-deadline-field]')].map(
@@ -309,7 +315,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
   });
 
   it('従業員の住民税: 「天引きしていない」で始まり、選ぶと毎月 10 日の納入が並んで保存される', async () => {
-    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2026-12-05');
     expect(field('residentTax').value).toBe('no');
     expect([...field('residentTax').options].map((o) => `${o.value}=${o.textContent}`)).toEqual([
@@ -331,8 +337,45 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
     expect(stored()).toMatchObject({ residentTax: 'no' });
   });
 
+  it('法人税の中間申告: 「無い」で始まり、「在る」を選ぶと決算月の 8 か月後の末日が並んで保存される', async () => {
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    await mount('2026-12-10');
+    expect(field('corpInterim').value).toBe('no');
+    expect([...field('corpInterim').options].map((o) => `${o.value}=${o.textContent}`)).toEqual([
+      'no=無い (前の事業年度の法人税が 20 万円以下・設立 1 年目 など)',
+      'yes=在る',
+    ]);
+    expect(rows().some((r) => r.startsWith('corp-interim'))).toBe(false);
+
+    await choose('corpInterim', 'yes');
+    expect(rows()).toEqual(['depreciable-asset 2027-01-31', 'corp-tax 2027-05-31', 'corp-consumption 2027-05-31', 'corp-interim 2027-11-30']);
+    expect(row('corp-interim').textContent).toContain('法人税の中間申告と納付');
+    expect(row('corp-interim').textContent).toContain('事業年度が 6 か月以下の場合は要りません。');
+    expect(stored()).toMatchObject({ corpInterim: 'yes' });
+
+    await remount('2026-12-10');
+    expect(field('corpInterim').value).toBe('yes');
+    await choose('corpInterim', 'no');
+    expect(rows().some((r) => r.startsWith('corp-interim'))).toBe(false);
+  });
+
+  it('給与や報酬を払っていると、法定調書の提出 (1 月 31 日) が源泉徴収票の次に並ぶ', async () => {
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    await mount('2026-12-11');
+    expect(rows().some((r) => r.startsWith('statutory-reports'))).toBe(false);
+    await choose('withholding', 'monthly');
+    expect(rows().slice(0, 4)).toEqual([
+      'withholding-monthly 2027-01-10',
+      'withholding-slip 2027-01-31',
+      'statutory-reports 2027-01-31',
+      'depreciable-asset 2027-01-31',
+    ]);
+    expect(row('statutory-reports').textContent).toContain('法定調書の提出 (税務署へ)');
+    expect(row('statutory-reports').textContent).toContain('前の年に払った給与や報酬についての、主な法定調書の期限です。');
+  });
+
   it('近い期限 (早めに) は、急ぎと違う札で残りの日数を出す', async () => {
-    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount('2027-01-05');
     const badge = row('depreciable-asset').querySelector('.badge');
     expect(badge?.textContent).toBe('あと 26 日');
@@ -342,7 +385,7 @@ describe('★ 選ぶと、一覧が出て、端末に残る', () => {
 
 describe('★ 済んだ印', () => {
   it('押すと「済み」になり端末に残る。「戻す」で元に戻る', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     await mount();
     const toggle = (): HTMLButtonElement => row('withholding-monthly').querySelector<HTMLButtonElement>('button')!;
     expect(toggle().textContent).toBe('済んだ');
@@ -362,7 +405,7 @@ describe('★ 済んだ印', () => {
   });
 
   it('次の回の日付になると、印は効かない (また出る)', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: { 'withholding-monthly': '2026-12-10' } });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: { 'withholding-monthly': '2026-12-10' } });
     await mount('2026-12-11');
     expect(row('withholding-monthly').getAttribute('data-deadline-date')).toBe('2027-01-10');
     expect(row('withholding-monthly').getAttribute('data-deadline-done')).toBe('false');
@@ -386,11 +429,11 @@ describe('★ 端末の保存先が使えないとき', () => {
     vi.restoreAllMocks();
     await choose('withholding', 'monthly');
     expect(container.querySelector('[data-deadline-save-error]')).toBeNull();
-    expect(stored()).toEqual({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    expect(stored()).toEqual({ entity: 'sole-proprietor', fiscalEndMonth: null, withholding: 'monthly', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
   });
 
   it('読めなければそう言い、何も選んでいない状態で始める', async () => {
-    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
+    saveDeadlineSettings({ entity: 'corporation', fiscalEndMonth: 3, withholding: 'none', laborInsurance: 'no', socialInsurance: 'no', corpInterim: 'no', residentTax: 'no', hiredOn: null, hiredOn2: null, hiredOn3: null, done: {} });
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw Object.assign(new Error('blocked'), { name: 'SecurityError' });
     });

@@ -1,8 +1,8 @@
 /**
  * 期限のカレンダー (2026-12-10) —— 申告と納付の期限を、選んだ設定と今日の日付から出す。
  *
- * 利用者が選ぶのは 6 つ (法人か個人事業か・法人の決算月・源泉所得税の納め方・住民税を給与から天引きして
- * いるか・労働保険と社会保険に入っているか) と、任意の日付 (人を雇った日・3 人分まで)。そこから
+ * 利用者が選ぶのは 7 つ (法人か個人事業か・法人の決算月・法人税の中間申告が在るか・源泉所得税の納め方・
+ * 住民税を給与から天引きしているか・労働保険と社会保険に入っているか) と、任意の日付 (人を雇った日・3 人分まで)。そこから
  * 「次の期限はいつか」を暦の計算だけで出す。AI も網も使わない純関数で、記録は読まない。
  *
  * ## 根拠
@@ -59,6 +59,14 @@ export const SOCIAL_INSURANCE_LABEL: Readonly<Record<InsuranceChoice, string>> =
   yes: '入っている (健康保険・厚生年金)',
 });
 
+/**
+ * 法人税の中間申告が在るか。在るかどうかは前の事業年度の税額で決まり、この端末からは分からないので、利用者が選ぶ。
+ */
+export const CORP_INTERIM_LABEL: Readonly<Record<InsuranceChoice, string>> = Object.freeze({
+  no: '無い (前の事業年度の法人税が 20 万円以下・設立 1 年目 など)',
+  yes: '在る',
+});
+
 /** 従業員の住民税を給与から天引きして納めているか (特別徴収)。 */
 export const RESIDENT_TAX_LABEL: Readonly<Record<InsuranceChoice, string>> = Object.freeze({
   no: '給与から天引きしていない',
@@ -81,6 +89,8 @@ export const DEADLINE_IDS = [
   'employment-insurance-enroll-2',
   'employment-insurance-enroll-3',
   'resident-tax-monthly',
+  'statutory-reports',
+  'corp-interim',
 ] as const;
 
 export type DeadlineId = (typeof DEADLINE_IDS)[number];
@@ -102,6 +112,8 @@ export const DEADLINE_BASIS: Readonly<Record<DeadlineId, string>> = Object.freez
   'employment-insurance-enroll-2': 'labor-employment-insurance',
   'employment-insurance-enroll-3': 'labor-employment-insurance',
   'resident-tax-monthly': 'tax-special-collection-resident',
+  'statutory-reports': 'tax-hotei-chosho-etax',
+  'corp-interim': 'tax-corp-interim-return',
 });
 
 /**
@@ -135,6 +147,8 @@ export interface DeadlineSettings {
   readonly laborInsurance: InsuranceChoice;
   /** 社会保険 (健康保険・厚生年金) に入っているか。 */
   readonly socialInsurance: InsuranceChoice;
+  /** 法人税の中間申告が在るか (法人のときだけ使う)。 */
+  readonly corpInterim: InsuranceChoice;
   /** 従業員の住民税を給与から天引きして、毎月納めているか。 */
   readonly residentTax: InsuranceChoice;
   /**
@@ -154,6 +168,7 @@ export const EMPTY_DEADLINE_SETTINGS: DeadlineSettings = Object.freeze({
   withholding: 'none',
   laborInsurance: 'no',
   socialInsurance: 'no',
+  corpInterim: 'no',
   residentTax: 'no',
   hiredOn: null,
   hiredOn2: null,
@@ -186,11 +201,24 @@ export function sanitizeDeadlineSettings(raw: unknown): DeadlineSettings {
   const withholding = WITHHOLDING_MODES.find((m) => m === raw.withholding) ?? 'none';
   const laborInsurance = INSURANCE_CHOICES.find((c) => c === raw.laborInsurance) ?? 'no';
   const socialInsurance = INSURANCE_CHOICES.find((c) => c === raw.socialInsurance) ?? 'no';
+  const corpInterim = INSURANCE_CHOICES.find((c) => c === raw.corpInterim) ?? 'no';
   const residentTax = INSURANCE_CHOICES.find((c) => c === raw.residentTax) ?? 'no';
   const hiredOn = isCalendarDate(raw.hiredOn) ? raw.hiredOn : null;
   const hiredOn2 = isCalendarDate(raw.hiredOn2) ? raw.hiredOn2 : null;
   const hiredOn3 = isCalendarDate(raw.hiredOn3) ? raw.hiredOn3 : null;
-  return { entity, fiscalEndMonth, withholding, laborInsurance, socialInsurance, residentTax, hiredOn, hiredOn2, hiredOn3, done: readDone(raw.done) };
+  return {
+    entity,
+    fiscalEndMonth,
+    withholding,
+    laborInsurance,
+    socialInsurance,
+    corpInterim,
+    residentTax,
+    hiredOn,
+    hiredOn2,
+    hiredOn3,
+    done: readDone(raw.done),
+  };
 }
 
 export type DeadlineLevel = 'now' | 'soon';
@@ -258,14 +286,20 @@ function nextTenth(today: Day): Day {
   return today.m === 12 ? { y: today.y + 1, m: 1, d: 10 } : { y: today.y, m: today.m + 1, d: 10 };
 }
 
+/** 確定申告は決算月の 2 か月後、中間申告は 8 か月後の末日。 */
+const FINAL_RETURN_MONTHS_AFTER = 2;
+const INTERIM_RETURN_MONTHS_AFTER = 8;
+
 /**
- * 法人の申告と納付の期限 —— 事業年度が終わった日の翌日から 2 か月以内。
- * 決算月の末日を事業年度の終わりとして数えるので、期限は「決算月の 2 か月後の末日」になる
- * (3 月決算 → 5 月 31 日・11 月決算 → 翌年 1 月 31 日・12 月決算 → 翌年 2 月末日)。
+ * 法人の申告と納付の期限 —— 決算月の `monthsAfter` か月後の末日。
+ * - 確定申告: 事業年度が終わった日の翌日から 2 か月以内。決算月の末日を事業年度の終わりとして数えるので
+ *   「決算月の 2 か月後の末日」になる (3 月決算 → 5 月 31 日・11 月決算 → 翌年 1 月 31 日・12 月決算 → 翌年 2 月末日)。
+ * - 中間申告: 事業年度が始まった日から 6 か月を経過した日から 2 か月以内。事業年度は決算月の翌月 1 日に始まるので
+ *   「決算月の 8 か月後の末日」になる (3 月決算 → 4 月 1 日に始まり、10 月 1 日から 2 か月以内 → 11 月 30 日)。
  * 毎年同じ月の末日に来るので、今日以後で最初のその日を返す (末日はうるう年で変わるので年ごとに数える)。
  */
-function nextCorporateDue(today: Day, fiscalEndMonth: number): Day {
-  const month = fiscalEndMonth > 10 ? fiscalEndMonth - 10 : fiscalEndMonth + 2;
+function nextCorporateDue(today: Day, fiscalEndMonth: number, monthsAfter: number): Day {
+  const month = ((fiscalEndMonth + monthsAfter - 1) % 12) + 1;
   const thisYear = { y: today.y, m: month, d: daysInMonth(today.y, month) };
   return daysBetween(today, thisYear) >= 0 ? thisYear : { y: today.y + 1, m: month, d: daysInMonth(today.y + 1, month) };
 }
@@ -294,9 +328,18 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   const consumptionNote = '消費税を納める事業者 (課税事業者) だけです。';
   const out: Candidate[] = [];
   if (s.entity === 'corporation' && s.fiscalEndMonth !== null) {
-    const day = nextCorporateDue(today, s.fiscalEndMonth);
+    const day = nextCorporateDue(today, s.fiscalEndMonth, FINAL_RETURN_MONTHS_AFTER);
     out.push({ id: 'corp-tax', day, title: '法人税の確定申告と納付', note: null, monthly: false });
     out.push({ id: 'corp-consumption', day, title: '消費税の確定申告と納付', note: consumptionNote, monthly: false });
+    if (s.corpInterim === 'yes') {
+      out.push({
+        id: 'corp-interim',
+        day: nextCorporateDue(today, s.fiscalEndMonth, INTERIM_RETURN_MONTHS_AFTER),
+        title: '法人税の中間申告と納付',
+        note: '事業年度が 6 か月以下の場合は要りません。出さなくても税額は決まるので、納付だけは遅れないようにします。',
+        monthly: false,
+      });
+    }
   }
   if (s.entity === 'sole-proprietor') {
     out.push({ id: 'income-tax', day: nextAnnual(today, 3, 15), title: '所得税の確定申告と納付', note: null, monthly: false });
@@ -323,6 +366,13 @@ function candidates(s: DeadlineSettings, today: Day): readonly Candidate[] {
   }
   if (s.withholding !== 'none') {
     out.push({ id: 'withholding-slip', day: nextAnnual(today, 1, 31), title: '源泉徴収票を本人へ渡す', note: '給与を払った相手ごとに作ります。', monthly: false });
+    out.push({
+      id: 'statutory-reports',
+      day: nextAnnual(today, 1, 31),
+      title: '法定調書の提出 (税務署へ)',
+      note: '前の年に払った給与や報酬についての、主な法定調書の期限です。',
+      monthly: false,
+    });
   }
   out.push({ id: 'depreciable-asset', day: nextAnnual(today, 1, 31), title: '償却資産の申告 (市町村へ)', note: '事業用の機械や備品を持っている場合です。', monthly: false });
   if (s.laborInsurance === 'yes') {
@@ -432,7 +482,7 @@ export function withDeadlineDone(settings: DeadlineSettings, d: Pick<Deadline, '
   return { ...settings, done: done ? { ...rest, [d.id]: d.date } : rest };
 }
 
-export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'withholding' | 'residentTax' | 'laborInsurance' | 'socialInsurance' | HireField;
+export type DeadlineChoice = 'entity' | 'fiscalEndMonth' | 'corpInterim' | 'withholding' | 'residentTax' | 'laborInsurance' | 'socialInsurance' | HireField;
 
 /**
  * 選ぶ欄 (select) と日付の欄の値を設定へ入れる。値は画面の文字列のまま受け、ここで読む
@@ -483,9 +533,10 @@ export const DEADLINE_WEEKEND_NOTE =
   '日付は暦どおりです。国税の期限は、土日・祝日に当たると次の開庁日まで延びます (ここに出るのは、延びる前の日付です)。';
 
 export const DEADLINE_SCOPE_NOTE =
-  'ここに出るのは、法人税・消費税・所得税の確定申告、源泉所得税の納付、源泉徴収票、償却資産の申告、'
+  'ここに出るのは、法人税・消費税・所得税の確定申告、法人税の中間申告 (在ると選んだとき)、'
+  + '源泉所得税の納付、源泉徴収票、法定調書の提出、償却資産の申告、'
   + '住民税の納入 (給与から天引きした分)、'
   + '労働保険の年度更新、社会保険の算定基礎届、雇用保険の資格取得届 (雇った日を入れたとき) だけです。'
-  + '中間申告・自分で納める住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
+  + '消費税の中間申告・所得税の予定納税・自分で納める住民税・保険料の毎月の納付・賞与支払届・月額変更届の期限は出ません。'
   + '申告期限の延長を届け出ている場合、設立 1 年目、決算期を変えた年、決算日が月末でない場合は、日付が変わります。'
   + '正確な期限は、税理士・社会保険労務士か、税務署・労働局・年金事務所に確かめてください。';
