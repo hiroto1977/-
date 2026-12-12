@@ -19,7 +19,10 @@ import {
   countsArePlants,
   goalCountUnit,
   goalPlanFromHydroponics,
+  hydroponicsCapacityFrom,
+  hydroponicsCapacityGap,
   hydroponicsCapacityLine,
+  hydroponicsCapacityText,
   hydroponicsMonthlyGross,
   goalPlanRatios,
   industryRefusal,
@@ -219,6 +222,21 @@ describe('件数を出荷株数として読み、試算の出荷能力と比べ�
     expect(noMargin.requiredOrdersPerMonth).toBeNull();
     expect(countsArePlants(noMargin, CAP)).toBe(true);
     expect(hydroponicsCapacityLine(noMargin, CAP)).toBeNull();
+  });
+
+  it('組と文: 経営サマリーの 1 文と「今やること」は同じ組から同じ文を組む', () => {
+    const g = progress({ marginRatio: 0.593, unitPrice: 150, monthlyGross: null });
+    const gap = hydroponicsCapacityGap(g, CAP);
+    expect(gap).toEqual({ need: 93_686, cap: 88_478 });
+    expect(hydroponicsCapacityText(gap!)).toBe(hydroponicsCapacityLine(g, CAP));
+    expect(hydroponicsCapacityGap(g, null)).toBeNull();
+    expect(hydroponicsCapacityGap(progress({ marginRatio: null, unitPrice: 150, monthlyGross: null }), CAP)).toBeNull();
+  });
+
+  it('保存した設定と試算から出荷能力を組む (どちらかが無ければ null)', () => {
+    expect(hydroponicsCapacityFrom({ unitPriceYen: 150 }, { shippedPlantsPerMonth: 88_478 })).toEqual(CAP);
+    expect(hydroponicsCapacityFrom(null, { shippedPlantsPerMonth: 88_478 })).toBeNull();
+    expect(hydroponicsCapacityFrom({ unitPriceYen: 150 }, null)).toBeNull();
   });
 
   it('対照: 実績の平均受注単価で割った件数は注文の数 —— 単価が同じ値でも株と読まない', () => {
