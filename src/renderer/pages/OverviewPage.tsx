@@ -113,6 +113,7 @@ import {
   type SubmissionProfile,
 } from '../data/bankSubmission';
 import { SNAPSHOT } from '../data/snapshot';
+import { OVERVIEW_VIEWS } from '../data/screenViews';
 
 const SCORE_COLOR = (s: number | null): string =>
   s === null ? 'var(--text-mute)' : s >= 80 ? 'var(--success)' : s >= 60 ? '#3ec98a' : s >= 40 ? 'var(--warning)' : 'var(--danger)';
@@ -953,11 +954,19 @@ export function OverviewPage() {
     () => settingsFromRecord(submissionForm.latest?.data),
     [submissionForm.latest],
   );
+  // 移動の指示は 1 度だけ受け取る (受け取ると消える) —— 書面を開くか (action) と、今月の見通しのどの面か (view) の両方をここから読む。
+  const [intent] = useState(() => takeNavigationIntent('overview'));
   const [sheetOpen, setSheetOpen] = useState(false);
   // 士業のページなどから「提出用の書面を開いた状態で」と言われて来たとき。mount 時に 1 度だけ。
   useEffect(() => {
-    if (takeNavigationIntent('overview')?.action === 'bank-sheet') setSheetOpen(true);
-  }, []);
+    if (intent?.action === 'bank-sheet') setSheetOpen(true);
+  }, [intent]);
+  // 今月の見通しの面。「今やること」から月の締め・期限を押して来たときはその面から (読めない鍵は粗利の目標)。
+  const [monthView, setMonthView] = useState<string>(() =>
+    OVERVIEW_VIEWS.some((v) => v.key === intent?.view) ? intent!.view! : 'goal',
+  );
+  // 事業別 財務指標分析は畳んで出す (スマホで約 8 枚あった)。閉じても描いたまま —— 選んだ事業や入力を失わない。
+  const [analysisOpen, setAnalysisOpen] = useState(false);
   const kpiPeriods = useMemo(() => kpiRecords.map((r) => r.data.period), [kpiRecords]);
   const balanceSheetAsOf = balanceSheetOrNull(currentBalanceSheet(bsRecords)?.data)?.asOf ?? null;
   const sheetModel = useMemo(
@@ -1242,32 +1251,51 @@ export function OverviewPage() {
         </Section>
       )}
 
-      <Section title="粗利の目標">
-        <GrossProfitGoalPanel
-          rows={readableKpi.rows}
-          aov={overview.sales.aov}
-          params={goalParams}
-          today={localIsoDate()}
-          hydroponics={
-            hydroSetup !== null && overview.hydroponics !== null
-              ? {
-                  unitPriceYen: hydroSetup.unitPriceYen,
-                  shippedPlantsPerMonth: overview.hydroponics.shippedPlantsPerMonth,
-                  revenue: overview.hydroponics.revenue,
-                  cogs: overview.hydroponics.cogs,
-                  operatingProfit: overview.hydroponics.operatingProfit,
-                }
-              : null
-          }
-        />
-      </Section>
-
-      <Section title="月の締め">
-        <MonthClosePanel today={localIsoDate()} />
-      </Section>
-
-      <Section title="期限のカレンダー">
-        <DeadlineCalendarPanel today={localIsoDate()} />
+      {/*
+        * 粗利の目標・月の締め・期限のカレンダーを 1 つの枠にまとめ、上のボタンで切り替える (2026-12-12)。
+        * 3 つとも描いたまま (`hidden`) —— 打ちかけの見込みや選んだ年を、面を移っても失わない。
+        * 面の名前と鍵は `data/screenViews.ts` の 1 か所 (「今やること」とコンシェルジュも同じ鍵で開く)。
+        */}
+      <Section title="今月の見通し">
+        <div role="group" aria-label="今月の見通しの面" data-overview-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+          {OVERVIEW_VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              aria-pressed={monthView === v.key}
+              data-overview-view={v.key}
+              className={monthView === v.key ? 'primary' : undefined}
+              onClick={() => setMonthView(v.key)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <div data-overview-panel="goal" hidden={monthView !== 'goal'}>
+          <GrossProfitGoalPanel
+            rows={readableKpi.rows}
+            aov={overview.sales.aov}
+            params={goalParams}
+            today={localIsoDate()}
+            hydroponics={
+              hydroSetup !== null && overview.hydroponics !== null
+                ? {
+                    unitPriceYen: hydroSetup.unitPriceYen,
+                    shippedPlantsPerMonth: overview.hydroponics.shippedPlantsPerMonth,
+                    revenue: overview.hydroponics.revenue,
+                    cogs: overview.hydroponics.cogs,
+                    operatingProfit: overview.hydroponics.operatingProfit,
+                  }
+                : null
+            }
+          />
+        </div>
+        <div data-overview-panel="month-close" hidden={monthView !== 'month-close'}>
+          <MonthClosePanel today={localIsoDate()} />
+        </div>
+        <div data-overview-panel="deadlines" hidden={monthView !== 'deadlines'}>
+          <DeadlineCalendarPanel today={localIsoDate()} />
+        </div>
       </Section>
 
       <Section title={`経営サマリー — ${overview.plan.label} プラン（${overview.plan.audience}）`}>
@@ -1909,7 +1937,21 @@ export function OverviewPage() {
         </Section>
       )}
 
-      <Section title="事業別 財務指標分析 (15指標 × レーダー/折れ線/円/棒)">
+      <Section
+        title="事業別 財務指標分析 (15指標 × レーダー/折れ線/円/棒)"
+        action={
+          <button
+            type="button"
+            aria-expanded={analysisOpen}
+            aria-controls="overview-financial-analysis"
+            data-financial-analysis-toggle
+            onClick={() => setAnalysisOpen((o) => !o)}
+          >
+            {analysisOpen ? '▾ 閉じる' : '▸ 開く'}
+          </button>
+        }
+      >
+        <div id="overview-financial-analysis" data-financial-analysis-body hidden={!analysisOpen}>
         <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 10 }}>
           下の一覧・グラフには<strong>登録した事業</strong>（画面下の「事業・数値の手入力」で
           売上高を入れたもの）が先に並びます。続く「(サンプル)」付きの 10 件は
@@ -1926,6 +1968,7 @@ export function OverviewPage() {
           healthBands={healthBands}
           radarBands={radarBands}
         />
+        </div>
       </Section>
     </div>
   );

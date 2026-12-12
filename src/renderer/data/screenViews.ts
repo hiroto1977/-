@@ -31,9 +31,23 @@ export const FARM_VIEWS: readonly ScreenView[] = Object.freeze([
   },
 ]);
 
+/**
+ * 経営サマリーの「今月の見通し」の 3 つの面 (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
+ * 前は 3 つの枠を縦に並べ、スマホでは「経営サマリー」の本体が 2.7 枚目まで下がっていた。
+ */
+/** 今月の見通しの面の鍵 (「今やること」が経営サマリーを開くときに名指す)。 */
+export type OverviewViewKey = 'goal' | 'month-close' | 'deadlines';
+
+export const OVERVIEW_VIEWS: readonly (ScreenView & { readonly key: OverviewViewKey })[] = Object.freeze([
+  { key: 'goal', label: '粗利の目標', keywords: ['目標', '粗利', '見込み', 'ペース'] },
+  { key: 'month-close', label: '月の締め', keywords: ['締め', '月次', '締める'] },
+  { key: 'deadlines', label: '期限のカレンダー', keywords: ['期限', '申告', '納付', '届出', 'カレンダー'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
+  overview: OVERVIEW_VIEWS,
 });
 
 /**
