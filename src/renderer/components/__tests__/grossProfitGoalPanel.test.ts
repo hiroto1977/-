@@ -232,7 +232,7 @@ describe('★ 開業前の見込み (後から入れられる)', () => {
     expect(container.querySelector('[data-goal-industry]')).toBeNull();
   });
 
-  const HYDRO = { unitPriceYen: 150, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
+  const HYDRO = { unitPriceYen: 150, shippedPlantsPerMonth: 88_478, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
 
   it('★ 水耕栽培の試算から入れる: 売上原価の数え方を 2 つ並べ、押した側だけが欄に入る (保存を押すまで使わない)', async () => {
     await render({ rows: [], aov: null, today: '2026-12-11', hydroponics: HYDRO });
@@ -253,7 +253,11 @@ describe('★ 開業前の見込み (後から入れられる)', () => {
     expect(container.querySelector('[data-goal-plan-reach]')).toBeNull();
     await act(async () => button('[data-goal-plan-save]').click());
     expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
-    expect(figure('月あたりに要る受注件数').value).toBe('93,686 件');
+    // 単価が試算の 1 株の値段なので、件数は出荷株数として読み、試算の出荷能力と比べる。
+    expect(figure('月あたりに要る出荷株数').value).toBe('93,686 株');
+    expect(q('[data-goal-capacity]')).toBe(
+      '試算の出荷は月 88,478 株 —— 要る 93,686 株に 5,208 株足りません (設備を増やすか、単価か粗利率を上げる必要があります)。',
+    );
   });
 
   it('★ 種・培養液・包装だけを売上原価にすると、同じ試算で目標に届く', async () => {
@@ -264,6 +268,19 @@ describe('★ 開業前の見込み (後から入れられる)', () => {
     expect(q('[data-goal-plan-message]')).toBe('水耕栽培の試算の数字を欄に入れました (売上原価は種・培養液・包装だけ)。保存を押すと使います。');
     await act(async () => button('[data-goal-plan-save]').click());
     expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥11,771,713 なら、月あたりに要る ¥8,333,334 に届きます (月 ¥3,438,379 の余裕)。');
+    // 8,333,333.3… ÷ 88.7% ÷ 150 円 = 62,633.1… → 62,634 株 (切り上げ) —— 試算の出荷で足りる。
+    expect(figure('月あたりに要る出荷株数').value).toBe('62,634 株');
+    expect(q('[data-goal-capacity]')).toBe('試算の出荷は月 88,478 株 —— 要る 62,634 株に届きます (月 25,844 株の余裕)。');
+  });
+
+  it('対照: 単価を試算と違う値へ直すと、件数は「件」のまま・出荷能力と比べない', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11', hydroponics: HYDRO });
+    await act(async () => button('[data-goal-plan-hydroponics="all-costs"]').click());
+    await type(byLabel('見込みの単価 (円・1 件あたりの売上)'), '200');
+    await act(async () => button('[data-goal-plan-save]').click());
+    expect(figure('月あたりに要る受注件数').value).not.toBe('—');
+    expect(figure('月あたりに要る受注件数').value).toMatch(/ 件$/);
+    expect(container.querySelector('[data-goal-capacity]')).toBeNull();
   });
 
   it('実績が入れば、見込みを入れていても実績を使う (枠の小さな字が「実績」を名乗る)', async () => {

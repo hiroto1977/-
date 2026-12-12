@@ -667,5 +667,12 @@ describe('経営サマリー — 水耕栽培の試算を粗利の目標の見�
     const materials = container.querySelector<HTMLButtonElement>('[data-goal-plan-hydroponics="materials-only"]');
     expect(all?.textContent).toBe(`水耕栽培の試算から入れる: 費用を全部、売上原価に (月の粗利 ${jpyWhole(operatingProfit)})`);
     expect(materials?.textContent).toBe(`水耕栽培の試算から入れる: 売上原価は種・培養液・包装だけ (月の粗利 ${jpyWhole(m.revenue - m.cogs)})`);
+    // 取り込んで保存すると、要る件数を出荷株数として読み、試算の出荷能力 (月間の出荷株数) と比べる。
+    await click(materials!);
+    await click(container.querySelector<HTMLButtonElement>('[data-goal-plan-save]')!);
+    await waitForElement(() => container.querySelector('[data-goal-capacity]'), '出荷能力との比べが出る');
+    expect(container.querySelector('[data-goal-capacity]')?.textContent).toMatch(
+      new RegExp(`^試算の出荷は月 ${e.shippedPlantsPerMonth.toLocaleString('ja-JP')} 株 —— `),
+    );
   });
 });

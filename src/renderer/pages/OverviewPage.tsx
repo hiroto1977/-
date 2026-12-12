@@ -1252,6 +1252,7 @@ export function OverviewPage() {
             hydroSetup !== null && overview.hydroponics !== null
               ? {
                   unitPriceYen: hydroSetup.unitPriceYen,
+                  shippedPlantsPerMonth: overview.hydroponics.shippedPlantsPerMonth,
                   revenue: overview.hydroponics.revenue,
                   cogs: overview.hydroponics.cogs,
                   operatingProfit: overview.hydroponics.operatingProfit,

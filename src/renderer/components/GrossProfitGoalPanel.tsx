@@ -38,7 +38,9 @@ import {
   goalPlanForm,
   goalPlanFromForm,
   goalPlanFromHydroponics,
+  goalCountUnit,
   goalPlanRatios,
+  hydroponicsCapacityLine,
   hydroponicsMonthlyGross,
   industryRefusal,
   isEmptyGoalPlan,
@@ -137,6 +139,8 @@ export function GrossProfitGoalPanel({
     setPlanMessage(`水耕栽培の試算の数字を欄に入れました (${HYDROPONICS_BASIS_LABEL[basis]})。保存を押すと使います。`);
   }
   const reach = goalPlanReachLine(g);
+  const capacity = hydroponicsCapacityLine(g, hydroponics);
+  const countUnit = goalCountUnit(g, hydroponics);
   const marginNote = goalMarginNote(g);
   const unitPriceNote = goalUnitPriceNote(g);
 
@@ -175,14 +179,19 @@ export function GrossProfitGoalPanel({
           sub={marginNote ?? undefined}
         />
         <Figure
-          label="月あたりに要る受注件数"
-          value={g.requiredOrdersPerMonth === null ? '—' : `${g.requiredOrdersPerMonth.toLocaleString('ja-JP')} 件`}
+          label={countUnit === '株' ? '月あたりに要る出荷株数' : '月あたりに要る受注件数'}
+          value={g.requiredOrdersPerMonth === null ? '—' : `${g.requiredOrdersPerMonth.toLocaleString('ja-JP')} ${countUnit}`}
           sub={unitPriceNote ?? undefined}
         />
       </div>
       {reach !== null && (
         <div data-goal-plan-reach style={{ fontSize: 13, color: 'var(--text)' }}>
           {reach}
+        </div>
+      )}
+      {capacity !== null && (
+        <div data-goal-capacity style={{ fontSize: 13, color: 'var(--text)' }}>
+          {capacity}
         </div>
       )}
       {revenueBlank !== null && (
