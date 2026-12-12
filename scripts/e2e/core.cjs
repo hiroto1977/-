@@ -3374,6 +3374,9 @@ async function businessComparisonSuite(browser) {
   await page.goto(FILE + '#overview', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
   await page.waitForSelector('[data-manual-data]', { timeout: 30000 });
+  // 事業別 財務指標分析は畳んで出す (2026-12-12) —— 開いてから中を見る・押す。
+  await page.click('[data-financial-analysis-toggle]');
+  await page.waitForSelector('[data-financial-analysis-body]:not([hidden])', { timeout: 15000 });
 
   // 同梱分がサンプルと明示されている (実績と混同させない)。**ラベルで見る** —
   // 本文全体で探すと、説明文に書いた「(サンプル)」の語に当たって素通りする。
@@ -3400,10 +3403,6 @@ async function businessComparisonSuite(browser) {
     ((await page.textContent('[data-business-amounts]')) ?? '').includes('2,000,000'),
     '一覧に月次の売上が出る',
   );
-
-  // 事業別 財務指標分析は畳んで出す (2026-12-12) —— 開いてから中を見る・押す。
-  await page.click('[data-financial-analysis-toggle]');
-  await page.waitForSelector('[data-financial-analysis-body]:not([hidden])', { timeout: 15000 });
 
   // 比較グラフの対象事業に自分の事業が入る。**この select に限定する** —
   // ページ上には数値を紐づける用の事業ドロップダウンもあり、そちらは
