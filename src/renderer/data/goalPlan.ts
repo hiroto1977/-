@@ -235,7 +235,7 @@ export function goalPlanFromHydroponics(h: HydroponicsPlanSource, basis: Hydropo
  * 件数の逆算に使った単価が見込みで、試算の 1 株の販売単価と同じときだけ —— 実績の平均受注単価で割った件数は
  * 注文の数であって株の数ではない。
  */
-export function countsArePlants(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): boolean {
+export function countsArePlants(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): h is HydroponicsCapacity {
   return h !== null && g.unitPriceSource === 'plan' && g.unitPriceUsed === h.unitPriceYen;
 }
 
@@ -249,7 +249,8 @@ export function goalCountUnit(g: GrossProfitGoalProgress, h: HydroponicsCapacity
  * 出荷能力は経営サマリーの試算そのもの (設備・品目・歩留まりから出した月間の出荷株数)。
  */
 export function hydroponicsCapacityLine(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): string | null {
-  if (h === null || g.requiredOrdersPerMonth === null || !countsArePlants(g, h)) return null;
+  // 試算が無いかは `countsArePlants` が見る (型も絞る) —— 同じ判定を 2 度書かない。
+  if (g.requiredOrdersPerMonth === null || !countsArePlants(g, h)) return null;
   const need = g.requiredOrdersPerMonth;
   const cap = h.shippedPlantsPerMonth;
   const n = (x: number): string => x.toLocaleString('ja-JP');
