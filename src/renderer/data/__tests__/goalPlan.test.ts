@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { rereadModule } from '../../../shared/__tests__/rereadModule';
+import { grossProfitGoalProgress, type GoalActualRow, type GoalPlanRatios } from '../../../shared/grossProfitGoal';
 import {
   EMPTY_GOAL_PLAN,
   GOAL_MARGIN_SPEC,
@@ -15,7 +16,10 @@ import {
   MAX_GOAL_PLAN_YEN,
   goalPlanForm,
   goalPlanFromForm,
+  countsArePlants,
+  goalCountUnit,
   goalPlanFromHydroponics,
+  hydroponicsCapacityLine,
   hydroponicsMonthlyGross,
   goalPlanRatios,
   industryRefusal,
@@ -119,7 +123,7 @@ describe('入力欄から組む', () => {
 
 describe('水耕栽培の試算から組む (売上原価の数え方は利用者が選ぶ)', () => {
   // 経営サマリーの試算 (月商 13,271,713 円・営業利益 7,867,586 円・限界利益率 88.7%) に近い数字。
-  const HYDRO = { unitPriceYen: 150, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
+  const HYDRO = { unitPriceYen: 150, shippedPlantsPerMonth: 88_478, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
 
   it('★ 費用を全部、売上原価に: 粗利は試算の営業利益 (慎重な側)', () => {
     expect(goalPlanFromHydroponics(HYDRO, 'all-costs')).toEqual({
@@ -155,7 +159,7 @@ describe('水耕栽培の試算から組む (売上原価の数え方は利用�
       monthlyGross: null,
     });
     expect(goalPlanFromHydroponics({ ...HYDRO, cogs: 20_000_000 }, 'materials-only').monthlyGross).toBeNull();
-    expect(goalPlanFromHydroponics({ unitPriceYen: 0, revenue: 0, cogs: 0, operatingProfit: 0 }, 'materials-only')).toEqual({
+    expect(goalPlanFromHydroponics({ unitPriceYen: 0, shippedPlantsPerMonth: 0, revenue: 0, cogs: 0, operatingProfit: 0 }, 'materials-only')).toEqual({
       industry: HYDROPONICS_INDUSTRY,
       marginPct: null,
       unitPrice: null,
@@ -176,6 +180,51 @@ describe('水耕栽培の試算から組む (売上原価の数え方は利用�
       expect(sanitizeGoalPlan(p)).toEqual(p);
       expect(goalPlanFromForm(goalPlanForm(p))).toEqual({ plan: p });
     }
+  });
+});
+
+describe('件数を出荷株数として読み、試算の出荷能力と比べる', () => {
+  const CAP = { unitPriceYen: 150, shippedPlantsPerMonth: 88_478 };
+  const progress = (plan: GoalPlanRatios, rows: readonly GoalActualRow[] = [], aov: number | null = null) => {
+    const g = grossProfitGoalProgress(rows, '2026-12-11', aov, undefined, plan);
+    if (g === null) throw new Error('進み具合が null');
+    return g;
+  };
+
+  it('★ 単価が見込みで試算の 1 株の値段と同じなら株・出荷能力と比べる (慎重な見方の試算: 足りない)', () => {
+    const g = progress({ marginRatio: 0.593, unitPrice: 150, monthlyGross: 7_867_586 });
+    expect(g.requiredOrdersPerMonth).toBe(93_686);
+    expect(countsArePlants(g, CAP)).toBe(true);
+    expect(goalCountUnit(g, CAP)).toBe('株');
+    expect(hydroponicsCapacityLine(g, CAP)).toBe(
+      '試算の出荷は月 88,478 株 —— 要る 93,686 株に 5,208 株足りません (設備を増やすか、単価か粗利率を上げる必要があります)。',
+    );
+  });
+
+  it('境目: 出荷がちょうど要る株数なら届く (余裕 0 株)', () => {
+    const g = progress({ marginRatio: 0.593, unitPrice: 150, monthlyGross: null });
+    const need = g.requiredOrdersPerMonth ?? Number.NaN;
+    expect(hydroponicsCapacityLine(g, { ...CAP, shippedPlantsPerMonth: need })).toBe(
+      `試算の出荷は月 ${need.toLocaleString('ja-JP')} 株 —— 要る ${need.toLocaleString('ja-JP')} 株に届きます (月 0 株の余裕)。`,
+    );
+    expect(hydroponicsCapacityLine(g, { ...CAP, shippedPlantsPerMonth: need - 1 })).toContain('1 株足りません');
+  });
+
+  it('対照: 単価が試算と違う・試算が無い・件数が出ないなら「件」で、比べない', () => {
+    const other = progress({ marginRatio: 0.593, unitPrice: 200, monthlyGross: null });
+    expect([countsArePlants(other, CAP), goalCountUnit(other, CAP), hydroponicsCapacityLine(other, CAP)]).toEqual([false, '件', null]);
+    const g = progress({ marginRatio: 0.593, unitPrice: 150, monthlyGross: null });
+    expect([countsArePlants(g, null), goalCountUnit(g, null), hydroponicsCapacityLine(g, null)]).toEqual([false, '件', null]);
+    const noMargin = progress({ marginRatio: null, unitPrice: 150, monthlyGross: null });
+    expect(noMargin.requiredOrdersPerMonth).toBeNull();
+    expect(countsArePlants(noMargin, CAP)).toBe(true);
+    expect(hydroponicsCapacityLine(noMargin, CAP)).toBeNull();
+  });
+
+  it('対照: 実績の平均受注単価で割った件数は注文の数 —— 単価が同じ値でも株と読まない', () => {
+    const g = progress({ marginRatio: 0.593, unitPrice: 150, monthlyGross: null }, [], 150);
+    expect(g.unitPriceSource).toBe('actual');
+    expect([countsArePlants(g, CAP), goalCountUnit(g, CAP), hydroponicsCapacityLine(g, CAP)]).toEqual([false, '件', null]);
   });
 });
 

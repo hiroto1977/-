@@ -22,7 +22,7 @@
  */
 import { moreThanChars } from '../../shared/inputCeiling';
 import { isFiniteNumber } from '../../shared/num';
-import type { GoalPlanRatios } from '../../shared/grossProfitGoal';
+import type { GoalPlanRatios, GrossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { guardNumber, readNumberOrNull, type NumSpec } from './inputGuards';
 
 export interface GoalPlan {
@@ -176,9 +176,16 @@ export function goalPlanFromForm(f: GoalPlanForm): { readonly plan: GoalPlan } |
   };
 }
 
-/** 水耕栽培の試算のうち、取り込みに使う欄 (どれも月の額・円)。 */
-export interface HydroponicsPlanSource {
+/** 水耕栽培の試算の出荷能力 (件数を株数として比べるため)。 */
+export interface HydroponicsCapacity {
+  /** 1 株の販売単価 (円)。 */
   readonly unitPriceYen: number;
+  /** 月間の出荷株数。 */
+  readonly shippedPlantsPerMonth: number;
+}
+
+/** 水耕栽培の試算のうち、取り込みに使う欄 (額はどれも月の額・円)。 */
+export interface HydroponicsPlanSource extends HydroponicsCapacity {
   /** 月商。 */
   readonly revenue: number;
   /** 売上原価 (種・培養液・包装)。 */
@@ -221,4 +228,33 @@ export function goalPlanFromHydroponics(h: HydroponicsPlanSource, basis: Hydropo
     unitPrice: positive(h.unitPriceYen, MAX_GOAL_PLAN_YEN),
     monthlyGross: positive(gross, MAX_GOAL_PLAN_YEN),
   };
+}
+
+/**
+ * 月あたりに要る件数を、この試算の**出荷株数**として読めるか (2026-12-12)。
+ * 件数の逆算に使った単価が見込みで、試算の 1 株の販売単価と同じときだけ —— 実績の平均受注単価で割った件数は
+ * 注文の数であって株の数ではない。
+ */
+export function countsArePlants(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): h is HydroponicsCapacity {
+  return h !== null && g.unitPriceSource === 'plan' && g.unitPriceUsed === h.unitPriceYen;
+}
+
+/** 件数の単位 (株として読めれば「株」)。 */
+export function goalCountUnit(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): '件' | '株' {
+  return countsArePlants(g, h) ? '株' : '件';
+}
+
+/**
+ * 月あたりに要る出荷株数と、試算の出荷能力を比べる 1 文。株として読めない・件数が出ないなら `null`。
+ * 出荷能力は経営サマリーの試算そのもの (設備・品目・歩留まりから出した月間の出荷株数)。
+ */
+export function hydroponicsCapacityLine(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): string | null {
+  // 試算が無いかは `countsArePlants` が見る (型も絞る) —— 同じ判定を 2 度書かない。
+  if (g.requiredOrdersPerMonth === null || !countsArePlants(g, h)) return null;
+  const need = g.requiredOrdersPerMonth;
+  const cap = h.shippedPlantsPerMonth;
+  const n = (x: number): string => x.toLocaleString('ja-JP');
+  return cap >= need
+    ? `試算の出荷は月 ${n(cap)} 株 —— 要る ${n(need)} 株に届きます (月 ${n(cap - need)} 株の余裕)。`
+    : `試算の出荷は月 ${n(cap)} 株 —— 要る ${n(need)} 株に ${n(need - cap)} 株足りません (設備を増やすか、単価か粗利率を上げる必要があります)。`;
 }
