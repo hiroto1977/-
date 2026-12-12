@@ -29,6 +29,7 @@ import {
   type WeeklyNumbersGap,
 } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
+import type { OverviewViewKey } from './screenViews';
 import type { TrendAlerts } from './trendAlerts';
 
 /** 急ぎ (今日のうちに) か、早めに (今週のうちに) か。 */
@@ -104,8 +105,11 @@ export interface NextAction {
   readonly why: string;
   /** 開く画面。 */
   readonly target: ServiceId;
-  /** 設定画面の中の欄 (`target` が設定のときだけ)。 */
-  readonly view?: SettingsPanelKey;
+  /**
+   * 開いた画面の中の面・欄。設定画面なら欄 (`SettingsPanelKey`)、経営サマリーなら今月の見通しの面
+   * (`OVERVIEW_VIEWS` の鍵 —— `data/screenViews.ts`)。読めない鍵は画面が無視する。
+   */
+  readonly view?: SettingsPanelKey | OverviewViewKey;
 }
 
 export interface NextActionInputs {
@@ -191,6 +195,7 @@ function deadlineAction(i: NextActionInputs, level: DeadlineLevel): NextAction |
     title: `${d.daysLeft < 0 ? '期限を過ぎています' : '期限が近づいています'}: ${d.title} — ${d.date} (${deadlineDaysText(d.daysLeft)})`,
     why: `${d.note ?? ''}${others}済ませたら、経営サマリーの「期限のカレンダー」で済んだ印を付けると、ここから消えます。`,
     target: 'overview',
+    view: 'deadlines',
   };
 }
 
@@ -215,7 +220,7 @@ function goalBehind(i: NextActionInputs): NextAction | null {
   if (g === null || g.phase !== 'running' || !(g.paceGap < 0)) return null;
   const pace = goalPaceLine(g);
   if (pace === null) return null;
-  return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: pace + goalStatusLine(g), target: 'overview' };
+  return { id: 'goal-behind', level: 'soon', title: '粗利が目標のペースに届いていません', why: pace + goalStatusLine(g), target: 'overview', view: 'goal' };
 }
 
 /**
@@ -232,6 +237,7 @@ function goalPlanShort(i: NextActionInputs): NextAction | null {
     title: '見込みの月の粗利では、粗利の目標に届きません',
     why: `${goalPlanReachText(gap)}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
     target: 'overview',
+    view: 'goal',
   };
 }
 
@@ -251,6 +257,7 @@ function goalCapacityShort(i: NextActionInputs): NextAction | null {
     title: '水耕栽培の試算の出荷では、粗利の目標に要る株数に届きません',
     why: `${hydroponicsCapacityText(gap)}試算は経営サマリーの「水耕栽培の試算」の枠で直せます。`,
     target: 'overview',
+    view: 'goal',
   };
 }
 
@@ -289,6 +296,7 @@ function monthCloseLeft(i: NextActionInputs): NextAction | null {
     title: `${c.month} の締めが、あと ${c.steps.length - c.done} 項目残っています`,
     why: `残り: ${monthClosePendingLabels(c)}`,
     target: 'overview',
+    view: 'month-close',
   };
 }
 

@@ -107,12 +107,17 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
     expect(stripComments("const a = 'バックアップ';")).toContain('バックアップ');
   });
 
+  /** 面を持つ画面と、その画面が読む面の定数の名前。 */
+  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS' };
+
   it('面の台帳の画面は、面の名前を自分で書かずに台帳から描く', () => {
     for (const id of Object.keys(SCREEN_VIEWS)) {
       const src = pageSource(id as ServiceId);
       for (const v of SCREEN_VIEWS[id as ServiceId] ?? []) expect(src).not.toContain(`'${v.label}'`);
-      expect(src).toContain('FARM_VIEWS');
+      expect(src).toContain(VIEWS_CONST[id]);
     }
+    // 台帳と、画面が読む定数の名前の対応は両方向 (面を持つ画面を足したら、ここにも足す)。
+    expect(Object.keys(VIEWS_CONST).sort()).toEqual(Object.keys(SCREEN_VIEWS).sort());
   });
 });
 

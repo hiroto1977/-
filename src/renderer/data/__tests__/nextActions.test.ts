@@ -130,6 +130,7 @@ describe('期限のカレンダー', () => {
         title: '期限が近づいています: 法人税の確定申告と納付 — 2027-05-31 (あと 20 日)',
         why: LAST,
         target: 'overview',
+        view: 'deadlines',
       },
     ]);
   });
@@ -143,6 +144,7 @@ describe('期限のカレンダー', () => {
         title: '期限が近づいています: 法人税の確定申告と納付 — 2027-05-31 (今日が期限です)',
         why: `${note}ほかに 2 件の期限が近づいています。${LAST}`,
         target: 'overview',
+        view: 'deadlines',
       },
     ]);
   });
@@ -293,6 +295,7 @@ describe('粗利の目標', () => {
         title: '粗利が目標のペースに届いていません',
         why: `${goalPaceLine(g)}${goalStatusLine(g)}`,
         target: 'overview',
+        view: 'goal',
       },
     ]);
     expect(goalPaceLine(g)).not.toBeNull();
@@ -310,6 +313,7 @@ describe('粗利の目標', () => {
         title: '見込みの月の粗利では、粗利の目標に届きません',
         why: `${reach}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
         target: 'overview',
+        view: 'goal',
       },
       {
         id: 'goal-before',
@@ -350,6 +354,7 @@ describe('粗利の目標', () => {
       title: '水耕栽培の試算の出荷では、粗利の目標に要る株数に届きません',
       why: `${line}試算は経営サマリーの「水耕栽培の試算」の枠で直せます。`,
       target: 'overview',
+      view: 'goal',
     });
     expect(ids({ goal: g, hydroponics: h })).toEqual(['goal-capacity-short', 'goal-before']);
   });
@@ -456,6 +461,7 @@ describe('月の締め', () => {
         title: '2027-02 の締めが、あと 3 項目残っています',
         why: '残り: KPI 実績 (売上高と売上原価)・貸借対照表・暗号化した控え',
         target: 'overview',
+        view: 'month-close',
       },
     ]);
   });

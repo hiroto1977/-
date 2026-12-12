@@ -3401,6 +3401,10 @@ async function businessComparisonSuite(browser) {
     '一覧に月次の売上が出る',
   );
 
+  // 事業別 財務指標分析は畳んで出す (2026-12-12) —— 開いてから中を見る・押す。
+  await page.click('[data-financial-analysis-toggle]');
+  await page.waitForSelector('[data-financial-analysis-body]:not([hidden])', { timeout: 15000 });
+
   // 比較グラフの対象事業に自分の事業が入る。**この select に限定する** —
   // ページ上には数値を紐づける用の事業ドロップダウンもあり、そちらは
   // 売上の無い事業も載るのが正しいので、混ぜて数えると判定にならない。

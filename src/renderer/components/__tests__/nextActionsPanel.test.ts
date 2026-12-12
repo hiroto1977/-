@@ -152,6 +152,8 @@ describe('★ 月の締めが残っていれば、経営サマリーへ送る', 
     const off = onNavigate((id) => seen.push(id));
     await act(async () => button.click());
     expect(seen).toEqual(['overview']);
+    // 経営サマリーの「今月の見通し」の月の締めの面から開く (2026-12-12)。
+    expect(takeNavigationIntent('overview')).toEqual({ view: 'month-close' });
     off();
   });
 
