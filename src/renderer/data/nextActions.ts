@@ -1,7 +1,7 @@
 /**
  * 今やること (ホームの先頭の一覧 · 2026-12-09)。
  *
- * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・
+ * 別々の画面が持っている状態 —— 苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・
  * KPI 改善サイクル・KPI 実績の連続下落・期限のカレンダー・週ごとの数字・業務の割当・売上の記録の止まり —— を
  * 1 つの順位づけへ束ねる。純関数で、AI も網も使わない (同じ入力には同じ答え・端末の外へ何も出さない)。
  *
@@ -18,6 +18,7 @@ import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
+import { hydroponicsCapacityGap, hydroponicsCapacityText, type HydroponicsCapacity } from './goalPlan';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
 import {
   SALES_GAP_QUIET_AFTER_DAYS,
@@ -63,6 +64,8 @@ export function nextActionMeasure(id: string): string | null {
       return '粗利のペース';
     case 'goal-plan-short':
       return '見込みの月の粗利';
+    case 'goal-capacity-short':
+      return '試算の出荷株数';
     case 'improvement-stopped':
       return 'KPI 実績の利益率';
     case 'assignments-over':
@@ -130,6 +133,8 @@ export interface NextActionInputs {
   readonly assignments: AssignmentLoad;
   /** 売上の記録の止まり (`openLoops.ts`。無ければ `null`)。 */
   readonly salesGap: SalesRecordGap | null;
+  /** 水耕栽培の試算の出荷能力 (`goalPlan.ts` の `hydroponicsCapacityFrom`。試算が無ければ `null`)。 */
+  readonly hydroponics: HydroponicsCapacity | null;
 }
 
 export interface NextActions {
@@ -146,7 +151,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -226,6 +231,25 @@ function goalPlanShort(i: NextActionInputs): NextAction | null {
     level: 'soon',
     title: '見込みの月の粗利では、粗利の目標に届きません',
     why: `${goalPlanReachText(gap)}見込みは経営サマリーの「粗利の目標」の枠で直せます。`,
+    target: 'overview',
+  };
+}
+
+/**
+ * 水耕栽培の試算の出荷株数では、粗利の目標に要る株数に届かない (2026-12-12)。
+ * 比べる組と文は経営サマリーの「粗利の目標」の枠と同じ 1 つ (`hydroponicsCapacityGap` / `hydroponicsCapacityText`)。
+ * 件数を株として読めるとき (見込みの単価が試算の販売単価と同じとき) だけ出る —— 実績の単価で割った件数は注文の数である。
+ */
+function goalCapacityShort(i: NextActionInputs): NextAction | null {
+  const g = i.goal;
+  if (g === null) return null;
+  const gap = hydroponicsCapacityGap(g, i.hydroponics);
+  if (gap === null || gap.cap >= gap.need) return null;
+  return {
+    id: 'goal-capacity-short',
+    level: 'soon',
+    title: '水耕栽培の試算の出荷では、粗利の目標に要る株数に届きません',
+    why: `${hydroponicsCapacityText(gap)}試算は経営サマリーの「水耕栽培の試算」の枠で直せます。`,
     target: 'overview',
   };
 }
@@ -375,6 +399,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   goalMissing,
   goalBehind,
   goalPlanShort,
+  goalCapacityShort,
   claimsOpen,
   backup,
   monthCloseLeft,

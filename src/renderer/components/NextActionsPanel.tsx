@@ -10,15 +10,23 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { isoMonthOf } from '../../shared/isoDate';
 import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
-import { grossProfitGoalParams } from '../../shared/parameters';
+import { grossProfitGoalParams, hydroponicsProductionParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentLoad, WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
-import { goalPlanRatios } from '../data/goalPlan';
+import { goalPlanRatios, hydroponicsCapacityFrom } from '../data/goalPlan';
 import { loadGoalPlan } from '../data/goalPlanStore';
 import { loadDeadlineSettings } from '../data/deadlineStore';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
+import {
+  cropListFromRecords,
+  economicsFromSetup,
+  HYDROPONIC_CROPS_COLLECTION,
+  HYDROPONICS_COLLECTION,
+  type HydroponicCropListRecord,
+  type HydroponicsSetup,
+} from '../data/hydroponicsSetup';
 import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
 import { latestRecord } from '../data/latestRecord';
 import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
@@ -57,12 +65,17 @@ export function NextActionsPanel({ today }: { today: string }) {
   const weekly = useCollection<WatchWeekEntry>(WATCH_WEEKLY_COLLECTION);
   const members = useCollection<Member>(MEMBERS_COLLECTION);
   const assignments = useCollection<WorkAssignment>(WORK_ASSIGNMENTS_COLLECTION);
+  // 水耕栽培の試算は経営サマリーと同じ 2 つ (最新の設定・品目の一覧) から組む。
+  const hydroSetup = useCollection<HydroponicsSetup>(HYDROPONICS_COLLECTION);
+  const hydroCrops = useCollection<HydroponicCropListRecord>(HYDROPONIC_CROPS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
 
   const result = useMemo(() => {
     const rows = kpiRows;
+    const setup = latestRecord(hydroSetup.records)?.data ?? null;
+    const economics = economicsFromSetup(setup, cropListFromRecords(hydroCrops.records), hydroponicsProductionParams(values));
     return nextActions({
       claimRows,
       securityChecks: buildDbSecurityReport(currentDbSecurityInputs()).actionable,
@@ -79,11 +92,12 @@ export function NextActionsPanel({ today }: { today: string }) {
       salesGap: salesRecordGap(salesRows, today),
       // チームの画面と同じ集計 (名簿・法定労働時間の設定も同じ物を渡す)。
       assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
+      hydroponics: hydroponicsCapacityFrom(setup, economics),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
   const summary = nextActionsSummary(result);

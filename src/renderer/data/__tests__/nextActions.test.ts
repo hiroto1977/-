@@ -34,6 +34,7 @@ import {
   type NextActionInputs,
 } from '../nextActions';
 import type { Deadline, DeadlineAlert } from '../deadlineCalendar';
+import { hydroponicsCapacityLine } from '../goalPlan';
 import { assignmentImbalanceNote, assignmentLoad, overStatutoryNote } from '../../../shared/workAssignment';
 import { monthClose, type MonthClose } from '../monthClose';
 import type { DeclineStreak, TrendAlerts } from '../trendAlerts';
@@ -71,6 +72,7 @@ const QUIET: NextActionInputs = {
   weeklyNumbers: null,
   assignments: assignmentLoad([], [], 40),
   salesGap: null,
+  hydroponics: null,
 };
 
 const ROSTER = [
@@ -331,6 +333,39 @@ describe('粗利の目標', () => {
     const g = goalAt('2026-12-09', []);
     expect(ids({ goal: g })).toEqual(['goal-before']);
     expect(run({ goal: g }).actions[0]?.why).toBe('始まる前に売上の記録を 1 件入れてみると、受注単価が出て、月あたりに要る件数まで逆算できます。');
+  });
+
+  /** 見込みの単価が試算の販売単価 (150 円) と同じ —— 件数を株として読める。月の粗利の見込みは入れない。 */
+  const plantGoal = (): GrossProfitGoalProgress => goalAt('2026-12-09', [], { marginRatio: 0.593, unitPrice: 150, monthlyGross: null });
+
+  it('★ 水耕栽培の試算の出荷株数が、要る株数に届かなければ「早めに」—— 文は経営サマリーの枠と同じ物', () => {
+    const g = plantGoal();
+    const need = g.requiredOrdersPerMonth!;
+    const h = { unitPriceYen: 150, shippedPlantsPerMonth: need - 1 };
+    const line = hydroponicsCapacityLine(g, h);
+    expect(line).toContain('1 株足りません');
+    expect(run({ goal: g, hydroponics: h }).actions[0]).toEqual({
+      id: 'goal-capacity-short',
+      level: 'soon',
+      title: '水耕栽培の試算の出荷では、粗利の目標に要る株数に届きません',
+      why: `${line}試算は経営サマリーの「水耕栽培の試算」の枠で直せます。`,
+      target: 'overview',
+    });
+    expect(ids({ goal: g, hydroponics: h })).toEqual(['goal-capacity-short', 'goal-before']);
+  });
+
+  it('対照: 出荷株数が要る株数に届けば出さない (境目ちょうども届く)', () => {
+    const g = plantGoal();
+    const need = g.requiredOrdersPerMonth!;
+    expect(ids({ goal: g, hydroponics: { unitPriceYen: 150, shippedPlantsPerMonth: need } })).toEqual(['goal-before']);
+  });
+
+  it('対照: 単価が試算と違う・試算が無い・目標が無いなら出さない (件数を株として読めない)', () => {
+    const g = plantGoal();
+    const need = g.requiredOrdersPerMonth!;
+    expect(ids({ goal: g, hydroponics: { unitPriceYen: 200, shippedPlantsPerMonth: need - 1 } })).toEqual(['goal-before']);
+    expect(ids({ goal: g, hydroponics: null })).toEqual(['goal-before']);
+    expect(ids({ goal: null, hydroponics: { unitPriceYen: 150, shippedPlantsPerMonth: 0 } })).toEqual([]);
   });
 
   it('対照: 期間が終われば、見込みが足りなくても出さない (月あたりに要る額が無い)', () => {
@@ -713,6 +748,7 @@ describe('順位と上限', () => {
         improvement: { kind: 'await', period: '2027-02' },
       }),
       ...ids({ goal: goalAt('2026-12-09', [], { marginRatio: null, unitPrice: null, monthlyGross: 1 }) }),
+      ...ids({ goal: goalAt('2026-12-09', [], { marginRatio: 0.5, unitPrice: 150, monthlyGross: null }), hydroponics: { unitPriceYen: 150, shippedPlantsPerMonth: 0 } }),
       ...ids({ deadline: alertOf({ level: 'now', daysLeft: 1 }) }),
       ...ids({ deadline: alertOf({}) }),
       ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
@@ -729,6 +765,7 @@ describe('順位と上限', () => {
       'deadline-soon',
       'goal-before',
       'goal-behind',
+      'goal-capacity-short',
       'goal-missing',
       'goal-plan-short',
       'improvement-await',
@@ -755,6 +792,7 @@ describe('定型・定量・判断の仕分け', () => {
     'goal-missing': ['routine', null],
     'goal-behind': ['measure', '粗利のペース'],
     'goal-plan-short': ['measure', '見込みの月の粗利'],
+    'goal-capacity-short': ['measure', '試算の出荷株数'],
     'claims-open': ['judge', null],
     backup: ['routine', null],
     'month-close': ['routine', null],
@@ -774,7 +812,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([6, 2, 11]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 11]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -787,8 +825,8 @@ describe('定型・定量・判断の仕分け', () => {
     const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
     const found = new Set([...literal, 'deadline-now', 'deadline-soon']);
-    // 針が生きていること: 素の字面の id は 17 個 (deadline だけはテンプレートで組む)。
-    expect(literal).toHaveLength(17);
+    // 針が生きていること: 素の字面の id は 18 個 (deadline だけはテンプレートで組む)。
+    expect(literal).toHaveLength(18);
     expect(src).toContain('id: `deadline-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
   });
@@ -853,8 +891,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 17,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 18,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);

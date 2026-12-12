@@ -25,6 +25,7 @@ import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
 import { saveDeadlineSettings } from '../../data/deadlineStore';
 import { saveGoalPlan } from '../../data/goalPlanStore';
+import { economicsFromSetup, HYDROPONICS_COLLECTION, HYDROPONICS_DEFAULTS } from '../../data/hydroponicsSetup';
 import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
 import { MEMBERS_COLLECTION } from '../../data/members';
 import { WORK_ASSIGNMENTS_COLLECTION } from '../../../shared/workAssignment';
@@ -258,6 +259,41 @@ describe('★ 開業前の見込み —— 粗利の目標の枠で保存した�
     await mount('2026-12-09');
     expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
     expect(item('goal-before').textContent).toContain('見込みではなく実績の受注単価で');
+  });
+});
+
+describe('★ 水耕栽培の試算 —— 経営サマリーに保存した試算の出荷株数と、目標に要る株数を比べる', () => {
+  // 見込みの単価は試算の販売単価 (150 円) と同じ —— 件数を株として読める。
+  const plan = (unitPrice: number) => saveGoalPlan({ industry: '水耕栽培 (植物工場)', marginPct: 10, unitPrice, monthlyGross: null });
+  const cap = economicsFromSetup(HYDROPONICS_DEFAULTS)!.shippedPlantsPerMonth;
+
+  it('試算の出荷株数が要る株数に届かなければ「早めに」で出し、押すと経営サマリーへ移る', async () => {
+    expect(plan(150).ok).toBe(true);
+    await getRecordStore().insert(HYDROPONICS_COLLECTION, { ...HYDROPONICS_DEFAULTS });
+    await mount('2026-12-09');
+    expect(shown()).toContain('goal-capacity-short');
+    const el = item('goal-capacity-short');
+    expect(el.textContent).toContain(`試算の出荷は月 ${cap.toLocaleString('ja-JP')} 株`);
+    expect(el.textContent).toContain('株足りません');
+    expect(el.getAttribute('data-next-level')).toBe('soon');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => el.querySelector<HTMLButtonElement>('button')!.click());
+    off();
+    expect(seen).toEqual(['overview']);
+  });
+
+  it('対照: 試算を保存していなければ出さない', async () => {
+    expect(plan(150).ok).toBe(true);
+    await mount('2026-12-09');
+    expect(shown()).not.toContain('goal-capacity-short');
+  });
+
+  it('対照: 見込みの単価が試算の販売単価と違えば出さない (件数を株として読めない)', async () => {
+    expect(plan(200).ok).toBe(true);
+    await getRecordStore().insert(HYDROPONICS_COLLECTION, { ...HYDROPONICS_DEFAULTS });
+    await mount('2026-12-09');
+    expect(shown()).not.toContain('goal-capacity-short');
   });
 });
 

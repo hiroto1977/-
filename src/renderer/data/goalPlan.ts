@@ -245,14 +245,44 @@ export function goalCountUnit(g: GrossProfitGoalProgress, h: HydroponicsCapacity
 }
 
 /**
+ * 保存した試算の設定と、そこから出した試算から、出荷能力を組む (2026-12-12)。どちらかが無ければ `null`。
+ * 「今やること」はこれで経営サマリーと同じ試算を読む (単価は設定の販売単価・出荷株数は試算の月の出荷株数)。
+ */
+export function hydroponicsCapacityFrom(
+  setup: { readonly unitPriceYen: number } | null,
+  economics: { readonly shippedPlantsPerMonth: number } | null,
+): HydroponicsCapacity | null {
+  if (setup === null || economics === null) return null;
+  return { unitPriceYen: setup.unitPriceYen, shippedPlantsPerMonth: economics.shippedPlantsPerMonth };
+}
+
+/** 月あたりに要る出荷株数 (`need`) と、試算の月の出荷株数 (`cap`)。 */
+export interface HydroponicsCapacityGap {
+  readonly need: number;
+  readonly cap: number;
+}
+
+/**
+ * 要る株数と出荷能力の組 (2026-12-12)。株として読めない・件数が出ないなら `null`。
+ * 経営サマリーの 1 文と「今やること」の規則が同じ組を読む —— 比べる物を 2 か所で組まない。
+ */
+export function hydroponicsCapacityGap(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): HydroponicsCapacityGap | null {
+  // 試算が無いかは `countsArePlants` が見る (型も絞る) —— 同じ判定を 2 度書かない。
+  if (g.requiredOrdersPerMonth === null || !countsArePlants(g, h)) return null;
+  return { need: g.requiredOrdersPerMonth, cap: h.shippedPlantsPerMonth };
+}
+
+/**
  * 月あたりに要る出荷株数と、試算の出荷能力を比べる 1 文。株として読めない・件数が出ないなら `null`。
  * 出荷能力は経営サマリーの試算そのもの (設備・品目・歩留まりから出した月間の出荷株数)。
  */
 export function hydroponicsCapacityLine(g: GrossProfitGoalProgress, h: HydroponicsCapacity | null): string | null {
-  // 試算が無いかは `countsArePlants` が見る (型も絞る) —— 同じ判定を 2 度書かない。
-  if (g.requiredOrdersPerMonth === null || !countsArePlants(g, h)) return null;
-  const need = g.requiredOrdersPerMonth;
-  const cap = h.shippedPlantsPerMonth;
+  const gap = hydroponicsCapacityGap(g, h);
+  return gap === null ? null : hydroponicsCapacityText(gap);
+}
+
+/** 組から文を組む (組は `hydroponicsCapacityGap` が出した物)。 */
+export function hydroponicsCapacityText({ need, cap }: HydroponicsCapacityGap): string {
   const n = (x: number): string => x.toLocaleString('ja-JP');
   return cap >= need
     ? `試算の出荷は月 ${n(cap)} 株 —— 要る ${n(need)} 株に届きます (月 ${n(cap - need)} 株の余裕)。`
