@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { TAX_VIEWS } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { Stat } from '../components/Stat';
@@ -231,6 +233,12 @@ const TRADE_READS = {
 export function TaxPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData('tax', SNAPSHOT.tax);
 
+  // 19 の試算と案内を 4 つの面に分けて切り替える (スマホで約 23 枚あった)。どの面も描いたまま (`hidden`) ——
+  // 切り替えても打ち込んだ値を失わない。コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('tax'));
+  const [taxView, setTaxView] = useState<string>(() =>
+    TAX_VIEWS.some((v) => v.key === intent?.view) ? intent!.view! : 'income',
+  );
   const [incomeStr, setIncomeStr] = useState('5000000');
   const [grossStr, setGrossStr] = useState('6000000');
   const [netStr, setNetStr] = useState('10000');
@@ -1011,7 +1019,7 @@ export function TaxPage() {
       >
         ⚠️ 本機能は<strong>概算シミュレーション</strong>であり、正確な税額計算・税務助言ではありません。
         各種控除・特例・地域差・年度改正は完全には反映されません。実際の申告・納税は税理士にご相談のうえ、
-        下部の公式ツール (国税庁 / e-Tax / 会計ソフト) で確定してください。
+        「節税・申告」の面の公式ツール (国税庁 / e-Tax / 会計ソフト) で確定してください。
         <strong>本アプリが自動で納付・申告を行うことはありません。</strong>
       </div>
 
@@ -1024,1469 +1032,1492 @@ export function TaxPage() {
         />
       </Section>
 
-      <Section title="① 課税所得から所得税・住民税を試算" count={2}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-          <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>課税所得 (年, 円)</label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={incomeStr}
-            onChange={(e) => setIncomeStr(e.target.value)}
-            placeholder="例: 5,000,000"
-            style={inputStyle}
-          />
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <Stat label={`所得税 (速算表 + 復興税${surtaxPct}%)`} value={jpy(incomeTax)} />
-          <Stat label={`住民税 (所得割${residentPct}% + 均等割)`} value={jpy(residentTax)} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ 所得税は国税庁の速算表 (7段階・累進)、住民税は所得割{residentPct}%+均等割で計算。ここでの「課税所得」は
-          各種所得控除をすべて差し引いた後の金額を入力してください。
-          {residentPerCapita === RESIDENT_TAX_PER_CAPITA
-            ? '均等割5,000円の内訳は、2024年度以降は基礎4,000円+森林環境税1,000円 (それ以前は基礎4,000円+復興特別1,000円) で、総額は変わりません。'
-            : `均等割は設定 › 数値パラメータ の値 ${jpy(residentPerCapita)} で計算しています。`}
-        </div>
-      </Section>
-
-      <Section title="② 額面年収から手取りを試算" count={3}>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>額面年収 (円)</label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={grossStr}
-            onChange={(e) => setGrossStr(e.target.value)}
-            placeholder="例: 6,000,000"
-            style={inputStyle}
-          />
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={careInsurance} onChange={(e) => setCareInsurance(e.target.checked)} />
-            40〜64歳 (介護保険料を上乗せ)
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            賞与 (1回・円)
-            <input type="text" inputMode="decimal" value={bonusPerStr} onChange={(e) => setBonusPerStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            賞与 年間回数
-            <input type="text" inputMode="decimal" value={bonusCountStr} onChange={(e) => setBonusCountStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-          <Stat label="所得税" value={jpy(netSalary.incomeTax)} />
-          <Stat label="住民税" value={jpy(netSalary.residentTax)} />
-          <Stat label="手取り (年)" value={jpy(netSalary.takeHome)} positive />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ 給与所得控除・基礎控除・所得税速算表・住民税は<strong>正式テーブル</strong>で計算。手取りの社会保険料は額面比例の概算 (約{siEstimatePct}%)。
-          配偶者・扶養・生命保険料等の控除は含まないため、扶養がある場合は実際より高めに出ます。<br />
-          内訳: 給与所得 {jpy(netSalary.employmentIncome)} / 社保 {jpy(netSalary.socialInsurance)} /
-          課税所得 {jpy(netSalary.taxableIncome)} / 所得税 {jpy(netSalary.incomeTax)} / 住民税 {jpy(netSalary.residentTax)}。
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-          <strong>社会保険料の精密概算 (標準報酬月額の上限を反映)</strong>：
-          合計 {jpy(socialInsurancePrecise.total)}（厚生年金 {jpy(socialInsurancePrecise.pension)} /
-          健康保険{careInsurance ? '+介護' : ''} {jpy(socialInsurancePrecise.health)} /
-          雇用保険 {jpy(socialInsurancePrecise.employment)}）。
-          厚生年金は標準報酬月額65万円、健康保険は139万円で頭打ちになるため、高年収では上の額面比例({siEstimatePct}%)より低くなります (料率は設定 › 数値パラメータ の値。既定は令和8年度・協会けんぽ全国平均ベース)。
-          {bonusApplied && (
-            <> 賞与を入力した場合は、標準賞与額の上限 (厚生年金 1回{jpy(siRates.pensionBonusCapPerPayment)} / 健康保険 年{jpy(siRates.healthBonusCapAnnual)}) を反映し、年収から賞与総額を引いた残りを月額報酬として計算します。</>
-          )}
-        </div>
-      </Section>
-
-      <Section title="③ 全控除込みの精密試算" count={3}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          主要な所得控除 (基礎・社会保険料・小規模企業共済/iDeCo・配偶者・扶養・生命保険料・地震保険料・医療費・寄附金/ふるさと納税・ひとり親) を反映した精密試算です。
-          給与所得控除・各控除・税率は<strong>正式テーブル</strong>。確定申告は必ず公式ツール / 税理士でご確認ください。
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 10, marginBottom: 12 }}>
-          {([
-            ['額面年収 (円)', dGrossStr, setDGrossStr],
-            ['支払社会保険料 (実額/年)', dSocialStr, setDSocialStr],
-            ['iDeCo 拠出 (年)', dIdecoStr, setDIdecoStr],
-            [`小規模企業共済 (年・上限${jpy(dedParams.smallBizMutualAnnualCap)})`, dSmallBizStr, setDSmallBizStr],
-            ['一般生命保険料・新制度 (年)', dLifeStr, setDLifeStr],
-            ['一般生命保険料・旧制度 (年)', dLifeOldStr, setDLifeOldStr],
-            ['地震保険料 (年)', dQuakeStr, setDQuakeStr],
-            ['医療費 (年・自己負担)', dMedicalStr, setDMedicalStr],
-            ['セルフメディケーション (年・スイッチOTC)', dSelfMedStr, setDSelfMedStr],
-            ['ふるさと納税 (年)', dDonationStr, setDDonationStr],
-            ['一般扶養 (人)', generalDeps, setGeneralDeps],
-            ['特定扶養 19-22歳 (人)', specificDeps, setSpecificDeps],
-            ['住宅ローン年末残高 (円)', mortgageBalanceStr, setMortgageBalanceStr],
-            ['配当所得・総合課税 (年)', dividendStr, setDividendStr],
-          ] as const).map(([label, val, setter]) => (
-            <label key={label} style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              {label}
-              <input
-                type="text"
-                inputMode="decimal"
-                value={val}
-                onChange={(e) => setter(e.target.value)}
-                style={{ ...inputStyle, width: '100%' }}
-              />
-            </label>
-          ))}
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            iDeCo 職業区分 (拠出上限)
-            <select value={idecoOccupation} onChange={(e) => setIdecoOccupation(e.target.value as IdecoOccupation | '')} style={{ ...inputStyle, width: '100%' }}>
-              {/* **「上限なし」は誤りだった** (パス 217)。区分が未選択でも、どの区分でも
-                  超えられない最大値 (自営業 = 第1号被保険者) で倒して試算する。 */}
-              <option value="">未指定 (上限 {jpy(IDECO_ANNUAL_CAP_MAX)} で試算)</option>
-              <option value="self-employed">自営業 (月6.8万)</option>
-              <option value="employee-no-pension">会社員・企業年金なし (月2.3万)</option>
-              <option value="employee-with-dc">会社員・企業型DC (月2.0万)</option>
-              <option value="civil-servant">公務員 (月1.2万)</option>
-              <option value="dependent-spouse">第3号被保険者 (月2.3万)</option>
-            </select>
-          </label>
-        </div>
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={hasSpouse} onChange={(e) => setHasSpouse(e.target.checked)} />
-            配偶者あり
-          </label>
-          {hasSpouse && (
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              配偶者の合計所得 (円)
-              <input
-                type="text"
-                inputMode="decimal"
-                value={spouseIncomeStr}
-                onChange={(e) => setSpouseIncomeStr(e.target.value)}
-                style={{ ...inputStyle, width: 120 }}
-              />
-            </label>
-          )}
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={singleParent} onChange={(e) => setSingleParent(e.target.checked)} />
-            ひとり親
-          </label>
-        </div>
-        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            住宅ローン: 居住開始年
-            <select value={mortgageYear} onChange={(e) => setMortgageYear(Number(e.target.value))} style={{ ...inputStyle, width: 120 }}>
-              {[2020, 2021, 2022, 2023, 2024, 2025].map((y) => (
-                <option key={y} value={y}>{y}年（{y <= 2021 ? '控除率1.0%' : '0.7%'}）</option>
-              ))}
-            </select>
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            住宅性能区分
-            {/* **札は表から導く** (パス 401) —— 2026-09-22 まで 5 つの上限を
-                手で書いており、`non-standard` は**どの年でも「〜3,000万」**と
-                名乗っていた。実物は 2024 年以降の居住で **0** (省エネ基準
-                非適合の新築は対象外) なので、2 つの選べる年について札が偽だった。 */}
-            <select value={mortgagePerf} onChange={(e) => setMortgagePerf(e.target.value as HousingPerformance)} style={{ ...inputStyle, width: 240 }}>
-              {HOUSING_PERFORMANCE_LABELS.map(([value, label]) => {
-                const cap = resolveMortgageParams(mortgageYear, value).balanceCap;
-                return (
-                  <option key={value} value={value}>
-                    {label} ({cap === 0 ? '対象外' : `${cap / 10_000}万`})
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            配当の種類
-            <select value={dividendKind} onChange={(e) => setDividendKind(e.target.value as DividendKind)} style={{ ...inputStyle, width: 200 }}>
-              <option value="stock">国内株式 (10%/5%)</option>
-              <option value="mutual-fund">証券投資信託 (5%/2.5%)</option>
-              <option value="foreign-mutual-fund">外貨建等投信 (2.5%/1.25%)</option>
-            </select>
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-          <Stat label="所得税 (税額控除後)" value={jpy(precise.afterCredits.incomeTax)} />
-          <Stat label="住民税 (税額控除後)" value={jpy(precise.afterCredits.residentTax)} />
-          <Stat label="手取り (年)" value={jpy(precise.finalTakeHome)} positive />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.7 }}>
-          給与所得控除 {jpy(precise.result.salaryDeduction)} / 給与所得 {jpy(precise.result.employmentIncome)}<br />
-          所得控除合計: 所得税ベース {jpy(precise.ded.total.incomeTax)} / 住民税ベース {jpy(precise.ded.total.residentTax)}<br />
-          （内訳: 基礎 {jpy(precise.ded.basic.incomeTax)} / 社保 {jpy(precise.ded.socialInsurance.incomeTax)} /
-          共済+iDeCo {jpy(precise.ded.smallBizMutualAid.incomeTax)} / 配偶者 {jpy(precise.ded.spouse.incomeTax)} /
-          扶養 {jpy(precise.ded.dependents.incomeTax)} / 生命保険 {jpy(precise.ded.lifeInsurance.incomeTax)} /
-          地震保険 {jpy(precise.ded.earthquakeInsurance.incomeTax)} / 医療費・セルフメディケーション {jpy(precise.ded.medical.incomeTax)} (有利な方を自動採用) /
-          寄附金 {jpy(precise.ded.donation.incomeTax)} / ひとり親 {jpy(precise.ded.singleParentOrWidow.incomeTax)}）<br />
-          所得控除適用後の税額: 所得税 {jpy(precise.result.incomeTax)} / 住民税 {jpy(precise.result.residentTax)}
-          (住民税の調整控除 {jpy(precise.result.adjustmentCredit)} / ふるさと納税の住民税控除 {jpy(precise.result.furusatoResidentCredit)} 適用済)<br />
-          <strong>税額控除</strong>: 住宅ローン (所得税 {jpy(precise.credits.mortgageIncomeTax)} / 住民税 {jpy(precise.credits.mortgageResidentTax)}) /
-          配当控除 (所得税 {jpy(precise.credits.dividendIncomeTax)} / 住民税 {jpy(precise.credits.dividendResidentTax)})。
-        </div>
-        {/* **¥0 は「適用されない」という主張である** (パス 401) —— 5 通りの原因は
-            意味も直す手も違うので、数字のすぐ後ろで名指しする。判定は
-            `taxCredits.ts` の `noMortgageCreditCause` ただ 1 つ。 */}
-        {precise.mortgageNote !== null && (
-          <div
-            data-no-mortgage-credit
-            style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}
+      <div role="group" aria-label="税金・社会保険の面" data-tax-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {TAX_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={taxView === v.key}
+            data-tax-view={v.key}
+            className={taxView === v.key ? 'primary' : undefined}
+            onClick={() => setTaxView(v.key)}
           >
-            住宅ローン控除が 0 円の理由: {precise.mortgageNote}
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div data-tax-panel="income" hidden={taxView !== 'income'}>
+        <Section title="① 課税所得から所得税・住民税を試算" count={2}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
+            <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>課税所得 (年, 円)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={incomeStr}
+              onChange={(e) => setIncomeStr(e.target.value)}
+              placeholder="例: 5,000,000"
+              style={inputStyle}
+            />
           </div>
-        )}
-        {/* **一部しか引けなかった分も言う** (パス 493) —— 2 つの額だけを刷ると、
-            算定額が全部効いたと読める。0 円の理由は上の文が言う (同じ事実を 2 度言わない)。 */}
-        {precise.mortgageUnused !== null && (
-          <div
-            data-mortgage-credit-unused
-            style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}
-          >
-            {precise.mortgageUnused}
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <Stat label={`所得税 (速算表 + 復興税${surtaxPct}%)`} value={jpy(incomeTax)} />
+            <Stat label={`住民税 (所得割${residentPct}% + 均等割)`} value={jpy(residentTax)} />
           </div>
-        )}
-        <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 8, lineHeight: 1.6 }}>
-          ⚠️ 社会保険料は「実額」を入力してください (額面比例の概算ではありません)。配当は総合課税を選択した配当を想定 (申告分離・上場株式の特例は別計算)。
-          住宅ローン控除は居住年・住宅性能区分で控除率/上限が変わります (上のセレクタで選択)。
-          扶養親族はそれぞれ<strong>合計所得 48 万円以下</strong>が要件です (要件を満たす人数のみ入力してください)。
-          税額控除は復興特別所得税より前の基準所得税額から差し引き、住民税の調整控除も反映しています。
-          (人的控除差は基礎・配偶者・扶養・障害者・寡婦/ひとり親・勤労学生の所得税/住民税差から算定。社会保険の非課税限度額は未反映。)
-        </div>
-      </Section>
-
-      <Section title="④ 退職所得の試算 (分離課税)" count={3}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          退職金は給与所得と分離して課税されます。退職所得控除を引いた残額の <strong>1/2</strong> に対し、
-          所得税 (速算表+復興税) と住民税 (10%) がかかります (正式ルール)。
-          ※ 同一年に複数の退職金がある場合や前年以前の退職との通算は未対応です。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            退職金 (円)
-            <input type="text" inputMode="decimal" value={severanceStr} onChange={(e) => setSeveranceStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            勤続年数 (1年未満切上)
-            <input type="text" inputMode="decimal" value={yearsStr} onChange={(e) => setYearsStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={shortTerm} onChange={(e) => setShortTerm(e.target.checked)} />
-            短期退職手当等 (勤続5年以下)
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={retDisability} onChange={(e) => setRetDisability(e.target.checked)} />
-            障害退職 (控除+100万)
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-          <Stat label="所得税 (退職所得)" value={jpy(retirement.incomeTax)} />
-          <Stat label="住民税 (退職所得)" value={jpy(retirement.residentTax)} />
-          <Stat label="手取り" value={jpy(retirement.takeHome)} positive />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          退職所得控除 {jpy(retirement.deduction)} / 課税退職所得金額 {jpy(retirement.taxableIncome)}。
-          {shortTerm && <> 短期退職手当等は控除後300万円を超える部分の1/2課税が適用されません。</>}
-        </div>
-      </Section>
-
-      <Section title="⑤ 一時所得の試算 (総合課税)" count={2}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          生命保険の満期返戻金・解約返戻金 (一時金)、懸賞・福引の賞金、競馬の払戻金、法人からの贈与などが一時所得です。
-          <strong>(収入 − 経費 − 特別控除{jpy(casualCap)}) × 1/2</strong> が総合課税の課税所得に算入されます (国税庁 No.1490)。
-          ※ 算入額は他の所得と合算して課税されます。本欄は算入額のみを計算します。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            総収入金額 (円)
-            <input type="text" inputMode="decimal" value={casualGrossStr} onChange={(e) => setCasualGrossStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            収入を得るための支出 (円)
-            <input type="text" inputMode="decimal" value={casualExpStr} onChange={(e) => setCasualExpStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <Stat label="一時所得の金額 (1/2前)" value={jpy(casual.casualIncome)} />
-          <Stat label="課税所得への算入額 (×1/2)" value={jpy(casual.taxableAmount)} positive />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          特別控除 {jpy(casual.specialDeduction)} (最高{jpy(casualCap)})。算入額を ① の課税所得に足して総合課税で試算してください。
-        </div>
-      </Section>
-
-      <Section title="⑥ 譲渡所得の試算 (申告分離課税)" count={3}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          土地・建物・株式などの売却益は、給与等と分離して課税されます。
-          <strong>譲渡益 = 収入 − 取得費 − 譲渡費用</strong>。所有期間 (5年) で短期/長期の税率が変わり、
-          居住用財産は{jpy(cgParams.residentialSpecialDeduction)}の特別控除と軽減税率があります (国税庁 No.3202/3305/1463)。
-          取得費が不明な場合は「取得費不明 (概算取得費{cgEstimatePct}%)」にチェックすると、譲渡収入の{cgEstimatePct}%を取得費として計算します (国税庁 No.3258)。
-          ※ 買換特例・損益通算・繰越控除は未対応です。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            譲渡収入 (円)
-            <input type="text" inputMode="decimal" value={cgProceedsStr} onChange={(e) => setCgProceedsStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            取得費 (円)
-            <input type="text" inputMode="decimal" value={cgCostStr} onChange={(e) => setCgCostStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            譲渡費用 (円)
-            <input type="text" inputMode="decimal" value={cgFeeStr} onChange={(e) => setCgFeeStr(e.target.value)} style={{ ...inputStyle, width: 130 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            資産区分
-            <select value={cgKind} onChange={(e) => setCgKind(e.target.value as CapitalAssetKind)} style={{ ...inputStyle, width: 220 }}>
-              <option value="real-estate-long">土地建物・長期 (5年超 15%+5%)</option>
-              <option value="real-estate-short">土地建物・短期 (5年以下 30%+9%)</option>
-              <option value="residential">居住用財産 ({jpy(cgParams.residentialSpecialDeduction)}控除+軽減税率)</option>
-              <option value="listed-stock">上場株式等 (20.315%)</option>
-            </select>
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={cgUseEstimate} onChange={(e) => setCgUseEstimate(e.target.checked)} />
-            取得費不明 (概算取得費{cgEstimatePct}%)
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-          <Stat label="所得税 (譲渡所得)" value={jpy(capitalGains.incomeTax)} />
-          <Stat label="住民税 (譲渡所得)" value={jpy(capitalGains.residentTax)} />
-          <Stat label="税額合計" value={jpy(capitalGains.totalTax)} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          譲渡益 {jpy(capitalGains.gain)}
-          {capitalGains.specialDeduction > 0 && <> / 特別控除 {jpy(capitalGains.specialDeduction)}</>}
-          {' '}/ 課税譲渡所得 {jpy(capitalGains.taxableGain)} / 売却代金からの手取り {jpy(capitalGains.takeHome)}。
-        </div>
-      </Section>
-
-      <Section title="⑦ ふるさと納税 ワンストップ特例の内訳" count={2}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          ふるさと納税は自己負担{jpy(furusatoP.selfPay)}を除いた寄附額が所得税・住民税から控除されます。
-          <strong>ワンストップ特例</strong> (給与所得者・確定申告不要・寄附先{furusatoMax}自治体以内) では所得税からの控除を行わず、
-          その相当額を住民税に上乗せします。<strong>控除の総額は確定申告と変わりません</strong> (国税庁 No.1155)。
-          ※ 住民税所得割額・限界税率はセクション③の精密試算の値を使用します。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            寄附額 (年・円)
-            <input type="text" inputMode="decimal" value={fsDonationStr} onChange={(e) => setFsDonationStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            寄附先 自治体数
-            <input type="text" inputMode="decimal" value={fsMunicipalitiesStr} onChange={(e) => setFsMunicipalitiesStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={fsFilesReturn} onChange={(e) => setFsFilesReturn(e.target.checked)} />
-            確定申告を行う
-          </label>
-        </div>
-        <div
-          style={{
-            border: '1px solid var(--border)',
-            borderLeft: `3px solid ${furusato.eligibility.eligible ? 'var(--success)' : 'var(--text-mute)'}`,
-            borderRadius: 6,
-            padding: '8px 12px',
-            marginBottom: 12,
-            fontSize: 12,
-            color: 'var(--text)',
-          }}
-        >
-          {furusato.eligibility.eligible ? '✅' : 'ℹ️'} {furusato.eligibility.reason}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>確定申告</div>
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.7 }}>
-              所得税控除 {jpy(furusato.filing.incomeTaxDeduction)}<br />
-              住民税控除 {jpy(furusato.filing.totalResidentCredit)} (基本 {jpy(furusato.filing.residentBasic)} / 特例 {jpy(furusato.filing.residentSpecial)})<br />
-              <strong>控除総額 {jpy(furusato.filing.totalBenefit)}</strong>
-            </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            ※ 所得税は国税庁の速算表 (7段階・累進)、住民税は所得割{residentPct}%+均等割で計算。ここでの「課税所得」は
+            各種所得控除をすべて差し引いた後の金額を入力してください。
+            {residentPerCapita === RESIDENT_TAX_PER_CAPITA
+              ? '均等割5,000円の内訳は、2024年度以降は基礎4,000円+森林環境税1,000円 (それ以前は基礎4,000円+復興特別1,000円) で、総額は変わりません。'
+              : `均等割は設定 › 数値パラメータ の値 ${jpy(residentPerCapita)} で計算しています。`}
           </div>
-          <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>ワンストップ特例</div>
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.7 }}>
-              所得税控除 {jpy(furusato.oneStop.incomeTaxDeduction)} (住民税へ振替)<br />
-              住民税控除 {jpy(furusato.oneStop.totalResidentCredit)} (基本+特例+申告特例 {jpy(furusato.oneStop.residentOneStopAddon)})<br />
-              <strong>控除総額 {jpy(furusato.oneStop.totalBenefit)}</strong>
-            </div>
-          </div>
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          {furusato.filing.cappedBySpecialLimit && (
-            <>⚠️ 特例分が住民税所得割額の20%上限で頭打ちです。超過分は自己負担になります。<br /></>
-          )}
-          どちらの方式でも控除総額はほぼ同じです (端数処理の差のみ)。ワンストップは申告不要が利点、確定申告は他の控除と併せて行えます。
-        </div>
-      </Section>
+        </Section>
 
-      <Section title="⑧ 上場株式の配当 課税方式の有利判定" count={3}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          上場株式等の配当は、<strong>申告不要 (源泉徴収{Number((withholdingTotalRate(dividendP) * 100).toPrecision(12))}%)・申告分離課税・総合課税</strong>から選べます (国税庁 No.1330)。
-          総合課税は累進税率ですが<strong>配当控除</strong>が使え、課税所得が低いほど有利になりやすいです。
-          ※ 配当以外の課税所得はセクション③の精密試算の値を使用。社会保険料への影響・損益通算は反映しません。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            上場株式の配当所得 (年・円)
-            <input type="text" inputMode="decimal" value={divIncomeStr} onChange={(e) => setDivIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
-          </label>
-        </div>
-        <div
-          style={{
-            border: '1px solid var(--border)',
-            borderLeft: '3px solid var(--success)',
-            borderRadius: 6,
-            padding: '8px 12px',
-            marginBottom: 12,
-            fontSize: 13,
-            color: 'var(--text)',
-          }}
-        >
-          ✅ 最有利: <strong>{dividendMethodLabel[dividendComparison.best]}</strong>
-          （税負担 {jpy(dividendComparison[dividendComparison.best].totalTax)}）
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-          {([dividendComparison.withholding, dividendComparison.separate, dividendComparison.aggregate]).map((m) => (
+        <Section title="② 額面年収から手取りを試算" count={3}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>額面年収 (円)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={grossStr}
+              onChange={(e) => setGrossStr(e.target.value)}
+              placeholder="例: 6,000,000"
+              style={inputStyle}
+            />
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={careInsurance} onChange={(e) => setCareInsurance(e.target.checked)} />
+              40〜64歳 (介護保険料を上乗せ)
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              賞与 (1回・円)
+              <input type="text" inputMode="decimal" value={bonusPerStr} onChange={(e) => setBonusPerStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              賞与 年間回数
+              <input type="text" inputMode="decimal" value={bonusCountStr} onChange={(e) => setBonusCountStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+            <Stat label="所得税" value={jpy(netSalary.incomeTax)} />
+            <Stat label="住民税" value={jpy(netSalary.residentTax)} />
+            <Stat label="手取り (年)" value={jpy(netSalary.takeHome)} positive />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            ※ 給与所得控除・基礎控除・所得税速算表・住民税は<strong>正式テーブル</strong>で計算。手取りの社会保険料は額面比例の概算 (約{siEstimatePct}%)。
+            配偶者・扶養・生命保険料等の控除は含まないため、扶養がある場合は実際より高めに出ます。<br />
+            内訳: 給与所得 {jpy(netSalary.employmentIncome)} / 社保 {jpy(netSalary.socialInsurance)} /
+            課税所得 {jpy(netSalary.taxableIncome)} / 所得税 {jpy(netSalary.incomeTax)} / 住民税 {jpy(netSalary.residentTax)}。
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6, borderTop: '1px solid var(--border)', paddingTop: 8 }}>
+            <strong>社会保険料の精密概算 (標準報酬月額の上限を反映)</strong>：
+            合計 {jpy(socialInsurancePrecise.total)}（厚生年金 {jpy(socialInsurancePrecise.pension)} /
+            健康保険{careInsurance ? '+介護' : ''} {jpy(socialInsurancePrecise.health)} /
+            雇用保険 {jpy(socialInsurancePrecise.employment)}）。
+            厚生年金は標準報酬月額65万円、健康保険は139万円で頭打ちになるため、高年収では上の額面比例({siEstimatePct}%)より低くなります (料率は設定 › 数値パラメータ の値。既定は令和8年度・協会けんぽ全国平均ベース)。
+            {bonusApplied && (
+              <> 賞与を入力した場合は、標準賞与額の上限 (厚生年金 1回{jpy(siRates.pensionBonusCapPerPayment)} / 健康保険 年{jpy(siRates.healthBonusCapAnnual)}) を反映し、年収から賞与総額を引いた残りを月額報酬として計算します。</>
+            )}
+          </div>
+        </Section>
+
+        <Section title="③ 全控除込みの精密試算" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            主要な所得控除 (基礎・社会保険料・小規模企業共済/iDeCo・配偶者・扶養・生命保険料・地震保険料・医療費・寄附金/ふるさと納税・ひとり親) を反映した精密試算です。
+            給与所得控除・各控除・税率は<strong>正式テーブル</strong>。確定申告は必ず公式ツール / 税理士でご確認ください。
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 10, marginBottom: 12 }}>
+            {([
+              ['額面年収 (円)', dGrossStr, setDGrossStr],
+              ['支払社会保険料 (実額/年)', dSocialStr, setDSocialStr],
+              ['iDeCo 拠出 (年)', dIdecoStr, setDIdecoStr],
+              [`小規模企業共済 (年・上限${jpy(dedParams.smallBizMutualAnnualCap)})`, dSmallBizStr, setDSmallBizStr],
+              ['一般生命保険料・新制度 (年)', dLifeStr, setDLifeStr],
+              ['一般生命保険料・旧制度 (年)', dLifeOldStr, setDLifeOldStr],
+              ['地震保険料 (年)', dQuakeStr, setDQuakeStr],
+              ['医療費 (年・自己負担)', dMedicalStr, setDMedicalStr],
+              ['セルフメディケーション (年・スイッチOTC)', dSelfMedStr, setDSelfMedStr],
+              ['ふるさと納税 (年)', dDonationStr, setDDonationStr],
+              ['一般扶養 (人)', generalDeps, setGeneralDeps],
+              ['特定扶養 19-22歳 (人)', specificDeps, setSpecificDeps],
+              ['住宅ローン年末残高 (円)', mortgageBalanceStr, setMortgageBalanceStr],
+              ['配当所得・総合課税 (年)', dividendStr, setDividendStr],
+            ] as const).map(([label, val, setter]) => (
+              <label key={label} style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {label}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={val}
+                  onChange={(e) => setter(e.target.value)}
+                  style={{ ...inputStyle, width: '100%' }}
+                />
+              </label>
+            ))}
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              iDeCo 職業区分 (拠出上限)
+              <select value={idecoOccupation} onChange={(e) => setIdecoOccupation(e.target.value as IdecoOccupation | '')} style={{ ...inputStyle, width: '100%' }}>
+                {/* **「上限なし」は誤りだった** (パス 217)。区分が未選択でも、どの区分でも
+                    超えられない最大値 (自営業 = 第1号被保険者) で倒して試算する。 */}
+                <option value="">未指定 (上限 {jpy(IDECO_ANNUAL_CAP_MAX)} で試算)</option>
+                <option value="self-employed">自営業 (月6.8万)</option>
+                <option value="employee-no-pension">会社員・企業年金なし (月2.3万)</option>
+                <option value="employee-with-dc">会社員・企業型DC (月2.0万)</option>
+                <option value="civil-servant">公務員 (月1.2万)</option>
+                <option value="dependent-spouse">第3号被保険者 (月2.3万)</option>
+              </select>
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={hasSpouse} onChange={(e) => setHasSpouse(e.target.checked)} />
+              配偶者あり
+            </label>
+            {hasSpouse && (
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                配偶者の合計所得 (円)
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={spouseIncomeStr}
+                  onChange={(e) => setSpouseIncomeStr(e.target.value)}
+                  style={{ ...inputStyle, width: 120 }}
+                />
+              </label>
+            )}
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={singleParent} onChange={(e) => setSingleParent(e.target.checked)} />
+              ひとり親
+            </label>
+          </div>
+          <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              住宅ローン: 居住開始年
+              <select value={mortgageYear} onChange={(e) => setMortgageYear(Number(e.target.value))} style={{ ...inputStyle, width: 120 }}>
+                {[2020, 2021, 2022, 2023, 2024, 2025].map((y) => (
+                  <option key={y} value={y}>{y}年（{y <= 2021 ? '控除率1.0%' : '0.7%'}）</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              住宅性能区分
+              {/* **札は表から導く** (パス 401) —— 2026-09-22 まで 5 つの上限を
+                  手で書いており、`non-standard` は**どの年でも「〜3,000万」**と
+                  名乗っていた。実物は 2024 年以降の居住で **0** (省エネ基準
+                  非適合の新築は対象外) なので、2 つの選べる年について札が偽だった。 */}
+              <select value={mortgagePerf} onChange={(e) => setMortgagePerf(e.target.value as HousingPerformance)} style={{ ...inputStyle, width: 240 }}>
+                {HOUSING_PERFORMANCE_LABELS.map(([value, label]) => {
+                  const cap = resolveMortgageParams(mortgageYear, value).balanceCap;
+                  return (
+                    <option key={value} value={value}>
+                      {label} ({cap === 0 ? '対象外' : `${cap / 10_000}万`})
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              配当の種類
+              <select value={dividendKind} onChange={(e) => setDividendKind(e.target.value as DividendKind)} style={{ ...inputStyle, width: 200 }}>
+                <option value="stock">国内株式 (10%/5%)</option>
+                <option value="mutual-fund">証券投資信託 (5%/2.5%)</option>
+                <option value="foreign-mutual-fund">外貨建等投信 (2.5%/1.25%)</option>
+              </select>
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+            <Stat label="所得税 (税額控除後)" value={jpy(precise.afterCredits.incomeTax)} />
+            <Stat label="住民税 (税額控除後)" value={jpy(precise.afterCredits.residentTax)} />
+            <Stat label="手取り (年)" value={jpy(precise.finalTakeHome)} positive />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.7 }}>
+            給与所得控除 {jpy(precise.result.salaryDeduction)} / 給与所得 {jpy(precise.result.employmentIncome)}<br />
+            所得控除合計: 所得税ベース {jpy(precise.ded.total.incomeTax)} / 住民税ベース {jpy(precise.ded.total.residentTax)}<br />
+            （内訳: 基礎 {jpy(precise.ded.basic.incomeTax)} / 社保 {jpy(precise.ded.socialInsurance.incomeTax)} /
+            共済+iDeCo {jpy(precise.ded.smallBizMutualAid.incomeTax)} / 配偶者 {jpy(precise.ded.spouse.incomeTax)} /
+            扶養 {jpy(precise.ded.dependents.incomeTax)} / 生命保険 {jpy(precise.ded.lifeInsurance.incomeTax)} /
+            地震保険 {jpy(precise.ded.earthquakeInsurance.incomeTax)} / 医療費・セルフメディケーション {jpy(precise.ded.medical.incomeTax)} (有利な方を自動採用) /
+            寄附金 {jpy(precise.ded.donation.incomeTax)} / ひとり親 {jpy(precise.ded.singleParentOrWidow.incomeTax)}）<br />
+            所得控除適用後の税額: 所得税 {jpy(precise.result.incomeTax)} / 住民税 {jpy(precise.result.residentTax)}
+            (住民税の調整控除 {jpy(precise.result.adjustmentCredit)} / ふるさと納税の住民税控除 {jpy(precise.result.furusatoResidentCredit)} 適用済)<br />
+            <strong>税額控除</strong>: 住宅ローン (所得税 {jpy(precise.credits.mortgageIncomeTax)} / 住民税 {jpy(precise.credits.mortgageResidentTax)}) /
+            配当控除 (所得税 {jpy(precise.credits.dividendIncomeTax)} / 住民税 {jpy(precise.credits.dividendResidentTax)})。
+          </div>
+          {/* **¥0 は「適用されない」という主張である** (パス 401) —— 5 通りの原因は
+              意味も直す手も違うので、数字のすぐ後ろで名指しする。判定は
+              `taxCredits.ts` の `noMortgageCreditCause` ただ 1 つ。 */}
+          {precise.mortgageNote !== null && (
             <div
-              key={m.method}
-              style={{
-                border: m.method === dividendComparison.best ? '2px solid var(--success)' : '1px solid var(--border)',
-                borderRadius: 8,
-                padding: 12,
-              }}
+              data-no-mortgage-credit
+              style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}
             >
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>{m.label}</div>
+              住宅ローン控除が 0 円の理由: {precise.mortgageNote}
+            </div>
+          )}
+          {/* **一部しか引けなかった分も言う** (パス 493) —— 2 つの額だけを刷ると、
+              算定額が全部効いたと読める。0 円の理由は上の文が言う (同じ事実を 2 度言わない)。 */}
+          {precise.mortgageUnused !== null && (
+            <div
+              data-mortgage-credit-unused
+              style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}
+            >
+              {precise.mortgageUnused}
+            </div>
+          )}
+          <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 8, lineHeight: 1.6 }}>
+            ⚠️ 社会保険料は「実額」を入力してください (額面比例の概算ではありません)。配当は総合課税を選択した配当を想定 (申告分離・上場株式の特例は別計算)。
+            住宅ローン控除は居住年・住宅性能区分で控除率/上限が変わります (上のセレクタで選択)。
+            扶養親族はそれぞれ<strong>合計所得 48 万円以下</strong>が要件です (要件を満たす人数のみ入力してください)。
+            税額控除は復興特別所得税より前の基準所得税額から差し引き、住民税の調整控除も反映しています。
+            (人的控除差は基礎・配偶者・扶養・障害者・寡婦/ひとり親・勤労学生の所得税/住民税差から算定。社会保険の非課税限度額は未反映。)
+          </div>
+        </Section>
+
+        <Section title="④ 退職所得の試算 (分離課税)" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            退職金は給与所得と分離して課税されます。退職所得控除を引いた残額の <strong>1/2</strong> に対し、
+            所得税 (速算表+復興税) と住民税 (10%) がかかります (正式ルール)。
+            ※ 同一年に複数の退職金がある場合や前年以前の退職との通算は未対応です。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              退職金 (円)
+              <input type="text" inputMode="decimal" value={severanceStr} onChange={(e) => setSeveranceStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              勤続年数 (1年未満切上)
+              <input type="text" inputMode="decimal" value={yearsStr} onChange={(e) => setYearsStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={shortTerm} onChange={(e) => setShortTerm(e.target.checked)} />
+              短期退職手当等 (勤続5年以下)
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={retDisability} onChange={(e) => setRetDisability(e.target.checked)} />
+              障害退職 (控除+100万)
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+            <Stat label="所得税 (退職所得)" value={jpy(retirement.incomeTax)} />
+            <Stat label="住民税 (退職所得)" value={jpy(retirement.residentTax)} />
+            <Stat label="手取り" value={jpy(retirement.takeHome)} positive />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            退職所得控除 {jpy(retirement.deduction)} / 課税退職所得金額 {jpy(retirement.taxableIncome)}。
+            {shortTerm && <> 短期退職手当等は控除後300万円を超える部分の1/2課税が適用されません。</>}
+          </div>
+        </Section>
+
+        <Section title="⑤ 一時所得の試算 (総合課税)" count={2}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            生命保険の満期返戻金・解約返戻金 (一時金)、懸賞・福引の賞金、競馬の払戻金、法人からの贈与などが一時所得です。
+            <strong>(収入 − 経費 − 特別控除{jpy(casualCap)}) × 1/2</strong> が総合課税の課税所得に算入されます (国税庁 No.1490)。
+            ※ 算入額は他の所得と合算して課税されます。本欄は算入額のみを計算します。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              総収入金額 (円)
+              <input type="text" inputMode="decimal" value={casualGrossStr} onChange={(e) => setCasualGrossStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              収入を得るための支出 (円)
+              <input type="text" inputMode="decimal" value={casualExpStr} onChange={(e) => setCasualExpStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <Stat label="一時所得の金額 (1/2前)" value={jpy(casual.casualIncome)} />
+            <Stat label="課税所得への算入額 (×1/2)" value={jpy(casual.taxableAmount)} positive />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            特別控除 {jpy(casual.specialDeduction)} (最高{jpy(casualCap)})。算入額を ① の課税所得に足して総合課税で試算してください。
+          </div>
+        </Section>
+
+        <Section title="⑥ 譲渡所得の試算 (申告分離課税)" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            土地・建物・株式などの売却益は、給与等と分離して課税されます。
+            <strong>譲渡益 = 収入 − 取得費 − 譲渡費用</strong>。所有期間 (5年) で短期/長期の税率が変わり、
+            居住用財産は{jpy(cgParams.residentialSpecialDeduction)}の特別控除と軽減税率があります (国税庁 No.3202/3305/1463)。
+            取得費が不明な場合は「取得費不明 (概算取得費{cgEstimatePct}%)」にチェックすると、譲渡収入の{cgEstimatePct}%を取得費として計算します (国税庁 No.3258)。
+            ※ 買換特例・損益通算・繰越控除は未対応です。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              譲渡収入 (円)
+              <input type="text" inputMode="decimal" value={cgProceedsStr} onChange={(e) => setCgProceedsStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              取得費 (円)
+              <input type="text" inputMode="decimal" value={cgCostStr} onChange={(e) => setCgCostStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              譲渡費用 (円)
+              <input type="text" inputMode="decimal" value={cgFeeStr} onChange={(e) => setCgFeeStr(e.target.value)} style={{ ...inputStyle, width: 130 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              資産区分
+              <select value={cgKind} onChange={(e) => setCgKind(e.target.value as CapitalAssetKind)} style={{ ...inputStyle, width: 220 }}>
+                <option value="real-estate-long">土地建物・長期 (5年超 15%+5%)</option>
+                <option value="real-estate-short">土地建物・短期 (5年以下 30%+9%)</option>
+                <option value="residential">居住用財産 ({jpy(cgParams.residentialSpecialDeduction)}控除+軽減税率)</option>
+                <option value="listed-stock">上場株式等 (20.315%)</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={cgUseEstimate} onChange={(e) => setCgUseEstimate(e.target.checked)} />
+              取得費不明 (概算取得費{cgEstimatePct}%)
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+            <Stat label="所得税 (譲渡所得)" value={jpy(capitalGains.incomeTax)} />
+            <Stat label="住民税 (譲渡所得)" value={jpy(capitalGains.residentTax)} />
+            <Stat label="税額合計" value={jpy(capitalGains.totalTax)} />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            譲渡益 {jpy(capitalGains.gain)}
+            {capitalGains.specialDeduction > 0 && <> / 特別控除 {jpy(capitalGains.specialDeduction)}</>}
+            {' '}/ 課税譲渡所得 {jpy(capitalGains.taxableGain)} / 売却代金からの手取り {jpy(capitalGains.takeHome)}。
+          </div>
+        </Section>
+
+        <Section title="⑦ ふるさと納税 ワンストップ特例の内訳" count={2}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            ふるさと納税は自己負担{jpy(furusatoP.selfPay)}を除いた寄附額が所得税・住民税から控除されます。
+            <strong>ワンストップ特例</strong> (給与所得者・確定申告不要・寄附先{furusatoMax}自治体以内) では所得税からの控除を行わず、
+            その相当額を住民税に上乗せします。<strong>控除の総額は確定申告と変わりません</strong> (国税庁 No.1155)。
+            ※ 住民税所得割額・限界税率はセクション③の精密試算の値を使用します。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              寄附額 (年・円)
+              <input type="text" inputMode="decimal" value={fsDonationStr} onChange={(e) => setFsDonationStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              寄附先 自治体数
+              <input type="text" inputMode="decimal" value={fsMunicipalitiesStr} onChange={(e) => setFsMunicipalitiesStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={fsFilesReturn} onChange={(e) => setFsFilesReturn(e.target.checked)} />
+              確定申告を行う
+            </label>
+          </div>
+          <div
+            style={{
+              border: '1px solid var(--border)',
+              borderLeft: `3px solid ${furusato.eligibility.eligible ? 'var(--success)' : 'var(--text-mute)'}`,
+              borderRadius: 6,
+              padding: '8px 12px',
+              marginBottom: 12,
+              fontSize: 12,
+              color: 'var(--text)',
+            }}
+          >
+            {furusato.eligibility.eligible ? '✅' : 'ℹ️'} {furusato.eligibility.reason}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>確定申告</div>
               <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.7 }}>
-                所得税 {jpy(m.incomeTax)}<br />
-                住民税 {jpy(m.residentTax)}<br />
-                <strong>税負担 {jpy(m.totalTax)}</strong>
+                所得税控除 {jpy(furusato.filing.incomeTaxDeduction)}<br />
+                住民税控除 {jpy(furusato.filing.totalResidentCredit)} (基本 {jpy(furusato.filing.residentBasic)} / 特例 {jpy(furusato.filing.residentSpecial)})<br />
+                <strong>控除総額 {jpy(furusato.filing.totalBenefit)}</strong>
               </div>
             </div>
-          ))}
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ 申告分離は申告不要と同じ税率ですが、上場株式等の譲渡損との損益通算・繰越控除ができる点が異なります。
-          令和6年度以降、所得税と住民税で異なる課税方式は選べません。
-          {dividendLevyCredit > 0 && (
-            <> なお総合課税・申告分離で申告すると、源泉徴収済みの<strong>配当割控除 約{jpy(dividendLevyCredit)}</strong> (配当×{displayValue('credit.residentLevyWithholdingRate', levyRate)}%) を住民税の所得割から差し引けます。</>
-          )}
-        </div>
-      </Section>
-
-      <Section title="⑨ 公的年金等の雑所得 (年金受給者)" count={2}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          国民年金・厚生年金・企業年金・iDeCo の年金受取などは「公的年金等」として、
-          <strong>公的年金等控除</strong>を差し引いた額が雑所得になります (国税庁 No.1600)。
-          控除額は65歳以上で手厚くなります (最低{jpy(pensionP.minOver65)}、65歳未満は最低{jpy(pensionP.minUnder65)})。
-          ※ 算入額は他の所得と合算して総合課税します。本欄は雑所得のみを計算します。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            公的年金等の収入 (年・円)
-            <input type="text" inputMode="decimal" value={pensionIncomeStr} onChange={(e) => setPensionIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
-          </label>
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={pensionOver65} onChange={(e) => setPensionOver65(e.target.checked)} />
-            65歳以上 (12/31時点)
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <Stat label="公的年金等控除" value={jpy(pension.deduction)} />
-          <Stat label="雑所得 (課税対象)" value={jpy(pension.taxableIncome)} positive />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          雑所得 {jpy(pension.taxableIncome)} を ① の課税所得に足して総合課税で試算してください。
-          ※ 公的年金等以外の合計所得1,000万円超での控除引下げ等は未反映です。
-        </div>
-      </Section>
-
-      <Section title="消費税の計算" count={1}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-          <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>税抜金額 (円)</label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={netStr}
-            onChange={(e) => setNetStr(e.target.value)}
-            placeholder="例: 10,000"
-            style={inputStyle}
-          />
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={reduced} onChange={(e) => setReduced(e.target.checked)} />
-            軽減税率 ({displayValue('tax.consumptionReducedRate', reducedRate)}%)
-          </label>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <Stat label={`消費税 (${consumptionRatePct}%)`} value={jpy(consumptionTax)} />
-          <Stat label="税込合計" value={jpy(netAmount + consumptionTax)} />
-        </div>
-      </Section>
-
-      <Section title="⑩ 消費税の納付方式の比較 (本則 / 簡易 / 2割特例 / 3割特例)" count={4}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          消費税の課税事業者は<strong>本則課税・簡易課税・2割特例</strong>から納付方式を選べます。
-          簡易課税は基準期間の課税売上{jpy(bizParams.simplifiedEligibilityThreshold)}以下、2割特例はインボイス登録した免税事業者向けの経過措置
-          ({formatDate(TWENTY_PERCENT_MEASURE_END, { era: 'wareki' })}を含む課税期間まで) です。
-          その後、個人事業者は<strong>3割特例</strong>（{thirtyYears}・納付税額 = 売上税額 × {Math.round(bizParams.thirtyPercentRate * 100)}%・令和8年度税制改正）を選べます。法人に後継の措置はありません。
-          事業形態は下の切替（節税制度カタログと共通）: 現在 <strong>{entity === 'corporation' ? '法人' : '個人事業主'}</strong>。
-          ※ 概算試算であり、適用要件・端数処理の細部は反映しません。確定申告は税理士・国税庁でご確認ください。
-        </div>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          {(['sole-proprietor', 'corporation'] as const).map((e) => (
-            <button
-              key={`ct-kind-${e}`}
-              type="button"
-              onClick={() => setEntity(e)}
-              aria-pressed={entity === e}
-              style={{
-                padding: '4px 12px',
-                borderRadius: 999,
-                border: '1px solid var(--border)',
-                background: entity === e ? 'var(--accent)' : 'var(--bg-elev)',
-                color: entity === e ? 'var(--on-accent)' : 'var(--text)',
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {e === 'corporation' ? '法人' : '個人事業主'}
-            </button>
-          ))}
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            課税売上 標準10% (税抜・年)
-            <input type="text" inputMode="decimal" value={ctSalesStr} onChange={(e) => setCtSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            課税売上 軽減8% (税抜・年)
-            <input type="text" inputMode="decimal" value={ctReducedSalesStr} onChange={(e) => setCtReducedSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            課税仕入 (税抜・本則用)
-            <input type="text" inputMode="decimal" value={ctPurchaseStr} onChange={(e) => setCtPurchaseStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            事業区分 (簡易課税)
-            <select value={ctBizType} onChange={(e) => setCtBizType(e.target.value as SimplifiedBusinessType)} style={{ ...inputStyle, width: 200 }}>
-              <option value="wholesale">第1種 卸売業 (90%)</option>
-              <option value="retail">第2種 小売業 (80%)</option>
-              <option value="manufacturing">第3種 製造業・建設業 (70%)</option>
-              <option value="other">第4種 その他・飲食店 (60%)</option>
-              <option value="service">第5種 サービス業 (50%)</option>
-              <option value="real-estate">第6種 不動産業 (40%)</option>
-            </select>
-          </label>
-        </div>
-        <div
-          style={{
-            border: '1px solid var(--border)',
-            borderLeft: '3px solid var(--success)',
-            borderRadius: 6,
-            padding: '8px 12px',
-            marginBottom: 12,
-            fontSize: 13,
-            color: 'var(--text)',
-          }}
-        >
-          ✅ 最も納付が少ない方式: <strong>{ctMethodLabel[consumptionMethods.best]}</strong>
-          （納付 {jpy(consumptionMethods.bestAmount)}）
-          {ctUnavailable.length > 0 && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
-              ※ 選べない方式は比較から外しています: {ctUnavailable.join(' / ')}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>ワンストップ特例</div>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.7 }}>
+                所得税控除 {jpy(furusato.oneStop.incomeTaxDeduction)} (住民税へ振替)<br />
+                住民税控除 {jpy(furusato.oneStop.totalResidentCredit)} (基本+特例+申告特例 {jpy(furusato.oneStop.residentOneStopAddon)})<br />
+                <strong>控除総額 {jpy(furusato.oneStop.totalBenefit)}</strong>
+              </div>
             </div>
-          )}
-          {ctExempt && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
-              ※ 課税売上が{jpy(bizParams.exemptionThreshold)}以下です。基準期間で同水準なら原則<strong>免税事業者</strong>（インボイス登録時を除く）。
-            </div>
-          )}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(4, 150), gap: 12 }}>
-          <Stat label="本則課税" value={jpy(consumptionMethods.standard)} positive={consumptionMethods.best === 'standard'} />
-          <Stat label="簡易課税" value={jpy(consumptionMethods.simplified)} positive={consumptionMethods.best === 'simplified'} />
-          <Stat label="2割特例" value={jpy(consumptionMethods.twentyPercent)} positive={consumptionMethods.best === 'twenty-percent'} />
-          <Stat label="3割特例" value={jpy(consumptionMethods.thirtyPercent)} positive={consumptionMethods.best === 'thirty-percent'} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
-          ※ ここの<strong>本則課税</strong>は課税仕入れの消費税を<strong>全額引ける</strong>前提の額です。
-          住宅家賃・利子・保険料などの<strong>非課税売上</strong>があると全額は引けず、実際の納付はこれより多くなります。
-          按分した額は <strong>⑩-3</strong> で確認してください。
-        </div>
-      </Section>
-
-      <Section title="⑩-3 本則課税の仕入控除税額 (全額控除 / 個別対応 / 一括比例配分)" count={3}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          上の ⑩ の「本則課税」は<strong>課税仕入れの消費税を全額引ける</strong>前提の概算です。全額引けるのは
-          <strong>課税売上割合 {Math.round(bizParams.fullCreditRatioThreshold * 100)}% 以上</strong>かつ
-          <strong>課税売上高 {jpy(bizParams.fullCreditSalesThreshold)} 以下</strong>のときだけで、住宅家賃・利子・保険料・医療・教育のような
-          <strong>非課税売上</strong>があると按分が必要です。按分せずに全額を引くと<strong>納付が過少に出ます</strong>。
-          ここでは実際の 2 方式（個別対応方式・一括比例配分方式）で計算します。売上 (標準/軽減) は ⑩ の入力を使います。
-          ※ 概算試算です。課税売上割合に準ずる割合の承認・調整対象固定資産の調整等は反映しません。
-          <br />
-          ※ <strong>免税事業者等（インボイス登録の無い相手）からの課税仕入れ</strong>は、経過措置で
-          <strong>{invoiceTransitionCurrentLabel()}</strong>しか控除できません（{invoiceTransitionScheduleLabel()}と段階縮小・同一先からの仕入れは年1億円まで）。
-          <strong>この試算はその区別をしていません</strong>ので、登録の無い相手からの仕入れが多いほど実際の納付は多くなります。
-        </div>
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            非課税売上 (税抜・年)
-            <input type="text" inputMode="decimal" value={ctExemptSalesStr} onChange={(e) => setCtExemptSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            免税売上・輸出等 (税抜・年)
-            <input type="text" inputMode="decimal" value={ctExportSalesStr} onChange={(e) => setCtExportSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            課税売上にのみ要する仕入
-            <input type="text" inputMode="decimal" value={icTaxableOnlyStr} onChange={(e) => setIcTaxableOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            非課税売上にのみ要する仕入
-            <input type="text" inputMode="decimal" value={icExemptOnlyStr} onChange={(e) => setIcExemptOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            共通して要する仕入
-            <input type="text" inputMode="decimal" value={icCommonStr} onChange={(e) => setIcCommonStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
-          </label>
-        </div>
-        <div
-          style={{
-            border: '1px solid var(--border)',
-            borderLeft: `3px solid ${inputCredit.compare.fullyDeductible ? 'var(--success)' : '#e8a33d'}`,
-            borderRadius: 6,
-            padding: '8px 12px',
-            marginBottom: 12,
-            fontSize: 13,
-            color: 'var(--text)',
-          }}
-        >
-          課税売上割合 <strong>{(inputCredit.compare.ratio * 100).toFixed(2)}%</strong>
-          （課税＋免税 {jpy(inputCredit.taxableAndExport)} ÷ 総売上 {jpy(inputCredit.taxableAndExport + num(ctExemptSalesStr))}）
-          {inputCredit.compare.fullyDeductible ? (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
-              ✅ 全額控除の要件を満たします。按分は不要で、⑩ の本則課税の額がそのまま使えます。
-            </div>
-          ) : (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
-              ⚠️ 全額控除の要件を満たしません（割合 {Math.round(bizParams.fullCreditRatioThreshold * 100)}% 未満、または課税売上高 {jpy(bizParams.fullCreditSalesThreshold)} 超）。
-              下の 2 方式のいずれかで按分します。控除が多い方が有利です:{' '}
-              <strong>{inputCredit.compare.better === 'itemized' ? '個別対応方式' : '一括比例配分方式'}</strong>
-            </div>
-          )}
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-          <Stat
-            label="個別対応方式 — 控除税額"
-            value={jpy(inputCredit.compare.itemized)}
-            positive={!inputCredit.compare.fullyDeductible && inputCredit.compare.better === 'itemized'}
-          />
-          <Stat
-            label="一括比例配分方式 — 控除税額"
-            value={jpy(inputCredit.compare.proportional)}
-            positive={!inputCredit.compare.fullyDeductible && inputCredit.compare.better === 'proportional'}
-          />
-          <Stat label="個別対応方式 — 納付税額" value={jpy(inputCredit.itemized.payable)} />
-          <Stat label="一括比例配分方式 — 納付税額" value={jpy(inputCredit.proportional.payable)} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
-          <strong>個別対応方式</strong>: 控除税額 ＝ 課税売上対応分 ＋ 共通対応分 × 課税売上割合。仕入れを 3 区分に分ける手間がかかります。<br />
-          <strong>一括比例配分方式</strong>: 控除税額 ＝ 課税仕入れ等の税額 × 課税売上割合。区分は不要ですが、
-          <strong>選択したら 2 年間は継続適用</strong>が必要です（消費税法 §30⑤）。翌期の見込みも含めて選んでください。<br />
-          売上に係る消費税額 {jpy(inputCredit.itemized.salesTax)} ／ 課税仕入れ等の税額（按分前）{jpy(inputCredit.itemized.inputTaxTotal)}。
-          納付税額が負のときは還付見込みです。
-        </div>
-      </Section>
-
-      <Section title="⑩-2 納付/還付の金額と時期 (税率 0%〜50%)" count={4}>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-          消費税率を <strong>0%〜50%</strong> の範囲で動かし、年税額（国税＋地方消費税）、中間申告の回数と各回の納付額・期限、
-          確定申告のときに実際に動く金額（納付か還付か）と、その期限・還付の入金目安を出します。
-          金額は <strong>国税は100円未満切捨て</strong>（国税通則法119条1項）、<strong>地方消費税は「切捨て後の国税額」× 22/78</strong> で計算します。
-          売上・仕入・事業区分は上の ⑩ の入力を使います。
-        </div>
-
-        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            事業者の区分
-            <select value={csFiler} onChange={(e) => setCsFiler(e.target.value as 'individual' | 'corporate')} style={{ ...inputStyle, width: 150 }}>
-              <option value="individual">個人事業者</option>
-              <option value="corporate">法人</option>
-            </select>
-          </label>
-          {csFiler === 'corporate' && (
-            <GuardedNumber spec={CS_PERIOD_SPECS.endMonth} value={csEndMonth} onChange={setCsEndMonth} width={110} />
-          )}
-          {/* **⛔ の間は期限の判定を出さない** (`CS_PERIOD_SPECS` —— パス 493l)。読めない値・空欄は
-              `num()` で 0 になり、範囲外と小数は丸めずに渡すので、どれも `isRepresentableFiscalPeriod` が
-              期限を断る。欄の文は「0 年 として計算されています」ではなくその断りを述べる
-              (下の `data-cs-period-unrepresentable`)。 */}
-          <GuardedNumber spec={CS_PERIOD_SPECS.endYear} value={csEndYear} onChange={setCsEndYear} width={150} />
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-            納付方式
-            <select value={csMethod} onChange={(e) => setCsMethod(e.target.value as typeof csMethod)} style={{ ...inputStyle, width: 170 }}>
-              <option value="standard">本則課税</option>
-              <option value="simplified">簡易課税</option>
-              <option value="twenty-percent">2割特例</option>
-              <option value="thirty-percent">3割特例</option>
-            </select>
-          </label>
-          <GuardedNumber
-            spec={{ label: '前課税期間の確定消費税額（国税分・円）', kind: 'money', allowZero: true }}
-            value={csPriorStr}
-            onChange={setCsPriorStr}
-            width={200}
-          />
-          {csFiler === 'corporate' && (
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-              <input type="checkbox" checked={csExtended} onChange={(e) => setCsExtended(e.target.checked)} />
-              申告期限延長の特例あり
-            </label>
-          )}
-          <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-            <input type="checkbox" checked={csETax} onChange={(e) => setCsETax(e.target.checked)} />
-            e-Tax で申告する
-          </label>
-        </div>
-
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 260px', minWidth: 220 }}>
-            消費税率 {(csRate * 100).toFixed(1)}%
-            <input
-              type="range"
-              min={0}
-              max={MAX_RATE * 100}
-              step={0.1}
-              value={Math.min(MAX_RATE * 100, Math.max(0, num(csRateStr)))}
-              onChange={(e) => setCsRateStr(e.target.value)}
-              aria-label="消費税率"
-              data-cs-rate-slider
-              style={{ width: '100%', boxSizing: 'border-box', marginInline: 0 }}
-            />
-          </label>
-          <GuardedNumber spec={{ label: '税率 (%) 直接入力', kind: 'percent', allowZero: true, max: MAX_RATE * 100 }} value={csRateStr} onChange={setCsRateStr} width={130} />
-        </div>
-
-        {/* **期限を出せないなら、その理由をその場で言う** (パス 199)。欄の ⛔ は
-            「2000〜2100 で入力してください」と言うが、期限の欄が空いている理由は
-            別に述べる必要がある。 */}
-        {!isRepresentableFiscalPeriod(csInput) && (
-          <div
-            data-cs-period-unrepresentable
-            // 欄の文 (「直すまで、この欄を使う判定は出していません」) が指す断りはこれ (パス 493l) ——
-            // 断りの部品 (`RefusedFieldsNote`) と同じ印を持たせ、検査が同じ規則で見つけられるようにする。
-            data-refused-fields
-            style={{ border: '1px solid var(--danger)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: 'var(--danger)', lineHeight: 1.6 }}
-          >
-            <strong>申告期限・中間納付の日程は算定していません</strong> —— 課税期間の終了年は{' '}
-            {MIN_FISCAL_YEAR}〜{MAX_FISCAL_YEAR} の西暦 4 桁、決算月は 1〜12 で入力してください
-            （<strong>2 桁で入力すると 100 年ずれた期限が出る</strong>ため、丸めずに断っています）。
           </div>
-        )}
-        <div
-          data-cs-verdict
-          data-kind={schedule.settlement.kind}
-          style={{
-            border: '1px solid var(--border)',
-            borderLeft: `3px solid ${schedule.settlement.kind === 'refund' ? '#3ec98a' : 'var(--warning)'}`,
-            borderRadius: 6,
-            padding: '10px 12px',
-            marginBottom: 12,
-            fontSize: 13,
-            color: 'var(--text)',
-            lineHeight: 1.8,
-          }}
-        >
-          税率 <strong>{(csRate * 100).toFixed(1)}%</strong> のとき — 年税額{' '}
-          <strong>{schedule.annual.isRefund ? `還付 ${jpy(-schedule.annual.total)}` : jpy(schedule.annual.total)}</strong>
-          （国税 {jpy(Math.abs(schedule.annual.national))} ／ 地方 {jpy(Math.abs(schedule.annual.local))}）
-          {schedule.annual.isRefund && <span style={{ color: 'var(--success)' }}>（仕入れが売上を上回る＝控除不足還付）</span>}
-          <div>
-            中間納付 {schedule.interim.count === 0 ? 'なし' : `${schedule.interim.count} 回 合計 ${jpy(schedule.interim.total)}`}
-          </div>
-          <div style={{ fontWeight: 700 }}>
-            {schedule.settlement.kind === 'payment' && <>確定申告で <strong>{jpy(schedule.settlement.amount)} を納付</strong>（期限 {schedule.settlement.due ?? DASH}）</>}
-            {schedule.settlement.kind === 'refund' && (
-              <span style={{ color: 'var(--success)' }}>
-                確定申告で <strong>{jpy(Math.abs(schedule.settlement.amount))} が還付</strong>（申告期限 {schedule.settlement.due ?? DASH}）
-              </span>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            {furusato.filing.cappedBySpecialLimit && (
+              <>⚠️ 特例分が住民税所得割額の20%上限で頭打ちです。超過分は自己負担になります。<br /></>
             )}
-            {schedule.settlement.kind === 'none' && <>確定申告での納付・還付は発生しません（期限 {schedule.settlement.due ?? DASH}）</>}
+            どちらの方式でも控除総額はほぼ同じです (端数処理の差のみ)。ワンストップは申告不要が利点、確定申告は他の控除と併せて行えます。
           </div>
-          {schedule.settlement.refundWindow && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
-              入金の目安: {schedule.settlement.refundWindow.from} 〜 {schedule.settlement.refundWindow.to}
-               （{schedule.settlement.refundWindow.note}）
-            </div>
-          )}
-          {schedule.breakEven !== null && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
-              分岐税率 <strong>{(schedule.breakEven * 100).toFixed(2)}%</strong> — これを下回ると、中間納付のしすぎで確定申告は還付に変わります。
-            </div>
-          )}
-        </div>
+        </Section>
 
-        {schedule.interim.count > 0 && (
-          <>
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', margin: '12px 0 6px' }}>
-              中間申告 — {schedule.interim.band}
+        <Section title="⑧ 上場株式の配当 課税方式の有利判定" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            上場株式等の配当は、<strong>申告不要 (源泉徴収{Number((withholdingTotalRate(dividendP) * 100).toPrecision(12))}%)・申告分離課税・総合課税</strong>から選べます (国税庁 No.1330)。
+            総合課税は累進税率ですが<strong>配当控除</strong>が使え、課税所得が低いほど有利になりやすいです。
+            ※ 配当以外の課税所得はセクション③の精密試算の値を使用。社会保険料への影響・損益通算は反映しません。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              上場株式の配当所得 (年・円)
+              <input type="text" inputMode="decimal" value={divIncomeStr} onChange={(e) => setDivIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+            </label>
+          </div>
+          <div
+            style={{
+              border: '1px solid var(--border)',
+              borderLeft: '3px solid var(--success)',
+              borderRadius: 6,
+              padding: '8px 12px',
+              marginBottom: 12,
+              fontSize: 13,
+              color: 'var(--text)',
+            }}
+          >
+            ✅ 最有利: <strong>{dividendMethodLabel[dividendComparison.best]}</strong>
+            （税負担 {jpy(dividendComparison[dividendComparison.best].totalTax)}）
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+            {([dividendComparison.withholding, dividendComparison.separate, dividendComparison.aggregate]).map((m) => (
+              <div
+                key={m.method}
+                style={{
+                  border: m.method === dividendComparison.best ? '2px solid var(--success)' : '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: 12,
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>{m.label}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.7 }}>
+                  所得税 {jpy(m.incomeTax)}<br />
+                  住民税 {jpy(m.residentTax)}<br />
+                  <strong>税負担 {jpy(m.totalTax)}</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            ※ 申告分離は申告不要と同じ税率ですが、上場株式等の譲渡損との損益通算・繰越控除ができる点が異なります。
+            令和6年度以降、所得税と住民税で異なる課税方式は選べません。
+            {dividendLevyCredit > 0 && (
+              <> なお総合課税・申告分離で申告すると、源泉徴収済みの<strong>配当割控除 約{jpy(dividendLevyCredit)}</strong> (配当×{displayValue('credit.residentLevyWithholdingRate', levyRate)}%) を住民税の所得割から差し引けます。</>
+            )}
+          </div>
+        </Section>
+
+        <Section title="⑨ 公的年金等の雑所得 (年金受給者)" count={2}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            国民年金・厚生年金・企業年金・iDeCo の年金受取などは「公的年金等」として、
+            <strong>公的年金等控除</strong>を差し引いた額が雑所得になります (国税庁 No.1600)。
+            控除額は65歳以上で手厚くなります (最低{jpy(pensionP.minOver65)}、65歳未満は最低{jpy(pensionP.minUnder65)})。
+            ※ 算入額は他の所得と合算して総合課税します。本欄は雑所得のみを計算します。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              公的年金等の収入 (年・円)
+              <input type="text" inputMode="decimal" value={pensionIncomeStr} onChange={(e) => setPensionIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={pensionOver65} onChange={(e) => setPensionOver65(e.target.checked)} />
+              65歳以上 (12/31時点)
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <Stat label="公的年金等控除" value={jpy(pension.deduction)} />
+            <Stat label="雑所得 (課税対象)" value={jpy(pension.taxableIncome)} positive />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            雑所得 {jpy(pension.taxableIncome)} を ① の課税所得に足して総合課税で試算してください。
+            ※ 公的年金等以外の合計所得1,000万円超での控除引下げ等は未反映です。
+          </div>
+        </Section>
+      </div>
+
+      <div data-tax-panel="consumption" hidden={taxView !== 'consumption'}>
+        <Section title="消費税の計算" count={1}>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>税抜金額 (円)</label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={netStr}
+              onChange={(e) => setNetStr(e.target.value)}
+              placeholder="例: 10,000"
+              style={inputStyle}
+            />
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={reduced} onChange={(e) => setReduced(e.target.checked)} />
+              軽減税率 ({displayValue('tax.consumptionReducedRate', reducedRate)}%)
+            </label>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <Stat label={`消費税 (${consumptionRatePct}%)`} value={jpy(consumptionTax)} />
+            <Stat label="税込合計" value={jpy(netAmount + consumptionTax)} />
+          </div>
+        </Section>
+
+        <Section title="⑩ 消費税の納付方式の比較 (本則 / 簡易 / 2割特例 / 3割特例)" count={4}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            消費税の課税事業者は<strong>本則課税・簡易課税・2割特例</strong>から納付方式を選べます。
+            簡易課税は基準期間の課税売上{jpy(bizParams.simplifiedEligibilityThreshold)}以下、2割特例はインボイス登録した免税事業者向けの経過措置
+            ({formatDate(TWENTY_PERCENT_MEASURE_END, { era: 'wareki' })}を含む課税期間まで) です。
+            その後、個人事業者は<strong>3割特例</strong>（{thirtyYears}・納付税額 = 売上税額 × {Math.round(bizParams.thirtyPercentRate * 100)}%・令和8年度税制改正）を選べます。法人に後継の措置はありません。
+            事業形態は下の切替（節税制度カタログと共通）: 現在 <strong>{entity === 'corporation' ? '法人' : '個人事業主'}</strong>。
+            ※ 概算試算であり、適用要件・端数処理の細部は反映しません。確定申告は税理士・国税庁でご確認ください。
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {(['sole-proprietor', 'corporation'] as const).map((e) => (
+              <button
+                key={`ct-kind-${e}`}
+                type="button"
+                onClick={() => setEntity(e)}
+                aria-pressed={entity === e}
+                style={{
+                  padding: '4px 12px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border)',
+                  background: entity === e ? 'var(--accent)' : 'var(--bg-elev)',
+                  color: entity === e ? 'var(--on-accent)' : 'var(--text)',
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {e === 'corporation' ? '法人' : '個人事業主'}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              課税売上 標準10% (税抜・年)
+              <input type="text" inputMode="decimal" value={ctSalesStr} onChange={(e) => setCtSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              課税売上 軽減8% (税抜・年)
+              <input type="text" inputMode="decimal" value={ctReducedSalesStr} onChange={(e) => setCtReducedSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              課税仕入 (税抜・本則用)
+              <input type="text" inputMode="decimal" value={ctPurchaseStr} onChange={(e) => setCtPurchaseStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              事業区分 (簡易課税)
+              <select value={ctBizType} onChange={(e) => setCtBizType(e.target.value as SimplifiedBusinessType)} style={{ ...inputStyle, width: 200 }}>
+                <option value="wholesale">第1種 卸売業 (90%)</option>
+                <option value="retail">第2種 小売業 (80%)</option>
+                <option value="manufacturing">第3種 製造業・建設業 (70%)</option>
+                <option value="other">第4種 その他・飲食店 (60%)</option>
+                <option value="service">第5種 サービス業 (50%)</option>
+                <option value="real-estate">第6種 不動産業 (40%)</option>
+              </select>
+            </label>
+          </div>
+          <div
+            style={{
+              border: '1px solid var(--border)',
+              borderLeft: '3px solid var(--success)',
+              borderRadius: 6,
+              padding: '8px 12px',
+              marginBottom: 12,
+              fontSize: 13,
+              color: 'var(--text)',
+            }}
+          >
+            ✅ 最も納付が少ない方式: <strong>{ctMethodLabel[consumptionMethods.best]}</strong>
+            （納付 {jpy(consumptionMethods.bestAmount)}）
+            {ctUnavailable.length > 0 && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
+                ※ 選べない方式は比較から外しています: {ctUnavailable.join(' / ')}
+              </div>
+            )}
+            {ctExempt && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
+                ※ 課税売上が{jpy(bizParams.exemptionThreshold)}以下です。基準期間で同水準なら原則<strong>免税事業者</strong>（インボイス登録時を除く）。
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(4, 150), gap: 12 }}>
+            <Stat label="本則課税" value={jpy(consumptionMethods.standard)} positive={consumptionMethods.best === 'standard'} />
+            <Stat label="簡易課税" value={jpy(consumptionMethods.simplified)} positive={consumptionMethods.best === 'simplified'} />
+            <Stat label="2割特例" value={jpy(consumptionMethods.twentyPercent)} positive={consumptionMethods.best === 'twenty-percent'} />
+            <Stat label="3割特例" value={jpy(consumptionMethods.thirtyPercent)} positive={consumptionMethods.best === 'thirty-percent'} />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
+            ※ ここの<strong>本則課税</strong>は課税仕入れの消費税を<strong>全額引ける</strong>前提の額です。
+            住宅家賃・利子・保険料などの<strong>非課税売上</strong>があると全額は引けず、実際の納付はこれより多くなります。
+            按分した額は <strong>⑩-3</strong> で確認してください。
+          </div>
+        </Section>
+
+        <Section title="⑩-3 本則課税の仕入控除税額 (全額控除 / 個別対応 / 一括比例配分)" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            上の ⑩ の「本則課税」は<strong>課税仕入れの消費税を全額引ける</strong>前提の概算です。全額引けるのは
+            <strong>課税売上割合 {Math.round(bizParams.fullCreditRatioThreshold * 100)}% 以上</strong>かつ
+            <strong>課税売上高 {jpy(bizParams.fullCreditSalesThreshold)} 以下</strong>のときだけで、住宅家賃・利子・保険料・医療・教育のような
+            <strong>非課税売上</strong>があると按分が必要です。按分せずに全額を引くと<strong>納付が過少に出ます</strong>。
+            ここでは実際の 2 方式（個別対応方式・一括比例配分方式）で計算します。売上 (標準/軽減) は ⑩ の入力を使います。
+            ※ 概算試算です。課税売上割合に準ずる割合の承認・調整対象固定資産の調整等は反映しません。
+            <br />
+            ※ <strong>免税事業者等（インボイス登録の無い相手）からの課税仕入れ</strong>は、経過措置で
+            <strong>{invoiceTransitionCurrentLabel()}</strong>しか控除できません（{invoiceTransitionScheduleLabel()}と段階縮小・同一先からの仕入れは年1億円まで）。
+            <strong>この試算はその区別をしていません</strong>ので、登録の無い相手からの仕入れが多いほど実際の納付は多くなります。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              非課税売上 (税抜・年)
+              <input type="text" inputMode="decimal" value={ctExemptSalesStr} onChange={(e) => setCtExemptSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              免税売上・輸出等 (税抜・年)
+              <input type="text" inputMode="decimal" value={ctExportSalesStr} onChange={(e) => setCtExportSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              課税売上にのみ要する仕入
+              <input type="text" inputMode="decimal" value={icTaxableOnlyStr} onChange={(e) => setIcTaxableOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              非課税売上にのみ要する仕入
+              <input type="text" inputMode="decimal" value={icExemptOnlyStr} onChange={(e) => setIcExemptOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              共通して要する仕入
+              <input type="text" inputMode="decimal" value={icCommonStr} onChange={(e) => setIcCommonStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
+            </label>
+          </div>
+          <div
+            style={{
+              border: '1px solid var(--border)',
+              borderLeft: `3px solid ${inputCredit.compare.fullyDeductible ? 'var(--success)' : '#e8a33d'}`,
+              borderRadius: 6,
+              padding: '8px 12px',
+              marginBottom: 12,
+              fontSize: 13,
+              color: 'var(--text)',
+            }}
+          >
+            課税売上割合 <strong>{(inputCredit.compare.ratio * 100).toFixed(2)}%</strong>
+            （課税＋免税 {jpy(inputCredit.taxableAndExport)} ÷ 総売上 {jpy(inputCredit.taxableAndExport + num(ctExemptSalesStr))}）
+            {inputCredit.compare.fullyDeductible ? (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
+                ✅ 全額控除の要件を満たします。按分は不要で、⑩ の本則課税の額がそのまま使えます。
+              </div>
+            ) : (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4 }}>
+                ⚠️ 全額控除の要件を満たしません（割合 {Math.round(bizParams.fullCreditRatioThreshold * 100)}% 未満、または課税売上高 {jpy(bizParams.fullCreditSalesThreshold)} 超）。
+                下の 2 方式のいずれかで按分します。控除が多い方が有利です:{' '}
+                <strong>{inputCredit.compare.better === 'itemized' ? '個別対応方式' : '一括比例配分方式'}</strong>
+              </div>
+            )}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+            <Stat
+              label="個別対応方式 — 控除税額"
+              value={jpy(inputCredit.compare.itemized)}
+              positive={!inputCredit.compare.fullyDeductible && inputCredit.compare.better === 'itemized'}
+            />
+            <Stat
+              label="一括比例配分方式 — 控除税額"
+              value={jpy(inputCredit.compare.proportional)}
+              positive={!inputCredit.compare.fullyDeductible && inputCredit.compare.better === 'proportional'}
+            />
+            <Stat label="個別対応方式 — 納付税額" value={jpy(inputCredit.itemized.payable)} />
+            <Stat label="一括比例配分方式 — 納付税額" value={jpy(inputCredit.proportional.payable)} />
+          </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
+            <strong>個別対応方式</strong>: 控除税額 ＝ 課税売上対応分 ＋ 共通対応分 × 課税売上割合。仕入れを 3 区分に分ける手間がかかります。<br />
+            <strong>一括比例配分方式</strong>: 控除税額 ＝ 課税仕入れ等の税額 × 課税売上割合。区分は不要ですが、
+            <strong>選択したら 2 年間は継続適用</strong>が必要です（消費税法 §30⑤）。翌期の見込みも含めて選んでください。<br />
+            売上に係る消費税額 {jpy(inputCredit.itemized.salesTax)} ／ 課税仕入れ等の税額（按分前）{jpy(inputCredit.itemized.inputTaxTotal)}。
+            納付税額が負のときは還付見込みです。
+          </div>
+        </Section>
+
+        <Section title="⑩-2 納付/還付の金額と時期 (税率 0%〜50%)" count={4}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            消費税率を <strong>0%〜50%</strong> の範囲で動かし、年税額（国税＋地方消費税）、中間申告の回数と各回の納付額・期限、
+            確定申告のときに実際に動く金額（納付か還付か）と、その期限・還付の入金目安を出します。
+            金額は <strong>国税は100円未満切捨て</strong>（国税通則法119条1項）、<strong>地方消費税は「切捨て後の国税額」× 22/78</strong> で計算します。
+            売上・仕入・事業区分は上の ⑩ の入力を使います。
+          </div>
+
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              事業者の区分
+              <select value={csFiler} onChange={(e) => setCsFiler(e.target.value as 'individual' | 'corporate')} style={{ ...inputStyle, width: 150 }}>
+                <option value="individual">個人事業者</option>
+                <option value="corporate">法人</option>
+              </select>
+            </label>
+            {csFiler === 'corporate' && (
+              <GuardedNumber spec={CS_PERIOD_SPECS.endMonth} value={csEndMonth} onChange={setCsEndMonth} width={110} />
+            )}
+            {/* **⛔ の間は期限の判定を出さない** (`CS_PERIOD_SPECS` —— パス 493l)。読めない値・空欄は
+                `num()` で 0 になり、範囲外と小数は丸めずに渡すので、どれも `isRepresentableFiscalPeriod` が
+                期限を断る。欄の文は「0 年 として計算されています」ではなくその断りを述べる
+                (下の `data-cs-period-unrepresentable`)。 */}
+            <GuardedNumber spec={CS_PERIOD_SPECS.endYear} value={csEndYear} onChange={setCsEndYear} width={150} />
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              納付方式
+              <select value={csMethod} onChange={(e) => setCsMethod(e.target.value as typeof csMethod)} style={{ ...inputStyle, width: 170 }}>
+                <option value="standard">本則課税</option>
+                <option value="simplified">簡易課税</option>
+                <option value="twenty-percent">2割特例</option>
+                <option value="thirty-percent">3割特例</option>
+              </select>
+            </label>
+            <GuardedNumber
+              spec={{ label: '前課税期間の確定消費税額（国税分・円）', kind: 'money', allowZero: true }}
+              value={csPriorStr}
+              onChange={setCsPriorStr}
+              width={200}
+            />
+            {csFiler === 'corporate' && (
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+                <input type="checkbox" checked={csExtended} onChange={(e) => setCsExtended(e.target.checked)} />
+                申告期限延長の特例あり
+              </label>
+            )}
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <input type="checkbox" checked={csETax} onChange={(e) => setCsETax(e.target.checked)} />
+              e-Tax で申告する
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2, flex: '1 1 260px', minWidth: 220 }}>
+              消費税率 {(csRate * 100).toFixed(1)}%
+              <input
+                type="range"
+                min={0}
+                max={MAX_RATE * 100}
+                step={0.1}
+                value={Math.min(MAX_RATE * 100, Math.max(0, num(csRateStr)))}
+                onChange={(e) => setCsRateStr(e.target.value)}
+                aria-label="消費税率"
+                data-cs-rate-slider
+                style={{ width: '100%', boxSizing: 'border-box', marginInline: 0 }}
+              />
+            </label>
+            <GuardedNumber spec={{ label: '税率 (%) 直接入力', kind: 'percent', allowZero: true, max: MAX_RATE * 100 }} value={csRateStr} onChange={setCsRateStr} width={130} />
+          </div>
+
+          {/* **期限を出せないなら、その理由をその場で言う** (パス 199)。欄の ⛔ は
+              「2000〜2100 で入力してください」と言うが、期限の欄が空いている理由は
+              別に述べる必要がある。 */}
+          {!isRepresentableFiscalPeriod(csInput) && (
+            <div
+              data-cs-period-unrepresentable
+              // 欄の文 (「直すまで、この欄を使う判定は出していません」) が指す断りはこれ (パス 493l) ——
+              // 断りの部品 (`RefusedFieldsNote`) と同じ印を持たせ、検査が同じ規則で見つけられるようにする。
+              data-refused-fields
+              style={{ border: '1px solid var(--danger)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: 'var(--danger)', lineHeight: 1.6 }}
+            >
+              <strong>申告期限・中間納付の日程は算定していません</strong> —— 課税期間の終了年は{' '}
+              {MIN_FISCAL_YEAR}〜{MAX_FISCAL_YEAR} の西暦 4 桁、決算月は 1〜12 で入力してください
+              （<strong>2 桁で入力すると 100 年ずれた期限が出る</strong>ため、丸めずに断っています）。
             </div>
-            <div style={{ overflowX: 'auto' }}>
-              <table style={tableStyle}>
-                <thead>
-                  <tr>
-                    <th style={thStyle}>回</th>
-                    <th style={thStyle}>対象期間の末日</th>
-                    <th style={thStyle}>申告・納付の期限</th>
-                    <th style={thStyle}>消費税(国税)</th>
-                    <th style={thStyle}>地方消費税</th>
-                    <th style={thStyle}>合計</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {schedule.interim.payments.map((p) => (
-                    <tr key={p.no} data-interim-row={p.no}>
-                      <td style={tdStyle}>第{p.no}回</td>
-                      <td style={tdStyle}>{p.periodEnd}</td>
-                      <td style={tdStyle}>{p.due}</td>
-                      <td style={tdStyle}>{jpy(p.national)}</td>
-                      <td style={tdStyle}>{jpy(p.local)}</td>
-                      <td style={tdStyle}>{jpy(p.total)}</td>
+          )}
+          <div
+            data-cs-verdict
+            data-kind={schedule.settlement.kind}
+            style={{
+              border: '1px solid var(--border)',
+              borderLeft: `3px solid ${schedule.settlement.kind === 'refund' ? '#3ec98a' : 'var(--warning)'}`,
+              borderRadius: 6,
+              padding: '10px 12px',
+              marginBottom: 12,
+              fontSize: 13,
+              color: 'var(--text)',
+              lineHeight: 1.8,
+            }}
+          >
+            税率 <strong>{(csRate * 100).toFixed(1)}%</strong> のとき — 年税額{' '}
+            <strong>{schedule.annual.isRefund ? `還付 ${jpy(-schedule.annual.total)}` : jpy(schedule.annual.total)}</strong>
+            （国税 {jpy(Math.abs(schedule.annual.national))} ／ 地方 {jpy(Math.abs(schedule.annual.local))}）
+            {schedule.annual.isRefund && <span style={{ color: 'var(--success)' }}>（仕入れが売上を上回る＝控除不足還付）</span>}
+            <div>
+              中間納付 {schedule.interim.count === 0 ? 'なし' : `${schedule.interim.count} 回 合計 ${jpy(schedule.interim.total)}`}
+            </div>
+            <div style={{ fontWeight: 700 }}>
+              {schedule.settlement.kind === 'payment' && <>確定申告で <strong>{jpy(schedule.settlement.amount)} を納付</strong>（期限 {schedule.settlement.due ?? DASH}）</>}
+              {schedule.settlement.kind === 'refund' && (
+                <span style={{ color: 'var(--success)' }}>
+                  確定申告で <strong>{jpy(Math.abs(schedule.settlement.amount))} が還付</strong>（申告期限 {schedule.settlement.due ?? DASH}）
+                </span>
+              )}
+              {schedule.settlement.kind === 'none' && <>確定申告での納付・還付は発生しません（期限 {schedule.settlement.due ?? DASH}）</>}
+            </div>
+            {schedule.settlement.refundWindow && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
+                入金の目安: {schedule.settlement.refundWindow.from} 〜 {schedule.settlement.refundWindow.to}
+                 （{schedule.settlement.refundWindow.note}）
+              </div>
+            )}
+            {schedule.breakEven !== null && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
+                分岐税率 <strong>{(schedule.breakEven * 100).toFixed(2)}%</strong> — これを下回ると、中間納付のしすぎで確定申告は還付に変わります。
+              </div>
+            )}
+          </div>
+
+          {schedule.interim.count > 0 && (
+            <>
+              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', margin: '12px 0 6px' }}>
+                中間申告 — {schedule.interim.band}
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={tableStyle}>
+                  <thead>
+                    <tr>
+                      <th style={thStyle}>回</th>
+                      <th style={thStyle}>対象期間の末日</th>
+                      <th style={thStyle}>申告・納付の期限</th>
+                      <th style={thStyle}>消費税(国税)</th>
+                      <th style={thStyle}>地方消費税</th>
+                      <th style={thStyle}>合計</th>
                     </tr>
-                  ))}
-                  <tr>
-                    <td style={tdStyle} colSpan={5}>中間納付 合計</td>
-                    <td style={tdStyle}>{jpy(schedule.interim.total)}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+                  </thead>
+                  <tbody>
+                    {schedule.interim.payments.map((p) => (
+                      <tr key={p.no} data-interim-row={p.no}>
+                        <td style={tdStyle}>第{p.no}回</td>
+                        <td style={tdStyle}>{p.periodEnd}</td>
+                        <td style={tdStyle}>{p.due}</td>
+                        <td style={tdStyle}>{jpy(p.national)}</td>
+                        <td style={tdStyle}>{jpy(p.local)}</td>
+                        <td style={tdStyle}>{jpy(p.total)}</td>
+                      </tr>
+                    ))}
+                    <tr>
+                      <td style={tdStyle} colSpan={5}>中間納付 合計</td>
+                      <td style={tdStyle}>{jpy(schedule.interim.total)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
 
-        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', margin: '14px 0 6px' }}>税率別の一覧 (0%〜50%)</div>
-        <div style={{ overflowX: 'auto' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)', margin: '14px 0 6px' }}>税率別の一覧 (0%〜50%)</div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={thStyle}>税率</th>
+                  <th style={thStyle}>年税額 (国税+地方)</th>
+                  <th style={thStyle}>中間納付</th>
+                  <th style={thStyle}>確定申告で動く額</th>
+                  <th style={thStyle}>納付 / 還付</th>
+                </tr>
+              </thead>
+              <tbody>
+                {schedule.sweep.map((row) => (
+                  <tr
+                    key={row.rate}
+                    data-sweep-rate={(row.rate * 100).toFixed(1)}
+                    style={Math.abs(row.rate - csRate) < 0.0005 ? { background: 'var(--bg-elev)' } : undefined}
+                  >
+                    <td style={tdStyle}>{(row.rate * 100).toFixed(row.rate * 100 % 1 === 0 ? 0 : 1)}%</td>
+                    <td style={{ ...tdStyle, color: row.annual.isRefund ? '#3ec98a' : undefined }}>
+                      {row.annual.isRefund ? `還付 ${jpy(-row.annual.total)}` : jpy(row.annual.total)}
+                    </td>
+                    <td style={tdStyle}>{jpy(schedule.interim.total)}</td>
+                    <td style={tdStyle}>{jpy(Math.abs(row.settlement.amount))}</td>
+                    <td style={{ ...tdStyle, color: row.settlement.kind === 'refund' ? '#3ec98a' : undefined }}>
+                      {row.settlement.kind === 'refund' ? '還付' : row.settlement.kind === 'payment' ? '納付' : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 10, lineHeight: 1.7 }}>
+            ※ 国税と地方消費税の区分は現行法の <strong>78 : 22</strong>（標準10% = 国税7.8% + 地方2.2%）を仮定しています。
+            税率が変われば法律上の区分も変わり得るため、10% 以外の税率は「その比率が維持された場合」の試算です。<br />
+            ※ 中間申告の回数は<strong>前課税期間の確定消費税額（国税分・地方消費税を含まない）</strong>で決まります
+            — 48万円以下は不要、48万円超400万円以下は年1回、400万円超4,800万円以下は年3回、4,800万円超は年11回。
+            各回の納付額は前期の国税額 × 6/12・3/12・1/12 です。当期の税率を動かしても中間納付額は変わりません
+            （前期の実績で決まるため）。<br />
+            ※ 期限は土日と 12/29〜1/3 を休日として翌開庁日へ送っています。<strong>国民の祝日は考慮していません</strong>。<br />
+            ※ 還付の入金時期は目安です（e-Tax で2〜3週間程度、書面で1か月〜1か月半程度）。<strong>保証された日付ではありません</strong>。
+            期限より早く申告すればその分早まります。<br />
+            ※ 本欄は概算です。課税標準額の1,000円未満切捨て、課税売上割合による仕入税額控除の調整（個別対応方式・一括比例配分方式）、
+            貸倒れ、棚卸資産の調整、免税事業者からの仕入れの経過措置、特定課税仕入れなどは反映していません。
+            申告・納付は税理士・国税庁 / e-Tax で確定してください。
+          </div>
+        </Section>
+      </div>
+
+      <div data-tax-panel="assets" hidden={taxView !== 'assets'}>
+        <Section title="⑪ 不動産・資産にかかる税 (概算)" count={5}>
+          <div
+            role="note"
+            style={{
+              margin: '0 0 12px',
+              padding: 10,
+              background: 'rgba(251, 191, 36, 0.08)',
+              border: '1px solid var(--warning)',
+              borderRadius: 6,
+              fontSize: 11,
+              color: 'var(--warning)',
+              lineHeight: 1.6,
+            }}
+          >
+            ⚠️ 以下はいずれも<strong>概算であり税務助言ではありません。</strong>
+            各税の特例・軽減措置 (新築住宅の課税標準控除・住宅用家屋の登録免許税軽減・契約書の印紙税軽減など)・
+            自治体差・年度改正は反映しません。実際の課税標準・税額は<strong>都道府県税事務所 / 法務局 / 司法書士 / 税理士</strong>に
+            ご確認ください。
+          </div>
+
+          {/* (a) 固定資産税・都市計画税 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+              (a) 固定資産税・都市計画税
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              毎年1月1日時点の所有者に課されます。固定資産税は標準税率1.4%、都市計画税は制限税率0.3%。
+              住宅用地特例 (小規模住宅用地は固定資産税1/6・都市計画税1/3) を反映します。
+              ※ 新築住宅の減額措置・負担調整措置・自治体ごとの税率差は未反映の概算です (市区町村に確認してください)。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                土地の固定資産税評価額 (円)
+                <input type="text" inputMode="decimal" value={faAssessedStr} onChange={(e) => setFaAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                土地面積 (㎡)
+                <input type="text" inputMode="decimal" value={faAreaStr} onChange={(e) => setFaAreaStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                住宅の戸数
+                <input type="text" inputMode="decimal" value={faDwellingsStr} onChange={(e) => setFaDwellingsStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="checkbox" checked={faResidential} onChange={(e) => setFaResidential(e.target.checked)} />
+                住宅用地特例を適用
+              </label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+              <Stat label={`固定資産税 (${displayValue('fixedAsset.standardRate', faRates.fixedRate)}%)`} value={jpy(fixedAsset.fixedAssetTax)} />
+              <Stat label={`都市計画税 (${displayValue('fixedAsset.cityPlanningRate', faRates.cityPlanningRate)}%)`} value={jpy(fixedAsset.cityPlanningTax)} />
+              <Stat label="合計 (年)" value={jpy(fixedAsset.total)} />
+            </div>
+            {fixedAsset.exempt && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
+                ※ 特例適用後の課税標準が免税点 (土地{jpy(faThresholds.land)}) 未満のため非課税です。
+              </div>
+            )}
+          </div>
+
+          {/* (b) 不動産取得税 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+              (b) 不動産取得税
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              不動産を取得したときに一度だけ課されます。本則{displayValue('acquisition.standardRate', acqParams.standardRate)}%、土地・住宅は軽減{displayValue('acquisition.reducedRate', acqParams.reducedRate)}%。宅地は課税標準1/2特例があります。
+              ※ <strong>住宅の課税標準の特別控除 (新築1,200万円控除等) は未対応</strong>のため、実際より高めに出る概算です (都道府県税事務所に確認してください)。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                固定資産税評価額 (円)
+                <input type="text" inputMode="decimal" value={acqAssessedStr} onChange={(e) => setAcqAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                物件種別
+                <select value={acqPropertyType} onChange={(e) => setAcqPropertyType(e.target.value as PropertyType)} style={{ ...inputStyle, width: 220 }}>
+                  <option value="land">{PROPERTY_TYPE_LABEL.land}</option>
+                  <option value="residentialBuilding">{PROPERTY_TYPE_LABEL.residentialBuilding}</option>
+                  <option value="nonResidentialBuilding">{PROPERTY_TYPE_LABEL.nonResidentialBuilding}</option>
+                </select>
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="checkbox" checked={acqReduction} onChange={(e) => setAcqReduction(e.target.checked)} />
+                軽減税率 ({displayValue('acquisition.reducedRate', acqParams.reducedRate)}%)
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="checkbox" checked={acqUrbanLand} onChange={(e) => setAcqUrbanLand(e.target.checked)} />
+                宅地評価 (土地1/2特例)
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                <input type="checkbox" checked={acqNewBuilding} onChange={(e) => setAcqNewBuilding(e.target.checked)} />
+                新築家屋
+              </label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
+              <Stat label="適用税率" value={`${(acquisition.rate * 100).toFixed(1)}%`} />
+              <Stat label="課税標準" value={jpy(acquisition.taxableBase)} />
+              <Stat label="不動産取得税" value={jpy(acquisition.tax)} />
+            </div>
+            {acquisition.exempt && (
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
+                ※ 課税標準が免税点未満のため非課税です。
+              </div>
+            )}
+          </div>
+
+          {/* (c) 登録免許税 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+              (c) 登録免許税
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              登記をするときに課されます。課税標準は所有権の登記が固定資産税評価額、抵当権設定は債権額。
+              ※ <strong>本則税率のみ対応</strong>で、住宅用家屋の軽減税率・土地売買の軽減 (1.5%) は未対応の概算です (法務局/司法書士に確認してください)。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                課税標準 (評価額/債権額・円)
+                <input type="text" inputMode="decimal" value={regTaxableStr} onChange={(e) => setRegTaxableStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                登記種別
+                <select value={regType} onChange={(e) => setRegType(e.target.value as RegistrationType)} style={{ ...inputStyle, width: 240 }}>
+                  <option value="transferSale">{REGISTRATION_TYPE_LABEL.transferSale}</option>
+                  <option value="preservation">{REGISTRATION_TYPE_LABEL.preservation}</option>
+                  <option value="transferInheritance">{REGISTRATION_TYPE_LABEL.transferInheritance}</option>
+                  <option value="transferGift">{REGISTRATION_TYPE_LABEL.transferGift}</option>
+                  <option value="mortgage">{REGISTRATION_TYPE_LABEL.mortgage}</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+              <Stat label="適用税率 (本則)" value={`${(registration.rate * 100).toFixed(1)}%`} />
+              <Stat label="登録免許税" value={jpy(registration.tax)} />
+            </div>
+          </div>
+
+          {/* (d) 印紙税 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+              (d) 印紙税
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              契約書・領収書などの課税文書に課されます。記載金額の階段表で税額が決まります。
+              ※ <strong>本則税額のみ対応</strong>で、不動産譲渡契約書・建設工事請負契約書の軽減措置は未対応の概算です (税務署/税理士に確認してください)。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                文書種別
+                <select value={stampDocType} onChange={(e) => setStampDocType(e.target.value as DocumentType)} style={{ ...inputStyle, width: 260 }}>
+                  <option value="realEstateTransfer">{DOCUMENT_TYPE_LABEL.realEstateTransfer}</option>
+                  <option value="construction">{DOCUMENT_TYPE_LABEL.construction}</option>
+                  <option value="receipt">{DOCUMENT_TYPE_LABEL.receipt}</option>
+                  <option value="continuousBasicContract">{DOCUMENT_TYPE_LABEL.continuousBasicContract}</option>
+                </select>
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                記載金額 (円・0で記載なし扱い)
+                <input type="text" inputMode="decimal" value={stampAmountStr} onChange={(e) => setStampAmountStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+              </label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
+              <Stat label="印紙税額" value={jpy(stamp)} />
+            </div>
+          </div>
+
+          {/* (e) 不動産取得コスト総額 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
+              (e) 不動産取得コスト総額 (取得税 + 登録免許税 + 印紙税)
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              不動産購入時にかかる主要3税を合算した概算です。
+              ※ 各税の特例・軽減措置は未反映、固定資産税の日割清算・仲介手数料・消費税等は含みません (税理士/司法書士に確認してください)。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                固定資産税評価額 (円)
+                <input type="text" inputMode="decimal" value={costAssessedStr} onChange={(e) => setCostAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                契約金額 (印紙税・円)
+                <input type="text" inputMode="decimal" value={costContractStr} onChange={(e) => setCostContractStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                物件種別
+                <select value={costPropertyType} onChange={(e) => setCostPropertyType(e.target.value as PropertyType)} style={{ ...inputStyle, width: 220 }}>
+                  <option value="land">{PROPERTY_TYPE_LABEL.land}</option>
+                  <option value="residentialBuilding">{PROPERTY_TYPE_LABEL.residentialBuilding}</option>
+                  <option value="nonResidentialBuilding">{PROPERTY_TYPE_LABEL.nonResidentialBuilding}</option>
+                </select>
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                登記種別
+                <select value={costRegType} onChange={(e) => setCostRegType(e.target.value as RegistrationType)} style={{ ...inputStyle, width: 240 }}>
+                  <option value="transferSale">{REGISTRATION_TYPE_LABEL.transferSale}</option>
+                  <option value="preservation">{REGISTRATION_TYPE_LABEL.preservation}</option>
+                  <option value="transferInheritance">{REGISTRATION_TYPE_LABEL.transferInheritance}</option>
+                  <option value="transferGift">{REGISTRATION_TYPE_LABEL.transferGift}</option>
+                  <option value="mortgage">{REGISTRATION_TYPE_LABEL.mortgage}</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(4, 150), gap: 12 }}>
+              <Stat label="不動産取得税" value={jpy(purchaseCost.acquisitionTax)} />
+              <Stat label="登録免許税" value={jpy(purchaseCost.registrationTax)} />
+              <Stat label="印紙税" value={jpy(purchaseCost.stampDuty)} />
+              <Stat label="取得コスト合計" value={jpy(purchaseCost.total)} positive />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="⑫ 貿易にかかる税 (輸入の関税・消費税 / 輸出と仕向国の付加価値税)" count={2}>
+          <div
+            role="note"
+            style={{
+              margin: '0 0 12px', padding: 10, background: 'rgba(251, 191, 36, 0.08)',
+              border: '1px solid var(--warning)', borderRadius: 6, fontSize: 11, color: 'var(--warning)', lineHeight: 1.6,
+            }}
+          >
+            ⚠️ <strong>概算であり通関実務の助言ではありません。</strong>実際の税額は品目の HS コード・原産地・適用する協定
+            (WTO / 特恵 / EPA)・加算要素 (買手が負担する容器包装費・ロイヤルティ等) で変わります。
+            関税率は<strong>実行関税率表</strong>で品目ごとに確認し、申告は<strong>税関・通関業者</strong>にご確認ください。
+          </div>
+
+          {/* (a) 輸入 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 18 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>(a) 日本へ輸入する</div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              課税価格 (CIF＝商品代金＋国際運賃＋保険料) の<strong>1,000円未満を切捨て</strong>→ 関税率を掛けて
+              <strong>100円未満を切捨て</strong>→ 課税価格＋関税＋個別消費税の<strong>1,000円未満を切捨て</strong>て消費税の課税標準とし、
+              国税 {displayValue('trade.nationalStandardRate', importP.nationalStandard)}% (軽減 {displayValue('trade.nationalReducedRate', importP.nationalReduced)}%) を掛けて<strong>100円未満を切捨て</strong>、地方消費税はその <strong>22/78</strong>。
+              関税が消費税の課税標準に入るため、関税が高いほど消費税も増えます。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <GuardedNumber spec={TRADE_SPECS.imGoods} value={imGoodsStr} onChange={setImGoodsStr} width={150} />
+              <GuardedNumber spec={TRADE_SPECS.imFreight} value={imFreightStr} onChange={setImFreightStr} width={130} />
+              <GuardedNumber spec={TRADE_SPECS.imInsurance} value={imInsuranceStr} onChange={setImInsuranceStr} width={130} />
+              <GuardedNumber spec={{ label: '関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={imDutyStr} onChange={setImDutyStr} width={110} />
+              <GuardedNumber spec={TRADE_SPECS.imExcise} value={imExciseStr} onChange={setImExciseStr} width={190} />
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+                <input type="checkbox" checked={imReduced} onChange={(e) => setImReduced(e.target.checked)} />
+                軽減税率の対象 (飲食料品等)
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+                <input type="checkbox" checked={imPersonal} onChange={(e) => setImPersonal(e.target.checked)} />
+                個人的使用 (課税価格を小売価格の{displayValue('trade.personalUseFactor', importP.personalUseFactor)}%で計算)
+              </label>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+                <input type="checkbox" checked={imExcluded} onChange={(e) => setImExcluded(e.target.checked)} />
+                革製バッグ・ニット製衣類等 (少額免税の対象外)
+              </label>
+            </div>
+
+            {/* **金額が ⛔ なら課税価格そのものが測れない** (CIF の和なので・パス 212)。
+                率が ⛔ のときに課税価格を出し続けるのはパス 208 の判断で、そちらは
+                `importTax` の欄ごとの `null` が担う —— ここは節ごと断る。 */}
+            {tradeRefusedBy.importChain.length > 0 ? (
+              <RefusedFieldsNote labels={tradeRefusedBy.importChain} />
+            ) : (
+            <>
+            <div className="stat-grid" data-import-stats data-exempted={String(importTax.exempted)}>
+              {/* **課税価格は関税率に依らないので出し続ける** (パス 208)。
+                  率が ⛔ のときに消えるのは関税から下だけ —— 理由は
+                  `importTax.notes` が欄の名前で述べる。 */}
+              <Stat label="課税価格 (1,000円未満切捨て)" value={jpy(importTax.customsValue)} />
+              <Stat label="関税 (100円未満切捨て)" value={jpyOrDash(importTax.duty)} />
+              <Stat label="消費税の課税標準" value={jpyOrDash(importTax.consumptionBase)} />
+              <Stat label="消費税 (国税)" value={jpyOrDash(importTax.nationalTax)} />
+              <Stat label="地方消費税" value={jpyOrDash(importTax.localTax)} />
+              <Stat label="税の合計" value={jpyOrDash(importTax.totalTax)} />
+              <Stat label="通関までの原価" value={jpyOrDash(importTax.landedCost)} positive />
+            </div>
+            {importTax.notes.map((n, i) => (
+              <div key={i} style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}>・{n}</div>
+            ))}
+            </>
+            )}
+          </div>
+
+          {/* (b) 輸出 */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>(b) 日本から輸出する</div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+              <strong>日本は輸出に関税を課していません。</strong>輸出取引は消費税も免除されます (消費税法7条)。
+              負担が生じるのは<strong>仕向国の輸入関税と付加価値税</strong>で、DDP なら売手、DAP・FOB なら買手が負担します。
+              課税価格の基準は国で違い、多くの国は CIF ですが<strong>米国は FOB</strong> (運賃・保険料を含まない) です。
+              日本以外から輸出する場合に備え、輸出税の税率も入力できます。
+            </div>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+              <GuardedNumber spec={TRADE_SPECS.exGoods} value={exGoodsStr} onChange={setExGoodsStr} width={150} />
+              <GuardedNumber spec={TRADE_SPECS.exFreight} value={exFreightStr} onChange={setExFreightStr} width={130} />
+              <GuardedNumber spec={TRADE_SPECS.exInsurance} value={exInsuranceStr} onChange={setExInsuranceStr} width={130} />
+              <GuardedNumber spec={{ label: '輸出税率 (%・日本は0)', kind: 'percent', allowZero: true, max: 100 }} value={exExportDutyStr} onChange={setExExportDutyStr} width={150} />
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                仕向国 (参考税率を差し込む)
+                <select value={exCountry} onChange={(e) => applyVatReference(e.target.value)} style={{ ...inputStyle, width: 200 }}>
+                  {VAT_REFERENCE.map((v) => (
+                    <option key={v.code} value={v.code}>
+                      {v.name}
+                      {v.standard === null ? '（付加価値税なし）' : `（${Number((v.standard * 100).toFixed(2))}%）`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                課税価格の基準
+                <select value={exBasis} onChange={(e) => setExBasis(e.target.value as CustomsBasis)} style={{ ...inputStyle, width: 220 }}>
+                  <option value="CIF">CIF（運賃・保険料を含む・EU ほか）</option>
+                  <option value="FOB">FOB（含まない・米国）</option>
+                </select>
+              </label>
+              <GuardedNumber spec={{ label: '仕向国の関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exDestDutyStr} onChange={setExDestDutyStr} width={140} />
+              <GuardedNumber spec={{ label: '仕向国の付加価値税 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exVatStr} onChange={setExVatStr} width={160} />
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+                <input type="checkbox" checked={exVatIncludesDuty} onChange={(e) => setExVatIncludesDuty(e.target.checked)} />
+                付加価値税の課税標準に関税を含める
+              </label>
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                誰が仕向国の税を負担するか
+                <select value={exBearer} onChange={(e) => setExBearer(e.target.value as 'seller' | 'buyer')} style={{ ...inputStyle, width: 200 }}>
+                  <option value="buyer">買手（DAP・FOB ほか）</option>
+                  <option value="seller">売手（DDP）</option>
+                </select>
+              </label>
+            </div>
+
+            {/* **入力に依らない事実は断らない** (パス 212) —— 日本が輸出に関税を課さない
+                ことと輸出免税は、金額が ⛔ でも真である。消すと「日本も課すかもしれない」
+                と読めてしまう。 */}
+            <div className="stat-grid" data-export-japan>
+              <Stat label="日本の輸出関税" value={jpy(0)} />
+              <Stat label="日本の消費税（輸出免税）" value={jpy(0)} />
+            </div>
+            {tradeRefusedBy.exportDest.length > 0 ? (
+              <RefusedFieldsNote labels={tradeRefusedBy.exportDest} />
+            ) : (
+            <>
+            <div className="stat-grid" data-export-stats>
+              {/* 3 つの率のうち断られた物に応じて、そこから下だけが「—」になる
+                  (パス 208)。**仕向国の課税価格は率に依らないので出し続ける。**
+                  `Math.round` は `null` を 0 にしてしまうので、丸める前に分ける。 */}
+              <Stat label="輸出税（日本以外の場合）" value={jpyOrDash(roundOrNull(exportTax.exportDuty))} />
+              <Stat label="仕向国の課税価格" value={jpy(Math.round(exportTax.destCustomsValue))} />
+              <Stat label="仕向国の関税" value={jpyOrDash(roundOrNull(exportTax.destDuty))} />
+              <Stat label="仕向国の付加価値税" value={jpyOrDash(roundOrNull(exportTax.destVat))} />
+              <Stat label="仕向国の税 合計" value={jpyOrDash(roundOrNull(exportTax.destTotalTax))} />
+              {/* **算定不能を「負担なし」(緑) にしない** —— `positive` は
+                  「0 円で済む」という判定なので、算定していないときは付けない。 */}
+              <Stat label="売手の負担" value={jpyOrDash(roundOrNull(exportTax.sellerBurden))} positive={exportTax.sellerBurden === 0} />
+              <Stat label="買手の負担" value={jpyOrDash(roundOrNull(exportTax.buyerBurden))} />
+            </div>
+            {exportTax.notes.map((n, i) => (
+              <div key={i} style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}>・{n}</div>
+            ))}
+            </>
+            )}
+            {lookupVat(exCountry)?.note && (
+              <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 8, lineHeight: 1.6 }}>・{lookupVat(exCountry)!.note}</div>
+            )}
+          </div>
+
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.7 }}>
+            ※ 付加価値税の参考税率は<strong>{VAT_REFERENCE_AS_OF}時点</strong>で確認できたものだけを載せています。網羅表ではなく、
+            <strong>改正で変わります</strong>。計算には必ず入力欄の値を使うので、最新の税率に書き換えてください。<br />
+            ※ 課税価格が{jpy(importP.smallValueLimit)}以下の輸入は関税・消費税が免除されます（革製バッグ・ニット製衣類等を除く。酒税・たばこ税等の個別消費税は免除されません）。
+            この免税と、個人的使用の課税価格60%の特例は、<strong>2028年4月1日から廃止・縮小される予定</strong>です。<br />
+            ※ 仕向国側には端数処理を仮定していません（規則が国ごとに違うため）。日本側のみ法定の切捨てを行っています。
+          </div>
+        </Section>
+      </div>
+
+      <div data-tax-panel="saving" hidden={taxView !== 'saving'}>
+        <Section title="節税制度の案内 (一般情報)" count={tips.length}>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.9 }}>
+            {tips.map((t) => (
+              <li key={t.id}>
+                <strong>{t.title}</strong> — <span style={{ color: 'var(--text-mute)' }}>{t.note}</span>
+              </li>
+            ))}
+          </ul>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
+            ※ 一般的な制度の案内であり、適用可否・効果は個人の状況により異なります。具体的な節税は税理士にご相談ください。
+          </div>
+        </Section>
+
+        <Section title="節税制度カタログ (事業形態別・一般情報)" count={schemes.length}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            {(['sole-proprietor', 'corporation'] as const).map((e) => (
+              <button
+                key={e}
+                type="button"
+                onClick={() => setEntity(e)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border)',
+                  background: entity === e ? 'var(--accent)' : 'var(--bg-elev)',
+                  color: entity === e ? 'var(--on-accent)' : 'var(--text)',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {e === 'corporation' ? '法人' : '個人事業主'}
+              </button>
+            ))}
+          </div>
           <table style={tableStyle}>
             <thead>
               <tr>
-                <th style={thStyle}>税率</th>
-                <th style={thStyle}>年税額 (国税+地方)</th>
-                <th style={thStyle}>中間納付</th>
-                <th style={thStyle}>確定申告で動く額</th>
-                <th style={thStyle}>納付 / 還付</th>
+                <th style={thStyle}>制度</th>
+                <th style={thStyle}>概要</th>
+                <th style={thStyle}>専門家相談</th>
               </tr>
             </thead>
             <tbody>
-              {schedule.sweep.map((row) => (
-                <tr
-                  key={row.rate}
-                  data-sweep-rate={(row.rate * 100).toFixed(1)}
-                  style={Math.abs(row.rate - csRate) < 0.0005 ? { background: 'var(--bg-elev)' } : undefined}
-                >
-                  <td style={tdStyle}>{(row.rate * 100).toFixed(row.rate * 100 % 1 === 0 ? 0 : 1)}%</td>
-                  <td style={{ ...tdStyle, color: row.annual.isRefund ? '#3ec98a' : undefined }}>
-                    {row.annual.isRefund ? `還付 ${jpy(-row.annual.total)}` : jpy(row.annual.total)}
+              {schemes.map((s) => (
+                <tr key={s.id}>
+                  <td style={tdStyle}>{s.name}</td>
+                  <td style={{ ...tdStyle, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.5 }}>
+                    {s.summary}
+                    {s.until !== undefined && (
+                      <div style={{ marginTop: 4, color: s.until < today ? 'var(--danger)' : 'var(--text-mute)' }}>
+                        {s.until < today
+                          ? `適用期限 ${s.until} を過ぎています — 延長の有無を国税庁で確認してください (このアプリの期限は未更新)`
+                          : `適用期限 ${s.until} (この日までの取得等が対象。期限つきの措置は延長・見直しがあるため、実行前に最新の改正を確認)`}
+                      </div>
+                    )}
                   </td>
-                  <td style={tdStyle}>{jpy(schedule.interim.total)}</td>
-                  <td style={tdStyle}>{jpy(Math.abs(row.settlement.amount))}</td>
-                  <td style={{ ...tdStyle, color: row.settlement.kind === 'refund' ? '#3ec98a' : undefined }}>
-                    {row.settlement.kind === 'refund' ? '還付' : row.settlement.kind === 'payment' ? '納付' : '—'}
+                  <td style={tdStyle}>
+                    {s.needsAdvisor ? (
+                      <span style={{ color: 'var(--warning)', fontWeight: 600 }}>⚠️ 必須</span>
+                    ) : (
+                      <span style={{ color: 'var(--text-mute)' }}>推奨</span>
+                    )}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            ※ いずれも<strong>一般的な制度の案内</strong>であり、個別の節税提案ではありません。
+            「⚠️ 必須」の制度 (親族間取引・マイクロ法人併用・役員社宅など) は適用判断・税務リスクが大きく、
+            租税回避と判断されると追徴課税の恐れがあります。<strong>実行前に必ず税理士へご相談ください。</strong>
+          </div>
+        </Section>
 
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 10, lineHeight: 1.7 }}>
-          ※ 国税と地方消費税の区分は現行法の <strong>78 : 22</strong>（標準10% = 国税7.8% + 地方2.2%）を仮定しています。
-          税率が変われば法律上の区分も変わり得るため、10% 以外の税率は「その比率が維持された場合」の試算です。<br />
-          ※ 中間申告の回数は<strong>前課税期間の確定消費税額（国税分・地方消費税を含まない）</strong>で決まります
-          — 48万円以下は不要、48万円超400万円以下は年1回、400万円超4,800万円以下は年3回、4,800万円超は年11回。
-          各回の納付額は前期の国税額 × 6/12・3/12・1/12 です。当期の税率を動かしても中間納付額は変わりません
-          （前期の実績で決まるため）。<br />
-          ※ 期限は土日と 12/29〜1/3 を休日として翌開庁日へ送っています。<strong>国民の祝日は考慮していません</strong>。<br />
-          ※ 還付の入金時期は目安です（e-Tax で2〜3週間程度、書面で1か月〜1か月半程度）。<strong>保証された日付ではありません</strong>。
-          期限より早く申告すればその分早まります。<br />
-          ※ 本欄は概算です。課税標準額の1,000円未満切捨て、課税売上割合による仕入税額控除の調整（個別対応方式・一括比例配分方式）、
-          貸倒れ、棚卸資産の調整、免税事業者からの仕入れの経過措置、特定課税仕入れなどは反映していません。
-          申告・納付は税理士・国税庁 / e-Tax で確定してください。
-        </div>
-      </Section>
+        <WelfareSchemeCard />
 
-      <Section title="⑪ 不動産・資産にかかる税 (概算)" count={5}>
-        <div
-          role="note"
-          style={{
-            margin: '0 0 12px',
-            padding: 10,
-            background: 'rgba(251, 191, 36, 0.08)',
-            border: '1px solid var(--warning)',
-            borderRadius: 6,
-            fontSize: 11,
-            color: 'var(--warning)',
-            lineHeight: 1.6,
-          }}
-        >
-          ⚠️ 以下はいずれも<strong>概算であり税務助言ではありません。</strong>
-          各税の特例・軽減措置 (新築住宅の課税標準控除・住宅用家屋の登録免許税軽減・契約書の印紙税軽減など)・
-          自治体差・年度改正は反映しません。実際の課税標準・税額は<strong>都道府県税事務所 / 法務局 / 司法書士 / 税理士</strong>に
-          ご確認ください。
-        </div>
-
-        {/* (a) 固定資産税・都市計画税 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            (a) 固定資産税・都市計画税
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            毎年1月1日時点の所有者に課されます。固定資産税は標準税率1.4%、都市計画税は制限税率0.3%。
-            住宅用地特例 (小規模住宅用地は固定資産税1/6・都市計画税1/3) を反映します。
-            ※ 新築住宅の減額措置・負担調整措置・自治体ごとの税率差は未反映の概算です (市区町村に確認してください)。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              土地の固定資産税評価額 (円)
-              <input type="text" inputMode="decimal" value={faAssessedStr} onChange={(e) => setFaAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              土地面積 (㎡)
-              <input type="text" inputMode="decimal" value={faAreaStr} onChange={(e) => setFaAreaStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              住宅の戸数
-              <input type="text" inputMode="decimal" value={faDwellingsStr} onChange={(e) => setFaDwellingsStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={faResidential} onChange={(e) => setFaResidential(e.target.checked)} />
-              住宅用地特例を適用
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-            <Stat label={`固定資産税 (${displayValue('fixedAsset.standardRate', faRates.fixedRate)}%)`} value={jpy(fixedAsset.fixedAssetTax)} />
-            <Stat label={`都市計画税 (${displayValue('fixedAsset.cityPlanningRate', faRates.cityPlanningRate)}%)`} value={jpy(fixedAsset.cityPlanningTax)} />
-            <Stat label="合計 (年)" value={jpy(fixedAsset.total)} />
-          </div>
-          {fixedAsset.exempt && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
-              ※ 特例適用後の課税標準が免税点 (土地{jpy(faThresholds.land)}) 未満のため非課税です。
-            </div>
-          )}
-        </div>
-
-        {/* (b) 不動産取得税 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            (b) 不動産取得税
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            不動産を取得したときに一度だけ課されます。本則{displayValue('acquisition.standardRate', acqParams.standardRate)}%、土地・住宅は軽減{displayValue('acquisition.reducedRate', acqParams.reducedRate)}%。宅地は課税標準1/2特例があります。
-            ※ <strong>住宅の課税標準の特別控除 (新築1,200万円控除等) は未対応</strong>のため、実際より高めに出る概算です (都道府県税事務所に確認してください)。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              固定資産税評価額 (円)
-              <input type="text" inputMode="decimal" value={acqAssessedStr} onChange={(e) => setAcqAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              物件種別
-              <select value={acqPropertyType} onChange={(e) => setAcqPropertyType(e.target.value as PropertyType)} style={{ ...inputStyle, width: 220 }}>
-                <option value="land">{PROPERTY_TYPE_LABEL.land}</option>
-                <option value="residentialBuilding">{PROPERTY_TYPE_LABEL.residentialBuilding}</option>
-                <option value="nonResidentialBuilding">{PROPERTY_TYPE_LABEL.nonResidentialBuilding}</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={acqReduction} onChange={(e) => setAcqReduction(e.target.checked)} />
-              軽減税率 ({displayValue('acquisition.reducedRate', acqParams.reducedRate)}%)
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={acqUrbanLand} onChange={(e) => setAcqUrbanLand(e.target.checked)} />
-              宅地評価 (土地1/2特例)
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <input type="checkbox" checked={acqNewBuilding} onChange={(e) => setAcqNewBuilding(e.target.checked)} />
-              新築家屋
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
-            <Stat label="適用税率" value={`${(acquisition.rate * 100).toFixed(1)}%`} />
-            <Stat label="課税標準" value={jpy(acquisition.taxableBase)} />
-            <Stat label="不動産取得税" value={jpy(acquisition.tax)} />
-          </div>
-          {acquisition.exempt && (
-            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
-              ※ 課税標準が免税点未満のため非課税です。
-            </div>
-          )}
-        </div>
-
-        {/* (c) 登録免許税 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            (c) 登録免許税
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            登記をするときに課されます。課税標準は所有権の登記が固定資産税評価額、抵当権設定は債権額。
-            ※ <strong>本則税率のみ対応</strong>で、住宅用家屋の軽減税率・土地売買の軽減 (1.5%) は未対応の概算です (法務局/司法書士に確認してください)。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税標準 (評価額/債権額・円)
-              <input type="text" inputMode="decimal" value={regTaxableStr} onChange={(e) => setRegTaxableStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              登記種別
-              <select value={regType} onChange={(e) => setRegType(e.target.value as RegistrationType)} style={{ ...inputStyle, width: 240 }}>
-                <option value="transferSale">{REGISTRATION_TYPE_LABEL.transferSale}</option>
-                <option value="preservation">{REGISTRATION_TYPE_LABEL.preservation}</option>
-                <option value="transferInheritance">{REGISTRATION_TYPE_LABEL.transferInheritance}</option>
-                <option value="transferGift">{REGISTRATION_TYPE_LABEL.transferGift}</option>
-                <option value="mortgage">{REGISTRATION_TYPE_LABEL.mortgage}</option>
-              </select>
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
-            <Stat label="適用税率 (本則)" value={`${(registration.rate * 100).toFixed(1)}%`} />
-            <Stat label="登録免許税" value={jpy(registration.tax)} />
-          </div>
-        </div>
-
-        {/* (d) 印紙税 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 16 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            (d) 印紙税
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            契約書・領収書などの課税文書に課されます。記載金額の階段表で税額が決まります。
-            ※ <strong>本則税額のみ対応</strong>で、不動産譲渡契約書・建設工事請負契約書の軽減措置は未対応の概算です (税務署/税理士に確認してください)。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              文書種別
-              <select value={stampDocType} onChange={(e) => setStampDocType(e.target.value as DocumentType)} style={{ ...inputStyle, width: 260 }}>
-                <option value="realEstateTransfer">{DOCUMENT_TYPE_LABEL.realEstateTransfer}</option>
-                <option value="construction">{DOCUMENT_TYPE_LABEL.construction}</option>
-                <option value="receipt">{DOCUMENT_TYPE_LABEL.receipt}</option>
-                <option value="continuousBasicContract">{DOCUMENT_TYPE_LABEL.continuousBasicContract}</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              記載金額 (円・0で記載なし扱い)
-              <input type="text" inputMode="decimal" value={stampAmountStr} onChange={(e) => setStampAmountStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 12 }}>
-            <Stat label="印紙税額" value={jpy(stamp)} />
-          </div>
-        </div>
-
-        {/* (e) 不動産取得コスト総額 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-            (e) 不動産取得コスト総額 (取得税 + 登録免許税 + 印紙税)
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            不動産購入時にかかる主要3税を合算した概算です。
-            ※ 各税の特例・軽減措置は未反映、固定資産税の日割清算・仲介手数料・消費税等は含みません (税理士/司法書士に確認してください)。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              固定資産税評価額 (円)
-              <input type="text" inputMode="decimal" value={costAssessedStr} onChange={(e) => setCostAssessedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              契約金額 (印紙税・円)
-              <input type="text" inputMode="decimal" value={costContractStr} onChange={(e) => setCostContractStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              物件種別
-              <select value={costPropertyType} onChange={(e) => setCostPropertyType(e.target.value as PropertyType)} style={{ ...inputStyle, width: 220 }}>
-                <option value="land">{PROPERTY_TYPE_LABEL.land}</option>
-                <option value="residentialBuilding">{PROPERTY_TYPE_LABEL.residentialBuilding}</option>
-                <option value="nonResidentialBuilding">{PROPERTY_TYPE_LABEL.nonResidentialBuilding}</option>
-              </select>
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              登記種別
-              <select value={costRegType} onChange={(e) => setCostRegType(e.target.value as RegistrationType)} style={{ ...inputStyle, width: 240 }}>
-                <option value="transferSale">{REGISTRATION_TYPE_LABEL.transferSale}</option>
-                <option value="preservation">{REGISTRATION_TYPE_LABEL.preservation}</option>
-                <option value="transferInheritance">{REGISTRATION_TYPE_LABEL.transferInheritance}</option>
-                <option value="transferGift">{REGISTRATION_TYPE_LABEL.transferGift}</option>
-                <option value="mortgage">{REGISTRATION_TYPE_LABEL.mortgage}</option>
-              </select>
-            </label>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(4, 150), gap: 12 }}>
-            <Stat label="不動産取得税" value={jpy(purchaseCost.acquisitionTax)} />
-            <Stat label="登録免許税" value={jpy(purchaseCost.registrationTax)} />
-            <Stat label="印紙税" value={jpy(purchaseCost.stampDuty)} />
-            <Stat label="取得コスト合計" value={jpy(purchaseCost.total)} positive />
-          </div>
-        </div>
-      </Section>
-
-      <WelfareSchemeCard />
-
-      <Section title="⑫ 貿易にかかる税 (輸入の関税・消費税 / 輸出と仕向国の付加価値税)" count={2}>
-        <div
-          role="note"
-          style={{
-            margin: '0 0 12px', padding: 10, background: 'rgba(251, 191, 36, 0.08)',
-            border: '1px solid var(--warning)', borderRadius: 6, fontSize: 11, color: 'var(--warning)', lineHeight: 1.6,
-          }}
-        >
-          ⚠️ <strong>概算であり通関実務の助言ではありません。</strong>実際の税額は品目の HS コード・原産地・適用する協定
-          (WTO / 特恵 / EPA)・加算要素 (買手が負担する容器包装費・ロイヤルティ等) で変わります。
-          関税率は<strong>実行関税率表</strong>で品目ごとに確認し、申告は<strong>税関・通関業者</strong>にご確認ください。
-        </div>
-
-        {/* (a) 輸入 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12, marginBottom: 18 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>(a) 日本へ輸入する</div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            課税価格 (CIF＝商品代金＋国際運賃＋保険料) の<strong>1,000円未満を切捨て</strong>→ 関税率を掛けて
-            <strong>100円未満を切捨て</strong>→ 課税価格＋関税＋個別消費税の<strong>1,000円未満を切捨て</strong>て消費税の課税標準とし、
-            国税 {displayValue('trade.nationalStandardRate', importP.nationalStandard)}% (軽減 {displayValue('trade.nationalReducedRate', importP.nationalReduced)}%) を掛けて<strong>100円未満を切捨て</strong>、地方消費税はその <strong>22/78</strong>。
-            関税が消費税の課税標準に入るため、関税が高いほど消費税も増えます。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <GuardedNumber spec={TRADE_SPECS.imGoods} value={imGoodsStr} onChange={setImGoodsStr} width={150} />
-            <GuardedNumber spec={TRADE_SPECS.imFreight} value={imFreightStr} onChange={setImFreightStr} width={130} />
-            <GuardedNumber spec={TRADE_SPECS.imInsurance} value={imInsuranceStr} onChange={setImInsuranceStr} width={130} />
-            <GuardedNumber spec={{ label: '関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={imDutyStr} onChange={setImDutyStr} width={110} />
-            <GuardedNumber spec={TRADE_SPECS.imExcise} value={imExciseStr} onChange={setImExciseStr} width={190} />
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-              <input type="checkbox" checked={imReduced} onChange={(e) => setImReduced(e.target.checked)} />
-              軽減税率の対象 (飲食料品等)
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-              <input type="checkbox" checked={imPersonal} onChange={(e) => setImPersonal(e.target.checked)} />
-              個人的使用 (課税価格を小売価格の{displayValue('trade.personalUseFactor', importP.personalUseFactor)}%で計算)
-            </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-              <input type="checkbox" checked={imExcluded} onChange={(e) => setImExcluded(e.target.checked)} />
-              革製バッグ・ニット製衣類等 (少額免税の対象外)
-            </label>
+        <Section title="税務コンプライアンス・チェックリスト" count={checklist.items.length}>
+          <div
+            role="note"
+            style={{
+              margin: '0 0 12px',
+              padding: 10,
+              background: 'rgba(239, 68, 68, 0.08)',
+              border: '1px solid var(--danger)',
+              borderRadius: 6,
+              fontSize: 11,
+              color: 'var(--text)',
+              lineHeight: 1.6,
+            }}
+          >
+            🚫 これは<strong>「否認されないことの保証」ではありません。</strong>
+            国税は事実関係を総合判断するため、否認回避を保証できる仕組みは存在しません。
+            以下は否認リスクを下げるために<strong>一般に必要とされると言われる確認項目</strong>の
+            教育的チェックリストです。判断と実行は<strong>必ず税理士へ</strong>。
           </div>
 
-          {/* **金額が ⛔ なら課税価格そのものが測れない** (CIF の和なので・パス 212)。
-              率が ⛔ のときに課税価格を出し続けるのはパス 208 の判断で、そちらは
-              `importTax` の欄ごとの `null` が担う —— ここは節ごと断る。 */}
-          {tradeRefusedBy.importChain.length > 0 ? (
-            <RefusedFieldsNote labels={tradeRefusedBy.importChain} />
-          ) : (
-          <>
-          <div className="stat-grid" data-import-stats data-exempted={String(importTax.exempted)}>
-            {/* **課税価格は関税率に依らないので出し続ける** (パス 208)。
-                率が ⛔ のときに消えるのは関税から下だけ —— 理由は
-                `importTax.notes` が欄の名前で述べる。 */}
-            <Stat label="課税価格 (1,000円未満切捨て)" value={jpy(importTax.customsValue)} />
-            <Stat label="関税 (100円未満切捨て)" value={jpyOrDash(importTax.duty)} />
-            <Stat label="消費税の課税標準" value={jpyOrDash(importTax.consumptionBase)} />
-            <Stat label="消費税 (国税)" value={jpyOrDash(importTax.nationalTax)} />
-            <Stat label="地方消費税" value={jpyOrDash(importTax.localTax)} />
-            <Stat label="税の合計" value={jpyOrDash(importTax.totalTax)} />
-            <Stat label="通関までの原価" value={jpyOrDash(importTax.landedCost)} positive />
-          </div>
-          {importTax.notes.map((n, i) => (
-            <div key={i} style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}>・{n}</div>
-          ))}
-          </>
-          )}
-        </div>
-
-        {/* (b) 輸出 */}
-        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>(b) 日本から輸出する</div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
-            <strong>日本は輸出に関税を課していません。</strong>輸出取引は消費税も免除されます (消費税法7条)。
-            負担が生じるのは<strong>仕向国の輸入関税と付加価値税</strong>で、DDP なら売手、DAP・FOB なら買手が負担します。
-            課税価格の基準は国で違い、多くの国は CIF ですが<strong>米国は FOB</strong> (運賃・保険料を含まない) です。
-            日本以外から輸出する場合に備え、輸出税の税率も入力できます。
-          </div>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
-            <GuardedNumber spec={TRADE_SPECS.exGoods} value={exGoodsStr} onChange={setExGoodsStr} width={150} />
-            <GuardedNumber spec={TRADE_SPECS.exFreight} value={exFreightStr} onChange={setExFreightStr} width={130} />
-            <GuardedNumber spec={TRADE_SPECS.exInsurance} value={exInsuranceStr} onChange={setExInsuranceStr} width={130} />
-            <GuardedNumber spec={{ label: '輸出税率 (%・日本は0)', kind: 'percent', allowZero: true, max: 100 }} value={exExportDutyStr} onChange={setExExportDutyStr} width={150} />
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              仕向国 (参考税率を差し込む)
-              <select value={exCountry} onChange={(e) => applyVatReference(e.target.value)} style={{ ...inputStyle, width: 200 }}>
-                {VAT_REFERENCE.map((v) => (
-                  <option key={v.code} value={v.code}>
-                    {v.name}
-                    {v.standard === null ? '（付加価値税なし）' : `（${Number((v.standard * 100).toFixed(2))}%）`}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税価格の基準
-              <select value={exBasis} onChange={(e) => setExBasis(e.target.value as CustomsBasis)} style={{ ...inputStyle, width: 220 }}>
-                <option value="CIF">CIF（運賃・保険料を含む・EU ほか）</option>
-                <option value="FOB">FOB（含まない・米国）</option>
-              </select>
-            </label>
-            <GuardedNumber spec={{ label: '仕向国の関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exDestDutyStr} onChange={setExDestDutyStr} width={140} />
-            <GuardedNumber spec={{ label: '仕向国の付加価値税 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exVatStr} onChange={setExVatStr} width={160} />
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
-              <input type="checkbox" checked={exVatIncludesDuty} onChange={(e) => setExVatIncludesDuty(e.target.checked)} />
-              付加価値税の課税標準に関税を含める
-            </label>
-            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              誰が仕向国の税を負担するか
-              <select value={exBearer} onChange={(e) => setExBearer(e.target.value as 'seller' | 'buyer')} style={{ ...inputStyle, width: 200 }}>
-                <option value="buyer">買手（DAP・FOB ほか）</option>
-                <option value="seller">売手（DDP）</option>
-              </select>
-            </label>
-          </div>
-
-          {/* **入力に依らない事実は断らない** (パス 212) —— 日本が輸出に関税を課さない
-              ことと輸出免税は、金額が ⛔ でも真である。消すと「日本も課すかもしれない」
-              と読めてしまう。 */}
-          <div className="stat-grid" data-export-japan>
-            <Stat label="日本の輸出関税" value={jpy(0)} />
-            <Stat label="日本の消費税（輸出免税）" value={jpy(0)} />
-          </div>
-          {tradeRefusedBy.exportDest.length > 0 ? (
-            <RefusedFieldsNote labels={tradeRefusedBy.exportDest} />
-          ) : (
-          <>
-          <div className="stat-grid" data-export-stats>
-            {/* 3 つの率のうち断られた物に応じて、そこから下だけが「—」になる
-                (パス 208)。**仕向国の課税価格は率に依らないので出し続ける。**
-                `Math.round` は `null` を 0 にしてしまうので、丸める前に分ける。 */}
-            <Stat label="輸出税（日本以外の場合）" value={jpyOrDash(roundOrNull(exportTax.exportDuty))} />
-            <Stat label="仕向国の課税価格" value={jpy(Math.round(exportTax.destCustomsValue))} />
-            <Stat label="仕向国の関税" value={jpyOrDash(roundOrNull(exportTax.destDuty))} />
-            <Stat label="仕向国の付加価値税" value={jpyOrDash(roundOrNull(exportTax.destVat))} />
-            <Stat label="仕向国の税 合計" value={jpyOrDash(roundOrNull(exportTax.destTotalTax))} />
-            {/* **算定不能を「負担なし」(緑) にしない** —— `positive` は
-                「0 円で済む」という判定なので、算定していないときは付けない。 */}
-            <Stat label="売手の負担" value={jpyOrDash(roundOrNull(exportTax.sellerBurden))} positive={exportTax.sellerBurden === 0} />
-            <Stat label="買手の負担" value={jpyOrDash(roundOrNull(exportTax.buyerBurden))} />
-          </div>
-          {exportTax.notes.map((n, i) => (
-            <div key={i} style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6, lineHeight: 1.6 }}>・{n}</div>
-          ))}
-          </>
-          )}
-          {lookupVat(exCountry)?.note && (
-            <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 8, lineHeight: 1.6 }}>・{lookupVat(exCountry)!.note}</div>
-          )}
-        </div>
-
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.7 }}>
-          ※ 付加価値税の参考税率は<strong>{VAT_REFERENCE_AS_OF}時点</strong>で確認できたものだけを載せています。網羅表ではなく、
-          <strong>改正で変わります</strong>。計算には必ず入力欄の値を使うので、最新の税率に書き換えてください。<br />
-          ※ 課税価格が{jpy(importP.smallValueLimit)}以下の輸入は関税・消費税が免除されます（革製バッグ・ニット製衣類等を除く。酒税・たばこ税等の個別消費税は免除されません）。
-          この免税と、個人的使用の課税価格60%の特例は、<strong>2028年4月1日から廃止・縮小される予定</strong>です。<br />
-          ※ 仕向国側には端数処理を仮定していません（規則が国ごとに違うため）。日本側のみ法定の切捨てを行っています。
-        </div>
-      </Section>
-
-      <Section title="節税制度の案内 (一般情報)" count={tips.length}>
-        <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.9 }}>
-          {tips.map((t) => (
-            <li key={t.id}>
-              <strong>{t.title}</strong> — <span style={{ color: 'var(--text-mute)' }}>{t.note}</span>
-            </li>
-          ))}
-        </ul>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8 }}>
-          ※ 一般的な制度の案内であり、適用可否・効果は個人の状況により異なります。具体的な節税は税理士にご相談ください。
-        </div>
-      </Section>
-
-      <Section title="節税制度カタログ (事業形態別・一般情報)" count={schemes.length}>
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-          {(['sole-proprietor', 'corporation'] as const).map((e) => (
-            <button
-              key={e}
-              type="button"
-              onClick={() => setEntity(e)}
-              style={{
-                padding: '6px 14px',
-                borderRadius: 999,
-                border: '1px solid var(--border)',
-                background: entity === e ? 'var(--accent)' : 'var(--bg-elev)',
-                color: entity === e ? 'var(--on-accent)' : 'var(--text)',
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {e === 'corporation' ? '法人' : '個人事業主'}
-            </button>
-          ))}
-        </div>
-        <table style={tableStyle}>
-          <thead>
-            <tr>
-              <th style={thStyle}>制度</th>
-              <th style={thStyle}>概要</th>
-              <th style={thStyle}>専門家相談</th>
-            </tr>
-          </thead>
-          <tbody>
-            {schemes.map((s) => (
-              <tr key={s.id}>
-                <td style={tdStyle}>{s.name}</td>
-                <td style={{ ...tdStyle, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.5 }}>
-                  {s.summary}
-                  {s.until !== undefined && (
-                    <div style={{ marginTop: 4, color: s.until < today ? 'var(--danger)' : 'var(--text-mute)' }}>
-                      {s.until < today
-                        ? `適用期限 ${s.until} を過ぎています — 延長の有無を国税庁で確認してください (このアプリの期限は未更新)`
-                        : `適用期限 ${s.until} (この日までの取得等が対象。期限つきの措置は延長・見直しがあるため、実行前に最新の改正を確認)`}
-                    </div>
-                  )}
-                </td>
-                <td style={tdStyle}>
-                  {s.needsAdvisor ? (
-                    <span style={{ color: 'var(--warning)', fontWeight: 600 }}>⚠️ 必須</span>
-                  ) : (
-                    <span style={{ color: 'var(--text-mute)' }}>推奨</span>
-                  )}
-                </td>
-              </tr>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            {COMPLIANCE_TOPICS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTopic(t)}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 999,
+                  border: '1px solid var(--border)',
+                  background: topic === t ? 'var(--accent)' : 'var(--bg-elev)',
+                  color: topic === t ? 'var(--on-accent)' : 'var(--text)',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {TOPIC_LABEL[t]}
+              </button>
             ))}
-          </tbody>
-        </table>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ いずれも<strong>一般的な制度の案内</strong>であり、個別の節税提案ではありません。
-          「⚠️ 必須」の制度 (親族間取引・マイクロ法人併用・役員社宅など) は適用判断・税務リスクが大きく、
-          租税回避と判断されると追徴課税の恐れがあります。<strong>実行前に必ず税理士へご相談ください。</strong>
-        </div>
-      </Section>
+          </div>
 
-      <Section title="税務コンプライアンス・チェックリスト" count={checklist.items.length}>
-        <div
-          role="note"
-          style={{
-            margin: '0 0 12px',
-            padding: 10,
-            background: 'rgba(239, 68, 68, 0.08)',
-            border: '1px solid var(--danger)',
-            borderRadius: 6,
-            fontSize: 11,
-            color: 'var(--text)',
-            lineHeight: 1.6,
-          }}
-        >
-          🚫 これは<strong>「否認されないことの保証」ではありません。</strong>
-          国税は事実関係を総合判断するため、否認回避を保証できる仕組みは存在しません。
-          以下は否認リスクを下げるために<strong>一般に必要とされると言われる確認項目</strong>の
-          教育的チェックリストです。判断と実行は<strong>必ず税理士へ</strong>。
-        </div>
+          <div
+            style={{
+              padding: 10,
+              background: 'rgba(251, 191, 36, 0.08)',
+              border: '1px solid var(--warning)',
+              borderRadius: 6,
+              fontSize: 11,
+              color: 'var(--warning)',
+              lineHeight: 1.6,
+              marginBottom: 12,
+            }}
+          >
+            ⚠️ {checklist.caution}
+          </div>
 
-        <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-          {COMPLIANCE_TOPICS.map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => setTopic(t)}
-              style={{
-                padding: '6px 14px',
-                borderRadius: 999,
-                border: '1px solid var(--border)',
-                background: topic === t ? 'var(--accent)' : 'var(--bg-elev)',
-                color: topic === t ? 'var(--on-accent)' : 'var(--text)',
-                fontSize: 13,
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              {TOPIC_LABEL[t]}
-            </button>
-          ))}
-        </div>
-
-        <div
-          style={{
-            padding: 10,
-            background: 'rgba(251, 191, 36, 0.08)',
-            border: '1px solid var(--warning)',
-            borderRadius: 6,
-            fontSize: 11,
-            color: 'var(--warning)',
-            lineHeight: 1.6,
-            marginBottom: 12,
-          }}
-        >
-          ⚠️ {checklist.caution}
-        </div>
-
-        <table style={tableStyle}>
-          <thead>
-            <tr>
-              <th style={thStyle}>確認項目 (一般論)</th>
-              <th style={thStyle}>なぜ必要か (否認されやすい論点)</th>
-              <th style={thStyle}>公式情報</th>
-            </tr>
-          </thead>
-          <tbody>
-            {checklist.items.map((it) => (
-              <tr key={it.id}>
-                <td style={tdStyle}>{it.requirement}</td>
-                <td style={{ ...tdStyle, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.5 }}>{it.why}</td>
-                <td style={tdStyle}>
-                  {it.officialUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => openTool(it.officialUrl!)}
-                      style={{
-                        padding: '2px 8px',
-                        background: 'var(--bg-elev)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 999,
-                        color: 'var(--text)',
-                        cursor: 'pointer',
-                        fontSize: 11,
-                      }}
-                    >
-                      🔗 開く
-                    </button>
-                  ) : (
-                    <span style={{ color: 'var(--text-mute)', fontSize: 11 }}>—</span>
-                  )}
-                </td>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>確認項目 (一般論)</th>
+                <th style={thStyle}>なぜ必要か (否認されやすい論点)</th>
+                <th style={thStyle}>公式情報</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ チェックを満たしても否認されないとは限りません。事実関係・契約・価格の妥当性は
-          個別判断であり、<strong>税理士の関与なしに安全と断定できるものではありません。</strong>
-        </div>
-      </Section>
+            </thead>
+            <tbody>
+              {checklist.items.map((it) => (
+                <tr key={it.id}>
+                  <td style={tdStyle}>{it.requirement}</td>
+                  <td style={{ ...tdStyle, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.5 }}>{it.why}</td>
+                  <td style={tdStyle}>
+                    {it.officialUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => openTool(it.officialUrl!)}
+                        style={{
+                          padding: '2px 8px',
+                          background: 'var(--bg-elev)',
+                          border: '1px solid var(--border)',
+                          borderRadius: 999,
+                          color: 'var(--text)',
+                          cursor: 'pointer',
+                          fontSize: 11,
+                        }}
+                      >
+                        🔗 開く
+                      </button>
+                    ) : (
+                      <span style={{ color: 'var(--text-mute)', fontSize: 11 }}>—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+            ※ チェックを満たしても否認されないとは限りません。事実関係・契約・価格の妥当性は
+            個別判断であり、<strong>税理士の関与なしに安全と断定できるものではありません。</strong>
+          </div>
+        </Section>
 
-      <Section title="公式ツールで申告・納付する" count={OFFICIAL_TOOLS.length}>
-        <div style={{ fontSize: 12, color: 'var(--text-mute)', marginBottom: 8 }}>
-          申告・納税は下記の公式サイトで行ってください (本アプリは外部ブラウザで開くだけです)。
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {OFFICIAL_TOOLS.map((t) => (
-            <button
-              key={t.url}
-              type="button"
-              onClick={() => openTool(t.url)}
-              style={{
-                textAlign: 'left',
-                padding: '8px 12px',
-                background: 'var(--bg-elev)',
-                border: '1px solid var(--border)',
-                borderRadius: 14,
-                color: 'var(--text)',
-                cursor: 'pointer',
-                fontSize: 13,
-              }}
-            >
-              🔗 {t.label}
-              <span style={{ display: 'block', fontSize: 11, color: 'var(--text-mute)', marginTop: 2 }}>{t.note}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
+        <Section title="公式ツールで申告・納付する" count={OFFICIAL_TOOLS.length}>
+          <div style={{ fontSize: 12, color: 'var(--text-mute)', marginBottom: 8 }}>
+            申告・納税は下記の公式サイトで行ってください (本アプリは外部ブラウザで開くだけです)。
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {OFFICIAL_TOOLS.map((t) => (
+              <button
+                key={t.url}
+                type="button"
+                onClick={() => openTool(t.url)}
+                style={{
+                  textAlign: 'left',
+                  padding: '8px 12px',
+                  background: 'var(--bg-elev)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 14,
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                }}
+              >
+                🔗 {t.label}
+                <span style={{ display: 'block', fontSize: 11, color: 'var(--text-mute)', marginTop: 2 }}>{t.note}</span>
+              </button>
+            ))}
+          </div>
+        </Section>
+      </div>
     </div>
   );
 }
