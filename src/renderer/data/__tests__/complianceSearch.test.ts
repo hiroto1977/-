@@ -33,9 +33,9 @@ describe('制度知識の絞り込み', () => {
   });
 
   it('結果の 1 文: 語が空なら言わない・0 件と N 件を言い分ける', () => {
-    expect(complianceSearchNote('', 0)).toBeNull();
-    expect(complianceSearchNote('  ', 5)).toBeNull();
-    expect(complianceSearchNote('有給', 0)).toBe('当たる事実はありません。');
-    expect(complianceSearchNote('有給', 3)).toBe('当たった事実は 3 件です。');
+    expect(complianceSearchNote('', new Set())).toBeNull();
+    expect(complianceSearchNote('  ', new Set(['a', 'b']))).toBeNull();
+    expect(complianceSearchNote('有給', new Set())).toBe('当たる事実はありません。');
+    expect(complianceSearchNote('有給', new Set(['a', 'b', 'c']))).toBe('当たった事実は 3 件です。');
   });
 });

@@ -44,7 +44,7 @@ export function CompliancePage() {
     () => new Set(VERIFIED_COMPLIANCE.filter((c) => matchesComplianceQuery(c.value, query)).map((c) => c.value.id)),
     [query],
   );
-  const searchNote = complianceSearchNote(query, hitIds.size);
+  const searchNote = complianceSearchNote(query, hitIds);
   const toggle = (d: ComplianceDomain): void =>
     setOpened((prev) => {
       const next = new Set(prev);

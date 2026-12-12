@@ -10,13 +10,16 @@ import type { ComplianceFact } from './complianceKnowledge';
 
 /** 打った語がこの事実に当たるか。空の語 (空白だけを含む) はどれにも当たる。 */
 export function matchesComplianceQuery(fact: Pick<ComplianceFact, 'title' | 'statement' | 'authority'>, query: string): boolean {
+  // 空の語は `includes('')` がどの欄にも当たるので、別の門を置かない (置くと同じ答えを 2 度書くことになる)。
   const q = normalizeForSearch(query);
-  if (q === '') return true;
   return [fact.title, fact.statement, fact.authority].some((field) => normalizeForSearch(field).includes(q));
 }
 
-/** 絞り込んだ結果を言う 1 文 (語が空なら null)。 */
-export function complianceSearchNote(query: string, hits: number): string | null {
+/**
+ * 絞り込んだ結果を言う 1 文 (語が空なら null)。件数は当たった事実の id の集合から数える
+ * (集合の大きさは必ず 0 以上の整数 —— 数を渡すと、読めない数を 0 件と言う道が開く)。
+ */
+export function complianceSearchNote(query: string, hits: ReadonlySet<string>): string | null {
   if (normalizeForSearch(query) === '') return null;
-  return hits === 0 ? '当たる事実はありません。' : `当たった事実は ${hits} 件です。`;
+  return hits.size === 0 ? '当たる事実はありません。' : `当たった事実は ${hits.size} 件です。`;
 }
