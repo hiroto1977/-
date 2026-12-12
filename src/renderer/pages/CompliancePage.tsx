@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { Stat } from '../components/Stat';
@@ -10,6 +10,7 @@ import {
 } from '../data/complianceKnowledge';
 import { runComplianceResearch } from '../data/complianceResearch';
 import { wrapColumns } from '../components/wrapColumns';
+import { complianceSearchNote, matchesComplianceQuery } from '../data/complianceSearch';
 
 const DOMAIN_LABEL: Record<ComplianceDomain, string> = {
   tax: '税務',
@@ -33,6 +34,24 @@ export function CompliancePage() {
 
   // 実データ (確証済み制度事実 + 出典) は complianceKnowledge。確証規律で集計する。
   const report = useMemo(() => runComplianceResearch(VERIFIED_COMPLIANCE), []);
+
+  // 分野ごとに畳む (2026-12-12)。前は約 400 件を開いたまま並べ、スマホで約 200 枚あった。
+  // 探すときは語で絞り、当たった分野だけを開く。行は閉じても描いたまま (`hidden`)。
+  const [query, setQuery] = useState('');
+  const [opened, setOpened] = useState<ReadonlySet<ComplianceDomain>>(() => new Set());
+  const searching = query.trim() !== '';
+  const hitIds = useMemo(
+    () => new Set(VERIFIED_COMPLIANCE.filter((c) => matchesComplianceQuery(c.value, query)).map((c) => c.value.id)),
+    [query],
+  );
+  const searchNote = complianceSearchNote(query, hitIds);
+  const toggle = (d: ComplianceDomain): void =>
+    setOpened((prev) => {
+      const next = new Set(prev);
+      if (next.has(d)) next.delete(d);
+      else next.add(d);
+      return next;
+    });
 
   return (
     <div>
@@ -64,13 +83,52 @@ export function CompliancePage() {
         </div>
       </Section>
 
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '0 0 12px' }}>
+        <input
+          type="search"
+          aria-label="制度知識を検索"
+          placeholder="名前・中身・法令で探す (例: インボイス・有給)"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          data-compliance-search
+          style={{ flex: '1 1 220px', minWidth: 0 }}
+        />
+        {searchNote !== null && (
+          <span data-compliance-search-note style={{ fontSize: 12, color: 'var(--text-mute)' }}>
+            {searchNote}
+          </span>
+        )}
+      </div>
+
       {COMPLIANCE_DOMAINS.map((domain) => {
         const claims = VERIFIED_COMPLIANCE.filter((c) => c.value.domain === domain);
+        const hits = claims.filter((c) => hitIds.has(c.value.id)).length;
+        const open = searching ? hits > 0 : opened.has(domain);
+        const bodyId = `compliance-domain-${domain}`;
         return (
-          <Section key={domain} title={DOMAIN_LABEL[domain]} count={claims.length}>
+          <Section
+            key={domain}
+            title={DOMAIN_LABEL[domain]}
+            count={searching ? hits : claims.length}
+            action={
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-controls={bodyId}
+                disabled={searching}
+                data-compliance-domain-toggle={domain}
+                onClick={() => toggle(domain)}
+              >
+                {open ? '▾ 閉じる' : '▸ 開く'}
+              </button>
+            }
+          >
+            <div id={bodyId} data-compliance-domain={domain} hidden={!open}>
             {claims.map((c) => (
               <div
                 key={c.value.id}
+                data-compliance-fact={c.value.id}
+                hidden={searching && !hitIds.has(c.value.id)}
                 style={{
                   padding: 12,
                   marginBottom: 10,
@@ -108,6 +166,7 @@ export function CompliancePage() {
                 </div>
               </div>
             ))}
+            </div>
           </Section>
         );
       })}
