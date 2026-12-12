@@ -398,6 +398,17 @@ describe('シェル: ドロワー (パス 322)', () => {
 });
 
 describe('ホーム — やりたいことから始める (初めての人の入口)', () => {
+  it('★ 先頭の案内は 1 文だけで、名指す入口が同じ画面に在る (2026-12-12 · ホームの上部を短く)', async () => {
+    await mount(createElement(HomePage));
+    await waitForText(() => q('[data-start-guide]')?.textContent ?? '', 'やりたいことから始める');
+    const lead = (q('[data-home-lead]')?.textContent ?? '').trim();
+    // 前は 3 文で、スマホでは 1 枚目の半分を使い「今やること」を押し下げていた。
+    expect(lead.split('。').filter((x) => x.trim() !== '')).toHaveLength(1);
+    expect(lead).toContain('「やりたいことから始める」');
+    // 名指した入口が実在する (名前だけ残って入口が消える形にしない)。
+    expect(q('[data-start-guide] h3')?.textContent).toBe('やりたいことから始める');
+  });
+
   it('★ 用事のカードが並び、ボタンでその画面へ移る', async () => {
     await mount(createElement(HomePage));
     await waitForText(() => q('[data-start-guide]')?.textContent ?? '', 'やりたいことから始める');

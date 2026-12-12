@@ -111,11 +111,6 @@ export function NextActionsPanel({ today }: { today: string }) {
           {summary}
         </p>
       )}
-      {kinds !== null && (
-        <p className="home-start-lead" data-next-kinds>
-          {kinds}
-        </p>
-      )}
       {result.actions.length === 0 ? (
         <p className="home-start-lead" data-next-empty>
           {NEXT_ACTIONS_EMPTY_NOTE}
@@ -146,6 +141,12 @@ export function NextActionsPanel({ today }: { today: string }) {
       {hidden !== null && (
         <p className="home-start-lead" data-next-hidden>
           {hidden}
+        </p>
+      )}
+      {/* 内訳と進め方は一覧の下へ (2026-12-12) —— 上に置くと「今やること」の前に 2 文が並び、用事が押し下がった。 */}
+      {kinds !== null && (
+        <p className="home-start-lead" data-next-kinds>
+          {kinds}
         </p>
       )}
       <p className="home-next-scope">{NEXT_ACTIONS_SCOPE_NOTE}</p>

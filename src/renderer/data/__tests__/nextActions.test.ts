@@ -658,24 +658,24 @@ describe('まとめの 1 文', () => {
   const urgent: Partial<NextActionInputs> = { claimRows: [{ status: 'open', level: 'harassment' }] };
   const later: Partial<NextActionInputs> = { salesGap: { lastDate: '2027-02-20', days: 18 } };
 
-  it('急ぎだけ: 件数と最初の 1 件', () => {
+  it('急ぎだけ: 急ぎの件数だけを言う (最初の 1 件の名前は一覧の先頭が言うので繰り返さない)', () => {
     const r = run(urgent);
     expect(r.counts).toEqual({ now: 1, soon: 0 });
-    expect(nextActionsSummary(r)).toBe('急ぎが 1 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません');
+    expect(nextActionsSummary(r)).toBe('急ぎの用事が 1 件あります。');
   });
 
   it('早めにだけ: 急ぎは無いと言う', () => {
     const r = run(later);
     expect(r.counts).toEqual({ now: 0, soon: 1 });
-    expect(nextActionsSummary(r)).toBe('急ぎの用事はありません。早めに片付けたい用事が 1 件あります。最初の 1 件: 売上の記録が 18 日、止まっています');
+    expect(nextActionsSummary(r)).toBe('急ぎの用事は無く、早めに片付けたい用事が 1 件あります。');
   });
 
-  it('両方: 急ぎ → 早めに の順で数え、最初の 1 件は一覧の先頭', () => {
+  it('両方: 急ぎ → 早めに の順に 1 文で数える', () => {
     const r = run({ ...urgent, ...later, weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } });
     expect(r.counts).toEqual({ now: 1, soon: 2 });
-    expect(nextActionsSummary(r)).toBe(
-      '急ぎが 1 件あります。早めに片付けたい用事が 2 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません',
-    );
+    expect(nextActionsSummary(r)).toBe('急ぎの用事が 1 件、早めに片付けたい用事が 2 件あります。');
+    // 1 文 —— 句点は末尾の 1 つだけ。
+    expect(nextActionsSummary(r)!.split('。')).toEqual(['急ぎの用事が 1 件、早めに片付けたい用事が 2 件あります', '']);
   });
 });
 
@@ -695,9 +695,7 @@ describe('順位と上限', () => {
     expect(r.hidden).toBe(2);
     // 件数は、上限で切った分も数える (急ぎ 3 件 + 早めに 4 件 = 当たった 7 件)。
     expect(r.counts).toEqual({ now: 3, soon: 4 });
-    expect(nextActionsSummary(r)).toBe(
-      '急ぎが 3 件あります。早めに片付けたい用事が 4 件あります。最初の 1 件: カスハラの疑いがある苦情が 1 件、終了になっていません',
-    );
+    expect(nextActionsSummary(r)).toBe('急ぎの用事が 3 件、早めに片付けたい用事が 4 件あります。');
     expect(nextActionsHiddenNote(r)).toBe('ほかに 2 件あります (上の用事が片付くと、ここに出ます)。');
   });
 
