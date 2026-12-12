@@ -427,16 +427,16 @@ export function nextActions(input: NextActionInputs): NextActions {
 }
 
 /**
- * 一覧の先頭に置くまとめの 1 文 —— 段階ごとの件数 (上限で切った分も数える) と、最初に取りかかる 1 件。
+ * 一覧の先頭に置くまとめの 1 文 —— 段階ごとの件数 (上限で切った分も数える)。
  * 1 件も無ければ null (そのときは `NEXT_ACTIONS_EMPTY_NOTE` が出る)。
+ * 最初の 1 件の名前は言わない (2026-12-12) —— すぐ下の一覧の先頭がその 1 件で、同じ文を 2 度読ませていた。
  */
 export function nextActionsSummary(n: NextActions): string | null {
-  const first = n.actions[0];
-  if (first === undefined) return null;
+  if (n.actions.length === 0) return null;
   const { now, soon } = n.counts;
-  const urgent = now === 0 ? '急ぎの用事はありません。' : `急ぎが ${now} 件あります。`;
-  const later = soon === 0 ? '' : `早めに片付けたい用事が ${soon} 件あります。`;
-  return `${urgent}${later}最初の 1 件: ${first.title}`;
+  const later = `早めに片付けたい用事が ${soon} 件あります。`;
+  if (now === 0) return `急ぎの用事は無く、${later}`;
+  return soon === 0 ? `急ぎの用事が ${now} 件あります。` : `急ぎの用事が ${now} 件、${later}`;
 }
 
 function kindAdvice(kind: NextActionKind): string {

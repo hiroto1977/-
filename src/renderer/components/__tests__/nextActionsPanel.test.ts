@@ -465,13 +465,13 @@ describe('★ 売上の記録の止まり —— 売上集計の記録から、�
   });
 });
 
-describe('★ まとめの 1 文 —— 一覧の先頭に、件数と最初の 1 件を出す', () => {
+describe('★ まとめの 1 文 —— 一覧の先頭に、段階ごとの件数を 1 文で出す', () => {
   const summary = (): string => container.querySelector('[data-next-summary]')?.textContent ?? '';
 
   it('何も記録が無い端末: 急ぎ 1 件 (守り)・早めに 2 件 (控え・目標の開始)', async () => {
     await mount('2026-12-09');
     expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
-    expect(summary()).toContain('急ぎが 1 件あります。早めに片付けたい用事が 2 件あります。最初の 1 件: 守りの最重要の項目が未達です');
+    expect(summary()).toBe('急ぎの用事が 1 件、早めに片付けたい用事が 2 件あります。');
   });
 
   it('まとめは一覧より前に出る (読む順)', async () => {
@@ -520,12 +520,17 @@ describe('★ 定型・定量・判断の仕分け —— 用事ごとの札と�
     expect(container.querySelector('[data-next-kinds]')?.textContent).toContain('判断は相手や責任者と話してから決めます。');
   });
 
-  it('数えた 1 文は、まとめの後・一覧の前に出る', async () => {
+  it('内訳の 1 文は一覧の後に出る —— 一覧の前に置くのはまとめの 1 文だけ (2026-12-12 · ホームの上部を短く)', async () => {
     await mount('2026-12-09');
+    const section = container.querySelector('[data-next-actions]')!;
     const s = container.querySelector('[data-next-summary]')!;
     const k = container.querySelector('[data-next-kinds]')!;
     const list = container.querySelector('.home-next-list')!;
-    expect(s.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
-    expect(k.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(list.compareDocumentPosition(k) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    // 見出しと一覧の間に在る段落は、まとめの 1 文ただ 1 つ。
+    const before = [...section.querySelectorAll(':scope > p')].filter(
+      (p) => (p.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    );
+    expect(before).toEqual([s]);
   });
 });
