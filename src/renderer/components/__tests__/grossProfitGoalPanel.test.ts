@@ -232,25 +232,38 @@ describe('★ 開業前の見込み (後から入れられる)', () => {
     expect(container.querySelector('[data-goal-industry]')).toBeNull();
   });
 
-  it('★ 水耕栽培の試算から入れる: 欄に入るだけで、保存を押すまで使わない', async () => {
-    await render({
-      rows: [],
-      aov: null,
-      today: '2026-12-11',
-      hydroponics: { unitPriceYen: 150, operatingProfit: 7_867_586, operatingMarginPct: 59.28086 },
-    });
+  const HYDRO = { unitPriceYen: 150, revenue: 13_271_713, cogs: 1_500_000, operatingProfit: 7_867_586 };
+
+  it('★ 水耕栽培の試算から入れる: 売上原価の数え方を 2 つ並べ、押した側だけが欄に入る (保存を押すまで使わない)', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11', hydroponics: HYDRO });
     expect(q('[data-goal-plan]')).toContain(HYDROPONICS_IMPORT_NOTE);
-    await act(async () => button('[data-goal-plan-hydroponics]').click());
+    expect(button('[data-goal-plan-hydroponics="all-costs"]').textContent).toBe(
+      '水耕栽培の試算から入れる: 費用を全部、売上原価に (月の粗利 ¥7,867,586)',
+    );
+    expect(button('[data-goal-plan-hydroponics="materials-only"]').textContent).toBe(
+      '水耕栽培の試算から入れる: 売上原価は種・培養液・包装だけ (月の粗利 ¥11,771,713)',
+    );
+    await act(async () => button('[data-goal-plan-hydroponics="all-costs"]').click());
     expect(byLabel('業種 (メモ)').value).toBe('水耕栽培 (植物工場)');
     expect(byLabel('見込みの粗利率 (%)').value).toBe('59.3');
     expect(byLabel('見込みの単価 (円・1 件あたりの売上)').value).toBe('150');
     expect(byLabel('見込みの月の粗利 (円)').value).toBe('7867586');
-    expect(q('[data-goal-plan-message]')).toBe('水耕栽培の試算の数字を欄に入れました。保存を押すと使います。');
+    expect(q('[data-goal-plan-message]')).toBe('水耕栽培の試算の数字を欄に入れました (費用を全部、売上原価に)。保存を押すと使います。');
     expect(localStorage.getItem(GOAL_PLAN_KEY)).toBeNull();
     expect(container.querySelector('[data-goal-plan-reach]')).toBeNull();
     await act(async () => button('[data-goal-plan-save]').click());
     expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥7,867,586 では、月あたりに要る ¥8,333,334 に ¥465,748 足りません。');
     expect(figure('月あたりに要る受注件数').value).toBe('93,686 件');
+  });
+
+  it('★ 種・培養液・包装だけを売上原価にすると、同じ試算で目標に届く', async () => {
+    await render({ rows: [], aov: null, today: '2026-12-11', hydroponics: HYDRO });
+    await act(async () => button('[data-goal-plan-hydroponics="materials-only"]').click());
+    expect(byLabel('見込みの粗利率 (%)').value).toBe('88.7');
+    expect(byLabel('見込みの月の粗利 (円)').value).toBe('11771713');
+    expect(q('[data-goal-plan-message]')).toBe('水耕栽培の試算の数字を欄に入れました (売上原価は種・培養液・包装だけ)。保存を押すと使います。');
+    await act(async () => button('[data-goal-plan-save]').click());
+    expect(q('[data-goal-plan-reach]')).toBe('見込みの月の粗利 ¥11,771,713 なら、月あたりに要る ¥8,333,334 に届きます (月 ¥3,438,379 の余裕)。');
   });
 
   it('実績が入れば、見込みを入れていても実績を使う (枠の小さな字が「実績」を名乗る)', async () => {

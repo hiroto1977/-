@@ -32,14 +32,18 @@ import {
   GOAL_PERIOD_NOTE,
   GOAL_PLAN_NOTE,
   GOAL_UNIT_PRICE_SPEC,
+  HYDROPONICS_BASIS_LABEL,
+  HYDROPONICS_COST_BASES,
   HYDROPONICS_IMPORT_NOTE,
   goalPlanForm,
   goalPlanFromForm,
   goalPlanFromHydroponics,
   goalPlanRatios,
+  hydroponicsMonthlyGross,
   industryRefusal,
   isEmptyGoalPlan,
   type GoalPlanForm,
+  type HydroponicsCostBasis,
   type HydroponicsPlanSource,
 } from '../data/goalPlan';
 import { loadGoalPlan, saveGoalPlan } from '../data/goalPlanStore';
@@ -127,10 +131,10 @@ export function GrossProfitGoalPanel({
       setPlanMessage(`消せませんでした: ${r.message}`);
     }
   }
-  function importHydroponics(): void {
+  function importHydroponics(basis: HydroponicsCostBasis): void {
     if (hydroponics === null) return;
-    setForm(goalPlanForm(goalPlanFromHydroponics(hydroponics)));
-    setPlanMessage('水耕栽培の試算の数字を欄に入れました。保存を押すと使います。');
+    setForm(goalPlanForm(goalPlanFromHydroponics(hydroponics, basis)));
+    setPlanMessage(`水耕栽培の試算の数字を欄に入れました (${HYDROPONICS_BASIS_LABEL[basis]})。保存を押すと使います。`);
   }
   const reach = goalPlanReachLine(g);
   const marginNote = goalMarginNote(g);
@@ -260,12 +264,16 @@ export function GrossProfitGoalPanel({
           <button type="button" data-goal-plan-clear disabled={isEmptyGoalPlan(plan)} onClick={clearPlan}>
             見込みを消す
           </button>
-          {hydroponics !== null && (
-            <button type="button" data-goal-plan-hydroponics onClick={importHydroponics}>
-              水耕栽培の試算から入れる
-            </button>
-          )}
         </div>
+        {hydroponics !== null && (
+          <div data-goal-plan-hydroponics-choices style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {HYDROPONICS_COST_BASES.map((basis) => (
+              <button key={basis} type="button" data-goal-plan-hydroponics={basis} onClick={() => importHydroponics(basis)}>
+                水耕栽培の試算から入れる: {HYDROPONICS_BASIS_LABEL[basis]} (月の粗利 {jpyWhole(hydroponicsMonthlyGross(hydroponics, basis))})
+              </button>
+            ))}
+          </div>
+        )}
         {planMessage !== null && (
           <div data-goal-plan-message role="status" style={{ fontSize: 12, color: 'var(--text)' }}>
             {planMessage}

@@ -20,12 +20,14 @@ import {
   HYDROPONICS_COLLECTION,
   HYDROPONIC_CROPS_COLLECTION,
   HYDROPONICS_DEFAULTS,
+  economicsFromSetup,
   type HydroponicCropListRecord,
   type HydroponicsSetup,
 } from '../../data/hydroponicsSetup';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../../data/kpiActuals';
 import { latestRecord } from '../../data/latestRecord';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
+import { jpyWhole } from '../../../shared/formatters';
 
 beforeAll(() => {
   (globalThis as unknown as { serviceHub: unknown }).serviceHub = {
@@ -644,5 +646,26 @@ describe('経営サマリー — 損益分岐点が存在しない事業 (∞ �
     expect(t).toMatch(/￥[\d,]+/);
     expect(t).not.toContain(REASON);
     expect(tileText('安全余裕率')).toMatch(/\d/);
+  });
+});
+
+/**
+ * 粗利の目標の「開業前の見込み」へ、水耕栽培の試算を取り込む (2026-12-11 · 利用者の選択「選べるようにする」)。
+ * 売上原価に何を入れるかで月の粗利が変わるので、2 つの押し手が**経営サマリーの試算そのもの**から
+ * 月の粗利を出していることを、実物の画面で留める (売上原価を渡す配線が切れると「種・培養液・包装だけ」が月商そのものになる)。
+ */
+describe('経営サマリー — 水耕栽培の試算を粗利の目標の見込みへ取り込む', () => {
+  it('★ 2 つの押し手が、保存した試算の営業利益と「月商 − 種・培養液・包装」を名乗る', async () => {
+    await getRecordStore().insert(HYDROPONICS_COLLECTION, { ...HYDROPONICS_DEFAULTS });
+    const e = economicsFromSetup({ ...HYDROPONICS_DEFAULTS });
+    if (e === null) throw new Error('試算が組めない');
+    const m = e.monthly;
+    expect(m.cogs).toBeGreaterThan(0);
+    const operatingProfit = m.revenue - m.cogs - m.advertising - m.sga - m.depreciation;
+    await mountOverview('売上原価は種・培養液・包装だけ');
+    const all = container.querySelector<HTMLButtonElement>('[data-goal-plan-hydroponics="all-costs"]');
+    const materials = container.querySelector<HTMLButtonElement>('[data-goal-plan-hydroponics="materials-only"]');
+    expect(all?.textContent).toBe(`水耕栽培の試算から入れる: 費用を全部、売上原価に (月の粗利 ${jpyWhole(operatingProfit)})`);
+    expect(materials?.textContent).toBe(`水耕栽培の試算から入れる: 売上原価は種・培養液・包装だけ (月の粗利 ${jpyWhole(m.revenue - m.cogs)})`);
   });
 });
