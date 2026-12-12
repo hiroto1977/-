@@ -13,6 +13,11 @@
  *   **上書きとして残る** (既定が改正で動いても、置いた値は動かない)。
  * - 行は `key` に有効値を含める — 既定へ戻したときに入力欄も既定の表示へ戻る
  *   (state を effect で同期する代わりに、行を組み直す)。
+ * - **分類ごとに畳む** (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。全部を開いて並べると
+ *   スマホで約 65 画面ぶんあった (実測)。見出しは件数と上書きの件数を名乗り、押すと開く。
+ *   検索している間は当たった分類を全部開き、保存されている値が矛盾している欄の分類は閉じさせない
+ *   (直す欄が畳まれた中に隠れると、上の断りを読んでも辿り着けない)。行は閉じても描いたままにする
+ *   (`hidden`) —— 打ちかけの値を、閉じただけで失わない。
  */
 import { useMemo, useState } from 'react';
 import {
@@ -28,6 +33,7 @@ import {
   type ParameterValues,
 } from '../../shared/parameters';
 import {
+  parameterConsistencyIds,
   parameterConsistencyIssueFor,
   parameterConsistencyIssues,
 } from '../../shared/parameterConsistency';
@@ -215,6 +221,20 @@ export function ParametersPanel() {
   // 画面外に在るときこそ要る)。
   const pairIssues = useMemo(() => parameterConsistencyIssues(params.values), [params.values]);
   const features = parameterFeatures().filter((f) => visible.some((p) => p.feature === f));
+  const searching = query.trim() !== '';
+  /** 利用者が開いた分類。 */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  // 保存されている値が矛盾している欄の分類 —— 閉じさせない。
+  const brokenFeatures = useMemo(() => {
+    const ids = parameterConsistencyIds(params.values);
+    return new Set<string>(PARAMETERS.filter((p) => ids.has(p.id as ParameterId)).map((p) => p.feature));
+  }, [params.values]);
+  const toggle = (feature: string) =>
+    setOpened((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(feature)) next.add(feature);
+      return next;
+    });
 
   async function resetAll() {
     // 上書きを全部捨てる — 元に戻す手段が無いので確認を挟む。
@@ -292,28 +312,66 @@ export function ParametersPanel() {
       {features.length === 0 && (
         <div style={{ fontSize: 12, color: 'var(--text-mute)' }}>該当するパラメータはありません</div>
       )}
-      {features.map((feature) => (
-        <div key={feature} style={{ marginBottom: 12 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', margin: '8px 0 2px' }}>{feature}</div>
-          {visible
-            .filter((p) => p.feature === feature)
-            .map((def) => {
-              const id = def.id as ParameterId;
-              const value = params.values[id];
-              return (
-                <ParameterRow
-                  key={`${id}:${value}`}
-                  def={def}
-                  value={value}
-                  values={params.values}
-                  overridden={params.overrides[id] !== undefined}
-                  onSave={(v) => params.set(id, v)}
-                  onReset={() => params.reset(id)}
-                />
-              );
-            })}
-        </div>
-      ))}
+      {features.map((feature, i) => {
+        const rows = visible.filter((p) => p.feature === feature);
+        const changed = rows.filter((p) => params.overrides[p.id as ParameterId] !== undefined).length;
+        const forced = searching || brokenFeatures.has(feature);
+        const open = forced || opened.has(feature);
+        const bodyId = `parameter-group-${i}`;
+        return (
+          <div key={feature} data-parameter-group={feature} data-open={open ? 'true' : 'false'} style={{ borderBottom: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              disabled={forced}
+              onClick={() => toggle(feature)}
+              style={{
+                display: 'flex',
+                width: '100%',
+                gap: 8,
+                alignItems: 'center',
+                background: 'transparent',
+                border: 'none',
+                color: 'var(--text)',
+                padding: '10px 2px',
+                fontSize: 13,
+                fontWeight: 700,
+                textAlign: 'left',
+                cursor: forced ? 'default' : 'pointer',
+              }}
+            >
+              <span aria-hidden="true" style={{ width: 12, color: 'var(--text-mute)' }}>
+                {open ? '▾' : '▸'}
+              </span>
+              <span style={{ flex: 1 }}>{feature}</span>
+              <span style={{ fontSize: 11, fontWeight: 400, color: 'var(--text-mute)' }}>{rows.length} 件</span>
+              {changed > 0 && (
+                <span data-parameter-group-changed={changed} style={{ fontSize: 11, fontWeight: 400, color: 'var(--warning)' }}>
+                  上書き {changed}
+                </span>
+              )}
+            </button>
+            <div id={bodyId} hidden={!open} style={{ paddingBottom: 8 }}>
+              {rows.map((def) => {
+                const id = def.id as ParameterId;
+                const value = params.values[id];
+                return (
+                  <ParameterRow
+                    key={`${id}:${value}`}
+                    def={def}
+                    value={value}
+                    values={params.values}
+                    overridden={params.overrides[id] !== undefined}
+                    onSave={(v) => params.set(id, v)}
+                    onReset={() => params.reset(id)}
+                  />
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

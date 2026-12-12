@@ -4584,6 +4584,11 @@ async function parameterSuite(browser) {
   const row = page.locator(`[data-parameter="${ID}"]`);
   ok((await row.count()) === 1, `設定: 台帳の行が出る (${ID})`);
   ok((await row.getAttribute('data-overridden')) === 'false', '設定: 最初は上書きなし');
+  // 分類ごとに畳んである (2026-12-12) —— 最初は隠れていて、見出しを押すと開く。
+  const group = page.locator('[data-parameter-group]', { has: row });
+  ok(!(await row.isVisible()), '設定: ★ 数値パラメータは分類ごとに畳んであり、最初は行が隠れている');
+  await group.locator('button[aria-expanded]').click();
+  ok(await row.isVisible(), '設定: ★ 分類の見出しを押すと行が出る');
   await page.getByLabel(LABEL, { exact: true }).fill('100000');
   await page.getByRole('button', { name: `${LABEL} を保存` }).click();
   await page.waitForFunction((id) => document.querySelector(`[data-parameter="${id}"]`)?.getAttribute('data-overridden') === 'true', ID, { timeout: 15000 });
@@ -4621,6 +4626,7 @@ async function parameterSuite(browser) {
   // 描画直後は保存先 (IndexedDB) の読み込み前で「上書きなし」に見える瞬間がある — 読み込みを待つ。
   await other.waitForFunction((id) => document.querySelector(`[data-parameter="${id}"]`)?.getAttribute('data-overridden') === 'true', ID, { timeout: 15000 });
   ok(true, '設定: 読み直しても上書きが残っている');
+  await other.locator('[data-parameter-group]', { has: other.locator(`[data-parameter="${ID}"]`) }).locator('button[aria-expanded]').click();
   await other.getByRole('button', { name: `${LABEL} を既定に戻す` }).click();
   await other.waitForFunction((id) => document.querySelector(`[data-parameter="${id}"]`)?.getAttribute('data-overridden') === 'false', ID, { timeout: 15000 });
   await page
@@ -6348,7 +6354,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-11-19: 登録が 0 件のとき押す前に言う (不動産・投資信託) を足した = +2
     ['serviceAdvice', serviceAdviceSuite, 17],
     ['hydroponics', hydroponicsSuite, 34],
-    ['parameters', parameterSuite, 11],
+    ['parameters', parameterSuite, 13],
     ['writeCeiling', writeCeilingSuite, 9],
     ['aiCeiling', aiCeilingSuite, 10],
     ['best3', best3Suite, 9],

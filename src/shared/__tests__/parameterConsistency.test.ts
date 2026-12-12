@@ -26,6 +26,7 @@ import {
   PARAMETER_ORDERS,
   isAxisBandParameter,
   looksOrdered,
+  parameterConsistencyIds,
   parameterConsistencyIssueFor,
   parameterConsistencyIssues,
 } from '../parameterConsistency';
@@ -304,5 +305,23 @@ describe('母集団 — 順序を持ちうる欄はすべて裁定済み (パス
     expect(looksOrdered('corporate.standardRate')).toBe(false);
     expect(isAxisBandParameter('financeHealth.cccBad')).toBe(true);
     expect(isAxisBandParameter('financeHealth.levelGoodMin')).toBe(false);
+  });
+});
+
+describe('parameterConsistencyIds — 今破れている組の欄 (設定画面が分類を開いて出す)', () => {
+  it('矛盾が無ければ空', () => {
+    expect([...parameterConsistencyIds(DEFAULT_PARAMETER_VALUES)]).toEqual([]);
+  });
+
+  it('順序が崩れた組の 2 欄だけを返す', () => {
+    const v = resolveParameters({ 'financeHealth.levelWarnMin': 60, 'financeHealth.levelGoodMin': 40 });
+    expect([...parameterConsistencyIds(v)].sort()).toEqual(['financeHealth.levelGoodMin', 'financeHealth.levelWarnMin']);
+  });
+
+  it('同じであってはならない組が等しくなれば、その 2 欄を返す', () => {
+    const d = PARAMETER_DISTINCT[0]!;
+    const [a, b] = d.ids;
+    const v = resolveParameters({ [a]: DEFAULT_PARAMETER_VALUES[b] });
+    expect([...parameterConsistencyIds(v)].sort()).toEqual([a, b].sort());
   });
 });
