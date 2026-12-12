@@ -193,12 +193,12 @@ function shown(id: ParameterId, values: ParameterValues): string {
  * `values` は**有効値** (既定に上書きを重ねた後) を渡す。上書きだけを見ると、
  * 片方だけを置いたときに既定との関係を見落とす。
  */
-function violations(values: ParameterValues): { pair: string; text: string }[] {
-  const out: { pair: string; text: string }[] = [];
+function violations(values: ParameterValues): { pair: string; ids: readonly ParameterId[]; text: string }[] {
+  const out: { pair: string; ids: readonly ParameterId[]; text: string }[] = [];
   for (const d of PARAMETER_DISTINCT) {
     const [a, b] = d.ids;
     if (values[a] === values[b]) {
-      out.push({ pair: `${a}=${b}`, text: `${shown(a, values)} と ${shown(b, values)} が同じです — ${d.why}` });
+      out.push({ pair: `${a}=${b}`, ids: [a, b], text: `${shown(a, values)} と ${shown(b, values)} が同じです — ${d.why}` });
     }
   }
   for (const order of PARAMETER_ORDERS) {
@@ -208,6 +208,7 @@ function violations(values: ParameterValues): { pair: string; text: string }[] {
       if (values[lo] > values[hi]) {
         out.push({
           pair: `${lo}>${hi}`,
+          ids: [lo, hi],
           text: `${shown(lo, values)} が ${shown(hi, values)} を超えています — ${order.why}`,
         });
       }
@@ -218,6 +219,14 @@ function violations(values: ParameterValues): { pair: string; text: string }[] {
 
 export function parameterConsistencyIssues(values: ParameterValues): readonly string[] {
   return violations(values).map((v) => v.text);
+}
+
+/**
+ * 今破れている組に入っている欄 (2026-12-12)。設定画面は、分類を畳んでいてもこの欄の分類だけは開いて出す ——
+ * 直す欄が畳まれた中に隠れると、画面上部の断りを読んでも直す所へ辿り着けない。
+ */
+export function parameterConsistencyIds(values: ParameterValues): ReadonlySet<ParameterId> {
+  return new Set(violations(values).flatMap((v) => v.ids));
 }
 
 /**

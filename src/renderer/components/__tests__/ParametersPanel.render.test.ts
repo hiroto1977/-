@@ -626,3 +626,89 @@ describe('0 点と 100 点の水準が同じ上書きを保存させない (パ�
     expect(q.button(`${BAD} を保存`).disabled).toBe(false);
   });
 });
+
+/**
+ * 分類ごとに畳む (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
+ * 全部を開いて並べると、スマホで約 65 画面ぶんあった (実測)。
+ */
+describe('★ 分類ごとに畳む', () => {
+  const group = (feature: string): HTMLElement => {
+    const el = container.querySelector<HTMLElement>(`[data-parameter-group="${feature}"]`);
+    if (!el) throw new Error(`分類 ${feature} が無い`);
+    return el;
+  };
+  const toggleOf = (feature: string): HTMLButtonElement => group(feature).querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  const bodyOf = (feature: string): HTMLElement => {
+    const id = toggleOf(feature).getAttribute('aria-controls')!;
+    return container.querySelector<HTMLElement>(`#${id}`)!;
+  };
+  const FEATURE = PARAMETER_BY_ID.get('payroll.commutePublicTransportCap')!.feature;
+
+  it('最初はどの分類も閉じていて、見出しが件数を名乗る —— 行は描いたまま隠す', () => {
+    const groups = Array.from(container.querySelectorAll<HTMLElement>('[data-parameter-group]'));
+    expect(groups.map((g) => g.dataset.parameterGroup)).toEqual([...parameterFeatures()]);
+    for (const g of groups) {
+      const feature = g.dataset.parameterGroup!;
+      expect(g.dataset.open).toBe('false');
+      expect(toggleOf(feature).getAttribute('aria-expanded')).toBe('false');
+      expect(bodyOf(feature).hidden).toBe(true);
+      const n = PARAMETERS.filter((p) => p.feature === feature).length;
+      expect(toggleOf(feature).textContent).toContain(`${n} 件`);
+    }
+    // 行そのものは在る (閉じただけで打ちかけの値を失わない)。
+    expect(q.rows().length).toBe(PARAMETERS.length);
+  });
+
+  it('見出しを押すと開き、もう 1 度押すと閉じる', async () => {
+    await click(toggleOf(FEATURE));
+    expect(toggleOf(FEATURE).getAttribute('aria-expanded')).toBe('true');
+    expect(bodyOf(FEATURE).hidden).toBe(false);
+    expect(bodyOf(FEATURE).contains(q.row('payroll.commutePublicTransportCap'))).toBe(true);
+    await click(toggleOf(FEATURE));
+    expect(bodyOf(FEATURE).hidden).toBe(true);
+  });
+
+  it('打ちかけの値は、閉じて開いても残る', async () => {
+    await click(toggleOf(FEATURE));
+    const label = PARAMETER_BY_ID.get('payroll.commutePublicTransportCap')!.label;
+    await type(label, '123456');
+    await click(toggleOf(FEATURE));
+    await click(toggleOf(FEATURE));
+    expect(q.input(label).value).toBe('123456');
+  });
+
+  it('上書きした分類は、閉じたまま上書きの件数を名乗る', async () => {
+    const days = PARAMETER_BY_ID.get('hydroponics.daysPerYear')!.feature;
+    await type(DAYS, '200');
+    await save(DAYS);
+    const marker = group(days).querySelector<HTMLElement>('[data-parameter-group-changed]');
+    expect(marker?.textContent).toBe('上書き 1');
+    expect(group(FEATURE).querySelector('[data-parameter-group-changed]')).toBeNull();
+  });
+
+  it('検索している間は、当たった分類を開いて閉じさせない', async () => {
+    await type('パラメータを検索', '通勤手当');
+    expect(toggleOf(FEATURE).getAttribute('aria-expanded')).toBe('true');
+    expect(toggleOf(FEATURE).disabled).toBe(true);
+    expect(bodyOf(FEATURE).hidden).toBe(false);
+    await type('パラメータを検索', '');
+    expect(bodyOf(FEATURE).hidden).toBe(true);
+  });
+
+  it('保存されている値が矛盾している欄の分類は開いて出す (直す欄へ辿り着けるように)', async () => {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+    await getRecordStore().insert<ParameterOverrideRecord>(PARAMETER_OVERRIDES_COLLECTION, {
+      values: { 'financeHealth.levelWarnMin': 60, 'financeHealth.levelGoodMin': 40 },
+    });
+    await mount();
+    const broken = PARAMETER_BY_ID.get('financeHealth.levelWarnMin')!.feature;
+    await settleUntil(() => toggleOf(broken).getAttribute('aria-expanded') === 'true', '矛盾している欄の分類が開く');
+    expect(toggleOf(broken).disabled).toBe(true);
+    expect(bodyOf(broken).contains(q.row('financeHealth.levelWarnMin'))).toBe(true);
+    // ほかの分類は閉じたまま。
+    expect(bodyOf(FEATURE).hidden).toBe(true);
+  });
+});
