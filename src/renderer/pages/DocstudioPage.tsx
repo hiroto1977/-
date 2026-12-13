@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { printDocument } from '../data/printDocument';
-import { DOCSTUDIO_VIEWS, type DocstudioViewKey } from '../data/screenViews';
+import { DOCSTUDIO_VIEWS, type DocstudioViewKey } from '../data/docstudioViews';
 import { localIsoDate } from '../../shared/localDate';
 import { SNAPSHOT } from '../data/snapshot';
 import {

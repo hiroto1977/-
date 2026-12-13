@@ -8,6 +8,7 @@
  */
 
 import type { ServiceId } from '../../shared/serviceId';
+import { DOCSTUDIO_VIEWS } from './docstudioViews';
 
 /** 画面の中の面 1 つ。 */
 export interface ScreenView {
@@ -124,18 +125,8 @@ export const CONNECTORS_VIEWS: readonly (ScreenView & { readonly key: Connectors
   { key: 'mcp', label: 'AI エージェント連携', keywords: ['MCP', '接続口', 'エージェント'] },
 ]);
 
-/**
- * 書類スタジオの面 (2026-12-13 · 利用者の依頼「マージして進めて」)。スマホの幅で約 8.1 枚あった。
- * 左の列 (選ぶ・入力・確認と手順) だけを 3 つの面に分け、**書面 (紙) は面の外でいつも見える** ——
- * 入力しながら紙を見る使い方と、印刷 (左の列は印刷では元から隠す) を変えないため。
- */
-export type DocstudioViewKey = 'pick' | 'input' | 'check';
-
-export const DOCSTUDIO_VIEWS: readonly (ScreenView & { readonly key: DocstudioViewKey })[] = Object.freeze([
-  { key: 'pick', label: '書類を選ぶ', keywords: ['書式', '検索', '法的な位置づけ', '会社形態', '最近使った書類'] },
-  { key: 'input', label: '入力', keywords: ['取り込み', '入力欄', '株主', '入出金'] },
-  { key: 'check', label: '交付前の確認・手順', keywords: ['交付前チェック', '検算', '手順', '事業仕分け'] },
-]);
+// 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
+export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
