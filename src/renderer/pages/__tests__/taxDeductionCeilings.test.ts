@@ -218,7 +218,7 @@ describe('iDeCo 拠出の法定上限 (パス 217)', () => {
     const summary = container.querySelector('[data-guard-summary]');
     expect(summary).not.toBeNull();
     expect(summary?.getAttribute('data-fatal')).toBe('1');
-    expect(says('「iDeCo 掛金 (円)」816000 円 以下で入力してください')).toBe(true);
+    expect(says('「③ iDeCo 拠出 (年)」816000 円 以下で入力してください')).toBe(true);
   });
 
   it('★ 区分を選ぶと、関門の上限がその区分の上限に切り替わる', async () => {
@@ -228,7 +228,7 @@ describe('iDeCo 拠出の法定上限 (パス 217)', () => {
     expect(container.querySelector('[data-guard-summary]')).toBeNull();
     await pickOccupation('civil-servant');
     // **deps に区分が入っていなければ、ここで ⛔ が出ない** (関門が古い上限のまま)。
-    expect(says('「iDeCo 掛金 (円)」144000 円 以下で入力してください')).toBe(true);
+    expect(says('「③ iDeCo 拠出 (年)」144000 円 以下で入力してください')).toBe(true);
     // 計算も区分の上限で倒れる。
     expect(says(`共済+iDeCo ¥${IDECO_ANNUAL_CAPS['civil-servant'].toLocaleString('en-US')}`)).toBe(true);
   });
@@ -244,7 +244,7 @@ describe('iDeCo 拠出の法定上限 (パス 217)', () => {
   it('★ 小規模企業共済も上限超過を ⛔ で名指しする (計算は元から 84 万で倒れていた)', async () => {
     await mountPage();
     await typeLabelled('小規模企業共済 (年・上限', '9999999999');
-    expect(says('「小規模企業共済 (円)」840000 円 以下で入力してください')).toBe(true);
+    expect(says('「③ 小規模企業共済 (年)」840000 円 以下で入力してください')).toBe(true);
     expect(says('9,999,999,999')).toBe(false);
   });
 });
@@ -264,7 +264,7 @@ describe('社会保険料の桁の目安 (パス 218)', () => {
     // **法定上限が無いので ⛔ ではなく ⚠️。** fatal は 0 件・warn が 1 件。
     expect(summary?.getAttribute('data-fatal')).toBe('0');
     expect(summary?.getAttribute('data-warn')).toBe('1');
-    expect(says('「社会保険料 (円)」9,999,999,999 円 は想定の範囲を超えています')).toBe(true);
+    expect(says('「③ 支払社会保険料 (実額/年)」9,999,999,999 円 は想定の範囲を超えています')).toBe(true);
     // 計算は法定どおり実額を引くので、控除合計はその額になる。**画面はそれを隠さず、
     // 桁を確かめるよう促す** (断ると「払った額を引けない」という別の嘘になる)。
     expect(says('所得控除合計')).toBe(true);
@@ -278,7 +278,7 @@ describe('社会保険料の桁の目安 (パス 218)', () => {
     await typeLabelled('支払社会保険料 (実額/年)', '6000000');
     expect(container.querySelector('[data-guard-summary]')).toBeNull(); // 境界そのものは通す
     await typeLabelled('支払社会保険料 (実額/年)', '6000001');
-    expect(says('「社会保険料 (円)」')).toBe(true);
+    expect(says('「③ 支払社会保険料 (実額/年)」')).toBe(true);
   });
 
   it('★ 給与収入を下げると、境界は法定最大額の側に切り替わる', async () => {
@@ -288,9 +288,9 @@ describe('社会保険料の桁の目安 (パス 218)', () => {
     // 給与収入 100 万 < 法定最大額 なので、100 万を超えても警告しない
     // (事業所得から国民年金を払う人が居るため断らない)。
     await typeLabelled('支払社会保険料 (実額/年)', String(max));
-    expect(says('「社会保険料 (円)」')).toBe(false);
+    expect(says('「③ 支払社会保険料 (実額/年)」')).toBe(false);
     await typeLabelled('支払社会保険料 (実額/年)', String(max + 1));
-    expect(says('「社会保険料 (円)」')).toBe(true);
+    expect(says('「③ 支払社会保険料 (実額/年)」')).toBe(true);
   });
 });
 
@@ -317,7 +317,7 @@ describe('扶養親族の人数の天井 (パス 493k)', () => {
     const atCeiling = tile();
     expect(container.querySelector('[data-guard-summary]')).toBeNull(); // 天井ちょうどは断らない
     await typeLabelled('一般扶養 (人)', '5000000000');
-    await waitForText(text, `「一般扶養親族の人数」${MAX_DEPENDENTS_PER_KIND} 人 以下で入力してください（現在 5000000000）。`);
+    await waitForText(text, `「③ 一般扶養 (人)」${MAX_DEPENDENTS_PER_KIND} 人 以下で入力してください（現在 5000000000）。`);
     expect(says('件 以下で入力してください')).toBe(false);
     expect(tile()).toBe(atCeiling);
   });

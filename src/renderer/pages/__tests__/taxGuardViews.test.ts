@@ -61,6 +61,69 @@ function fieldLines(name: string): number[] {
   return out;
 }
 
+/** 画面の欄の名前 (`<label>` の中の文字か、表の行の先頭)。テンプレートの名前は `${` の前まで。 */
+function visibleLabel(name: string): string | null {
+  for (let k = 0; k < LINES.length; k++) {
+    const row = new RegExp(`\\[(?:'([^']*)'|\`([^\`]*)\`), ${name}, set\\w+\\]`).exec(LINES[k]!);
+    if (row) return (row[1] ?? row[2]!).split('${')[0]!;
+    if (LINES[k]!.includes(`value={${name}}`)) {
+      for (let j = k - 1; j > k - 10 && j >= 0; j--) {
+        const t = LINES[j]!.trim();
+        const own = /<label[^>]*>([^<{]+)<\/label>/.exec(t);
+        if (own) return own[1]!.trim();
+        if (t !== '' && !/^[<{/*]/.test(t) && !/[>{(]$/.test(t) && !t.includes('=')) return t;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+/** 検査が名乗る欄の名前 (札の行か、次の行の `label:` / `dependentCountSpec('…')`)。 */
+function guardLabel(line: number): string | null {
+  for (const l of [LINES[line - 1]!, LINES[line] ?? '']) {
+    const m = /(?:label: '|dependentCountSpec\(')([^']*)'/.exec(l);
+    if (m) return m[1]!;
+  }
+  return null;
+}
+
+describe('★ 検査が名乗る欄の名前は、画面の名前そのもの + 試算の番号', () => {
+  // 「入力の確認」は全部の面の上に在るので、名乗る名前で画面の欄を探せなければならない (2026-12-13 まで、47 欄のうち
+  // 40 欄の名前が画面と食い違っていた —— 例: 画面の「額面年収 (円)」を「給与収入 (円)」と名乗る)。
+  // 同じ名前の欄が 2 つの試算に在る (② と ③ の「額面年収 (円)」) ので、前に試算の番号を付けて見分ける。
+  it('★ どの検査の名前も「<番号> <画面の名前>」の形で、番号はその欄の試算の見出しに在る', () => {
+    const wrong: string[] = [];
+    for (const e of taggedEntries()) {
+      const label = guardLabel(e.line);
+      const vis = visibleLabel(e.name);
+      if (label === null || vis === null) {
+        wrong.push(`${e.name}: 名前が読めない (${label} / ${vis})`);
+        continue;
+      }
+      const tmpl = vis.endsWith('・上限') ? vis.slice(0, -'・上限'.length) + ')' : vis;
+      if (!label.endsWith(' ' + tmpl)) {
+        wrong.push(`${e.name}: 検査「${label}」・画面「${vis}」`);
+        continue;
+      }
+      const marker = label.slice(0, label.length - tmpl.length - 1).replace(/\([a-e]\)$/, '');
+      if (marker === '' || !SRC.includes(`<Section title="${marker}`)) wrong.push(`${e.name}: 番号「${marker}」の試算が無い`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('★ 検査の名前はどれも違う (同じ名前を 2 つの欄に付けない)', () => {
+    const labels = taggedEntries().map((e) => guardLabel(e.line));
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('標本: 画面と食い違う名前は鳴る (針が的に当たる)', () => {
+    const vis = visibleLabel('dGrossStr');
+    expect(vis).toBe('額面年収 (円)');
+    expect('③ 給与収入 (円)'.endsWith(' ' + vis)).toBe(false);
+  });
+});
+
 describe('★ 札が欄の実際の置き場と一致する (原文の突き合わせ)', () => {
   it('札の付いた検査の行は 40 件以上 (走査が空虚でない床)', () => {
     expect(taggedEntries().length).toBeGreaterThanOrEqual(40);
@@ -91,9 +154,8 @@ describe('★ 札が欄の実際の置き場と一致する (原文の突き合�
   });
 
   it('★ 消費税の税抜金額を「目標手取り」と名乗らない (画面に無い欄の名前)', () => {
-    expect(SRC).toContain("['consumption', netStr, { label: '税抜金額 (円)'");
     const label = /\['consumption', netStr, \{ label: '([^']*)'/.exec(SRC)?.[1];
-    expect(label).toBe('税抜金額 (円)');
+    expect(label).toBe('消費税の計算 税抜金額 (円)');
   });
 });
 
@@ -161,7 +223,7 @@ describe('★ 見えていない面の欄には「その面を開く」が出る
     await mount();
     await breakConsumptionField();
     const summary = await waitForElement(() => q('[data-guard-summary]'), '入力の確認');
-    expect(summary.textContent).toContain('税抜金額 (円)');
+    expect(summary.textContent).toContain('消費税の計算 税抜金額 (円)');
     expect(summary.textContent).not.toContain('目標手取り');
     const go = summary.querySelector<HTMLButtonElement>('[data-guard-go]');
     expect(go?.textContent).toBe('「消費税」の面を開く');
@@ -176,7 +238,7 @@ describe('★ 見えていない面の欄には「その面を開く」が出る
     await press(q('[data-tax-view="consumption"]')!);
     await breakConsumptionField();
     const summary = await waitForElement(() => q('[data-guard-summary]'), '入力の確認');
-    expect(summary.textContent).toContain('税抜金額 (円)');
+    expect(summary.textContent).toContain('消費税の計算 税抜金額 (円)');
     expect(summary.querySelector('[data-guard-go]')).toBeNull();
   });
 });
