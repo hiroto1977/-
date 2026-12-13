@@ -544,7 +544,7 @@ describe('士業への相談', () => {
 describe('KPI 改善サイクル', () => {
   it('止まっていれば、止まった理由をそのまま言う', () => {
     expect(run({ improvement: { kind: 'stopped', reason: '見直してください。' } }).actions).toEqual([
-      { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: '見直してください。', target: 'kpi' },
+      { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: '見直してください。', target: 'kpi', view: 'improve' },
     ]);
   });
 
