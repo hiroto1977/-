@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { TEAM_RADAR_VIEWS, type TeamRadarViewKey } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { ExportActions } from '../components/ExportActions';
@@ -193,7 +195,18 @@ function uniqueId(name: string, existing: string[]): string {
   return id;
 }
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物はスキル)。 */
+export function initialTeamRadarView(view: unknown): TeamRadarViewKey {
+  const hit = TEAM_RADAR_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'skill';
+}
+
 export function TeamRadarPage() {
+  // 4 つの区画を 3 つの面に分けて切り替える (2026-12-13 · スマホで約 4.6 枚あった)。どの面も描いたまま (`hidden`)。
+  // 名前の変更と保存・書き出しは面の外 (どの面からでも使う)。
+  const [intent] = useState(() => takeNavigationIntent('teamradar'));
+  const [trView, setTrView] = useState(() => initialTeamRadarView(intent?.view));
+  const panel = (key: TeamRadarViewKey) => ({ 'data-teamradar-panel': key, hidden: trView !== key });
   /** どの実行形態か (パス 161)。分かるまでは null —— 実行形態に依る文を出さない。 */
   const buildKind = useBuildKind();
   const { data, source, payloadIsMock, status, errorMessage, errorKind, refresh } = useServiceData<TeamRadarSnapshot>(
@@ -668,6 +681,22 @@ export function TeamRadarPage() {
         </div>
       </Section>
 
+      <div role="group" aria-label="チームレーダーの面" data-teamradar-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {TEAM_RADAR_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={trView === v.key}
+            data-teamradar-view={v.key}
+            className={trView === v.key ? 'primary' : undefined}
+            onClick={() => setTrView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('skill')}>
       <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         {/* flex:1 1 <basis> + minWidth:0 で、狭い画面では縦積み・広い画面では横並びに。
             minWidth:0 がないと中身(SVG 520px等)が縮まず画面外に見切れる。 */}
@@ -701,142 +730,6 @@ export function TeamRadarPage() {
           </div>
         </Section>
 
-        <Section title="感情ウェルビーイング・レーダー" count={members.length}>
-          <div style={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, maxWidth: '100%' }}>
-            <p style={{ fontSize: 12, color: 'var(--text-mute)', margin: '0 0 12px', lineHeight: 1.6 }}>
-              スキルのレーダーに加え、各メンバーの「今日の気分」から<strong>感情ウェルビーイング</strong>
-              （活力・前向き・安定・余裕・回復力）を同じレーダーで可視化します。判定は感情解析エンジン
-              （<code>emotionInsights</code>）由来で、声かけが必要そうなメンバーを抽出します。
-            </p>
-            <RadarChart axes={emotionRadar.axes} members={emotionRadarMembers} size={520} />
-            {/* **図から消えた人を名指しする。** 描かないだけだと「その人は
-                いない」か「調子が悪い」かを読み分けられない。理由の出どころは
-                `buildTeamEmotionRadar` の `missingData` 1 本 (画面で再導出しない)。 */}
-            {emotionRadar.missingData.length > 0 && (
-              <div
-                data-emotion-missing
-                role="alert"
-                style={{
-                  fontSize: 11,
-                  color: 'var(--text-mute)',
-                  lineHeight: 1.6,
-                  border: '1px solid var(--border)',
-                  borderRadius: 6,
-                  padding: '6px 10px',
-                  marginTop: 8,
-                }}
-              >
-                記録がまだ無いため、次のメンバーはレーダーに描いていません（低い評価ではありません）:{' '}
-                {emotionRadar.missingData
-                  .map((m) => `${m.name}（${m.axes.join('・')}）`)
-                  .join('、')}
-                。気分の記録が増えると自動で描かれます。
-              </div>
-            )}
-            <p style={{ fontSize: 13, marginTop: 10 }}>{teamEmotionSummary(emotionRadar)}</p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-              {members.map((m) => (
-                <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                  <span style={{ minWidth: 90 }}>{m.name}</span>
-                  <span style={{ fontSize: 11, color: 'var(--text-mute)' }}>気分</span>
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setMoods((prev) => ({ ...prev, [m.id]: s }))}
-                      aria-label={`${m.name} の気分 ${s}`}
-                      style={{
-                        minWidth: 30,
-                        // **選んでいない物を選択済みに見せない。** 2026-09-09 まで
-                        // `(moods[m.id] ?? 3) === s` で、未選択のときボタン「3」が
-                        // 光っていた —— 読み手は「3 が選ばれている」と思って通り過ぎ、
-                        // **記録が無いこと自体が画面から消えていた**。
-                        background: moods[m.id] === s ? 'var(--accent)' : 'transparent',
-                        color: moods[m.id] === s ? 'var(--on-accent)' : 'var(--text)',
-                        borderColor: moods[m.id] === s ? 'var(--accent)' : 'var(--border)',
-                      }}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
-
-            {emotionRadar.needsSupport.length > 0 ? (
-              <div style={{ marginTop: 12, border: '1px solid var(--warning)', borderRadius: 8, padding: 10 }}>
-                <strong style={{ fontSize: 13 }}>🫂 声かけをおすすめするメンバー</strong>
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12, lineHeight: 1.7 }}>
-                  {emotionRadar.needsSupport.map((s) => (
-                    <li key={s.id}>
-                      <strong>{s.name}</strong>: {s.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            <p style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 10 }}>
-              ※ セルフケア・チームケア支援であり、診断や評価ではありません。
-            </p>
-          </div>
-        </Section>
-
-        <Section title="メンバーケア / 評価支援 — 個別面談 (one-on-one)" count={members.length}>
-          <div style={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
-            <p style={{ fontSize: 13, margin: '0 0 12px' }}>{teamCare.summary}</p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              {teamCare.reports.map((r) => {
-                const badge: Record<CarePriority, { label: string; color: string }> = {
-                  high: { label: 'ケア優先', color: 'var(--danger)' },
-                  medium: { label: '見守り', color: 'var(--warning)' },
-                  // **記録が無い人を緑の「安定」に混ぜない。** 灰色で「記録待ち」。
-                  unknown: { label: '記録待ち', color: 'var(--text-muted)' },
-                  none: { label: '安定', color: 'var(--success)' },
-                };
-                const b = badge[r.priority];
-                return (
-                  <div
-                    key={r.id}
-                    style={{
-                      border: '1px solid var(--border)',
-                      borderLeft: `3px solid ${b.color}`,
-                      borderRadius: 8,
-                      padding: '10px 12px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 14 }}>{r.name}</strong>
-                      <span style={{ fontSize: 11, color: 'var(--on-status)', background: b.color, borderRadius: 999, padding: '1px 8px' }}>
-                        {b.label}
-                      </span>
-                      <span style={{ fontSize: 12, color: 'var(--text-mute)' }}>
-                        スキル {r.skill.average === null ? '—' : `${r.skill.average}/5 (${r.skill.level})`} · {r.emotionNote}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
-                      {r.skill.strength === null || r.skill.growth === null
-                        ? '強み・伸びしろ: —（評価が入っていません）'
-                        : `強み: ${r.skill.strength.axis} (${r.skill.strength.score}) ／ 伸びしろ: ${r.skill.growth.axis} (${r.skill.growth.score})`}
-                    </div>
-                    {/* **未評価の軸が在るなら述べる** —— 平均の分母が軸数と違う理由は
-                        数字からは読めない (文面は `data/memberCare.ts` が 1 か所で持つ)。 */}
-                    {unevaluatedAxesNote(r.skill) !== null && (
-                      <div data-unevaluated-axes role="alert" style={{ fontSize: 11, color: 'var(--warning)', marginTop: 4, lineHeight: 1.6 }}>
-                        ⚠ {unevaluatedAxesNote(r.skill)}
-                      </div>
-                    )}
-                    <div style={{ fontSize: 13, marginTop: 6 }}>🗣 {r.oneOnOneFocus}</div>
-                  </div>
-                );
-              })}
-            </div>
-            <p style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
-              ※ これは人による 1on1 支援の補助であり、自動的な人事評価・選別ではありません。
-              心理的に不調なメンバーは、評価より先に気持ちを聞くことを優先してください。
-            </p>
-          </div>
-        </Section>
         </div>
 
         <div style={{ flex: '1 1 380px', minWidth: 0 }}>
@@ -965,6 +858,149 @@ export function TeamRadarPage() {
           </div>
         </Section>
         </div>
+      </div>
+      </div>
+
+      <div {...panel('wellbeing')}>
+        <Section title="感情ウェルビーイング・レーダー" count={members.length}>
+          <div style={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 10, padding: 16, maxWidth: '100%' }}>
+            <p style={{ fontSize: 12, color: 'var(--text-mute)', margin: '0 0 12px', lineHeight: 1.6 }}>
+              スキルのレーダーに加え、各メンバーの「今日の気分」から<strong>感情ウェルビーイング</strong>
+              （活力・前向き・安定・余裕・回復力）を同じレーダーで可視化します。判定は感情解析エンジン
+              （<code>emotionInsights</code>）由来で、声かけが必要そうなメンバーを抽出します。
+            </p>
+            <RadarChart axes={emotionRadar.axes} members={emotionRadarMembers} size={520} />
+            {/* **図から消えた人を名指しする。** 描かないだけだと「その人は
+                いない」か「調子が悪い」かを読み分けられない。理由の出どころは
+                `buildTeamEmotionRadar` の `missingData` 1 本 (画面で再導出しない)。 */}
+            {emotionRadar.missingData.length > 0 && (
+              <div
+                data-emotion-missing
+                role="alert"
+                style={{
+                  fontSize: 11,
+                  color: 'var(--text-mute)',
+                  lineHeight: 1.6,
+                  border: '1px solid var(--border)',
+                  borderRadius: 6,
+                  padding: '6px 10px',
+                  marginTop: 8,
+                }}
+              >
+                記録がまだ無いため、次のメンバーはレーダーに描いていません（低い評価ではありません）:{' '}
+                {emotionRadar.missingData
+                  .map((m) => `${m.name}（${m.axes.join('・')}）`)
+                  .join('、')}
+                。気分の記録が増えると自動で描かれます。
+              </div>
+            )}
+            <p style={{ fontSize: 13, marginTop: 10 }}>{teamEmotionSummary(emotionRadar)}</p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+              {members.map((m) => (
+                <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+                  <span style={{ minWidth: 90 }}>{m.name}</span>
+                  <span style={{ fontSize: 11, color: 'var(--text-mute)' }}>気分</span>
+                  {[1, 2, 3, 4, 5].map((s) => (
+                    <button
+                      key={s}
+                      type="button"
+                      onClick={() => setMoods((prev) => ({ ...prev, [m.id]: s }))}
+                      aria-label={`${m.name} の気分 ${s}`}
+                      style={{
+                        minWidth: 30,
+                        // **選んでいない物を選択済みに見せない。** 2026-09-09 まで
+                        // `(moods[m.id] ?? 3) === s` で、未選択のときボタン「3」が
+                        // 光っていた —— 読み手は「3 が選ばれている」と思って通り過ぎ、
+                        // **記録が無いこと自体が画面から消えていた**。
+                        background: moods[m.id] === s ? 'var(--accent)' : 'transparent',
+                        color: moods[m.id] === s ? 'var(--on-accent)' : 'var(--text)',
+                        borderColor: moods[m.id] === s ? 'var(--accent)' : 'var(--border)',
+                      }}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+
+            {emotionRadar.needsSupport.length > 0 ? (
+              <div style={{ marginTop: 12, border: '1px solid var(--warning)', borderRadius: 8, padding: 10 }}>
+                <strong style={{ fontSize: 13 }}>🫂 声かけをおすすめするメンバー</strong>
+                <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 12, lineHeight: 1.7 }}>
+                  {emotionRadar.needsSupport.map((s) => (
+                    <li key={s.id}>
+                      <strong>{s.name}</strong>: {s.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            <p style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 10 }}>
+              ※ セルフケア・チームケア支援であり、診断や評価ではありません。
+            </p>
+          </div>
+        </Section>
+
+      </div>
+
+      <div {...panel('care')}>
+        <Section title="メンバーケア / 評価支援 — 個別面談 (one-on-one)" count={members.length}>
+          <div style={{ background: 'var(--bg-elev)', border: '1px solid var(--border)', borderRadius: 10, padding: 16 }}>
+            <p style={{ fontSize: 13, margin: '0 0 12px' }}>{teamCare.summary}</p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {teamCare.reports.map((r) => {
+                const badge: Record<CarePriority, { label: string; color: string }> = {
+                  high: { label: 'ケア優先', color: 'var(--danger)' },
+                  medium: { label: '見守り', color: 'var(--warning)' },
+                  // **記録が無い人を緑の「安定」に混ぜない。** 灰色で「記録待ち」。
+                  unknown: { label: '記録待ち', color: 'var(--text-muted)' },
+                  none: { label: '安定', color: 'var(--success)' },
+                };
+                const b = badge[r.priority];
+                return (
+                  <div
+                    key={r.id}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderLeft: `3px solid ${b.color}`,
+                      borderRadius: 8,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 14 }}>{r.name}</strong>
+                      <span style={{ fontSize: 11, color: 'var(--on-status)', background: b.color, borderRadius: 999, padding: '1px 8px' }}>
+                        {b.label}
+                      </span>
+                      <span style={{ fontSize: 12, color: 'var(--text-mute)' }}>
+                        スキル {r.skill.average === null ? '—' : `${r.skill.average}/5 (${r.skill.level})`} · {r.emotionNote}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
+                      {r.skill.strength === null || r.skill.growth === null
+                        ? '強み・伸びしろ: —（評価が入っていません）'
+                        : `強み: ${r.skill.strength.axis} (${r.skill.strength.score}) ／ 伸びしろ: ${r.skill.growth.axis} (${r.skill.growth.score})`}
+                    </div>
+                    {/* **未評価の軸が在るなら述べる** —— 平均の分母が軸数と違う理由は
+                        数字からは読めない (文面は `data/memberCare.ts` が 1 か所で持つ)。 */}
+                    {unevaluatedAxesNote(r.skill) !== null && (
+                      <div data-unevaluated-axes role="alert" style={{ fontSize: 11, color: 'var(--warning)', marginTop: 4, lineHeight: 1.6 }}>
+                        ⚠ {unevaluatedAxesNote(r.skill)}
+                      </div>
+                    )}
+                    <div style={{ fontSize: 13, marginTop: 6 }}>🗣 {r.oneOnOneFocus}</div>
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
+              ※ これは人による 1on1 支援の補助であり、自動的な人事評価・選別ではありません。
+              心理的に不調なメンバーは、評価より先に気持ちを聞くことを優先してください。
+            </p>
+          </div>
+        </Section>
       </div>
 
       <Section title="保存 / エクスポート" count={0}>

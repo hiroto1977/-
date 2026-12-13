@@ -166,6 +166,18 @@ export const MUTUAL_FUNDS_VIEWS: readonly (ScreenView & { readonly key: MutualFu
   { key: 'fx', label: '外貨・為替', keywords: ['外貨', '為替', 'TTS', 'TTB'] },
 ]);
 
+/**
+ * チームレーダーの画面の 3 つの面 (2026-12-13 · 利用者の依頼「推奨案で進めて」—— スマホの幅で約 4.6 枚あった)。
+ * スキル (レーダーチャートとメンバー編集) / 気分 (感情ウェルビーイング) / 個別面談。名前の変更と保存・書き出しは面の外。
+ */
+export type TeamRadarViewKey = 'skill' | 'wellbeing' | 'care';
+
+export const TEAM_RADAR_VIEWS: readonly (ScreenView & { readonly key: TeamRadarViewKey })[] = Object.freeze([
+  { key: 'skill', label: 'スキル', keywords: ['レーダーチャート', 'メンバー編集', '評点', '強み'] },
+  { key: 'wellbeing', label: '気分', keywords: ['感情ウェルビーイング', '今日の気分', '声かけ'] },
+  { key: 'care', label: '個別面談', keywords: ['メンバーケア', '評価支援', '面談', 'one-on-one'] },
+]);
+
 // 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
 export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
@@ -195,6 +207,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   business: BUSINESS_VIEWS,
   security: SECURITY_VIEWS,
   'mutual-funds': MUTUAL_FUNDS_VIEWS,
+  teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
   'labor-consultant': SHIGYO_VIEWS,
