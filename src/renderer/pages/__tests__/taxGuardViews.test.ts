@@ -3,7 +3,7 @@
  * 税金・社会保険の画面の「入力の確認」が、見えていない面の欄を名指すときに「その面を開く」を添える
  * (2026-12-13 · 利用者の依頼「推奨案で進めて」—— 残作業「入力の確認が隠れた面の欄を名指す」)。
  *
- * 画面を 4 つの面に分けたので (`TAX_VIEWS`)、面の外 (上) に置いた「入力の確認」が名指す欄は、
+ * 画面を面に分けたので (`TAX_VIEWS`)、面の外 (上) に置いた「入力の確認」が名指す欄は、
  * 今は見えていない面に在ることがある。名指された人はその欄を探せない —— 札 (どの面の欄か) を
  * 指摘に付け、見えていない面の欄には「「消費税」の面を開く」を出す。
  *
@@ -25,6 +25,8 @@ import { _resetNavigationIntentForTests } from '../../navigate';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement } from '../../__tests__/jsdomWait';
+
+const TAG_ROW = new RegExp(`^\\s*\\['(${TAX_VIEWS.map((v) => v.key).join('|')})', (\\w+),`);
 import { readOriginalSource } from '../../../shared/__tests__/originalSource';
 
 const SRC = readOriginalSource(path.join(__dirname, '..', 'TaxPage.tsx'));
@@ -34,7 +36,8 @@ const LINES = SRC.split('\n');
 function taggedEntries(): { view: string; name: string; line: number }[] {
   const out: { view: string; name: string; line: number }[] = [];
   LINES.forEach((l, i) => {
-    const m = /^\s*\['(income|consumption|assets|saving)', (\w+),/.exec(l);
+    // 札の名前は台帳から導く (手で並べると面を足した日に札の付いた行が走査から消える —— 2026-12-13 に 1 度そうなった)。
+    const m = TAG_ROW.exec(l);
     if (m) out.push({ view: m[1]!, name: m[2]!, line: i + 1 });
   });
   return out;
@@ -44,7 +47,7 @@ function taggedEntries(): { view: string; name: string; line: number }[] {
 function panelRanges(): Map<string, [number, number]> {
   const starts: { view: string; line: number }[] = [];
   LINES.forEach((l, i) => {
-    const m = /data-tax-panel="(\w+)"/.exec(l);
+    const m = /data-tax-panel="([\w-]+)"/.exec(l);
     if (m) starts.push({ view: m[1]!, line: i + 1 });
   });
   const out = new Map<string, [number, number]>();
@@ -129,7 +132,7 @@ describe('★ 札が欄の実際の置き場と一致する (原文の突き合�
     expect(taggedEntries().length).toBeGreaterThanOrEqual(40);
   });
 
-  it('面の区画は TAX_VIEWS の 4 つと一致する (両方向)', () => {
+  it('面の区画は TAX_VIEWS の面と一致する (両方向)', () => {
     expect([...panelRanges().keys()].sort()).toEqual(TAX_VIEWS.map((v) => v.key).sort());
   });
 

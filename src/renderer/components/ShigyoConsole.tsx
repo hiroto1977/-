@@ -1,4 +1,5 @@
-import { navigateTo } from '../navigate';
+import { navigateTo, takeNavigationIntent } from '../navigate';
+import { SHIGYO_VIEWS, type ShigyoViewKey } from '../data/screenViews';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Section, StatusBar } from './StatusBar';
 import { Stat } from './Stat';
@@ -103,7 +104,17 @@ export interface ShigyoConsoleProps {
  * `disclaimer`) を渡すだけにする。担当領域は `data/professionalMap.ts` の
  * 事業仕分けマップから serviceId で引く。
  */
+/** 最初に開く面。面の鍵を名指されたらその面・それ以外はやり取り。 */
+export function initialShigyoView(view: unknown): ShigyoViewKey {
+  const hit = SHIGYO_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'records';
+}
+
 export function ShigyoConsole({ serviceId, snapshot, label, disclaimer }: ShigyoConsoleProps) {
+  // やり取り / 担当と書類 の 2 つの面 (2026-12-13)。どの面も描いたまま (`hidden`)。士業を切り替えても面はそのまま。
+  const [intent] = useState(() => takeNavigationIntent(serviceId));
+  const [shigyoView, setShigyoView] = useState<ShigyoViewKey>(() => initialShigyoView(intent?.view));
+  const panel = (key: ShigyoViewKey) => ({ 'data-shigyo-panel': key, hidden: shigyoView !== key });
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     serviceId,
     snapshot,
@@ -278,7 +289,7 @@ export function ShigyoConsole({ serviceId, snapshot, label, disclaimer }: Shigyo
             data-shigyo-tab={id}
             className={id === serviceId ? 'primary' : undefined}
             onClick={() => {
-              if (id !== serviceId) navigateTo(id);
+              if (id !== serviceId) navigateTo(id, { view: shigyoView });
             }}
           >
             {PROFESSIONAL_MAP[id].label}
@@ -315,190 +326,22 @@ export function ShigyoConsole({ serviceId, snapshot, label, disclaimer }: Shigyo
         </div>
       )}
 
-      {profile != null && (
-        <Section title="担当領域 (事業仕分け)" count={profile.duties.length}>
-          <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 6, lineHeight: 1.6 }}>
-            {profile.summary}
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-            <span
-              style={{
-                fontSize: 11,
-                border: '1px solid var(--border)',
-                borderRadius: 999,
-                padding: '2px 10px',
-                color: 'var(--text-mute)',
-              }}
-            >
-              根拠法: {profile.law}
-            </span>
-            <span
-              title={profile.exclusive}
-              style={{
-                fontSize: 11,
-                border: '1px solid var(--info)',
-                borderRadius: 999,
-                padding: '2px 10px',
-                color: 'var(--info)',
-                cursor: 'help',
-              }}
-            >
-              独占業務: {exclusiveSummary(profile.exclusive)}
-            </span>
-          </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-              gap: 10,
-            }}
+      <div role="group" aria-label="士業の画面の面" data-shigyo-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {SHIGYO_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            data-shigyo-view={v.key}
+            aria-pressed={shigyoView === v.key}
+            className={shigyoView === v.key ? 'primary' : undefined}
+            onClick={() => setShigyoView(v.key)}
           >
-            {profile.duties.map((duty) => (
-              <div
-                key={duty.title}
-                style={{
-                  border: '1px solid var(--border)',
-                  borderRadius: 8,
-                  padding: '10px 12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 6,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'space-between' }}>
-                  <div style={{ fontSize: 12, fontWeight: 600 }}>{duty.title}</div>
-                  <span
-                    title={
-                      duty.scope === 'exclusive'
-                        ? 'この士業の独占業務 — 無資格者が業として行うことは士業法で制限されます'
-                        : '独占業務ではありませんが、この士業の専門性で頼るのが定石の領域です'
-                    }
-                    style={{
-                      flex: 'none',
-                      fontSize: 10,
-                      border: `1px solid ${duty.scope === 'exclusive' ? 'var(--danger)' : 'var(--border)'}`,
-                      borderRadius: 999,
-                      padding: '1px 8px',
-                      color: duty.scope === 'exclusive' ? 'var(--danger)' : 'var(--text-mute)',
-                      cursor: 'help',
-                    }}
-                  >
-                    {duty.scope === 'exclusive' ? '独占業務' : '専門相談'}
-                  </span>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.55, flex: 1 }}>
-                  {duty.desc}
-                </div>
-                {duty.link != null && (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => navigateTo(duty.link!.serviceId)}
-                      style={{ fontSize: 11 }}
-                    >
-                      {duty.link.label} を開く →
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
+            {v.label}
+          </button>
+        ))}
+      </div>
 
-      {profile != null && docs.length > 0 && (
-        <Section title="書類スタジオで作る書類" count={docs.length}>
-          <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 8, lineHeight: 1.6 }}>
-            書類スタジオで作れる書類のうち、この士業が担当する書式です。「主担当」はこの士業が主に担う書類、
-            「副担当」は主担当を支える形で関わる書類で、担当の根拠も併せて出しています。
-            自社の分は書類スタジオで作れます (開くと書式ごとの事業仕分けと注意点が出ます)。
-            計算書類は経営サマリーの数値から組めます。
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
-            {docs.some((d) => d.doc === 'kessan') && (
-              <button
-                type="button"
-                className="primary"
-                onClick={() => navigateTo('docstudio', { doc: 'kessan', action: 'import-overview' })}
-                style={{ fontSize: 12 }}
-              >
-                経営サマリーの数値から計算書類を作る →
-              </button>
-            )}
-            <button type="button" onClick={() => navigateTo('overview')} style={{ fontSize: 12 }}>
-              経営サマリーを開く →
-            </button>
-            <button type="button" onClick={() => navigateTo('overview', { action: 'bank-sheet' })} style={{ fontSize: 12 }}>
-              金融機関等提出用の書面を開く →
-            </button>
-          </div>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={tableStyle} data-shigyo-docs>
-              <thead>
-                <tr>
-                  <th style={thStyle}>書類</th>
-                  <th style={thStyle}>この士業との関わり</th>
-                  <th style={thStyle}>自社分</th>
-                  <th style={thStyle}>担当</th>
-                  <th style={thStyle}></th>
-                </tr>
-              </thead>
-              <tbody>
-                {docs.map((d) => (
-                  <tr key={d.doc}>
-                    <td style={tdStyle}>{d.label}</td>
-                    <td style={tdStyle}>{d.relation === 'exclusive' ? '他人のために業として行うと独占業務' : '相談先'}</td>
-                    <td style={tdStyle}>{d.ownUse === 'ok' ? '自社で作れる' : '自社で作れる (手順に注意)'}</td>
-                    <td style={tdStyle}>
-                      <span
-                        title={d.role === 'primary' ? 'この士業が主に担う書類' : '主担当の士業を支える形で関わる書類'}
-                        style={{
-                          fontSize: 10,
-                          border: `1px solid ${d.role === 'primary' ? 'var(--info)' : 'var(--border)'}`,
-                          borderRadius: 999,
-                          padding: '1px 8px',
-                          color: d.role === 'primary' ? 'var(--info)' : 'var(--text-mute)',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {d.role === 'primary' ? '主担当' : '副担当'}
-                      </span>
-                      <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.55, marginTop: 4 }}>
-                        {d.cat !== '' && <span>{d.cat} — </span>}
-                        {d.basis}
-                      </div>
-                    </td>
-                    <td style={tdStyle}>
-                      <button type="button" onClick={() => navigateTo('docstudio', { doc: d.doc })} style={{ fontSize: 11 }}>
-                        書類スタジオで開く →
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Section>
-      )}
-
-      {others.length > 0 && (
-        <Section title="他の士業に相談" count={others.length}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {others.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => navigateTo(p.id)}
-                title={p.summary}
-                style={{ fontSize: 12 }}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
+      <div {...panel('records')}>
       <Section title="連携先一覧" count={contacts.length}>
         <div className="field-grid" style={{ marginBottom: 10 }}>
           {([
@@ -766,6 +609,193 @@ export function ShigyoConsole({ serviceId, snapshot, label, disclaimer }: Shigyo
           </table>
         )}
       </Section>
+      </div>
+
+      <div {...panel('scope')}>
+      {profile != null && (
+        <Section title="担当領域 (事業仕分け)" count={profile.duties.length}>
+          <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 6, lineHeight: 1.6 }}>
+            {profile.summary}
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            <span
+              style={{
+                fontSize: 11,
+                border: '1px solid var(--border)',
+                borderRadius: 999,
+                padding: '2px 10px',
+                color: 'var(--text-mute)',
+              }}
+            >
+              根拠法: {profile.law}
+            </span>
+            <span
+              title={profile.exclusive}
+              style={{
+                fontSize: 11,
+                border: '1px solid var(--info)',
+                borderRadius: 999,
+                padding: '2px 10px',
+                color: 'var(--info)',
+                cursor: 'help',
+              }}
+            >
+              独占業務: {exclusiveSummary(profile.exclusive)}
+            </span>
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+              gap: 10,
+            }}
+          >
+            {profile.duties.map((duty) => (
+              <div
+                key={duty.title}
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: 8,
+                  padding: '10px 12px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, justifyContent: 'space-between' }}>
+                  <div style={{ fontSize: 12, fontWeight: 600 }}>{duty.title}</div>
+                  <span
+                    title={
+                      duty.scope === 'exclusive'
+                        ? 'この士業の独占業務 — 無資格者が業として行うことは士業法で制限されます'
+                        : '独占業務ではありませんが、この士業の専門性で頼るのが定石の領域です'
+                    }
+                    style={{
+                      flex: 'none',
+                      fontSize: 10,
+                      border: `1px solid ${duty.scope === 'exclusive' ? 'var(--danger)' : 'var(--border)'}`,
+                      borderRadius: 999,
+                      padding: '1px 8px',
+                      color: duty.scope === 'exclusive' ? 'var(--danger)' : 'var(--text-mute)',
+                      cursor: 'help',
+                    }}
+                  >
+                    {duty.scope === 'exclusive' ? '独占業務' : '専門相談'}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.55, flex: 1 }}>
+                  {duty.desc}
+                </div>
+                {duty.link != null && (
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => navigateTo(duty.link!.serviceId)}
+                      style={{ fontSize: 11 }}
+                    >
+                      {duty.link.label} を開く →
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {profile != null && docs.length > 0 && (
+        <Section title="書類スタジオで作る書類" count={docs.length}>
+          <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 8, lineHeight: 1.6 }}>
+            書類スタジオで作れる書類のうち、この士業が担当する書式です。「主担当」はこの士業が主に担う書類、
+            「副担当」は主担当を支える形で関わる書類で、担当の根拠も併せて出しています。
+            自社の分は書類スタジオで作れます (開くと書式ごとの事業仕分けと注意点が出ます)。
+            計算書類は経営サマリーの数値から組めます。
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+            {docs.some((d) => d.doc === 'kessan') && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => navigateTo('docstudio', { doc: 'kessan', action: 'import-overview' })}
+                style={{ fontSize: 12 }}
+              >
+                経営サマリーの数値から計算書類を作る →
+              </button>
+            )}
+            <button type="button" onClick={() => navigateTo('overview')} style={{ fontSize: 12 }}>
+              経営サマリーを開く →
+            </button>
+            <button type="button" onClick={() => navigateTo('overview', { action: 'bank-sheet' })} style={{ fontSize: 12 }}>
+              金融機関等提出用の書面を開く →
+            </button>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle} data-shigyo-docs>
+              <thead>
+                <tr>
+                  <th style={thStyle}>書類</th>
+                  <th style={thStyle}>この士業との関わり</th>
+                  <th style={thStyle}>自社分</th>
+                  <th style={thStyle}>担当</th>
+                  <th style={thStyle}></th>
+                </tr>
+              </thead>
+              <tbody>
+                {docs.map((d) => (
+                  <tr key={d.doc}>
+                    <td style={tdStyle}>{d.label}</td>
+                    <td style={tdStyle}>{d.relation === 'exclusive' ? '他人のために業として行うと独占業務' : '相談先'}</td>
+                    <td style={tdStyle}>{d.ownUse === 'ok' ? '自社で作れる' : '自社で作れる (手順に注意)'}</td>
+                    <td style={tdStyle}>
+                      <span
+                        title={d.role === 'primary' ? 'この士業が主に担う書類' : '主担当の士業を支える形で関わる書類'}
+                        style={{
+                          fontSize: 10,
+                          border: `1px solid ${d.role === 'primary' ? 'var(--info)' : 'var(--border)'}`,
+                          borderRadius: 999,
+                          padding: '1px 8px',
+                          color: d.role === 'primary' ? 'var(--info)' : 'var(--text-mute)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {d.role === 'primary' ? '主担当' : '副担当'}
+                      </span>
+                      <div style={{ fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.55, marginTop: 4 }}>
+                        {d.cat !== '' && <span>{d.cat} — </span>}
+                        {d.basis}
+                      </div>
+                    </td>
+                    <td style={tdStyle}>
+                      <button type="button" onClick={() => navigateTo('docstudio', { doc: d.doc })} style={{ fontSize: 11 }}>
+                        書類スタジオで開く →
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+
+      {others.length > 0 && (
+        <Section title="他の士業に相談" count={others.length}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {others.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => navigateTo(p.id)}
+                title={p.summary}
+                style={{ fontSize: 12 }}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </Section>
+      )}
+      </div>
     </div>
   );
 }

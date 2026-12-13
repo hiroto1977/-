@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { printDocument } from '../data/printDocument';
+import { DOCSTUDIO_VIEWS, type DocstudioViewKey } from '../data/docstudioViews';
 import { localIsoDate } from '../../shared/localDate';
 import { SNAPSHOT } from '../data/snapshot';
 import {
@@ -1658,6 +1659,17 @@ function OverviewImportPanel({
   );
 }
 
+/**
+ * 最初に開く面。面の鍵を名指されたらその面・書類を名指されたら入力 (他の画面が「これを作る」と開く)・
+ * 経営サマリーから取り込む誘いも入力 (取り込みの欄は入力の面に在る)・それ以外は書類を選ぶ。
+ */
+export function initialDocstudioView(intent: { view?: unknown; doc?: unknown; action?: unknown } | null): DocstudioViewKey {
+  const hit = DOCSTUDIO_VIEWS.find((v) => v.key === intent?.view);
+  if (hit) return hit.key;
+  if (intent?.action === 'import-overview' || typeof intent?.doc === 'string') return 'input';
+  return 'pick';
+}
+
 export function DocstudioPage() {
   const { source, status, errorMessage, errorKind, refresh } = useServiceData('docstudio', SNAPSHOT.docstudio);
   /*
@@ -1665,6 +1677,11 @@ export function DocstudioPage() {
    * 呼んでいた (差込値・群れ・会社形態)。同じ鍵を 3 度読む理由が無く、
    * 読めなかった理由も 3 通りに散る (パス 160)。
    */
+  // 他の画面からの「開いたら最初にすること」。mount 時に 1 度だけ受け取る (面と書類の両方が読む)。
+  const [intent] = useState(() => takeNavigationIntent('docstudio'));
+  // 左の列の面 (選ぶ / 入力 / 確認と手順)。書面 (紙) は面の外でいつも見える。どの面も描いたまま (`hidden`)。
+  const [dsView, setDsView] = useState<DocstudioViewKey>(() => initialDocstudioView(intent));
+  const panel = (key: DocstudioViewKey) => ({ 'data-docstudio-panel': key, hidden: dsView !== key });
   const [restored] = useState(loadStore);
   /** 保存領域を読めなかった理由 (`null` なら読めている)。「自動保存」の主張と対にする。 */
   const readError = restored.message;
@@ -1790,7 +1807,6 @@ export function DocstudioPage() {
 
   // 他の画面からの「開いたら最初にすること」。mount 時に 1 度だけ受け取る。
   useEffect(() => {
-    const intent = takeNavigationIntent('docstudio');
     if (intent === null) return;
     if (intent.doc !== undefined) openDoc(intent.doc);
     if (intent.query !== undefined) {
@@ -1995,6 +2011,22 @@ export function DocstudioPage() {
 
       <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', flexWrap: 'wrap' }}>
         <div className="ds-side" style={{ flex: '1 1 300px', minWidth: 0, maxWidth: 440 }}>
+          <div role="group" aria-label="書類スタジオの面" data-docstudio-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+            {DOCSTUDIO_VIEWS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                data-docstudio-view={v.key}
+                aria-pressed={dsView === v.key}
+                className={dsView === v.key ? 'primary' : ''}
+                onClick={() => setDsView(v.key)}
+                style={{ fontSize: 13, padding: '9px 14px' }}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          <div {...panel('pick')}>
           {collection === 'studio' && (
             <Section title="書類を選ぶ" count={hits.length}>
               <input
@@ -2135,6 +2167,17 @@ export function DocstudioPage() {
               </div>
             </Section>
           )}
+          <LegalPanel
+            docId={
+              collection === 'teikan' ? `teikan-${teikanType}`
+                : collection === 'shugyo' ? 'shugyo'
+                  : collection === 'kessan' ? docIdOfSheet(kessanSheet)
+                    : docId
+            }
+          />
+
+          </div>
+          <div {...panel('input')}>
           {collection === 'kessan' && (
             <OverviewImportPanel
               intro="経営サマリーの KPI 実績・貸借対照表・提出者情報を計算書類の科目残高に写します。出所の無い科目 (資本金・役員報酬・地代家賃など) は今の値のまま残します。内訳の無い額は「その他」の科目に置き、置いた理由を下に出します。"
@@ -2159,15 +2202,6 @@ export function DocstudioPage() {
               onApply={() => applyImport('jigyo-keikaku', businessPlanImport.rows)}
             />
           )}
-
-          <LegalPanel
-            docId={
-              collection === 'teikan' ? `teikan-${teikanType}`
-                : collection === 'shugyo' ? 'shugyo'
-                  : collection === 'kessan' ? docIdOfSheet(kessanSheet)
-                    : docId
-            }
-          />
 
           <Section
             title={docstudioFormTitle(readError, saveError)}
@@ -2226,6 +2260,8 @@ export function DocstudioPage() {
             </Section>
           )}
 
+          </div>
+          <div {...panel('check')}>
           {collection === 'studio' && <CheckPanel issues={issues} />}
           {collection === 'kessan' && <KessanCheckPanel issues={kessanIssues} />}
           <TriagePanel
@@ -2250,6 +2286,7 @@ export function DocstudioPage() {
             steps={steps}
             notes={notes}
           />
+          </div>
         </div>
 
         <div style={{ flex: '2 1 420px', minWidth: 0 }}>

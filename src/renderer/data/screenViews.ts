@@ -8,6 +8,7 @@
  */
 
 import type { ServiceId } from '../../shared/serviceId';
+import { DOCSTUDIO_VIEWS } from './docstudioViews';
 
 /** 画面の中の面 1 つ。 */
 export interface ScreenView {
@@ -48,10 +49,11 @@ export const OVERVIEW_VIEWS: readonly (ScreenView & { readonly key: OverviewView
  * 税金・社会保険の画面の 4 つの面 (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
  * 前は 19 の試算と案内を縦に並べ、スマホで約 23 枚あった。秒単位の帯と入力の確認は面の外 (上) に置く。
  */
-export type TaxViewKey = 'income' | 'consumption' | 'assets' | 'saving';
+export type TaxViewKey = 'income' | 'other-income' | 'consumption' | 'assets' | 'saving';
 
 export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] = Object.freeze([
-  { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金', '住宅ローン控除'] },
+  { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '住宅ローン控除', '医療費', '扶養'] },
+  { key: 'other-income', label: '退職金・譲渡・年金ほか', keywords: ['退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金'] },
   { key: 'consumption', label: '消費税', keywords: ['インボイス', '簡易課税', '2割特例', '還付', '仕入控除'] },
   { key: 'assets', label: '不動産・貿易', keywords: ['固定資産税', '不動産取得税', '登録免許税', '印紙', '関税', '輸入', '輸出', '付加価値税'] },
   { key: 'saving', label: '節税・申告', keywords: ['節税', '福利厚生', '食事補助', 'チェックリスト', 'e-Tax', '国税庁'] },
@@ -124,6 +126,21 @@ export const CONNECTORS_VIEWS: readonly (ScreenView & { readonly key: Connectors
   { key: 'mcp', label: 'AI エージェント連携', keywords: ['MCP', '接続口', 'エージェント'] },
 ]);
 
+// 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
+export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
+
+/**
+ * 士業の画面の面 (2026-12-13 · 利用者の依頼「推奨案で進めて」)。8 士業が同じ画面 (`ShigyoConsole`) を共有し、
+ * スマホの幅で 5〜6.3 枚あった。やり取り (連携先・月次サマリ・相談・書類) と、担当と書類 (担当領域・
+ * 書類スタジオで作る書類・他の士業) の 2 つ。既定はやり取り (毎日使う側)。
+ */
+export type ShigyoViewKey = 'records' | 'scope';
+
+export const SHIGYO_VIEWS: readonly (ScreenView & { readonly key: ShigyoViewKey })[] = Object.freeze([
+  { key: 'records', label: 'やり取り', keywords: ['連携先', '顧問料', '相談', '書類', '未払い'] },
+  { key: 'scope', label: '担当と書類', keywords: ['担当領域', '事業仕分け', '書類スタジオ', '他の士業'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
@@ -134,6 +151,15 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   'real-estate': REAL_ESTATE_VIEWS,
   funding: FUNDING_VIEWS,
   connectors: CONNECTORS_VIEWS,
+  docstudio: DOCSTUDIO_VIEWS,
+  'tax-accountant': SHIGYO_VIEWS,
+  'cpa': SHIGYO_VIEWS,
+  'labor-consultant': SHIGYO_VIEWS,
+  'lawyer': SHIGYO_VIEWS,
+  'judicial-scrivener': SHIGYO_VIEWS,
+  'admin-scrivener': SHIGYO_VIEWS,
+  'sme-consultant': SHIGYO_VIEWS,
+  'patent-attorney': SHIGYO_VIEWS,
 });
 
 /**
