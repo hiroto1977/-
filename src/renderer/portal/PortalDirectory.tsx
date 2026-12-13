@@ -33,11 +33,33 @@ import {
   sendsOutside,
 } from '../data/businessArea';
 import { ServiceName } from '../components/ServiceName';
+import { PROFESSIONAL_IDS } from '../data/professionalMap';
 import { PortalScreenView } from './PortalScreenView';
 
 const GRID = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 } as const;
 const CARD = { textAlign: 'left', padding: '10px 12px', minHeight: 44, display: 'grid', gap: 2 } as const;
 const MUTED = { fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 } as const;
+
+const PROFESSIONAL_SET: ReadonlySet<string> = new Set(PROFESSIONAL_IDS);
+const isProfessional = (id: string): boolean => PROFESSIONAL_SET.has(id);
+
+/** 士業 8 つをまとめた札。押す先は 8 つの画面 (どれも画面の上の切り替えで互いに行き来できる)。 */
+function ShigyoGroupCard({ onOpen }: { onOpen: (id: ServiceId) => void }) {
+  const members = PROFESSIONAL_IDS.map((id) => SERVICES.find((s) => s.id === id)).filter((s) => s !== undefined);
+  return (
+    <div data-portal-group="shigyo" style={{ ...CARD, gridColumn: '1 / -1' }}>
+      <strong style={{ fontSize: 13 }}>士業 ({members.length})</strong>
+      <span style={MUTED}>税理士・弁護士など 8 つの専門家への相談と連絡先。開いた画面の上で士業を切り替えられます。</span>
+      <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+        {members.map((s) => (
+          <button key={s.id} type="button" data-portal-screen={s.id} onClick={() => onOpen(s.id)}>
+            {s.label}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
 
 export function PortalDirectory({
   portal,
@@ -113,6 +135,12 @@ export function PortalDirectory({
                 <div style={GRID}>
                   {items.map((s) => {
                     const placed = areaOf(s.id);
+                    // 士業 8 つは 1 枚の札にまとめる (2026-12-13 · 利用者の依頼「士業の画面をまとめて」)。
+                    // 札は先頭の士業の位置に 1 つだけ出し、残りは札の中のボタンとして並べる。
+                    if (isProfessional(s.id)) {
+                      if (s.id !== PROFESSIONAL_IDS[0]) return null;
+                      return <ShigyoGroupCard key="shigyo" onOpen={open} />;
+                    }
                     return (
                       <button key={s.id} type="button" data-portal-screen={s.id} style={CARD} onClick={() => open(s.id)}>
                         <span style={{ display: 'flex', gap: 4, alignItems: 'baseline', flexWrap: 'wrap' }}>

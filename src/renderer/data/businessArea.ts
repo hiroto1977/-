@@ -111,10 +111,16 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
   // ── ミドルオフィス: 契約・法務・審査・仕入
   compliance: at('middle', '取引に関わる法令を確かめる。'),
   docstudio: at('middle', '契約書・発注書などを作り、交付前に検める。'),
+  // 士業 8 つは 1 つの区分にまとめる (2026-12-13 · 利用者の依頼「士業の画面をまとめて」) —— 一覧は 1 枚の札に並び、
+  // 画面の上の切り替えで行き来する。専門家への相談は取引のリスクを判断する所に置く。
+  'tax-accountant': at('middle', '税務と申告を相談する。'),
+  cpa: at('middle', '会計と監査を相談する。'),
+  'labor-consultant': at('middle', '労務と社会保険を相談する。'),
   lawyer: at('middle', '契約と紛争のリスクを相談する。'),
   'judicial-scrivener': at('middle', '登記の手続きを相談する。'),
   'admin-scrivener': at('middle', '許認可の手続きを相談する。'),
   'patent-attorney': at('middle', '知的財産のリスクを相談する。'),
+  'sme-consultant': at('middle', '経営の改善を相談する。'),
   netsea: at('middle', '商品を仕入れる (需給と在庫の判断)。'),
   'super-delivery': at('middle', '商品を仕入れる (需給と在庫の判断)。'),
 
@@ -123,9 +129,6 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
   moneyforward: at('back', '仕訳と会計を処理する。'),
   stripe: at('back', '入金と決済を確かめる。'),
   tax: at('back', '税金を試算する。'),
-  'tax-accountant': at('back', '税務と申告を相談する。'),
-  cpa: at('back', '会計と監査を相談する。'),
-  'labor-consultant': at('back', '労務と社会保険を相談する。'),
   team: at('back', 'メンバーと役割を管理する。'),
   talent: at('back', '採用と育成を計画する。'),
   teamradar: at('back', 'チームの強みを見える化する (人事)。'),
@@ -159,7 +162,6 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
   'real-estate': at('management', '不動産の投資を判断する。'),
   'mutual-funds': at('management', '投資信託の投資を判断する。'),
   vrio: at('management', '強みを分析して戦略を立てる。'),
-  'sme-consultant': at('management', '経営の改善を相談する。'),
   watch: at('management', '週ごとの変化を要約して報告する。'),
 
   // ── 共通基盤: データ基盤
