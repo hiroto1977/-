@@ -97,6 +97,19 @@ export const REAL_ESTATE_VIEWS: readonly (ScreenView & { readonly key: RealEstat
   { key: 'water', label: '水循環・省エネ', keywords: ['水収支', '逆浸透', '排水', '硝化', '省エネ'] },
 ]);
 
+/**
+ * 資金調達レーダーの画面の 4 つの面 (2026-12-13 · 利用者の依頼「オススメで」—— 全画面をスマホの幅で測り直すと、
+ * いちばん長いのはこの画面で約 8.7 枚あった。サマリー・制度の判定・申請書類の下書き・グラフ 7 つ・案件一覧を縦に並べていた)。
+ */
+export type FundingViewKey = 'summary' | 'eligibility' | 'draft' | 'charts';
+
+export const FUNDING_VIEWS: readonly (ScreenView & { readonly key: FundingViewKey })[] = Object.freeze([
+  { key: 'summary', label: 'サマリー', keywords: ['確定額', '手残り', '案件一覧', '特定収入'] },
+  { key: 'eligibility', label: '使える制度', keywords: ['制度の判定', '年齢', '事業形態'] },
+  { key: 'draft', label: '申請書類の下書き', keywords: ['申請書類', '下書き', '補助金', '助成金'] },
+  { key: 'charts', label: 'グラフ・見通し', keywords: ['レーダーチャート', '折れ線グラフ', '円グラフ', 'ランウェイ', 'シナリオ'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
@@ -105,6 +118,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   food: FOOD_VIEWS,
   settings: SETTINGS_VIEWS,
   'real-estate': REAL_ESTATE_VIEWS,
+  funding: FUNDING_VIEWS,
 });
 
 /**

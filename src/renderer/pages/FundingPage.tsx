@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { FUNDING_VIEWS, type FundingViewKey } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { EligibilityChecker } from '../components/EligibilityChecker';
@@ -362,8 +364,19 @@ function ScenarioRunwayChart({ data }: { data: FundingSnapshot }) {
 
 // --- Page -------------------------------------------------------------
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物はサマリー)。 */
+export function initialFundingView(view: unknown): FundingViewKey {
+  const hit = FUNDING_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'summary';
+}
+
 export function FundingPage() {
   const { data, source, payloadIsMock, status, errorMessage, errorKind, refresh } = useServiceData('funding', SNAPSHOT.funding);
+  // 10 の区画を 4 つの面に分けて切り替える (2026-12-13 · スマホで約 8.7 枚あった)。どの面も描いたまま (`hidden`) ——
+  // 切り替えても打ち込んだ値 (制度の判定・申請書類の下書き) を失わない。コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('funding'));
+  const [fundingView, setFundingView] = useState(() => initialFundingView(intent?.view));
+  const panel = (key: FundingViewKey) => ({ 'data-funding-panel': key, hidden: fundingView !== key });
 
   const live = data as FundingSnapshot;
   const hasData = live.items.length > 0;
@@ -433,6 +446,22 @@ export function FundingPage() {
         金額・要件・締切は各実施機関の公式情報でご確認ください。
       </div>
 
+      <div role="group" aria-label="資金調達レーダーの面" data-funding-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {FUNDING_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={fundingView === v.key}
+            data-funding-view={v.key}
+            className={fundingView === v.key ? 'primary' : undefined}
+            onClick={() => setFundingView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('summary')}>
       <Section title="サマリー">
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))', gap: 12 }}>
           {statTiles.map((t) => (
@@ -499,16 +528,25 @@ export function FundingPage() {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('eligibility')}>
       <Section title="使える制度の判定 — 年齢・事業形態から絞り込む">
         <EligibilityChecker />
       </Section>
 
+      </div>
+
+      <div {...panel('draft')}>
       {/* 申請書類の下書き (2026-11-18): 業種と計画の中身を入れると、補助金・助成金の申請書類の型に沿った
           下書きを組む。入力は保存せず、端末の外へも送らない (判定と文面は data/fundingApplication.ts)。 */}
       <Section title="申請書類の下書きを作る — 業種と計画から (補助金・助成金)">
         <FundingApplicationDraft />
       </Section>
 
+      </div>
+
+      <div {...panel('charts')}>
       {!hasData && (
         <Section title="データ">
           <div style={{ color: 'var(--text-mute)', fontSize: 13 }}>
@@ -677,6 +715,12 @@ export function FundingPage() {
             <ScenarioRunwayChart data={live} />
           </Section>
 
+        </>
+      )}
+      </div>
+
+      {hasData && (
+        <div {...panel('summary')}>
           <Section title="案件一覧">
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {live.items.map((it) => (
@@ -709,7 +753,7 @@ export function FundingPage() {
               ))}
             </div>
           </Section>
-        </>
+        </div>
       )}
     </div>
   );
