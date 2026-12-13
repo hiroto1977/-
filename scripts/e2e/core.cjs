@@ -117,7 +117,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -691,7 +691,8 @@ async function desktopSuite(browser) {
   // 「増やした行が書面に出るか」「削除で繰り上がるか」は実ブラウザで確かめる。
   await gotoService(page, '#docstudio', '[data-doc-id="kabunushi-meibo"]');
   await page.locator('[data-doc-id="kabunushi-meibo"]').click();
-  await page.waitForSelector('[data-shareholder-inputs]', { timeout: 15000 });
+  // 欄は「入力」の面に在る (書類スタジオの面・2026-12-13)。書面 (紙) は面の外でいつも見える。
+  await revealInView(page, '[data-shareholder-inputs]', 15000);
   const shCount = () =>
     page.locator('[data-shareholder-inputs]').getAttribute('data-shareholder-inputs');
   ok((await shCount()) === '3', 'shareholders: 既定は 3 行（従来の書式と同じ）');
@@ -1609,6 +1610,8 @@ async function kessanTaxSuite(browser) {
   for (const [name] of ACCOUNTS) {
     ok((await page.getByLabel(name, { exact: false }).count()) > 0, `kessan: 「${name}」の入力欄が在る`);
   }
+  // 科目の欄は「入力」の面に在る (書類スタジオの面・2026-12-13)。
+  await revealInView(page, '[data-docstudio-panel="input"] [data-blank-guide], [data-docstudio-panel="input"] input', 15000);
 
   await page.getByLabel('仮払消費税等', { exact: false }).first().fill('80');
   await page.getByLabel('仮受消費税等', { exact: false }).first().fill('80');
