@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { CONNECTORS_VIEWS, type ConnectorsViewKey } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { Stat } from '../components/Stat';
@@ -79,11 +81,22 @@ const codeBox: React.CSSProperties = {
   margin: 0,
 };
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物は無料コネクター)。 */
+export function initialConnectorsView(view: unknown): ConnectorsViewKey {
+  const hit = CONNECTORS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'free';
+}
+
 export function ConnectorsPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'connectors',
     SNAPSHOT.connectors,
   );
+  // 6 つの区画を 4 つの面に分けて切り替える (2026-12-13 · スマホで約 8.1 枚あった)。どの面も描いたまま (`hidden`)。
+  // 概要は面の外 (上)。コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('connectors'));
+  const [connView, setConnView] = useState(() => initialConnectorsView(intent?.view));
+  const panel = (key: ConnectorsViewKey) => ({ 'data-connectors-panel': key, hidden: connView !== key });
 
   const [selectedId, setSelectedId] = useState(FREE_CONNECTORS[0]?.id ?? '');
   // 実実行: 連携ごとの実行中フラグと直近結果。
@@ -182,6 +195,22 @@ export function ConnectorsPage() {
         </p>
       </Section>
 
+      <div role="group" aria-label="コネクターの面" data-connectors-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {CONNECTORS_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={connView === v.key}
+            data-connectors-view={v.key}
+            className={connView === v.key ? 'primary' : undefined}
+            onClick={() => setConnView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('free')}>
       {/* ドライラン */}
       <Section title="ドライラン (送信ペイロードの試算)">
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
@@ -315,6 +344,9 @@ export function ConnectorsPage() {
       </Section>
 
       {/* 要認証コネクター (外部サービス連携・Microsoft 365 等) */}
+      </div>
+
+      <div {...panel('auth')}>
       <Section title="要認証コネクター (外部サービス連携)" count={CONNECTOR_CATALOG.length}>
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
@@ -349,6 +381,9 @@ export function ConnectorsPage() {
       </Section>
 
       {/* プラグイン・カタログ */}
+      </div>
+
+      <div {...panel('plugins')}>
       <Section title="即使えるプラグイン" count={PLUGIN_CATALOG.length}>
         {pluginPlans.map(({ plugin, steps }) => (
           <div
@@ -390,6 +425,9 @@ export function ConnectorsPage() {
         </p>
       </Section>
 
+      </div>
+
+      <div {...panel('mcp')}>
       {/* MCP コネクタ — AI エージェント (Claude / ChatGPT 等) との連携 */}
       <Section
         title="外部ツールの接続口 (MCP) — AI エージェント連携"
@@ -448,6 +486,7 @@ export function ConnectorsPage() {
           Claude / ChatGPT / Gemini / Ollama / OpenAI 互換 API を選択できます。
         </p>
       </Section>
+      </div>
     </div>
   );
 }
