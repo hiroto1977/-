@@ -139,6 +139,21 @@ describe('グーグルアナリティクスの画面: 連携する前 (同梱の
     expect(text()).toContain('45.7%');
     expect(invoke).not.toHaveBeenCalled();
   });
+
+  it('★ 日ごとの一覧は「日ごとの数を見る」に畳み、行は描いたまま (推移は図が示す)', async () => {
+    await mount(false);
+    await waitForText(text, '1,830 人');
+    const daily = container.querySelector<HTMLDetailsElement>('details[data-ga-daily]');
+    expect(daily).not.toBeNull();
+    expect(daily!.open).toBe(false);
+    const days = /日ごとの数を見る（(\d+) 日）/.exec(daily!.querySelector('summary')?.textContent ?? '');
+    expect(days).not.toBeNull();
+    // 名乗った日数と、畳みの中の行の数が一致する (行は消していない)。
+    expect(daily!.querySelectorAll('.data-list-item').length).toBe(Number(days![1]));
+    expect(Number(days![1])).toBeGreaterThan(1);
+    // 合計と図は畳みの外。
+    expect(container.querySelector('[data-ga-totals]')!.closest('details')).toBeNull();
+  });
 });
 
 describe('グーグルアナリティクスの画面: 連携した後', () => {
