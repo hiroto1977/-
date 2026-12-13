@@ -416,6 +416,24 @@ export function guardAll(entries: readonly (readonly [string | undefined | null,
 }
 
 /**
+ * **指摘に「どこの欄か」の札を付けて返す** (2026-12-13 · 税金・社会保険の画面の面の切り替え)。
+ *
+ * 画面を面 (切り替えで見えたり隠れたりする区画) に分けると、上の「入力の確認」が名指す欄が
+ * 今は見えていない面に在ることがある。指摘と札を組で返せば、画面は「その面を開く」を出せる。
+ * 判定は `guardAll` と同じ (`guardNumber` を 1 件ずつ・同じ並べ替え) —— 札は判定に入らない。
+ */
+export function guardAllTagged<T>(
+  entries: readonly (readonly [T, string | undefined | null, NumSpec])[],
+): readonly { readonly issue: GuardIssue; readonly tag: T }[] {
+  const out: { issue: GuardIssue; tag: T }[] = [];
+  for (const [tag, raw, spec] of entries) {
+    const issue = guardNumber(raw, spec);
+    if (issue) out.push({ issue, tag });
+  }
+  return [...out].sort((a, b) => byIssueLevel(a.issue, b.issue));
+}
+
+/**
  * **断る欄を、宣言の集合から数える。** (パス 206 で敷地用に作り、
  * パス 209 で試算の段・投資信託にも使うので guard の側へ移した)
  *

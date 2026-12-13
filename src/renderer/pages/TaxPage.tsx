@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { takeNavigationIntent } from '../navigate';
-import { TAX_VIEWS } from '../data/screenViews';
+import { TAX_VIEWS, type TaxViewKey } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { Stat } from '../components/Stat';
@@ -10,7 +10,7 @@ import { useServiceData } from '../hooks/useServiceData';
 import { RealtimeTicker, type RealtimeRow } from '../components/RealtimeTicker';
 import { DASH, jpy, jpyOrDash } from '../../shared/formatters';
 import { localIsoDate } from '../../shared/localDate';
-import { GuardSummary, GuardedNumber } from '../components/GuardedNumber';
+import { GuardSummary, GuardedNumber, type GuardLocation } from '../components/GuardedNumber';
 import {
   MAX_RATE,
   buildSchedule,
@@ -28,7 +28,7 @@ import {
   lookupVat,
   type CustomsBasis,
 } from '../../shared/tradeTax';
-import { dependentCountSpec, guardAll, readNumber, refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
+import { dependentCountSpec, guardAllTagged, readNumber, refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
 import { RefusedFieldsNote } from '../components/RefusedFieldsNote';
 import { useParameters } from '../data/parameterOverrides';
 import {
@@ -865,13 +865,16 @@ export function TaxPage() {
 
   // 入力の読み取り不能・範囲外をまとめて検査する。読めなかった欄は 0 として
   // 計算されるため、その事実を数字の手前で必ず見せる。
-  const inputIssues = useMemo(() => guardAll([
-      [incomeStr, { label: '課税所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [grossStr, { label: '額面年収 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [netStr, { label: '目標手取り (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [bonusPerStr, { label: '賞与1回あたり (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [bonusCountStr, { label: '賞与の回数', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
-      [dGrossStr, { label: '給与収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+  // 札 (どの面の欄か) を付けて検査する (2026-12-13)。上の「入力の確認」は面の外に在るので、見えていない面の欄を
+  // 名指すときは「その面を開く」を添える。札は判定に入らない —— 検査は `guardAll` と同じ。
+  // 札が欄の実際の置き場と一致することは `taxGuardViews.test.ts` が原文で突き合わせる。
+  const taggedIssues = useMemo(() => guardAllTagged<TaxViewKey>([
+      ['income', incomeStr, { label: '課税所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', grossStr, { label: '額面年収 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', netStr, { label: '税抜金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', bonusPerStr, { label: '賞与1回あたり (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', bonusCountStr, { label: '賞与の回数', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
+      ['income', dGrossStr, { label: '給与収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       // **社会保険料控除には法定上限が無い** (実際に支払った額をそのまま引く)。
       // 実測: `支払社会保険料 = 9,999,999,999` で控除合計が `¥10,000,669,999` になり、
       // 画面は何も言わなかった —— `money` の既定の `sane` は 10 兆円で、
@@ -882,60 +885,60 @@ export function TaxPage() {
       // ときだけ警告する): 申告した給与収入と、被用者としての法定最大額。
       // 給与を超える支払いは、事業所得から国民年金を払う人には起こりうるので
       // 断らない —— 「桁を間違えていないか」と訊くだけ。
-      [dSocialStr, {
+      ['income', dSocialStr, {
         label: '社会保険料 (円)', kind: 'money', allowEmpty: true, allowZero: true,
         sane: Math.max(num(dGrossStr), maxEmployeeSocialInsurance(siRates)),
       }],
       // **法定の拠出上限を関門にする** (パス 217)。それまで天井が無く、巨大な拠出が
       // そのまま控除になって `所得税 ¥147,535 → ¥0` が出ていた。区分を選べば
       // その区分の上限、未選択なら**どの区分でも超えられない最大値**で見る。
-      [dIdecoStr, {
+      ['income', dIdecoStr, {
         label: 'iDeCo 掛金 (円)', kind: 'money', allowEmpty: true, allowZero: true,
         max: idecoOccupation === '' ? IDECO_ANNUAL_CAP_MAX : IDECO_ANNUAL_CAPS[idecoOccupation],
       }],
-      [dSmallBizStr, {
+      ['income', dSmallBizStr, {
         label: '小規模企業共済 (円)', kind: 'money', allowEmpty: true, allowZero: true,
         max: dedParams.smallBizMutualAnnualCap,
       }],
-      [dLifeStr, { label: '生命保険料 (新制度・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dLifeOldStr, { label: '生命保険料 (旧制度・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dQuakeStr, { label: '地震保険料 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dMedicalStr, { label: '医療費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dSelfMedStr, { label: 'セルフメディケーション (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dDonationStr, { label: '寄附金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [spouseIncomeStr, { label: '配偶者の合計所得 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [generalDeps, dependentCountSpec('一般扶養親族の人数')],
-      [specificDeps, dependentCountSpec('特定扶養親族の人数')],
-      [mortgageBalanceStr, { label: '住宅ローン年末残高 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [dividendStr, { label: '配当所得 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [severanceStr, { label: '退職金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [yearsStr, { label: '勤続年数', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
-      [casualGrossStr, { label: '一時所得の総収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [casualExpStr, { label: '一時所得の支出 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [cgProceedsStr, { label: '譲渡価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [cgCostStr, { label: '取得費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [cgFeeStr, { label: '譲渡費用 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [fsDonationStr, { label: 'ふるさと納税額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [fsMunicipalitiesStr, { label: '寄附先の自治体数', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
-      [divIncomeStr, { label: '配当収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [pensionIncomeStr, { label: '公的年金等の収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [ctSalesStr, { label: '課税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [ctReducedSalesStr, { label: '軽減税率の売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [ctPurchaseStr, { label: '課税仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [ctExemptSalesStr, { label: '非課税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [ctExportSalesStr, { label: '免税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [icTaxableOnlyStr, { label: '課税売上対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [icExemptOnlyStr, { label: '非課税売上対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [icCommonStr, { label: '共通対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [faAssessedStr, { label: '固定資産税評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [faAreaStr, { label: '敷地面積 (㎡)', kind: 'area', allowEmpty: true, allowZero: true }],
-      [faDwellingsStr, { label: '住戸数', kind: 'dwellings', allowEmpty: true, allowZero: true, max: 1000 }],
-      [acqAssessedStr, { label: '不動産取得税の評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [regTaxableStr, { label: '登録免許税の課税標準 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [stampAmountStr, { label: '契約金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [costAssessedStr, { label: '評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      [costContractStr, { label: '契約金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-  ] as const), [
+      ['income', dLifeStr, { label: '生命保険料 (新制度・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dLifeOldStr, { label: '生命保険料 (旧制度・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dQuakeStr, { label: '地震保険料 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dMedicalStr, { label: '医療費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dSelfMedStr, { label: 'セルフメディケーション (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dDonationStr, { label: '寄附金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', spouseIncomeStr, { label: '配偶者の合計所得 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', generalDeps, dependentCountSpec('一般扶養親族の人数')],
+      ['income', specificDeps, dependentCountSpec('特定扶養親族の人数')],
+      ['income', mortgageBalanceStr, { label: '住宅ローン年末残高 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dividendStr, { label: '配当所得 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', severanceStr, { label: '退職金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', yearsStr, { label: '勤続年数', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
+      ['income', casualGrossStr, { label: '一時所得の総収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', casualExpStr, { label: '一時所得の支出 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', cgProceedsStr, { label: '譲渡価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', cgCostStr, { label: '取得費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', cgFeeStr, { label: '譲渡費用 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', fsDonationStr, { label: 'ふるさと納税額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', fsMunicipalitiesStr, { label: '寄附先の自治体数', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
+      ['income', divIncomeStr, { label: '配当収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', pensionIncomeStr, { label: '公的年金等の収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctSalesStr, { label: '課税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctReducedSalesStr, { label: '軽減税率の売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctPurchaseStr, { label: '課税仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctExemptSalesStr, { label: '非課税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctExportSalesStr, { label: '免税売上 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icTaxableOnlyStr, { label: '課税売上対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icExemptOnlyStr, { label: '非課税売上対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icCommonStr, { label: '共通対応の仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', faAssessedStr, { label: '固定資産税評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', faAreaStr, { label: '敷地面積 (㎡)', kind: 'area', allowEmpty: true, allowZero: true }],
+      ['assets', faDwellingsStr, { label: '住戸数', kind: 'dwellings', allowEmpty: true, allowZero: true, max: 1000 }],
+      ['assets', acqAssessedStr, { label: '不動産取得税の評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', regTaxableStr, { label: '登録免許税の課税標準 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', stampAmountStr, { label: '契約金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', costAssessedStr, { label: '評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['assets', costContractStr, { label: '契約金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+  ]), [
     incomeStr,
     grossStr,
     netStr,
@@ -991,6 +994,15 @@ export function TaxPage() {
     dedParams,
     siRates,
   ]);
+  const inputIssues = useMemo(() => taggedIssues.map((t) => t.issue), [taggedIssues]);
+  const issueLocations = useMemo(
+    (): readonly (GuardLocation | null)[] =>
+      taggedIssues.map((t) => {
+        const view = TAX_VIEWS.find((v) => v.key === t.tag);
+        return view === undefined || view.key === taxView ? null : { label: view.label, onGo: () => setTaxView(view.key) };
+      }),
+    [taggedIssues, taxView],
+  );
   return (
     <div>
       <StatusBar
@@ -1023,7 +1035,7 @@ export function TaxPage() {
         <strong>本アプリが自動で納付・申告を行うことはありません。</strong>
       </div>
 
-      <GuardSummary issues={inputIssues} title="入力の確認 (試算の前提)" />
+      <GuardSummary issues={inputIssues} locate={issueLocations} title="入力の確認 (試算の前提)" />
 
       <Section title="いま この瞬間 (秒単位)">
         <RealtimeTicker
