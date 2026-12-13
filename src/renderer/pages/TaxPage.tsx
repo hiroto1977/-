@@ -869,11 +869,11 @@ export function TaxPage() {
   // 名指すときは「その面を開く」を添える。札は判定に入らない —— 検査は `guardAll` と同じ。
   // 札が欄の実際の置き場と一致することは `taxGuardViews.test.ts` が原文で突き合わせる。
   const taggedIssues = useMemo(() => guardAllTagged<TaxViewKey>([
-      ['income', incomeStr, { label: '① 課税所得 (年, 円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', incomeStr, { label: '① 課税所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', grossStr, { label: '② 額面年収 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', netStr, { label: '消費税の計算 税抜金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', bonusPerStr, { label: '② 賞与 (1回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', bonusCountStr, { label: '② 賞与 年間回数', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
+      ['income', bonusCountStr, { label: '② 賞与 年間回数 (回)', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
       ['income', dGrossStr, { label: '③ 額面年収 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       // **社会保険料控除には法定上限が無い** (実際に支払った額をそのまま引く)。
       // 実測: `支払社会保険料 = 9,999,999,999` で控除合計が `¥10,000,669,999` になり、
@@ -886,53 +886,53 @@ export function TaxPage() {
       // 給与を超える支払いは、事業所得から国民年金を払う人には起こりうるので
       // 断らない —— 「桁を間違えていないか」と訊くだけ。
       ['income', dSocialStr, {
-        label: '③ 支払社会保険料 (実額/年)', kind: 'money', allowEmpty: true, allowZero: true,
+        label: '③ 支払社会保険料 (実額・年・円)', kind: 'money', allowEmpty: true, allowZero: true,
         sane: Math.max(num(dGrossStr), maxEmployeeSocialInsurance(siRates)),
       }],
       // **法定の拠出上限を関門にする** (パス 217)。それまで天井が無く、巨大な拠出が
       // そのまま控除になって `所得税 ¥147,535 → ¥0` が出ていた。区分を選べば
       // その区分の上限、未選択なら**どの区分でも超えられない最大値**で見る。
       ['income', dIdecoStr, {
-        label: '③ iDeCo 拠出 (年)', kind: 'money', allowEmpty: true, allowZero: true,
+        label: '③ iDeCo 拠出 (年・円)', kind: 'money', allowEmpty: true, allowZero: true,
         max: idecoOccupation === '' ? IDECO_ANNUAL_CAP_MAX : IDECO_ANNUAL_CAPS[idecoOccupation],
       }],
       ['income', dSmallBizStr, {
-        label: '③ 小規模企業共済 (年)', kind: 'money', allowEmpty: true, allowZero: true,
+        label: '③ 小規模企業共済 (年・円)', kind: 'money', allowEmpty: true, allowZero: true,
         max: dedParams.smallBizMutualAnnualCap,
       }],
-      ['income', dLifeStr, { label: '③ 一般生命保険料・新制度 (年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dLifeOldStr, { label: '③ 一般生命保険料・旧制度 (年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dQuakeStr, { label: '③ 地震保険料 (年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dMedicalStr, { label: '③ 医療費 (年・自己負担)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dSelfMedStr, { label: '③ セルフメディケーション (年・スイッチOTC)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dDonationStr, { label: '③ ふるさと納税 (年)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dLifeStr, { label: '③ 一般生命保険料・新制度 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dLifeOldStr, { label: '③ 一般生命保険料・旧制度 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dQuakeStr, { label: '③ 地震保険料 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dMedicalStr, { label: '③ 医療費 (年・円・自己負担)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dSelfMedStr, { label: '③ セルフメディケーション (年・円・スイッチOTC)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dDonationStr, { label: '③ ふるさと納税 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', spouseIncomeStr, { label: '③ 配偶者の合計所得 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', generalDeps, dependentCountSpec('③ 一般扶養 (人)')],
-      ['income', specificDeps, dependentCountSpec('③ 特定扶養 19-22歳 (人)')],
+      ['income', generalDeps, dependentCountSpec('③ 一般扶養親族の人数')],
+      ['income', specificDeps, dependentCountSpec('③ 特定扶養親族 (19〜22歳) の人数')],
       ['income', mortgageBalanceStr, { label: '③ 住宅ローン年末残高 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', dividendStr, { label: '③ 配当所得・総合課税 (年)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['income', dividendStr, { label: '③ 配当所得・総合課税 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', severanceStr, { label: '④ 退職金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', yearsStr, { label: '④ 勤続年数 (1年未満切上)', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
+      ['income', yearsStr, { label: '④ 勤続年数 (年・1年未満切上)', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
       ['income', casualGrossStr, { label: '⑤ 総収入金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', casualExpStr, { label: '⑤ 収入を得るための支出 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', cgProceedsStr, { label: '⑥ 譲渡収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', cgCostStr, { label: '⑥ 取得費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', cgFeeStr, { label: '⑥ 譲渡費用 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', fsDonationStr, { label: '⑦ 寄附額 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', fsMunicipalitiesStr, { label: '⑦ 寄附先 自治体数', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
+      ['income', fsMunicipalitiesStr, { label: '⑦ 寄附先の自治体数 (団体)', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
       ['income', divIncomeStr, { label: '⑧ 上場株式の配当所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', pensionIncomeStr, { label: '⑨ 公的年金等の収入 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', ctExemptSalesStr, { label: '⑩-3 非課税売上 (税抜・年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', ctExportSalesStr, { label: '⑩-3 免税売上・輸出等 (税抜・年)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', icTaxableOnlyStr, { label: '⑩-3 課税売上にのみ要する仕入', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', icExemptOnlyStr, { label: '⑩-3 非課税売上にのみ要する仕入', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['consumption', icCommonStr, { label: '⑩-3 共通して要する仕入', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctExemptSalesStr, { label: '⑩-3 非課税売上 (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctExportSalesStr, { label: '⑩-3 免税売上・輸出等 (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icTaxableOnlyStr, { label: '⑩-3 課税売上にのみ要する仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icExemptOnlyStr, { label: '⑩-3 非課税売上にのみ要する仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', icCommonStr, { label: '⑩-3 共通して要する仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['assets', faAssessedStr, { label: '⑪(a) 土地の固定資産税評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['assets', faAreaStr, { label: '⑪(a) 土地面積 (㎡)', kind: 'area', allowEmpty: true, allowZero: true }],
-      ['assets', faDwellingsStr, { label: '⑪(a) 住宅の戸数', kind: 'dwellings', allowEmpty: true, allowZero: true, max: 1000 }],
+      ['assets', faDwellingsStr, { label: '⑪(a) 住宅の戸数 (戸)', kind: 'dwellings', allowEmpty: true, allowZero: true, max: 1000 }],
       ['assets', acqAssessedStr, { label: '⑪(b) 固定資産税評価額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['assets', regTaxableStr, { label: '⑪(c) 課税標準 (評価額/債権額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['assets', stampAmountStr, { label: '⑪(d) 記載金額 (円・0で記載なし扱い)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1062,7 +1062,7 @@ export function TaxPage() {
       <div data-tax-panel="income" hidden={taxView !== 'income'}>
         <Section title="① 課税所得から所得税・住民税を試算" count={2}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-            <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>課税所得 (年, 円)</label>
+            <label style={{ fontSize: 12, color: 'var(--text-mute)' }}>課税所得 (年・円)</label>
             <input
               type="text"
               inputMode="decimal"
@@ -1105,7 +1105,7 @@ export function TaxPage() {
               <input type="text" inputMode="decimal" value={bonusPerStr} onChange={(e) => setBonusPerStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              賞与 年間回数
+              賞与 年間回数 (回)
               <input type="text" inputMode="decimal" value={bonusCountStr} onChange={(e) => setBonusCountStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
             </label>
           </div>
@@ -1140,19 +1140,19 @@ export function TaxPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 10, marginBottom: 12 }}>
             {([
               ['額面年収 (円)', dGrossStr, setDGrossStr],
-              ['支払社会保険料 (実額/年)', dSocialStr, setDSocialStr],
-              ['iDeCo 拠出 (年)', dIdecoStr, setDIdecoStr],
-              [`小規模企業共済 (年・上限${jpy(dedParams.smallBizMutualAnnualCap)})`, dSmallBizStr, setDSmallBizStr],
-              ['一般生命保険料・新制度 (年)', dLifeStr, setDLifeStr],
-              ['一般生命保険料・旧制度 (年)', dLifeOldStr, setDLifeOldStr],
-              ['地震保険料 (年)', dQuakeStr, setDQuakeStr],
-              ['医療費 (年・自己負担)', dMedicalStr, setDMedicalStr],
-              ['セルフメディケーション (年・スイッチOTC)', dSelfMedStr, setDSelfMedStr],
-              ['ふるさと納税 (年)', dDonationStr, setDDonationStr],
-              ['一般扶養 (人)', generalDeps, setGeneralDeps],
-              ['特定扶養 19-22歳 (人)', specificDeps, setSpecificDeps],
+              ['支払社会保険料 (実額・年・円)', dSocialStr, setDSocialStr],
+              ['iDeCo 拠出 (年・円)', dIdecoStr, setDIdecoStr],
+              [`小規模企業共済 (年・円・上限${jpy(dedParams.smallBizMutualAnnualCap)})`, dSmallBizStr, setDSmallBizStr],
+              ['一般生命保険料・新制度 (年・円)', dLifeStr, setDLifeStr],
+              ['一般生命保険料・旧制度 (年・円)', dLifeOldStr, setDLifeOldStr],
+              ['地震保険料 (年・円)', dQuakeStr, setDQuakeStr],
+              ['医療費 (年・円・自己負担)', dMedicalStr, setDMedicalStr],
+              ['セルフメディケーション (年・円・スイッチOTC)', dSelfMedStr, setDSelfMedStr],
+              ['ふるさと納税 (年・円)', dDonationStr, setDDonationStr],
+              ['一般扶養親族の人数', generalDeps, setGeneralDeps],
+              ['特定扶養親族 (19〜22歳) の人数', specificDeps, setSpecificDeps],
               ['住宅ローン年末残高 (円)', mortgageBalanceStr, setMortgageBalanceStr],
-              ['配当所得・総合課税 (年)', dividendStr, setDividendStr],
+              ['配当所得・総合課税 (年・円)', dividendStr, setDividendStr],
             ] as const).map(([label, val, setter]) => (
               <label key={label} style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {label}
@@ -1296,7 +1296,7 @@ export function TaxPage() {
               <input type="text" inputMode="decimal" value={severanceStr} onChange={(e) => setSeveranceStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              勤続年数 (1年未満切上)
+              勤続年数 (年・1年未満切上)
               <input type="text" inputMode="decimal" value={yearsStr} onChange={(e) => setYearsStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
             <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1404,7 +1404,7 @@ export function TaxPage() {
               <input type="text" inputMode="decimal" value={fsDonationStr} onChange={(e) => setFsDonationStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              寄附先 自治体数
+              寄附先の自治体数 (団体)
               <input type="text" inputMode="decimal" value={fsMunicipalitiesStr} onChange={(e) => setFsMunicipalitiesStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
             <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -1589,15 +1589,15 @@ export function TaxPage() {
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税売上 標準10% (税抜・年)
+              課税売上 標準10% (税抜・年・円)
               <input type="text" inputMode="decimal" value={ctSalesStr} onChange={(e) => setCtSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税売上 軽減8% (税抜・年)
+              課税売上 軽減8% (税抜・年・円)
               <input type="text" inputMode="decimal" value={ctReducedSalesStr} onChange={(e) => setCtReducedSalesStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税仕入 (税抜・本則用)
+              課税仕入 (税抜・円・本則用)
               <input type="text" inputMode="decimal" value={ctPurchaseStr} onChange={(e) => setCtPurchaseStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1664,23 +1664,23 @@ export function TaxPage() {
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              非課税売上 (税抜・年)
+              非課税売上 (税抜・年・円)
               <input type="text" inputMode="decimal" value={ctExemptSalesStr} onChange={(e) => setCtExemptSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              免税売上・輸出等 (税抜・年)
+              免税売上・輸出等 (税抜・年・円)
               <input type="text" inputMode="decimal" value={ctExportSalesStr} onChange={(e) => setCtExportSalesStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              課税売上にのみ要する仕入
+              課税売上にのみ要する仕入 (円)
               <input type="text" inputMode="decimal" value={icTaxableOnlyStr} onChange={(e) => setIcTaxableOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              非課税売上にのみ要する仕入
+              非課税売上にのみ要する仕入 (円)
               <input type="text" inputMode="decimal" value={icExemptOnlyStr} onChange={(e) => setIcExemptOnlyStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-              共通して要する仕入
+              共通して要する仕入 (円)
               <input type="text" inputMode="decimal" value={icCommonStr} onChange={(e) => setIcCommonStr(e.target.value)} style={{ ...inputStyle, width: 150 }} />
             </label>
           </div>
@@ -1990,7 +1990,7 @@ export function TaxPage() {
                 <input type="text" inputMode="decimal" value={faAreaStr} onChange={(e) => setFaAreaStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
               </label>
               <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                住宅の戸数
+                住宅の戸数 (戸)
                 <input type="text" inputMode="decimal" value={faDwellingsStr} onChange={(e) => setFaDwellingsStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
               </label>
               <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
