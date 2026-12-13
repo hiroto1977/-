@@ -30,7 +30,7 @@ import {
   type WeeklyNumbersGap,
 } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
-import type { FoodViewKey, OverviewViewKey, SecurityViewKey } from './screenViews';
+import type { FoodViewKey, OverviewViewKey, SecurityViewKey, KpiViewKey } from './screenViews';
 import type { TrendAlerts } from './trendAlerts';
 
 /** 急ぎ (今日のうちに) か、早めに (今週のうちに) か。 */
@@ -110,7 +110,7 @@ export interface NextAction {
    * 開いた画面の中の面・欄。設定画面なら欄 (`SettingsPanelKey`)、経営サマリーなら今月の見通しの面
    * (`OVERVIEW_VIEWS` の鍵 —— `data/screenViews.ts`)。読めない鍵は画面が無視する。
    */
-  readonly view?: SettingsPanelKey | OverviewViewKey | FoodViewKey | SecurityViewKey;
+  readonly view?: SettingsPanelKey | OverviewViewKey | FoodViewKey | SecurityViewKey | KpiViewKey;
 }
 
 export interface NextActionInputs {
@@ -321,7 +321,7 @@ function improvementLoop(i: NextActionInputs): NextAction | null {
   const w = i.improvement;
   if (w === null) return null;
   if (w.kind === 'stopped') {
-    return { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: w.reason, target: 'kpi' };
+    return { id: 'improvement-stopped', level: 'soon', title: 'KPI の改善サイクルが止まっています', why: w.reason, target: 'kpi', view: 'improve' };
   }
   return {
     id: 'improvement-await',

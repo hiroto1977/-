@@ -37,6 +37,8 @@ import { kpiActualsToCsv, kpiActualsFromCsv } from '../data/kpiActualsCsv';
 import { CSV_BOM } from '../data/csv';
 import { useRowWindow } from '../data/useRowWindow';
 import { KpiImprovementPanel } from '../components/KpiImprovementPanel';
+import { takeNavigationIntent } from '../navigate';
+import { KPI_VIEWS, type KpiViewKey } from '../data/screenViews';
 import { RowWindowMore } from '../components/RowWindowMore';
 import { LabeledField } from '../components/LabeledField';
 import { UndoBar } from '../components/UndoBar';
@@ -1152,6 +1154,12 @@ function BalanceSheetPanel() {
 
 // --- Page -------------------------------------------------------------
 
+/** 移動の指示で預かった面 (「今やること」・コンシェルジュが名指す)。読めない鍵は入力。 */
+export function initialKpiView(view: unknown): KpiViewKey {
+  const hit = KPI_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'input';
+}
+
 export function KpiPage() {
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'kpi',
@@ -1159,6 +1167,10 @@ export function KpiPage() {
   );
   const { units, aggregate, isMock } = data;
   const [selectedId, setSelectedId] = useState<string>('all');
+  // 区画を 3 つの面に分けて切り替える (2026-12-13 · スマホで約 3.5 枚あった)。どの面も描いたまま (`hidden`)。
+  const [intent] = useState(() => takeNavigationIntent('kpi'));
+  const [kpiView, setKpiView] = useState(() => initialKpiView(intent?.view));
+  const panel = (key: KpiViewKey) => ({ 'data-kpi-panel': key, hidden: kpiView !== key });
 
   const selected = useMemo<Unit>(() => {
     if (selectedId === 'all') return aggregate as Unit;
@@ -1193,6 +1205,22 @@ export function KpiPage() {
         </div>
       )}
 
+      <div role="group" aria-label="KPI の面" data-kpi-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {KPI_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={kpiView === v.key}
+            data-kpi-view={v.key}
+            className={kpiView === v.key ? 'primary' : undefined}
+            onClick={() => setKpiView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('input')}>
       <Section title="実績入力 — この端末に保存 (実データで重要指標を再計算)">
         <ActualsPanel />
       </Section>
@@ -1201,13 +1229,18 @@ export function KpiPage() {
         <BudgetPanel />
       </Section>
 
-      <Section title="月次改善の輪 — 目標・打ち手・翌月の検証">
-        <KpiImprovementPanel />
-      </Section>
-
       <Section title="財政状態入力 — 貸借対照表 (総資産利益率/自己資本利益率/自己資本比率/流動比率)">
         <BalanceSheetPanel />
       </Section>
+      </div>
+
+      <div {...panel('improve')}>
+      <Section title="月次改善の輪 — 目標・打ち手・翌月の検証">
+        <KpiImprovementPanel />
+      </Section>
+      </div>
+
+      <div {...panel('analysis')}>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0' }}>
         <span style={{ fontSize: 12, color: 'var(--text-mute)' }}>事業 (模擬データ):</span>
@@ -1261,6 +1294,7 @@ export function KpiPage() {
       <Section title="事業別比較">
         <UnitBars units={units as Unit[]} />
       </Section>
+      </div>
     </div>
   );
 }

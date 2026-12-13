@@ -140,6 +140,18 @@ export const BUSINESS_VIEWS: readonly (ScreenView & { readonly key: BusinessView
 ]);
 
 /**
+ * KPI / 損益分岐点の画面の 3 つの面 (2026-12-13 · 利用者の依頼「終わったらマージして進めて」—— スマホの幅で約 3.5 枚あった)。
+ * 入力 (実績・予算・貸借対照表) / 改善 (月次改善の輪) / 分析 (模擬データの指標とグラフ)。既定は入力。
+ */
+export type KpiViewKey = 'input' | 'improve' | 'analysis';
+
+export const KPI_VIEWS: readonly (ScreenView & { readonly key: KpiViewKey })[] = Object.freeze([
+  { key: 'input', label: '入力', keywords: ['実績入力', '予算入力', '貸借対照表', '財政状態', '予算実績差異'] },
+  { key: 'improve', label: '改善の輪', keywords: ['月次改善', '打ち手', '目標の営業利益率', '翌月の検証'] },
+  { key: 'analysis', label: '分析 (模擬データ)', keywords: ['損益分岐点グラフ', '費用構成', '事業別比較', '時系列推移', '安全余裕率'] },
+]);
+
+/**
  * セキュリティの画面の 3 つの面 (2026-12-13 · 利用者の依頼「終わったらマージして進めて」—— スマホの幅で約 5.2 枚あった)。
  * 調べる (メール漏洩・リンク先・受信の検疫・パスワードの強さ) / この端末の守り (ノートン・起動の守り・記録の保管庫の診断) /
  * 演習 (レッドチーム×ブルーチーム)。既定は調べる (毎日使う側)。
@@ -205,6 +217,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   connectors: CONNECTORS_VIEWS,
   docstudio: DOCSTUDIO_VIEWS,
   business: BUSINESS_VIEWS,
+  kpi: KPI_VIEWS,
   security: SECURITY_VIEWS,
   'mutual-funds': MUTUAL_FUNDS_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
