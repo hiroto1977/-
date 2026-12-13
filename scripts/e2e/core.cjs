@@ -117,7 +117,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -4221,7 +4221,8 @@ async function aiCeilingSuite(browser) {
   const MAX = 1000;
   await page.goto(FILE + '#business', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
-  await page.waitForSelector('text=AI 経営アドバイザー', { timeout: 30000 });
+  // 助言の欄は「AI 助言・書き出し」の面に在る (2026-12-13 · 事業ダッシュボードを面に分けた)。
+  await revealInView(page, '[placeholder="例: 来期に最も注力すべき事業を 3 つ"]');
 
   const box = page.getByPlaceholder('例: 来期に最も注力すべき事業を 3 つ');
   await box.fill('あ'.repeat(MAX + 1));
