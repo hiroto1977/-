@@ -94,7 +94,11 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
   const pageSource = (id: ServiceId): string => {
     const def = SERVICES.find((s) => s.id === id);
     if (def === undefined) throw new Error(`${id} が画面の一覧に無い`);
-    return stripComments(readOriginalSource(resolve(__dirname, `../pages/${def.page.name}.tsx`)));
+    const page = stripComments(readOriginalSource(resolve(__dirname, `../pages/${def.page.name}.tsx`)));
+    // 8 士業の画面は共有の部品 (`ShigyoConsole`) を描くだけなので、その部品も画面の中身として読む (2026-12-13)。
+    return page.includes("from '../components/ShigyoConsole'")
+      ? page + stripComments(readOriginalSource(resolve(__dirname, '../components/ShigyoConsole.tsx')))
+      : page;
   };
 
   it.each(Object.entries(SCREEN_KEYWORDS))('%s', (id, words) => {
@@ -109,7 +113,7 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
   });
 
   /** 面を持つ画面と、その画面が読む面の定数の名前。 */
-  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS', funding: 'FUNDING_VIEWS', connectors: 'CONNECTORS_VIEWS', docstudio: 'DOCSTUDIO_VIEWS' };
+  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS', funding: 'FUNDING_VIEWS', connectors: 'CONNECTORS_VIEWS', docstudio: 'DOCSTUDIO_VIEWS', 'tax-accountant': 'SHIGYO_VIEWS', 'cpa': 'SHIGYO_VIEWS', 'labor-consultant': 'SHIGYO_VIEWS', 'lawyer': 'SHIGYO_VIEWS', 'judicial-scrivener': 'SHIGYO_VIEWS', 'admin-scrivener': 'SHIGYO_VIEWS', 'sme-consultant': 'SHIGYO_VIEWS', 'patent-attorney': 'SHIGYO_VIEWS' };
 
   it('面の台帳の画面は、面の名前を自分で書かずに台帳から描く', () => {
     for (const id of Object.keys(SCREEN_VIEWS)) {

@@ -129,6 +129,18 @@ export const CONNECTORS_VIEWS: readonly (ScreenView & { readonly key: Connectors
 // 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
 export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
+/**
+ * 士業の画面の面 (2026-12-13 · 利用者の依頼「推奨案で進めて」)。8 士業が同じ画面 (`ShigyoConsole`) を共有し、
+ * スマホの幅で 5〜6.3 枚あった。やり取り (連携先・月次サマリ・相談・書類) と、担当と書類 (担当領域・
+ * 書類スタジオで作る書類・他の士業) の 2 つ。既定はやり取り (毎日使う側)。
+ */
+export type ShigyoViewKey = 'records' | 'scope';
+
+export const SHIGYO_VIEWS: readonly (ScreenView & { readonly key: ShigyoViewKey })[] = Object.freeze([
+  { key: 'records', label: 'やり取り', keywords: ['連携先', '顧問料', '相談', '書類', '未払い'] },
+  { key: 'scope', label: '担当と書類', keywords: ['担当領域', '事業仕分け', '書類スタジオ', '他の士業'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
@@ -140,6 +152,14 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   funding: FUNDING_VIEWS,
   connectors: CONNECTORS_VIEWS,
   docstudio: DOCSTUDIO_VIEWS,
+  'tax-accountant': SHIGYO_VIEWS,
+  'cpa': SHIGYO_VIEWS,
+  'labor-consultant': SHIGYO_VIEWS,
+  'lawyer': SHIGYO_VIEWS,
+  'judicial-scrivener': SHIGYO_VIEWS,
+  'admin-scrivener': SHIGYO_VIEWS,
+  'sme-consultant': SHIGYO_VIEWS,
+  'patent-attorney': SHIGYO_VIEWS,
 });
 
 /**
