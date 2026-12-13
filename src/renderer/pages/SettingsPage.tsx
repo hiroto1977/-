@@ -1205,7 +1205,7 @@ export function SettingsPage() {
    * (`takeNavigationIntent`)。欄は子の部品が描くので描画の後に探す。
    */
   const [intent] = useState(() => takeNavigationIntent('settings'));
-  const [settingsView, setSettingsView] = useState<SettingsViewKey>(() => initialSettingsView(intent?.view));
+  const [settingsView, setSettingsView] = useState(() => initialSettingsView(intent?.view));
   useEffect(() => {
     const view = intent?.view;
     if (!isSettingsPanelKey(view)) return;
