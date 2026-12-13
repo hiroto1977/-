@@ -110,16 +110,19 @@ async function gotoService(page, hash, readySelector) {
 }
 
 /**
- * 設定の画面は 5 つの面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
+ * 設定・不動産投資の画面は面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
  * 欄は隠れても描いたまま (`hidden`) なので、まず「在る」で待ち、それから見えるまで待つ。
  */
 async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
-    const p = el.closest('[data-settings-panel]');
-    if (p instanceof HTMLElement && p.hidden) {
-      const b = document.querySelector(`[data-settings-view="${p.getAttribute('data-settings-panel')}"]`);
-      if (b instanceof HTMLElement) b.click();
+    // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
+    for (const kind of ['settings', 'real-estate']) {
+      const p = el.closest(`[data-${kind}-panel]`);
+      if (p instanceof HTMLElement && p.hidden) {
+        const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
+        if (b instanceof HTMLElement) b.click();
+      }
     }
   });
   await page.waitForSelector(selector, { timeout });
@@ -181,7 +184,8 @@ async function desktopSuite(browser) {
   await page.locator('button', { hasText: '削除' }).first().click();
   await page.waitForFunction(() => !document.body.textContent.includes('E2E物件'), undefined, { timeout: 15000 });
 
-  // 敷地プランナー: ライブ再計算と道路制限
+  // 敷地プランナー: ライブ再計算と道路制限 (不動産投資の画面は面に分かれている —— 敷地プランナーの面を出す)
+  await page.locator('[data-real-estate-view="site"]').click();
   await page.locator('label', { hasText: '前面道路幅員' }).locator('input').fill('3');
   await page.waitForFunction(() => document.body.textContent.includes('180%'), undefined, { timeout: 15000 });
   ok(true, 'zoning: 道路3m → 実効容積率180% (幅員×6/10)');
@@ -985,7 +989,7 @@ async function tabletSuite(browser) {
   await page.addInitScript(() => localStorage.setItem('servicehub.plan', 'enterprise'));
   await page.goto(FILE + '#real-estate', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
-  await page.waitForSelector('text=敷地プランナー', { timeout: 30000 });
+  await page.waitForSelector('text=ポートフォリオの重要指標 (KPI)', { timeout: 30000 });
   ok(await noHScroll(page), 'tablet: 横スクロールなし (サイドバー併存)');
   const cols = await page
     .locator('.stat-grid')
@@ -5331,7 +5335,9 @@ async function controlsSuite(browser) {
       r.applied.design === cfg.design && r.applied.theme === cfg.theme,
       `controls[${cfg.name}]: 配色が実際にその配色になっている (${JSON.stringify(r.applied)})`,
     );
-    assertSweep(cfg.name, r, { minFields: 450, minFocus: 800, ax: cfg.ax === true, minNamed: 3000, hover: true });
+    // AX の名前の床 (2026-12-13): 設定・不動産投資の画面を面に分けたので、隠れた面の操作子は数えない (実測 3,0xx → 2,943)。
+    // 床は実測の 85% (2,500 · スマホの床と同じ)。減ったのは見えない操作子で、名前の無い操作子が増えたのではない。
+    assertSweep(cfg.name, r, { minFields: 450, minFocus: 800, ax: cfg.ax === true, minNamed: 2500, hover: true });
   }
   ok(new Set(bgs).size === 4, `controls: 4 配色の地の色 (--bg) はすべて別 (${JSON.stringify(bgs)}) —— 同じ配色を何度も測っていない`);
 

@@ -84,6 +84,19 @@ export const SETTINGS_VIEWS: readonly (ScreenView & { readonly key: SettingsView
   { key: 'vault', label: '保管庫', keywords: ['マスターパスワード', 'パスワードの変更', 'ロック', 'すべてのデータを削除'] },
 ]);
 
+/**
+ * 不動産投資の画面の 4 つの面 (2026-12-13 · 利用者の依頼「機能の統合及びスリム化」)。
+ * 前は 10 の欄を縦に並べ、スマホで約 12 枚あった。
+ */
+export type RealEstateViewKey = 'portfolio' | 'analysis' | 'site' | 'water';
+
+export const REAL_ESTATE_VIEWS: readonly (ScreenView & { readonly key: RealEstateViewKey })[] = Object.freeze([
+  { key: 'portfolio', label: '保有物件', keywords: ['物件', '家賃', '入居率', 'キャッシュフロー', '表面利回り'] },
+  { key: 'analysis', label: '投資の試算', keywords: ['レバレッジ', 'イールドギャップ', '返済余力', '正味現在価値', '内部収益率', '減価償却'] },
+  { key: 'site', label: '敷地プランナー', keywords: ['建ぺい率', '容積率', '用途地域', '前面道路', '作業場'] },
+  { key: 'water', label: '水循環・省エネ', keywords: ['水収支', '逆浸透', '排水', '硝化', '省エネ'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
@@ -91,6 +104,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   tax: TAX_VIEWS,
   food: FOOD_VIEWS,
   settings: SETTINGS_VIEWS,
+  'real-estate': REAL_ESTATE_VIEWS,
 });
 
 /**

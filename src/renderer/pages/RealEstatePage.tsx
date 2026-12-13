@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { REAL_ESTATE_VIEWS, type RealEstateViewKey } from '../data/screenViews';
+import { takeNavigationIntent } from '../navigate';
 import {
   MANUAL_OVERRIDES_COLLECTION,
   applyManualOverrides,
@@ -363,6 +365,12 @@ const EMPTY_PROPERTY_FORM = {
   occupied: true,
 };
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物は保有物件)。 */
+export function initialRealEstateView(view: unknown): RealEstateViewKey {
+  const hit = REAL_ESTATE_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'portfolio';
+}
+
 export function RealEstatePage() {
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'real-estate',
@@ -372,6 +380,11 @@ export function RealEstatePage() {
 
   // ユーザー追加の物件 (record store 永続化・端末内)。
   const { records: userProps, add: addProperty, editIfUnchanged: editPropertyIfUnchanged, remove: removeProperty } = useCollection<PropertyEntry>(PROPERTIES_COLLECTION);
+  // 10 の欄を 4 つの面に分けて切り替える (2026-12-13)。どの面も描いたまま (`hidden`) ——
+  // 切り替えても打ち込んだ値を失わない。コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('real-estate'));
+  const [reView, setReView] = useState(() => initialRealEstateView(intent?.view));
+  const panel = (key: RealEstateViewKey) => ({ 'data-real-estate-panel': key, hidden: reView !== key });
   const [propForm, setPropForm] = useState(EMPTY_PROPERTY_FORM);
   const [propError, setPropError] = useState<string>();
   /**
@@ -796,6 +809,22 @@ export function RealEstatePage() {
         who={<>不動産投資 · {properties.length} 物件 / 月次 CF {jpy(portfolio.netCashflow)}</>}
       />
 
+      <div role="group" aria-label="不動産投資の面" data-real-estate-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {REAL_ESTATE_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={reView === v.key}
+            data-real-estate-view={v.key}
+            className={reView === v.key ? 'primary' : undefined}
+            onClick={() => setReView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('portfolio')}>
       <Section title="ポートフォリオの重要指標 (KPI)" count={4}>
         <div className="stat-grid" style={{ marginBottom: 16 }}>
           <Stat label="月次キャッシュフロー" value={jpy(portfolio.netCashflow)} positive={portfolio.netCashflow >= 0} />
@@ -945,6 +974,9 @@ export function RealEstatePage() {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('analysis')}>
       <Section title="レバレッジ試算 — 自己資金配当率 (CCR)・イールドギャップ">
         <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 10 }}>
           自己資金回収率 (CCR) と イールドギャップ (実質利回り − ローン金利) の目安です。
@@ -1068,6 +1100,9 @@ export function RealEstatePage() {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('site')}>
       <Section title="敷地プランナー — 建てられる規模と工場150㎡プラン (概算)">
         <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 10 }}>
           用途地域の建ぺい率・容積率・前面道路幅員から<strong>建築面積と延べ床面積の上限</strong>を概算し、
@@ -1302,6 +1337,9 @@ export function RealEstatePage() {
         </div>
       </Section>
 
+      </div>
+
+      <div {...panel('water')}>
       <Section title="水循環プランナー — クローズド水耕の水収支と機材規模 (概算)">
         <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 10 }}>
           有機水耕の閉ループ (生物処理 → 前処理 → RO) の<strong>水収支・RO 稼働率・硝化のアルカリ度消費・
@@ -1479,6 +1517,7 @@ export function RealEstatePage() {
         </div>
       </Section>
       <ZebHubSimulatorPanel />
+      </div>
     </div>
   );
 }
