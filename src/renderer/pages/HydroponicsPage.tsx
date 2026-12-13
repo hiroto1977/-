@@ -260,6 +260,34 @@ function HydroponicsOperations() {
     [today, crops, batches.items, readings.items, control, setup],
   );
 
+  /** 今の設定の表 (畳みの中に描く・件数は畳みの見出しが名乗る)。 */
+  const settingRows: readonly (readonly [string, string])[] = [
+    ['養液温度の目標域', rangeText(control.waterTempLowC, control.waterTempHighC, '℃')],
+    ['室温の目標域', rangeText(control.airTempLowC, control.airTempHighC, '℃')],
+    ['相対湿度の目標域', rangeText(control.humidityLowPct, control.humidityHighPct, '%')],
+    ['CO₂ の目標域', rangeText(control.co2LowPpm, control.co2HighPpm, 'ppm')],
+    ['溶存酸素の下限', rangeText(control.dissolvedOxygenLowMgL, null, 'mg/L')],
+    ['液位の下限', rangeText(control.waterLevelLowPct, null, '%')],
+    ['養液タンクの容量', control.tankLiters === null ? '未入力' : `${control.tankLiters} L`],
+    [
+      '原液の EC 上昇率',
+      control.stockEcRisePerMlPerL === null
+        ? '未入力'
+        : `${control.stockEcRisePerMlPerL} mS/cm (mL/L あたり)`,
+    ],
+    [
+      '原水のアルカリ度',
+      control.alkalinityMgCaCO3PerL === null
+        ? '未入力'
+        : `${control.alkalinityMgCaCO3PerL} mg-CaCO₃/L`,
+    ],
+    ['酸の規定度', control.acidNormality === null ? '未入力' : `${control.acidNormality} N`],
+    ['残すアルカリ度', `${control.residualAlkalinityMgCaCO3PerL} mg-CaCO₃/L`],
+    ['養液交換の周期', `${control.solutionChangeIntervalDays} 日`],
+    ['記録の途絶と見なす日数', `${control.readingStaleDays} 日`],
+    ['収穫の予告日数', `${control.harvestNoticeDays} 日`],
+  ];
+
   const tasks = useMemo(() => dailyTasks(input), [input]);
   const summary = useMemo(() => summarize(input), [input]);
   const latest = useMemo(() => latestReading(readings.items), [readings.items]);
@@ -871,6 +899,8 @@ function HydroponicsOperations() {
           入れていない間は「量は出せません」と足りない物の名前を出します —— 推定値では養液を壊すので
           出しません。
         </p>
+        <details data-hydroponics-settings-table>
+          <summary>今の設定を見る（{settingRows.length} 項目）</summary>
         <table style={tableStyle}>
           <thead>
             <tr>
@@ -879,32 +909,7 @@ function HydroponicsOperations() {
             </tr>
           </thead>
           <tbody>
-            {[
-              ['養液温度の目標域', rangeText(control.waterTempLowC, control.waterTempHighC, '℃')],
-              ['室温の目標域', rangeText(control.airTempLowC, control.airTempHighC, '℃')],
-              ['相対湿度の目標域', rangeText(control.humidityLowPct, control.humidityHighPct, '%')],
-              ['CO₂ の目標域', rangeText(control.co2LowPpm, control.co2HighPpm, 'ppm')],
-              ['溶存酸素の下限', rangeText(control.dissolvedOxygenLowMgL, null, 'mg/L')],
-              ['液位の下限', rangeText(control.waterLevelLowPct, null, '%')],
-              ['養液タンクの容量', control.tankLiters === null ? '未入力' : `${control.tankLiters} L`],
-              [
-                '原液の EC 上昇率',
-                control.stockEcRisePerMlPerL === null
-                  ? '未入力'
-                  : `${control.stockEcRisePerMlPerL} mS/cm (mL/L あたり)`,
-              ],
-              [
-                '原水のアルカリ度',
-                control.alkalinityMgCaCO3PerL === null
-                  ? '未入力'
-                  : `${control.alkalinityMgCaCO3PerL} mg-CaCO₃/L`,
-              ],
-              ['酸の規定度', control.acidNormality === null ? '未入力' : `${control.acidNormality} N`],
-              ['残すアルカリ度', `${control.residualAlkalinityMgCaCO3PerL} mg-CaCO₃/L`],
-              ['養液交換の周期', `${control.solutionChangeIntervalDays} 日`],
-              ['記録の途絶と見なす日数', `${control.readingStaleDays} 日`],
-              ['収穫の予告日数', `${control.harvestNoticeDays} 日`],
-            ].map(([k, v]) => (
+            {settingRows.map(([k, v]) => (
               <tr key={k}>
                 <td style={tdStyle}>{k}</td>
                 <td style={tdStyle} data-hydroponics-setting={k}>
@@ -914,6 +919,7 @@ function HydroponicsOperations() {
             ))}
           </tbody>
         </table>
+        </details>
         {!controlOpen ? (
           <button
             type="button"
@@ -991,6 +997,9 @@ function HydroponicsOperations() {
           「妥当範囲」は<strong>桁誤りと測定器の異常を止める幅</strong>で、栽培上の適正域では
           ありません (適正域は品目と上の設定で決まります)。
         </p>
+        {data.fields.length > 0 && (
+        <details data-hydroponics-ledger-table>
+          <summary>台帳を見る（{data.fields.length} 項目）</summary>
         <table style={tableStyle}>
           <thead>
             <tr>
@@ -1015,6 +1024,8 @@ function HydroponicsOperations() {
             ))}
           </tbody>
         </table>
+        </details>
+        )}
         {data.fields.length === 0 && (
           <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             台帳を取得できていません ({label('ec')} などの一覧は「更新」で読み直せます)。
