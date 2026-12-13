@@ -17,7 +17,9 @@ import { createRoot, type Root } from 'react-dom/client';
 
 import { App } from '../App';
 import { SERVICES } from '../services';
+import { START_GOALS } from '../data/startGuide';
 import { HomePage } from '../pages/HomePage';
+import { START_GOALS_SHOWN } from '../components/StartGuide';
 import { EMPTY_SHELL, useShell } from '../shellContext';
 import { _resetCollectionSubscribersForTests } from '../data/useCollection';
 import { _resetNavigationIntentForTests } from '../navigate';
@@ -407,6 +409,37 @@ describe('ホーム — やりたいことから始める (初めての人の入
     expect(lead).toContain('「やりたいことから始める」');
     // 名指した入口が実在する (名前だけ残って入口が消える形にしない)。
     expect(q('[data-start-guide] h3')?.textContent).toBe('やりたいことから始める');
+  });
+
+  it('★ 用意するもの・手順は畳んで持ち、見出し・使う場面・開くボタンはいつも見える (2026-12-13 · ホームを短く)', async () => {
+    await mount(createElement(HomePage));
+    await waitForText(() => q('[data-start-guide]')?.textContent ?? '', 'やりたいことから始める');
+    const cards = qa('[data-start-goal]');
+    expect(cards.length).toBe(START_GOALS.length);
+    for (const card of cards) {
+      const id = card.getAttribute('data-start-goal');
+      const goal = START_GOALS.find((g) => g.id === id)!;
+      const more = card.querySelector('details[data-start-more]') as HTMLDetailsElement | null;
+      expect(more, `${id} に畳んだ手順が無い`).not.toBeNull();
+      expect(more!.open).toBe(false);
+      // 畳んでいても中身は全部在る (消していない)。
+      for (const step of goal.steps) expect(more!.textContent).toContain(step);
+      expect(more!.textContent).toContain(goal.prepare);
+      // 見出し・使う場面・開くボタンは畳みの外。
+      expect(card.querySelector('h4')!.closest('details[data-start-more]')).toBeNull();
+      expect(card.querySelector('.home-start-when')!.closest('details[data-start-more]')).toBeNull();
+      const open = card.querySelector('button');
+      expect(open?.closest('details[data-start-more]')).toBeNull();
+      expect(open?.textContent).toContain(goal.targetLabel);
+    }
+    // 先頭の START_GOALS_SHOWN 枚はいつも見え、残りは「ほかの用事を見る」に畳む (どれも消していない)。
+    const others = q('details[data-start-others]') as HTMLDetailsElement | null;
+    expect(others).not.toBeNull();
+    expect(others!.open).toBe(false);
+    expect(others!.querySelector('summary')?.textContent).toContain(`${START_GOALS.length - START_GOALS_SHOWN} 件`);
+    cards.forEach((card, i) => {
+      expect(card.closest('details[data-start-others]') !== null, `${card.getAttribute('data-start-goal')} の置き場所`).toBe(i >= START_GOALS_SHOWN);
+    });
   });
 
   it('★ 用事のカードが並び、ボタンでその画面へ移る', async () => {
