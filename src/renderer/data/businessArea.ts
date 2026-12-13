@@ -145,6 +145,8 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
   cloudflare: at('field', 'サイトの配信を運用する。'),
   hydroponics: at('field', '栽培・養蜂・養殖の現場を管理する。'),
 
+  food: at('field', '食品を作って売る・飲食店を営む (レシピ原価・衛生管理の記録・許可の期限)。'),
+
   claims: at('center', 'クレームを受け止めて事実を整理し、責任者へ引き継ぐ (従業員の防波堤)。'),
 
   // ── 経営・ガバナンス

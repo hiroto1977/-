@@ -1,0 +1,173 @@
+/** @vitest-environment jsdom */
+/**
+ * 食品の製造販売・飲食店の画面 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と
+ * 思われる機能を作って」)。
+ *
+ * 4 つの面 (レシピ原価 / 衛生管理の記録 / 許可・届出 / 定款の事業目的) を切り替え、どの面も描いたまま
+ * (`hidden`) にする。実物の画面を描き、実際に打って押して、保管層へ入って一覧に出ることを見る。
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { FoodPage } from '../FoodPage';
+import { FOOD_VIEWS } from '../../data/screenViews';
+import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
+import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
+import { getRecordStore } from '../../data/store';
+import { FOOD_PERMITS_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
+import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
+import { addIsoDays } from '../../../shared/isoDate';
+import { localIsoDate } from '../../../shared/localDate';
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeAll(() => {
+  (globalThis as unknown as { serviceHub: unknown }).serviceHub = {
+    getVersion: () => Promise.resolve('0.1.0-web'),
+    listConfigured: () => Promise.resolve([]),
+    fetchSnapshot: () => Promise.resolve({ ok: false, code: 'x', message: 'x' }),
+    invoke: () => Promise.resolve({ ok: false, code: 'x', message: 'x' }),
+    openExternal: () => Promise.resolve(),
+    oauthSupported: () => Promise.resolve(false),
+    setToken: () => Promise.resolve(),
+    clearToken: () => Promise.resolve(),
+  };
+});
+
+beforeEach(async () => {
+  await resetRecordStore();
+  _resetCollectionSubscribersForTests();
+  _resetNavigationIntentForTests();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => root!.unmount());
+    root = null;
+  }
+  container.remove();
+});
+
+async function mount(): Promise<void> {
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(FoodPage)));
+  await waitForElement(() => container.querySelector('[data-food-views]'), '食品の画面の面のボタン');
+}
+
+const q = (sel: string): HTMLElement | null => container.querySelector<HTMLElement>(sel);
+const pressed = (): string | null => q('[data-food-view][aria-pressed="true"]')?.getAttribute('data-food-view') ?? null;
+const shownPanels = (): string[] =>
+  Array.from(container.querySelectorAll<HTMLElement>('[data-food-panel]'))
+    .filter((p) => !p.hidden)
+    .map((p) => p.getAttribute('data-food-panel') ?? '');
+
+async function click(el: HTMLElement | null, label: string): Promise<void> {
+  if (el === null) throw new Error(`${label} が無い`);
+  await act(async () => el.click());
+}
+
+/** React の制御された欄へ打つ (値の tracker を通すため prototype の setter → input)。 */
+function typeInto(label: string, value: string): void {
+  const el = container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+  if (el === null) throw new Error(`欄「${label}」が無い`);
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+describe('食品の製造販売・飲食店 —— 4 つの面を切り替える', () => {
+  it('面のボタンは台帳の名前と並びで出て、既定はレシピ原価だけが見える', async () => {
+    await mount();
+    const labels = Array.from(container.querySelectorAll('[data-food-view]')).map((b) => b.textContent);
+    expect(labels).toEqual(FOOD_VIEWS.map((v) => v.label));
+    expect(pressed()).toBe('recipe');
+    expect(shownPanels()).toEqual(['recipe']);
+  });
+
+  it('押すと面が替わり、他の面は描いたまま隠れる', async () => {
+    await mount();
+    await click(q('[data-food-view="permits"]'), '許可・届出のボタン');
+    expect(pressed()).toBe('permits');
+    expect(shownPanels()).toEqual(['permits']);
+    expect(container.querySelectorAll('[data-food-panel]').length).toBe(FOOD_VIEWS.length);
+  });
+
+  it('★ 「今やること」から面を名指して開ける (知らない面は既定へ)', async () => {
+    navigateTo('food', { view: 'hygiene' });
+    await mount();
+    expect(pressed()).toBe('hygiene');
+    await act(async () => root!.unmount());
+    root = null;
+    navigateTo('food', { view: 'nope' });
+    await mount();
+    expect(pressed()).toBe('recipe');
+  });
+});
+
+describe('レシピ原価', () => {
+  it('★ 材料を入れて足すと保管され、1 個の原価と原価率が出る', async () => {
+    await mount();
+    typeInto('品名', '鮭弁当');
+    typeInto('売値', '500');
+    typeInto('1 回でできる数', '10');
+    typeInto('材料 1 の名前', '米');
+    typeInto('材料 1 の仕入れ値', '400');
+    typeInto('材料 1 の仕入れた量', '1000');
+    typeInto('材料 1 の使う量', '500');
+    await click(q('[data-food-add-recipe]'), 'レシピを足すボタン');
+    await waitForElement(() => q('[data-food-recipe-cost]'), 'レシピの原価');
+    expect(q('[data-food-recipe-cost]')!.textContent).toContain('原価率 4.0%');
+    const stored = await getRecordStore().list(FOOD_RECIPES_COLLECTION);
+    expect(stored.length).toBe(1);
+  });
+
+  it('★ 材料が 1 つも無ければ断り、保管しない', async () => {
+    await mount();
+    typeInto('品名', 'おにぎり');
+    typeInto('売値', '150');
+    await click(q('[data-food-add-recipe]'), 'レシピを足すボタン');
+    await waitForText(() => container.textContent ?? '', '材料を 1 つ以上入力してください');
+    expect((await getRecordStore().list(FOOD_RECIPES_COLLECTION)).length).toBe(0);
+  });
+});
+
+describe('衛生管理の記録', () => {
+  it('★ 自分で入れた目安を超えた温度に印が付き、今日の記録が済んだと言う', async () => {
+    navigateTo('food', { view: 'hygiene' });
+    await mount();
+    expect(q('[data-food-sanitation-fact]')).not.toBeNull();
+    typeInto('冷蔵庫の温度', '12');
+    typeInto('冷蔵庫の目安', '10');
+    await click(q('[data-food-add-hygiene]'), '衛生の記録を足すボタン');
+    await waitForElement(() => q('[data-food-hygiene-row]'), '衛生の記録の行');
+    const row = q('[data-food-hygiene-row]')!.textContent ?? '';
+    expect(row).toContain('冷蔵 12℃ ⚠ 目安を超えています');
+    expect(row).toContain('未確認');
+    expect(q('[data-food-hygiene-today]')!.textContent).not.toContain('まだ');
+  });
+
+  it('目安を入れていなければ温度を判定しない (値を作らない)', async () => {
+    navigateTo('food', { view: 'hygiene' });
+    await mount();
+    typeInto('冷蔵庫の温度', '12');
+    await click(q('[data-food-add-hygiene]'), '衛生の記録を足すボタン');
+    await waitForElement(() => q('[data-food-hygiene-row]'), '衛生の記録の行');
+    expect(q('[data-food-hygiene-row]')!.textContent).not.toContain('目安を超えています');
+  });
+});
+
+describe('許可・届出', () => {
+  it('★ 期限を過ぎた許可は「過ぎています」と出る', async () => {
+    const today = localIsoDate();
+    await getRecordStore().insert(FOOD_PERMITS_COLLECTION, { name: '飲食店営業許可', expiresOn: addIsoDays(today, -3)! });
+    navigateTo('food', { view: 'permits' });
+    await mount();
+    await waitForElement(() => q('[data-food-permit-row]'), '許可の行');
+    expect(q('[data-food-permit-row]')!.getAttribute('data-food-permit-state')).toBe('expired');
+    expect(q('[data-food-permit-row]')!.textContent).toContain('期限を 3 日過ぎています');
+  });
+});

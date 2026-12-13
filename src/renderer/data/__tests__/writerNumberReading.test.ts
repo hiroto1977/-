@@ -69,6 +69,7 @@ import { parseGoal } from '../kpiImprovementStore';
 import { parseAmountInput } from '../../components/serviceActionUtils';
 import { parseNumericInput } from '../eligibility';
 import { parseShigyoContact } from '../shigyoDirectory';
+import { parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { readOriginalDirEntries, readOriginalSource } from '../../../shared/__tests__/originalSource';
 import { stripComments } from '../../../shared/__tests__/stripNonCode';
 
@@ -312,6 +313,36 @@ for (const key of WATCH_METRIC_KEYS) {
     blank: { value: undefined },
   });
 }
+// 食品の製造販売・飲食店: レシピの売値・できる数・材料の 3 欄 (どれも必須)。
+const RECIPE = { name: '弁当', price: '500', yields: '10', ingredients: [{ name: '米', cost: '400', purchased: '1000', used: '500' }] } as const;
+for (const key of ['price', 'yields'] as const) {
+  probes.push({
+    writer: 'parseFoodRecipe',
+    field: key,
+    write: (s) => attempt(() => parseFoodRecipe({ ...RECIPE, [key]: s })),
+    pick: get(key),
+    blank: { refuse: true },
+  });
+}
+for (const key of ['cost', 'purchased', 'used'] as const) {
+  probes.push({
+    writer: 'parseFoodRecipe',
+    field: `ingredients[0].${key}`,
+    write: (s) => attempt(() => parseFoodRecipe({ ...RECIPE, ingredients: [{ ...RECIPE.ingredients[0], [key]: s }] })),
+    pick: (v) => ((v as { ingredients: readonly Rec[] }).ingredients[0] as Rec)[key],
+    blank: { refuse: true },
+  });
+}
+// 衛生管理の記録: 温度の 4 欄 (どれも任意)。空欄は「測っていない」として欄ごと持たせない (0℃ と混ぜない)。
+for (const key of ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC'] as const) {
+  probes.push({
+    writer: 'parseHygieneLog',
+    field: key,
+    write: (s) => attempt(() => parseHygieneLog({ date: '2026-12-13', handwash: true, healthCheck: true, [key]: s })),
+    pick: get(key),
+    blank: { value: undefined },
+  });
+}
 // 月次改善の輪: 目標の営業利益率。空欄は断る (0% を目標にしない)。範囲は 0% より大きく 100% 未満。
 probes.push({
   writer: 'parseGoal',
@@ -516,6 +547,9 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
   parsePropertyEntry: { kind: 'numbers', why: '物件の金額 4 欄' },
   parseHoldingEntry: { kind: 'numbers', why: '銘柄の口数・基準価額・評価額・取得額・年初来リターン' },
   parseCropNumber: { kind: 'numbers', why: '品目の下書きの数値の欄' },
+  parseFoodRecipe: { kind: 'numbers', why: 'レシピの売値・できる数と、材料ごとの仕入れ値・仕入れた量・使う量 (どれも必須)。品名と材料名は文字列' },
+  parseHygieneLog: { kind: 'numbers', why: '衛生管理の記録の冷蔵・冷凍の温度と目安 (任意の 4 欄・空欄は測っていない)。日付と確認は文字列・真偽値' },
+  parseFoodPermit: { kind: 'no-numbers', why: '許可・届出の名前・期限の日付・メモだけを読む' },
   parseMember: { kind: 'no-numbers', why: 'チームの氏名・メール・役割だけを読む' },
   parseAssignment: { kind: 'numbers', why: '業務の割当の週の時間 (パス 556)' },
   parseA8netReward: { kind: 'numbers', why: 'A8.net の成果の報酬額 (円・0 以上の整数)' },

@@ -223,6 +223,10 @@ const NO_LOCAL_READER: Readonly<Record<string, { readonly writers: readonly stri
     writers: ['parseA8netReward'],
     why: '成果の下書き (報酬額) を、そのまま書き手へ渡す (書き手は readEntryNumber で読み、空欄は断る)',
   },
+  'renderer/pages/FoodPage.tsx': {
+    writers: ['parseFoodRecipe', 'parseHygieneLog'],
+    why: 'レシピ (売値・できる数・材料の 3 欄) と衛生の記録 (温度と目安の 4 欄) の下書きを、そのまま書き手へ渡す (書き手は readEntryNumber で読み、レシピは空欄を断り、温度の空欄は「測っていない」として持たない)',
+  },
   'renderer/components/VendingBusinessPanel.tsx': {
     writers: ['parseVendingMachine', 'parseUnmannedStore'],
     why: '自販機と無人店舗の下書き (売上・客数・ロス率) を、そのまま書き手へ渡す (書き手は readEntryNumber で読み、空欄は断る)',

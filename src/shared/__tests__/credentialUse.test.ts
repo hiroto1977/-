@@ -40,6 +40,7 @@ const EXPECTED: ReadonlyArray<readonly [ServiceId, CredentialUse]> = [
   ['teamradar', 'action'],
   ['talent', 'none'],
   ['hydroponics', 'none'],
+  ['food', 'none'],
   ['templates', 'none'],
   ['library', 'none'],
   ['settings', 'none'],
@@ -138,7 +139,7 @@ describe('SERVICE_CREDENTIAL_USE', () => {
     expect(count('fetch')).toBe(24); // google-analytics (2026-11-22)
     // shopify が `action` → `none` (パス 452)。
     expect(count('action')).toBe(7);
-    expect(count('none')).toBe(49);
+    expect(count('none')).toBe(50); // food (2026-12-13)
   });
 
   it('監査で見つかった 9 件は none のままである', () => {

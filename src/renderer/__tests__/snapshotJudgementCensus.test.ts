@@ -175,6 +175,12 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: '実績・予算・貸借対照表の「×」は行の id で消す (写しで判定しない)。行の中身は「元に戻す」のための控えに取るだけで、戻すのは利用者が消す直前に見ていた中身そのものである。実績と予算は、戻すときに保管層を読み直して同じ期・事業が在れば戻さない (追加と同じ判定)。',
   },
   {
+    file: 'src/renderer/pages/FoodPage.tsx',
+    handler: 'onAdd',
+    kind: 'apply-shown',
+    why: '衛生の記録の目安の欄は、空なら前回入れた目安を下書きとして欄に出す。押したときに保存するのは、利用者がその欄で見ている値そのもの (写しから値を作らない・「在るか無いか」の判定にも使わない)。',
+  },
+  {
     file: 'src/renderer/pages/WatchPage.tsx',
     handler: 'onReport',
     kind: 'show',

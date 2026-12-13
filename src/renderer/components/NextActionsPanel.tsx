@@ -51,6 +51,7 @@ import { useCollection } from '../data/useCollection';
 import { useMonthClose } from '../data/useMonthClose';
 import { WATCH_WEEKLY_COLLECTION, type WatchWeekEntry } from '../data/watchWeekly';
 import { navigateTo } from '../navigate';
+import { FOOD_PERMITS_COLLECTION, foodPermitAlert, type FoodPermit } from '../data/foodBusiness';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import { SERVICES } from '../services';
 
@@ -68,6 +69,7 @@ export function NextActionsPanel({ today }: { today: string }) {
   // 水耕栽培の試算は経営サマリーと同じ 2 つ (最新の設定・品目の一覧) から組む。
   const hydroSetup = useCollection<HydroponicsSetup>(HYDROPONICS_COLLECTION);
   const hydroCrops = useCollection<HydroponicCropListRecord>(HYDROPONIC_CROPS_COLLECTION);
+  const foodPermits = useCollection<FoodPermit>(FOOD_PERMITS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -93,11 +95,12 @@ export function NextActionsPanel({ today }: { today: string }) {
       // チームの画面と同じ集計 (名簿・法定労働時間の設定も同じ物を渡す)。
       assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
       hydroponics: hydroponicsCapacityFrom(setup, economics),
+      foodPermit: foodPermitAlert(foodPermits.records.map((r) => r.data), today),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
   const summary = nextActionsSummary(result);

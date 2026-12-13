@@ -198,6 +198,51 @@ const DRAFT_LEDGER: Readonly<Record<string, DraftRow>> = Object.freeze({
     writer: 'parseA8netReward',
     why: '「＋ 成果を記録」を押したときに読み、0 以上の整数でなければ断る (保存しない・空欄は 0 円にしない)',
   },
+  'food|売値': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: 'レシピの「記録する」を押したときに読み、0 以上の数でなければ断る (保存しない・空欄は 0 円にしない)',
+  },
+  'food|1 回でできる数': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: 'レシピの「記録する」を押したときに読み、0 より大きい数でなければ断る (保存しない)',
+  },
+  'food|材料 1 の仕入れ値': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: 'レシピの「記録する」を押したときに読み、0 以上の数でなければ行を名指して断る (空欄は 0 円にしない)',
+  },
+  'food|材料 1 の仕入れた量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: 'レシピの「記録する」を押したときに読み、0 より大きい数でなければ行を名指して断る',
+  },
+  'food|材料 1 の使う量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: 'レシピの「記録する」を押したときに読み、0 以上の数でなければ行を名指して断る',
+  },
+  'food|冷蔵庫の温度': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseHygieneLog',
+    why: '衛生の記録の「記録する」を押したときに読み、-60〜60℃ の数でなければ断る (空欄は「測っていない」として持たない —— 0℃ にしない)',
+  },
+  'food|冷凍庫の温度': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseHygieneLog',
+    why: '同じ書き手が同じ規則で読む (-60〜60℃・空欄は測っていない)。冷蔵庫の温度と別の欄なので別の行で持つ',
+  },
+  'food|冷蔵庫の目安': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseHygieneLog',
+    why: '利用者が自分の店の手引書から入れる上限。-60〜60℃ の数でなければ断り、空欄は「目安なし」(温度を判定しない)',
+  },
+  'food|冷凍庫の目安': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseHygieneLog',
+    why: '冷凍庫の上限。冷蔵庫の目安と同じ規則 (空欄は「目安なし」で、アプリは目安を作らない)',
+  },
   'business|自販機の月の売上': {
     file: 'renderer/components/VendingBusinessPanel.tsx',
     writer: 'parseVendingMachine',

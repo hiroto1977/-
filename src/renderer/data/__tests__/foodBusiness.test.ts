@@ -1,0 +1,201 @@
+/**
+ * 食品の製造販売・飲食店の記録 (2026-12-13) —— レシピ原価・衛生管理の記録・許可と届出の期限。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  FOOD_PERMIT_SUGGESTIONS,
+  FOOD_PURPOSE_EXAMPLES,
+  MAX_FOOD_AMOUNT,
+  MAX_FOOD_NAME_CHARS,
+  MAX_FOOD_NOTE_CHARS,
+  MAX_FOOD_YEN,
+  MAX_RECIPE_INGREDIENTS,
+  PERMIT_SOON_DAYS,
+  foodPermitAlert,
+  hasHygieneLogOn,
+  hygieneFindings,
+  lastHygieneTargets,
+  parseFoodPermit,
+  parseFoodRecipe,
+  parseHygieneLog,
+  permitState,
+  recipeCost,
+} from '../foodBusiness';
+
+const ONIGIRI = {
+  name: '鮭おにぎり',
+  price: '200',
+  yields: '10',
+  ingredients: [
+    { name: '米', cost: '1,000', purchased: '2000', used: '1000' },
+    { name: '鮭', cost: '600', purchased: '300', used: '150' },
+  ],
+};
+
+describe('レシピ原価', () => {
+  it('材料の金額は 仕入れ値 × 使う量 ÷ 仕入れた量。1 個あたりの原価・原価率・粗利を出す', () => {
+    const r = parseFoodRecipe(ONIGIRI);
+    expect(r).toEqual({
+      name: '鮭おにぎり',
+      price: 200,
+      yields: 10,
+      ingredients: [
+        { name: '米', cost: 1000, purchased: 2000, used: 1000 },
+        { name: '鮭', cost: 600, purchased: 300, used: 150 },
+      ],
+    });
+    const c = recipeCost(r)!;
+    // 米 500 円 + 鮭 300 円 = 800 円 / 10 個 = 80 円。
+    expect(c.batchCost).toBe(800);
+    expect(c.unitCost).toBe(80);
+    expect(c.costRatio).toBe(0.4);
+    expect(c.unitProfit).toBe(120);
+    expect(c.byIngredient.map((x) => x.name)).toEqual(['米', '鮭']);
+  });
+
+  it('★ 売値が 0 なら原価率は null (0% と言わない)', () => {
+    const c = recipeCost(parseFoodRecipe({ ...ONIGIRI, price: '0' }))!;
+    expect(c.costRatio).toBeNull();
+    expect(c.unitProfit).toBe(-80);
+  });
+
+  it('空の材料行は無視し、材料が 1 つも無ければ断る', () => {
+    expect(parseFoodRecipe({ ...ONIGIRI, ingredients: [...ONIGIRI.ingredients, { name: '', cost: '', purchased: '', used: '' }] }).ingredients).toHaveLength(2);
+    expect(() => parseFoodRecipe({ ...ONIGIRI, ingredients: [] })).toThrow(new Error('材料を 1 つ以上入力してください'));
+  });
+
+  it('断るときは何行目のどの欄かを名指す', () => {
+    expect(() => parseFoodRecipe({ ...ONIGIRI, ingredients: [ONIGIRI.ingredients[0]!, { name: '鮭', cost: '600', purchased: '0', used: '150' }] })).toThrow(
+      new Error('材料 2 行目の仕入れた量は 0 より大きく 1,000,000 以下で入力してください'),
+    );
+    expect(() => parseFoodRecipe({ ...ONIGIRI, price: '' })).toThrow(new Error('売値が未入力です（0 なら 0 と入力してください）'));
+    expect(() => parseFoodRecipe({ ...ONIGIRI, name: ' ' })).toThrow(new Error('品名が未入力です'));
+    expect(() => parseFoodRecipe({ ...ONIGIRI, yields: '1e3' })).toThrow(new Error('できる数を数として読めません（数字だけで入力してください）'));
+  });
+
+  it('材料の行数には上限がある', () => {
+    const many = Array.from({ length: MAX_RECIPE_INGREDIENTS + 1 }, (_, i) => ({ name: `材料${i}`, cost: '1', purchased: '1', used: '1' }));
+    expect(() => parseFoodRecipe({ ...ONIGIRI, ingredients: many })).toThrow(new Error(`材料は ${MAX_RECIPE_INGREDIENTS} 行までです`));
+  });
+
+  it('★ 保管した行が読めなければ null (計算した顔をしない)', () => {
+    const good = parseFoodRecipe(ONIGIRI);
+    expect(recipeCost({ ...good, yields: 0 })).toBeNull();
+    expect(recipeCost({ ...good, price: 'abc' })).toBeNull();
+    expect(recipeCost({ ...good, ingredients: 'x' })).toBeNull();
+    expect(recipeCost({ ...good, ingredients: [null] })).toBeNull();
+    expect(recipeCost({ ...good, ingredients: [{ name: '米', cost: 1, purchased: 0, used: 1 }] })).toBeNull();
+    expect(recipeCost({ ...good, ingredients: [{ name: 1, cost: 1, purchased: 1, used: 1 }] })).toBeNull();
+  });
+});
+
+describe('衛生管理の記録', () => {
+  it('温度は任意 (空欄は「測っていない」で、0℃ と混ぜない)。マイナスも読む', () => {
+    expect(parseHygieneLog({ date: '2026-12-13', fridgeC: '', freezerC: '-18', handwash: true, healthCheck: false })).toEqual({
+      date: '2026-12-13',
+      freezerC: -18,
+      handwash: true,
+      healthCheck: false,
+    });
+  });
+
+  it('日付・確認・温度の幅を断る', () => {
+    expect(() => parseHygieneLog({ date: '2026-13-01', handwash: true, healthCheck: true })).toThrow(new Error('記録した日は YYYY-MM-DD 形式で入力してください'));
+    expect(() => parseHygieneLog({ date: '2026-12-13', handwash: 'yes', healthCheck: true })).toThrow(new Error('手洗いと体調の確認を選んでください'));
+    expect(() => parseHygieneLog({ date: '2026-12-13', fridgeC: '100', handwash: true, healthCheck: true })).toThrow(
+      new Error('冷蔵庫の温度は -60℃ から 60℃ の間で入力してください'),
+    );
+  });
+
+  it('★ 目安を入れた日だけ、超えた温度を指す (目安が無ければ判定しない —— 値を作らない)', () => {
+    expect(hygieneFindings({ fridgeC: 12, fridgeMaxC: 10, handwash: true, healthCheck: true })).toEqual({ fridgeOver: true, freezerOver: false, missedChecks: [] });
+    expect(hygieneFindings({ fridgeC: 12, handwash: true, healthCheck: true }).fridgeOver).toBe(false);
+    expect(hygieneFindings({ fridgeC: 10, fridgeMaxC: 10, handwash: true, healthCheck: true }).fridgeOver).toBe(false);
+    expect(hygieneFindings({ freezerC: -10, freezerMaxC: -15, handwash: false, healthCheck: false })).toEqual({
+      fridgeOver: false,
+      freezerOver: true,
+      missedChecks: ['手洗い・消毒', '従事者の体調'],
+    });
+  });
+
+  it('前回入れた目安を、新しい順に探して下書きにする', () => {
+    const rows = [
+      { date: '2026-12-01', fridgeMaxC: 8, freezerMaxC: -20 },
+      { date: '2026-12-10', fridgeMaxC: 10 },
+      { date: 'bad', fridgeMaxC: 99 },
+    ];
+    expect(lastHygieneTargets(rows)).toEqual({ fridgeMaxC: 10, freezerMaxC: -20 });
+    expect(lastHygieneTargets([])).toEqual({});
+  });
+
+  it('その日の記録が在るか', () => {
+    expect(hasHygieneLogOn('2026-12-13', [{ date: '2026-12-13' }])).toBe(true);
+    expect(hasHygieneLogOn('2026-12-13', [{ date: '2026-12-12' }])).toBe(false);
+  });
+});
+
+describe('許可・届出の期限', () => {
+  it('期限の無い許可も記録できる。期限は暦の日付だけ受ける', () => {
+    expect(parseFoodPermit({ name: '食品衛生責任者', expiresOn: '' })).toEqual({ name: '食品衛生責任者' });
+    expect(parseFoodPermit({ name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所で更新' })).toEqual({
+      name: '飲食店営業許可',
+      expiresOn: '2031-03-31',
+      note: '保健所で更新',
+    });
+    expect(() => parseFoodPermit({ name: '飲食店営業許可', expiresOn: '2031-02-30' })).toThrow(
+      new Error('有効期限は YYYY-MM-DD 形式で入力してください (期限が無ければ空欄)'),
+    );
+  });
+
+  it('状態は 過ぎた / 近い / 余裕 / 期限なし / 読めない', () => {
+    const today = '2026-12-13';
+    expect(permitState({ expiresOn: '2026-12-10' }, today)).toEqual({ state: 'expired', daysLeft: -3 });
+    expect(permitState({ expiresOn: '2026-12-13' }, today)).toEqual({ state: 'soon', daysLeft: 0 });
+    expect(permitState({ expiresOn: '2027-02-11' }, today)).toEqual({ state: 'soon', daysLeft: PERMIT_SOON_DAYS });
+    expect(permitState({ expiresOn: '2027-02-12' }, today)).toEqual({ state: 'ok', daysLeft: PERMIT_SOON_DAYS + 1 });
+    expect(permitState({}, today)).toEqual({ state: 'no-expiry', daysLeft: null });
+    expect(permitState({ expiresOn: 'bad' }, today)).toEqual({ state: 'unreadable', daysLeft: null });
+  });
+
+  it('★ 知らせはいちばん急ぐ 1 件と、ほかの件数 (期限の無い・読めない行は数えない)', () => {
+    const today = '2026-12-13';
+    const rows = [
+      { name: '菓子製造業許可', expiresOn: '2027-01-10' },
+      { name: '飲食店営業許可', expiresOn: '2026-12-01' },
+      { name: '食品衛生責任者' },
+      { name: '読めない', expiresOn: 'x' },
+      { name: '余裕', expiresOn: '2030-01-01' },
+    ];
+    expect(foodPermitAlert(rows, today)).toEqual({ level: 'now', name: '飲食店営業許可', daysLeft: -12, others: 1 });
+    expect(foodPermitAlert([rows[0]!], today)).toEqual({ level: 'soon', name: '菓子製造業許可', daysLeft: 28, others: 0 });
+    expect(foodPermitAlert([rows[2]!, rows[4]!], today)).toBeNull();
+  });
+});
+
+describe('定款の事業目的の例と許可の候補', () => {
+  it('例文は空でなく、どの行も文字列', () => {
+    expect(FOOD_PURPOSE_EXAMPLES.length).toBeGreaterThanOrEqual(3);
+    for (const ex of FOOD_PURPOSE_EXAMPLES) {
+      expect(ex.lines.length).toBeGreaterThan(0);
+      for (const line of ex.lines) expect(line.trim()).not.toBe('');
+    }
+    expect(FOOD_PERMIT_SUGGESTIONS).toContain('飲食店営業許可');
+  });
+});
+
+describe('入力の天井 (文字で数え、境目ちょうどは通す)', () => {
+  const ing = { name: '米', cost: '1', purchased: '1', used: '1' };
+  it('品名は MAX_FOOD_NAME_CHARS 文字まで (絵文字も 1 文字)', () => {
+    expect(parseFoodRecipe({ name: '😀'.repeat(MAX_FOOD_NAME_CHARS), price: '1', yields: '1', ingredients: [ing] }).name).toHaveLength(MAX_FOOD_NAME_CHARS * 2);
+    expect(() => parseFoodRecipe({ name: 'あ'.repeat(MAX_FOOD_NAME_CHARS + 1), price: '1', yields: '1', ingredients: [ing] })).toThrow(Error);
+  });
+  it('売値は MAX_FOOD_YEN 円まで・量は MAX_FOOD_AMOUNT まで', () => {
+    expect(parseFoodRecipe({ name: 'a', price: String(MAX_FOOD_YEN), yields: String(MAX_FOOD_AMOUNT), ingredients: [ing] }).price).toBe(MAX_FOOD_YEN);
+    expect(() => parseFoodRecipe({ name: 'a', price: String(MAX_FOOD_YEN + 1), yields: '1', ingredients: [ing] })).toThrow(Error);
+    expect(() => parseFoodRecipe({ name: 'a', price: '1', yields: String(MAX_FOOD_AMOUNT + 1), ingredients: [ing] })).toThrow(Error);
+  });
+  it('メモは MAX_FOOD_NOTE_CHARS 文字まで', () => {
+    expect(parseFoodPermit({ name: '許可', note: 'あ'.repeat(MAX_FOOD_NOTE_CHARS) }).note).toHaveLength(MAX_FOOD_NOTE_CHARS);
+    expect(() => parseFoodPermit({ name: '許可', note: 'あ'.repeat(MAX_FOOD_NOTE_CHARS + 1) })).toThrow(Error);
+  });
+});

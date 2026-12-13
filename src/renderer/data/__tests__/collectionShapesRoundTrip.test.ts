@@ -51,6 +51,7 @@ import { parseA8netReward } from '../a8netRewards';
 import { parseUnmannedStore, parseVendingMachine } from '../vendingBusiness';
 import { parseWatchWeek } from '../watchWeekly';
 import { claimCaseFromTriage } from '../claimCases';
+import { parseFoodPermit, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { triageClaim } from '../../../shared/claimShield';
 
 /** IndexedDB / バックアップと同じ往復 (structured clone は NaN を残すが、バックアップ JSON は null にする)。 */
@@ -236,6 +237,18 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
   it('claim-cases: 実物の書き手 (claimCaseFromTriage) の出力', () => {
     roundTrips('claim-cases', claimCaseFromTriage(triageClaim({ channel: 'mail', body: '注文番号 A-123 の商品がまだ届かない。返金して' }), '2026-12-08'), 'escalated');
     roundTrips('claim-cases', claimCaseFromTriage(triageClaim({ channel: 'chat', body: '担当者の言い方が失礼でした' }), '2026-12-01'), 'open');
+  });
+
+  it('food-recipes / food-hygiene-logs / food-permits: 実物の書き手の出力', () => {
+    roundTrips(
+      'food-recipes',
+      parseFoodRecipe({ name: '鮭おにぎり', price: '200', yields: '10', ingredients: [{ name: '米', cost: '1,000', purchased: '2000', used: '1000' }] }),
+      'recipe',
+    );
+    roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-13', fridgeC: '4', freezerC: '-18', fridgeMaxC: '10', freezerMaxC: '-15', handwash: true, healthCheck: true, note: '異常なし' }), 'full');
+    roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-12', handwash: false, healthCheck: false }), 'bare');
+    roundTrips('food-permits', parseFoodPermit({ name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' }), 'full');
+    roundTrips('food-permits', parseFoodPermit({ name: '食品衛生責任者' }), 'bare');
   });
 
   it('watch-weekly: 実物の書き手 (parseWatchWeek) の出力', () => {

@@ -17,6 +17,7 @@ import { goalMissingNote, goalPaceLine, goalPlanGap, goalPlanReachText, goalStat
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
+import type { FoodPermitAlert } from './foodBusiness';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { hydroponicsCapacityGap, hydroponicsCapacityText, type HydroponicsCapacity } from './goalPlan';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
@@ -29,7 +30,7 @@ import {
   type WeeklyNumbersGap,
 } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
-import type { OverviewViewKey } from './screenViews';
+import type { FoodViewKey, OverviewViewKey } from './screenViews';
 import type { TrendAlerts } from './trendAlerts';
 
 /** 急ぎ (今日のうちに) か、早めに (今週のうちに) か。 */
@@ -109,7 +110,7 @@ export interface NextAction {
    * 開いた画面の中の面・欄。設定画面なら欄 (`SettingsPanelKey`)、経営サマリーなら今月の見通しの面
    * (`OVERVIEW_VIEWS` の鍵 —— `data/screenViews.ts`)。読めない鍵は画面が無視する。
    */
-  readonly view?: SettingsPanelKey | OverviewViewKey;
+  readonly view?: SettingsPanelKey | OverviewViewKey | FoodViewKey;
 }
 
 export interface NextActionInputs {
@@ -139,6 +140,8 @@ export interface NextActionInputs {
   readonly salesGap: SalesRecordGap | null;
   /** 水耕栽培の試算の出荷能力 (`goalPlan.ts` の `hydroponicsCapacityFrom`。試算が無ければ `null`)。 */
   readonly hydroponics: HydroponicsCapacity | null;
+  /** 食品の営業許可・届出の期限 (`foodBusiness.ts` の `foodPermitAlert`。知らせる物が無ければ `null`)。 */
+  readonly foodPermit: FoodPermitAlert | null;
 }
 
 export interface NextActions {
@@ -155,7 +158,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -399,11 +402,32 @@ function goalBefore(i: NextActionInputs): NextAction | null {
   };
 }
 
+function foodPermitAction(i: NextActionInputs, level: 'now' | 'soon'): NextAction | null {
+  const a = i.foodPermit;
+  if (a === null || a.level !== level) return null;
+  const others = a.others === 0 ? '' : `ほかに ${a.others} 件の期限が近づいています。`;
+  return {
+    id: `food-permit-${level}`,
+    level,
+    title:
+      a.daysLeft < 0
+        ? `営業許可・届出の期限を ${-a.daysLeft} 日過ぎています: ${a.name}`
+        : `営業許可・届出の期限まで あと ${a.daysLeft} 日です: ${a.name}`,
+    why: `期限が切れたまま営業すると、許可の無い営業になりえます。更新の手続きを保健所で確かめます。${others}`,
+    target: 'food',
+    view: 'permits',
+  };
+}
+
+const foodPermitNow = (i: NextActionInputs): NextAction | null => foodPermitAction(i, 'now');
+const foodPermitSoon = (i: NextActionInputs): NextAction | null => foodPermitAction(i, 'soon');
+
 /** 規則 (上が先)。順位はこの並びで決まる。 */
 const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimHarassment,
   securityCritical,
   deadlineUrgent,
+  foodPermitNow,
   goalMissing,
   goalBehind,
   goalPlanShort,
@@ -412,6 +436,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   backup,
   monthCloseLeft,
   deadlineSoon,
+  foodPermitSoon,
   consultationsOpen,
   improvementLoop,
   assignmentsLoad,

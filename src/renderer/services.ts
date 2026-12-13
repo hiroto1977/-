@@ -78,6 +78,7 @@ import { VrioPage } from './pages/VrioPage';
 import { WatchPage } from './pages/WatchPage';
 import { ClaimsPage } from './pages/ClaimsPage';
 import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
+import { FoodPage } from './pages/FoodPage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
 import type { ComponentType } from 'react';
 import type { ServiceId } from '../shared/serviceId';
@@ -841,6 +842,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '盾',
     description: '届いたクレームの文から、強い言葉を伏せて事実を取り出し、カスタマーハラスメント (カスハラ) の疑いを判定し、一次回答の下書きと責任者への引き継ぎの文を作る (貼り付けだけ・送信も約束もしない)',
     page: ClaimsPage,
+    category: 'tools',
+  },
+  {
+    id: 'food',
+    label: '食品の製造販売・飲食店',
+    english: 'Food Business',
+    icon: '食',
+    description: '弁当・惣菜・パン・菓子を作って売る、飲食店・喫茶店を営む —— レシピ原価 (原価率)・衛生管理の記録 (温度と手洗い・体調)・営業許可と届出の期限・定款の事業目的の例 (記録は端末の中だけ)',
+    page: FoodPage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE

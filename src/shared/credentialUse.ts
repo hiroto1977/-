@@ -122,6 +122,7 @@ export const SERVICE_CREDENTIAL_USE: Record<ServiceId, CredentialUse> = {
   vrio: 'none',
   watch: 'none',
   claims: 'none',
+  food: 'none',
   // 2026-11-22: 取得 (プロパティの一覧) とレポートの照会の両方が鍵を読む。
   'google-analytics': 'fetch',
   youtube: 'fetch',

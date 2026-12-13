@@ -87,6 +87,7 @@ export const SERVICE_IDS = [
   'watch',
   'claims',
   'google-analytics',
+  'food',
   // SCAFFOLD:ADD_SERVICE_ID_ABOVE
 ] as const;
 
