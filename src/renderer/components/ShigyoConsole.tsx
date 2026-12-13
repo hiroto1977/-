@@ -12,7 +12,7 @@ import type { ServiceId } from '../../shared/serviceId';
 import type { ShigyoSnapshot, ShigyoConsultationStatus, ShigyoDocument } from '../../shared/shigyoTypes';
 import { jpy } from '../../shared/formatters';
 import { clampToCeiling, countChars } from '../../shared/inputCeiling';
-import { PROFESSIONAL_MAP, otherProfessionals, isProfessionalId } from '../data/professionalMap';
+import { PROFESSIONAL_IDS, PROFESSIONAL_MAP, otherProfessionals, isProfessionalId } from '../data/professionalMap';
 import { docEntriesForProfessional } from '../data/professionalDocMap';
 import { displayField } from '../../shared/apiResponse';
 import { MAX_CONSULTATION_TOPIC_CHARS, MAX_CONTACT_NAME_CHARS, MAX_CONTACT_FIRM_CHARS, MAX_CONTACT_PHONE_CHARS, MAX_CONTACT_EMAIL_LEN, MAX_DOCUMENT_TITLE_CHARS } from '../data/shigyoDirectory';
@@ -267,6 +267,24 @@ export function ShigyoConsole({ serviceId, snapshot, label, disclaimer }: Shigyo
         onRefresh={refresh}
         who={<>{label} · 連携 {contacts.length} 名 · 顧問料 {jpy(monthlyFee)}/月</>}
       />
+
+      {/* 8 士業は 1 つの画面にまとめた (2026-12-13) —— 画面の一覧には 1 枚の札だけを出し、ここで行き来する。 */}
+      <div role="group" aria-label="士業の切り替え" data-shigyo-switch style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {PROFESSIONAL_IDS.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={id === serviceId}
+            data-shigyo-tab={id}
+            className={id === serviceId ? 'primary' : undefined}
+            onClick={() => {
+              if (id !== serviceId) navigateTo(id);
+            }}
+          >
+            {PROFESSIONAL_MAP[id].label}
+          </button>
+        ))}
+      </div>
 
       {/* **見出しの数と金額の出所**を最初に言う (一覧の行だけが「デモ」と印を持っていた · パス 187)。 */}
       {mixNote !== null && (

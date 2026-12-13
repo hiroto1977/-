@@ -21,6 +21,7 @@ import { _resetCollectionSubscribersForTests } from '../data/useCollection';
 import { _resetNavigationIntentForTests, navigateTo } from '../navigate';
 import { SERVICES } from '../services';
 import { AREA_ORDER, areaOf } from '../data/businessArea';
+import { PROFESSIONAL_IDS } from '../data/professionalMap';
 import type { ServiceId } from '../../shared/serviceId';
 import { CUSTOMER_SCREENS, PARTNER_SCREENS } from '../../shared/portal';
 import { CUSTOMER_CONTENT, PARTNER_CONTENT } from '../portal/portalContent';
@@ -131,6 +132,18 @@ describe('ポータルの入口 (村の殻)', () => {
     // サイドバーに在った画面が、過不足なく並ぶ。
     expect(screenIds().slice().sort()).toEqual(SERVICES.map((s) => s.id).sort());
     expect(location.hash).toBe('#portal/internal');
+  });
+
+  it('★ 士業 8 つは 1 枚の札にまとまり、札の中に 8 つの画面のボタンが並ぶ (2026-12-13)', async () => {
+    await mount('#village');
+    await openDirectory();
+    const groups = Array.from(container.querySelectorAll<HTMLElement>('[data-portal-group]'));
+    expect(groups.map((g) => g.getAttribute('data-portal-group'))).toEqual(['shigyo']);
+    const inGroup = Array.from(groups[0]!.querySelectorAll<HTMLElement>('[data-portal-screen]')).map((b) => b.getAttribute('data-portal-screen'));
+    expect(inGroup).toEqual([...PROFESSIONAL_IDS]);
+    // 士業の画面のボタンは札の中の 8 つだけ (札の外に重ねて出ていない)。
+    const outside = screenIds().filter((id) => (PROFESSIONAL_IDS as readonly string[]).includes(id));
+    expect(outside).toEqual([...PROFESSIONAL_IDS]);
   });
 
   it('★ 社内ポータルは業務マップ: 6 区分と共通基盤に分かれ、印は ACTION_TIER から導かれる', async () => {
