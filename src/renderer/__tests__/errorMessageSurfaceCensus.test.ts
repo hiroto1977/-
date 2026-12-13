@@ -122,6 +122,7 @@ const LEDGER: Readonly<Record<string, { readonly sites: number; readonly source:
   'src/renderer/pages/ClaimsPage.tsx': { sites: 2, source: 'ownThrow', note: '`triageClaim` (shared/claimShield.ts) と `claimCaseFromTriage` (data/claimCases.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/pages/WatchPage.tsx': { sites: 2, source: 'ownThrow', note: '`parseWatchItem` (shared/watchAssistant.ts) と `parseWatchWeek` (data/watchWeekly.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/pages/A8netPage.tsx': { sites: 1, source: 'ownThrow', note: '`parseA8netReward` (data/a8netRewards.ts) の定数の断りだけを捕まえる (try は書き手 1 つを包む)' },
+  'src/renderer/pages/FoodPage.tsx': { sites: 3, source: 'ownThrow', note: '`parseFoodRecipe` / `parseHygieneLog` / `parseFoodPermit` (data/foodBusiness.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/components/VendingBusinessPanel.tsx': { sites: 2, source: 'ownThrow', note: '`parseVendingMachine` / `parseUnmannedStore` (data/vendingBusiness.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/pages/AssistantPage.tsx': { sites: 2, source: 'ownThrow', note: '`setToken` の戻りと端末内の簡易応答' },
   'src/renderer/pages/BusinessPage.tsx': { sites: 2, source: 'invoke' },

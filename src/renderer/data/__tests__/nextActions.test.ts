@@ -73,6 +73,7 @@ const QUIET: NextActionInputs = {
   assignments: assignmentLoad([], [], 40),
   salesGap: null,
   hydroponics: null,
+  foodPermit: null,
 };
 
 const ROSTER = [
@@ -116,6 +117,32 @@ describe('何も無ければ、何も出さない', () => {
     expect(run({})).toEqual({ actions: [], hidden: 0, counts: { now: 0, soon: 0 } });
     expect(nextActionsHiddenNote(run({}))).toBeNull();
     expect(nextActionsSummary(run({}))).toBeNull();
+  });
+});
+
+describe('食品の営業許可・届出の期限', () => {
+  it('過ぎた許可は「急ぎ」で出し、許可・届出の面を開く', () => {
+    expect(run({ foodPermit: { level: 'now', name: '飲食店営業許可', daysLeft: -3, others: 0 } }).actions).toEqual([
+      {
+        id: 'food-permit-now',
+        level: 'now',
+        title: '営業許可・届出の期限を 3 日過ぎています: 飲食店営業許可',
+        why: '期限が切れたまま営業すると、許可の無い営業になりえます。更新の手続きを保健所で確かめます。',
+        target: 'food',
+        view: 'permits',
+      },
+    ]);
+  });
+
+  it('近い許可は「早めに」で出し、ほかの件数を添える', () => {
+    const a = run({ foodPermit: { level: 'soon', name: '菓子製造業許可', daysLeft: 20, others: 2 } }).actions[0];
+    expect(a?.id).toBe('food-permit-soon');
+    expect(a?.title).toBe('営業許可・届出の期限まで あと 20 日です: 菓子製造業許可');
+    expect(a?.why).toContain('ほかに 2 件の期限が近づいています。');
+  });
+
+  it('知らせる物が無ければ出さない', () => {
+    expect(ids({ foodPermit: null })).toEqual([]);
   });
 });
 
@@ -758,6 +785,8 @@ describe('順位と上限', () => {
       ...ids({ weeklyNumbers: { week: '2027-03-01', lastRecorded: '2027-02-22', missed: 1 } }),
       ...ids({ assignments: assignmentLoad([assign('a@example.com', 45), assign('b@example.com', 40)], ROSTER, 40) }),
       ...ids({ salesGap: { lastDate: '2027-02-20', days: 18 } }),
+      ...ids({ foodPermit: { level: 'now', name: '飲食店営業許可', daysLeft: -3, others: 0 } }),
+      ...ids({ foodPermit: { level: 'soon', name: '飲食店営業許可', daysLeft: 20, others: 1 } }),
     ]);
     expect([...seen].sort()).toEqual([
       'assignments-over',
@@ -767,6 +796,8 @@ describe('順位と上限', () => {
       'consultations-open',
       'deadline-now',
       'deadline-soon',
+      'food-permit-now',
+      'food-permit-soon',
       'goal-before',
       'goal-behind',
       'goal-capacity-short',
@@ -793,6 +824,8 @@ describe('定型・定量・判断の仕分け', () => {
     'security-critical': ['routine', null],
     'deadline-now': ['routine', null],
     'deadline-soon': ['routine', null],
+    'food-permit-now': ['routine', null],
+    'food-permit-soon': ['routine', null],
     'goal-missing': ['routine', null],
     'goal-behind': ['measure', '粗利のペース'],
     'goal-plan-short': ['measure', '見込みの月の粗利'],
@@ -816,7 +849,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 11]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 13]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -828,10 +861,11 @@ describe('定型・定量・判断の仕分け', () => {
   it('★ 製品のコードが名乗る id は、どれも一覧に在る (規則を足して一覧を忘れたら落ちる)', () => {
     const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
-    const found = new Set([...literal, 'deadline-now', 'deadline-soon']);
-    // 針が生きていること: 素の字面の id は 18 個 (deadline だけはテンプレートで組む)。
+    const found = new Set([...literal, 'deadline-now', 'deadline-soon', 'food-permit-now', 'food-permit-soon']);
+    // 針が生きていること: 素の字面の id は 18 個 (deadline と食品の許可はテンプレートで組む)。
     expect(literal).toHaveLength(18);
     expect(src).toContain('id: `deadline-${level}`');
+    expect(src).toContain('id: `food-permit-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
   });
 
@@ -895,8 +929,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 18,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 20,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);

@@ -57,11 +57,25 @@ export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] =
   { key: 'saving', label: '節税・申告', keywords: ['節税', '福利厚生', '食事補助', 'チェックリスト', 'e-Tax', '国税庁'] },
 ]);
 
+/**
+ * 食品の製造販売・飲食店の画面の 4 つの面 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と
+ * 思われる機能を作って」)。
+ */
+export type FoodViewKey = 'recipe' | 'hygiene' | 'permits' | 'purpose';
+
+export const FOOD_VIEWS: readonly (ScreenView & { readonly key: FoodViewKey })[] = Object.freeze([
+  { key: 'recipe', label: 'レシピ原価', keywords: ['原価', '原価率', '材料', '仕入れ', '弁当', '惣菜', 'パン', 'ケーキ', '菓子'] },
+  { key: 'hygiene', label: '衛生管理の記録', keywords: ['衛生', 'HACCP', '温度', '冷蔵庫', '冷凍庫', '手洗い'] },
+  { key: 'permits', label: '許可・届出', keywords: ['営業許可', '保健所', '食品衛生責任者', '期限', '更新'] },
+  { key: 'purpose', label: '定款の事業目的', keywords: ['定款', '事業目的', '飲食店の経営', '喫茶店'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
   overview: OVERVIEW_VIEWS,
   tax: TAX_VIEWS,
+  food: FOOD_VIEWS,
 });
 
 /**

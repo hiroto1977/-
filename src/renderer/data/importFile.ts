@@ -106,6 +106,10 @@ export const BACKUP_COLLECTION_RECORD_LIMITS: Readonly<Record<string, number>> =
   'watch-weekly': 5_000,
   // クレーム一次対応の記録 (2026-12-08): 1 件ずつ。日に数十件 × 数年より十分広い天井。
   'claim-cases': 50_000,
+  // 食品の製造販売・飲食店 (2026-12-13): レシピは品の数、衛生管理は日に 1 行 × 数十年、許可は数十件。
+  'food-recipes': 5_000,
+  'food-hygiene-logs': 50_000,
+  'food-permits': 1_000,
   'realestate-properties': 2_000,
   'shigyo-contacts': 5_000,
   'shigyo-consultations': 5_000,

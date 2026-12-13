@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-Service Hub — a Japanese-facing business dashboard exposing **80 services** through a unified,
+Service Hub — a Japanese-facing business dashboard exposing **81 services** through a unified,
 business-area sidebar (フロントオフィス / センターオフィス / ミドルオフィス / バックオフィス / 開発・製造・現場 / 経営・ガバナンス / 共通基盤 —— 2026-11-23 · `renderer/data/businessArea.ts` が全画面の置き場所を 1 か所で持つ). **Every service has a sidebar entry of its own**
 (2026-11-27: the two screen-less, sample-only food-delivery services `uber-eats` / `demae-can` were removed at the user's
 request, so the exceptions ledger is now empty). The bidirectional ledger in

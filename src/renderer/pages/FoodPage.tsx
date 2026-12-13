@@ -1,0 +1,544 @@
+/**
+ * 食品の製造販売・飲食店 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と思われる機能を
+ * 作って」—— 弁当・惣菜・パン・菓子の製造販売と、飲食店・喫茶店の経営)。
+ *
+ * 4 つの面をボタンで切り替える (面の名前は `data/screenViews.ts` の `FOOD_VIEWS`。どの面も描いたまま `hidden`):
+ * - レシピ原価 —— 材料の仕入れ値と使う量から、1 個 (1 食) あたりの原価・原価率・粗利
+ * - 衛生管理の記録 —— 日ごとの冷蔵庫・冷凍庫の温度と、手洗い・体調の確認 (HACCP に沿った衛生管理の記録)
+ * - 許可・届出 —— 営業許可・届出・資格と、その期限
+ * - 定款の事業目的 —— 業態ごとの書き方の例 (コピーして使う)
+ *
+ * 計算と読み取りは `data/foodBusiness.ts` の純関数で、ここは入力と描画だけ。記録は端末の record store に在り、
+ * 送信しない。**法令の数値をこの画面で決めない** —— 温度の目安は利用者が自分の店の手引書から入れる。
+ */
+import { useMemo, useState, type CSSProperties } from 'react';
+import { Section } from '../components/StatusBar';
+import { RowWindowMore } from '../components/RowWindowMore';
+import { useSubmitGuard } from '../hooks/useSubmitGuard';
+import { useCollection } from '../data/useCollection';
+import { useRowWindow } from '../data/useRowWindow';
+import { fireReported } from '../data/deviceStoreFailure';
+import { navigateTo, takeNavigationIntent } from '../navigate';
+import { FOOD_VIEWS } from '../data/screenViews';
+import { VERIFIED_COMPLIANCE } from '../data/complianceKnowledge';
+import { displayField } from '../../shared/apiResponse';
+import { DASH, jpy } from '../../shared/formatters';
+import { localIsoDate } from '../../shared/localDate';
+import {
+  FOOD_HYGIENE_COLLECTION,
+  FOOD_PERMITS_COLLECTION,
+  FOOD_PERMIT_SUGGESTIONS,
+  FOOD_PURPOSE_EXAMPLES,
+  FOOD_RECIPES_COLLECTION,
+  MAX_FOOD_NAME_CHARS,
+  MAX_FOOD_NOTE_CHARS,
+  MAX_RECIPE_INGREDIENTS,
+  PERMIT_SOON_DAYS,
+  hasHygieneLogOn,
+  hygieneFindings,
+  lastHygieneTargets,
+  parseFoodPermit,
+  parseFoodRecipe,
+  parseHygieneLog,
+  permitState,
+  recipeCost,
+  type FoodPermit,
+  type FoodRecipe,
+  type HygieneLog,
+} from '../data/foodBusiness';
+
+const INPUT: CSSProperties = {
+  background: 'var(--bg)',
+  border: '1px solid var(--control-border)',
+  borderRadius: 10,
+  color: 'var(--text)',
+  padding: '6px 8px',
+  fontSize: 13,
+  minWidth: 0,
+};
+const LABEL: CSSProperties = { fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 };
+const ROW: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 8,
+  alignItems: 'center',
+  padding: '8px 0',
+  borderTop: '1px solid var(--border)',
+  fontSize: 13,
+};
+const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
+
+/** 食品衛生法の確証済みの事実 (出典つき)。無ければ何も言わない (確かめていない文を足さない)。 */
+const SANITATION_FACT = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-sanitation') ?? null;
+
+function pctText(ratio: number | null): string {
+  return ratio === null ? DASH : `${(ratio * 100).toFixed(1)}%`;
+}
+
+// ── レシピ原価 ─────────────────────────────────────────────────
+
+const EMPTY_INGREDIENT = { name: '', cost: '', purchased: '', used: '' };
+
+function RecipeView() {
+  const col = useCollection<FoodRecipe>(FOOD_RECIPES_COLLECTION);
+  const win = useRowWindow(col.records);
+  const [form, setForm] = useState({ name: '', price: '', yields: '1' });
+  const [ings, setIngs] = useState([{ ...EMPTY_INGREDIENT }]);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  const submit = useSubmitGuard();
+
+  async function onAdd() {
+    let parsed: FoodRecipe;
+    try {
+      parsed = parseFoodRecipe({ ...form, ingredients: ings });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '入力エラー');
+      setSaved(undefined);
+      return;
+    }
+    setError(undefined);
+    await col.add(parsed);
+    setSaved(`「${parsed.name}」を記録しました。`);
+    setForm({ name: '', price: '', yields: '1' });
+    setIngs([{ ...EMPTY_INGREDIENT }]);
+  }
+
+  const setIng = (i: number, key: keyof typeof EMPTY_INGREDIENT, v: string) =>
+    setIngs((rows) => rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
+
+  return (
+    <>
+      <Section title="レシピ原価 (1 個あたりの原価・原価率)" count={col.records.length}>
+        <p style={NOTE}>
+          材料ごとに「仕入れ値」と「その値段で仕入れた量」、1 回作るのに「使う量」を入れます (量の単位は材料ごとにそろえる —— g なら両方 g)。
+          1 回で何個 (何食) できるかで割って、1 個あたりの原価を出します。光熱費・包材・人件費は入っていません。
+        </p>
+        {win.visible.length === 0 ? (
+          <p data-food-recipe-empty style={NOTE}>
+            まだ記録がありません。下の欄から品を 1 つ入れると、原価率がここに出ます。
+          </p>
+        ) : (
+          <div data-food-recipes>
+            {win.visible.map((r) => {
+              const c = recipeCost(r.data);
+              const name = typeof r.data.name === 'string' ? displayField(r.data.name, MAX_FOOD_NAME_CHARS) : '(名前が読めません)';
+              return (
+                <div key={r.id} data-food-recipe-row style={ROW}>
+                  <strong style={{ flex: '1 1 140px' }}>{name}</strong>
+                  {c === null ? (
+                    <span data-food-recipe-unreadable style={{ color: 'var(--warning)' }}>
+                      この記録の数字が読めません (× で消して入れ直してください)
+                    </span>
+                  ) : (
+                    <span data-food-recipe-cost>
+                      原価 {jpy(Math.round(c.unitCost))} / 原価率 {pctText(c.costRatio)}
+                      {c.costRatio === null ? ' (売値が 0 のため算定していません)' : ` / 粗利 ${jpy(Math.round(c.unitProfit))}`}
+                      {c.byIngredient.length > 0 && (
+                        <span style={{ display: 'block', fontSize: 11, color: 'var(--text-mute)' }}>
+                          いちばん大きい材料: {displayField(c.byIngredient[0]!.name, MAX_FOOD_NAME_CHARS)} ({jpy(Math.round(c.byIngredient[0]!.amount))} / 1 回)
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  <button type="button" className="ghost" aria-label={`「${name}」の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
+          </div>
+        )}
+      </Section>
+      <Section title="品を記録する">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <label style={LABEL}>
+            品名
+            <input style={INPUT} aria-label="品名" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            売値 (円・1 個)
+            <input style={INPUT} aria-label="売値" inputMode="decimal" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            1 回でできる数
+            <input style={INPUT} aria-label="1 回でできる数" inputMode="decimal" value={form.yields} onChange={(e) => setForm({ ...form, yields: e.target.value })} />
+          </label>
+        </div>
+        {ings.map((ing, i) => (
+          <div key={i} data-food-ingredient style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+            <label style={LABEL}>
+              材料 {i + 1}
+              <input style={INPUT} aria-label={`材料 ${i + 1} の名前`} value={ing.name} onChange={(e) => setIng(i, 'name', e.target.value)} />
+            </label>
+            <label style={LABEL}>
+              仕入れ値 (円)
+              <input style={INPUT} aria-label={`材料 ${i + 1} の仕入れ値`} inputMode="decimal" value={ing.cost} onChange={(e) => setIng(i, 'cost', e.target.value)} />
+            </label>
+            <label style={LABEL}>
+              仕入れた量
+              <input style={INPUT} aria-label={`材料 ${i + 1} の仕入れた量`} inputMode="decimal" value={ing.purchased} onChange={(e) => setIng(i, 'purchased', e.target.value)} />
+            </label>
+            <label style={LABEL}>
+              使う量 (1 回)
+              <input style={INPUT} aria-label={`材料 ${i + 1} の使う量`} inputMode="decimal" value={ing.used} onChange={(e) => setIng(i, 'used', e.target.value)} />
+            </label>
+          </div>
+        ))}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <button
+            type="button"
+            className="soft"
+            data-food-add-ingredient
+            disabled={ings.length >= MAX_RECIPE_INGREDIENTS}
+            onClick={() => setIngs((rows) => [...rows, { ...EMPTY_INGREDIENT }])}
+          >
+            ＋ 材料を足す
+          </button>
+          <button type="button" className="primary" data-food-add-recipe disabled={submit.busy} onClick={() => fireReported(submit.run(onAdd))}>
+            記録する
+          </button>
+        </div>
+        {error !== undefined && (
+          <p role="alert" data-food-recipe-error style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+            {error}
+          </p>
+        )}
+        {saved !== undefined && (
+          <p role="status" data-food-recipe-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
+            {saved}
+          </p>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ── 衛生管理の記録 ─────────────────────────────────────────────
+
+function HygieneView({ today }: { today: string }) {
+  const col = useCollection<HygieneLog>(FOOD_HYGIENE_COLLECTION);
+  const sorted = useMemo(
+    () => [...col.records].sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))),
+    [col.records],
+  );
+  const win = useRowWindow(sorted);
+  const targets = useMemo(() => lastHygieneTargets(col.records.map((r) => r.data)), [col.records]);
+  const [form, setForm] = useState({ date: today, fridgeC: '', freezerC: '', fridgeMaxC: '', freezerMaxC: '', note: '' });
+  const [handwash, setHandwash] = useState(false);
+  const [healthCheck, setHealthCheck] = useState(false);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  const submit = useSubmitGuard();
+  const recordedToday = hasHygieneLogOn(today, col.records.map((r) => r.data));
+
+  // 目安の欄が空なら、前回入れた目安を下書きに使う (入れ直さずに済むように —— 値を作らず、前回の値を写すだけ)。
+  const fridgeMax = form.fridgeMaxC !== '' ? form.fridgeMaxC : targets.fridgeMaxC === undefined ? '' : String(targets.fridgeMaxC);
+  const freezerMax = form.freezerMaxC !== '' ? form.freezerMaxC : targets.freezerMaxC === undefined ? '' : String(targets.freezerMaxC);
+
+  async function onAdd() {
+    let parsed: HygieneLog;
+    try {
+      parsed = parseHygieneLog({ ...form, fridgeMaxC: fridgeMax, freezerMaxC: freezerMax, handwash, healthCheck });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '入力エラー');
+      setSaved(undefined);
+      return;
+    }
+    setError(undefined);
+    await col.add(parsed);
+    setSaved(`${parsed.date} の記録を残しました。`);
+    setForm({ date: today, fridgeC: '', freezerC: '', fridgeMaxC: '', freezerMaxC: '', note: '' });
+    setHandwash(false);
+    setHealthCheck(false);
+  }
+
+  return (
+    <>
+      <Section title="衛生管理の記録 (日ごと)" count={col.records.length}>
+        {SANITATION_FACT !== null && (
+          <p data-food-sanitation-fact style={NOTE}>
+            {SANITATION_FACT.value.statement} ({SANITATION_FACT.value.authority})
+          </p>
+        )}
+        <p style={NOTE}>
+          温度の目安は、自分の店の衛生管理の手引書 (業界団体の手引書など) に書かれた値を入れてください。このアプリは目安の値を決めません。
+          目安を入れた日は、超えた温度に ⚠ を付けます。
+        </p>
+        <p data-food-hygiene-today style={{ ...NOTE, color: recordedToday ? 'var(--success)' : 'var(--warning)' }}>
+          {recordedToday ? `今日 (${today}) の記録はあります。` : `今日 (${today}) の記録はまだです。`}
+        </p>
+        {win.visible.length === 0 ? (
+          <p data-food-hygiene-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-food-hygiene-logs>
+            {win.visible.map((r) => {
+              const f = hygieneFindings(r.data);
+              const temp = (v: unknown, over: boolean, label: string) =>
+                typeof v === 'number' && Number.isFinite(v) ? (
+                  <span style={{ color: over ? 'var(--danger)' : undefined }}>
+                    {label} {v}℃{over ? ' ⚠ 目安を超えています' : ''}
+                  </span>
+                ) : (
+                  <span style={{ color: 'var(--text-mute)' }}>{label} 未記録</span>
+                );
+              const date = typeof r.data.date === 'string' ? displayField(r.data.date, 10) : '(日付が読めません)';
+              return (
+                <div key={r.id} data-food-hygiene-row style={ROW}>
+                  <strong>{date}</strong>
+                  {temp(r.data.fridgeC, f.fridgeOver, '冷蔵')}
+                  {temp(r.data.freezerC, f.freezerOver, '冷凍')}
+                  {f.missedChecks.length > 0 ? (
+                    <span style={{ color: 'var(--warning)' }}>未確認: {f.missedChecks.join('・')}</span>
+                  ) : (
+                    <span style={{ color: 'var(--success)' }}>手洗い・体調 確認済み</span>
+                  )}
+                  {typeof r.data.note === 'string' && <span style={{ color: 'var(--text-mute)' }}>{displayField(r.data.note, MAX_FOOD_NOTE_CHARS)}</span>}
+                  <button type="button" className="ghost" aria-label={`${date} の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
+          </div>
+        )}
+      </Section>
+      <Section title="今日の記録を残す">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <label style={LABEL}>
+            日付
+            <input style={INPUT} type="date" aria-label="記録した日" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            冷蔵庫 (℃)
+            <input style={INPUT} aria-label="冷蔵庫の温度" inputMode="decimal" value={form.fridgeC} onChange={(e) => setForm({ ...form, fridgeC: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            冷凍庫 (℃)
+            <input style={INPUT} aria-label="冷凍庫の温度" inputMode="decimal" value={form.freezerC} onChange={(e) => setForm({ ...form, freezerC: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            冷蔵庫の目安 (℃以下)
+            <input style={INPUT} aria-label="冷蔵庫の目安" inputMode="decimal" value={fridgeMax} onChange={(e) => setForm({ ...form, fridgeMaxC: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            冷凍庫の目安 (℃以下)
+            <input style={INPUT} aria-label="冷凍庫の目安" inputMode="decimal" value={freezerMax} onChange={(e) => setForm({ ...form, freezerMaxC: e.target.value })} />
+          </label>
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 8, fontSize: 13 }}>
+          <label>
+            <input type="checkbox" checked={handwash} onChange={(e) => setHandwash(e.target.checked)} /> 手洗い・消毒を確かめた
+          </label>
+          <label>
+            <input type="checkbox" checked={healthCheck} onChange={(e) => setHealthCheck(e.target.checked)} /> 従事者の体調 (下痢・発熱・手の傷) を確かめた
+          </label>
+        </div>
+        <label style={{ ...LABEL, marginBottom: 8 }}>
+          気づいたこと (任意)
+          <input style={INPUT} aria-label="気づいたこと" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+        </label>
+        <button type="button" className="primary" data-food-add-hygiene disabled={submit.busy} onClick={() => fireReported(submit.run(onAdd))}>
+          記録する
+        </button>
+        {error !== undefined && (
+          <p role="alert" data-food-hygiene-error style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+            {error}
+          </p>
+        )}
+        {saved !== undefined && (
+          <p role="status" data-food-hygiene-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
+            {saved}
+          </p>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ── 許可・届出 ─────────────────────────────────────────────────
+
+const PERMIT_STATE_TEXT = {
+  expired: { color: 'var(--danger)', text: (d: number | null) => `期限を ${d === null ? '' : Math.abs(d)} 日過ぎています` },
+  soon: { color: 'var(--warning)', text: (d: number | null) => `期限まで あと ${d} 日` },
+  ok: { color: 'var(--success)', text: (d: number | null) => `期限まで あと ${d} 日` },
+  'no-expiry': { color: 'var(--text-mute)', text: () => '期限なし' },
+  unreadable: { color: 'var(--warning)', text: () => '期限の日付が読めません (× で消して入れ直してください)' },
+} as const;
+
+function PermitView({ today }: { today: string }) {
+  const col = useCollection<FoodPermit>(FOOD_PERMITS_COLLECTION);
+  const win = useRowWindow(col.records);
+  const [form, setForm] = useState({ name: '', expiresOn: '', note: '' });
+  const [error, setError] = useState<string>();
+  const submit = useSubmitGuard();
+
+  async function onAdd() {
+    let parsed: FoodPermit;
+    try {
+      parsed = parseFoodPermit(form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '入力エラー');
+      return;
+    }
+    setError(undefined);
+    await col.add(parsed);
+    setForm({ name: '', expiresOn: '', note: '' });
+  }
+
+  return (
+    <>
+      <Section title="営業許可・届出・資格と期限" count={col.records.length}>
+        <p style={NOTE}>
+          どの許可・届出が要るかは、業態 (作って売るか・店で食べてもらうか) と、営業する自治体で変わります。保健所で確かめてから記録してください。
+          期限が {PERMIT_SOON_DAYS} 日以内に近づくと、ホームの「今やること」に出ます。
+        </p>
+        {win.visible.length === 0 ? (
+          <p data-food-permit-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-food-permits>
+            {win.visible.map((r) => {
+              const st = permitState(r.data, today);
+              const look = PERMIT_STATE_TEXT[st.state];
+              const name = typeof r.data.name === 'string' ? displayField(r.data.name, MAX_FOOD_NAME_CHARS) : '(名前が読めません)';
+              return (
+                <div key={r.id} data-food-permit-row data-food-permit-state={st.state} style={ROW}>
+                  <strong style={{ flex: '1 1 140px' }}>{name}</strong>
+                  {typeof r.data.expiresOn === 'string' && <span>{displayField(r.data.expiresOn, 10)}</span>}
+                  <span style={{ color: look.color }}>{look.text(st.daysLeft)}</span>
+                  {typeof r.data.note === 'string' && <span style={{ color: 'var(--text-mute)' }}>{displayField(r.data.note, MAX_FOOD_NOTE_CHARS)}</span>}
+                  <button type="button" className="ghost" aria-label={`「${name}」の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
+          </div>
+        )}
+      </Section>
+      <Section title="許可・届出を記録する">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <label style={LABEL}>
+            名前
+            <input style={INPUT} aria-label="許可・届出の名前" list="food-permit-suggestions" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            <datalist id="food-permit-suggestions">
+              {FOOD_PERMIT_SUGGESTIONS.map((s) => (
+                <option key={s} value={s} />
+              ))}
+            </datalist>
+          </label>
+          <label style={LABEL}>
+            有効期限 (無ければ空欄)
+            <input style={INPUT} type="date" aria-label="有効期限" value={form.expiresOn} onChange={(e) => setForm({ ...form, expiresOn: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            メモ (任意)
+            <input style={INPUT} aria-label="許可のメモ" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+          </label>
+        </div>
+        <button type="button" className="primary" data-food-add-permit disabled={submit.busy} onClick={() => fireReported(submit.run(onAdd))}>
+          記録する
+        </button>
+        {error !== undefined && (
+          <p role="alert" data-food-permit-error style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+            {error}
+          </p>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ── 定款の事業目的 ─────────────────────────────────────────────
+
+function PurposeLine({ text }: { text: string }) {
+  const [copied, setCopied] = useState<boolean>();
+  const submit = useSubmitGuard();
+  async function onCopy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+  return (
+    <li style={{ marginBottom: 6 }}>
+      {text}{' '}
+      <button type="button" className="ghost" aria-label={`「${text}」をコピー`} disabled={submit.busy} onClick={() => fireReported(submit.run(onCopy))}>
+        {copied === true ? 'コピーしました' : copied === false ? 'コピーできませんでした' : 'コピー'}
+      </button>
+    </li>
+  );
+}
+
+function PurposeView() {
+  return (
+    <Section title="定款の事業目的の書き方の例" count={FOOD_PURPOSE_EXAMPLES.length}>
+      <p style={NOTE}>
+        業態ごとの書き方の例です。中心にしたい事業を上の方に書きます。最終の文言は、司法書士・行政書士か、定款を認証する公証役場で確かめてください
+        (このアプリは登記や認証が通ることを保証しません)。
+      </p>
+      {FOOD_PURPOSE_EXAMPLES.map((ex) => (
+        <div key={ex.title} data-food-purpose={ex.title} style={{ marginBottom: 12 }}>
+          <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 4 }}>{ex.title}</div>
+          <ol style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.7 }}>
+            {ex.lines.map((line) => (
+              <PurposeLine key={line} text={line} />
+            ))}
+          </ol>
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="soft" data-food-open-docstudio onClick={() => navigateTo('docstudio')}>
+          書類スタジオで定款を作る
+        </button>
+        <button type="button" className="soft" data-food-open-business onClick={() => navigateTo('business')}>
+          自販機・無人販売の記録 (事業ダッシュボード)
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+export function FoodPage() {
+  const [intent] = useState(() => takeNavigationIntent('food'));
+  const [view, setView] = useState<string>(() => (FOOD_VIEWS.some((v) => v.key === intent?.view) ? intent!.view! : 'recipe'));
+  const today = localIsoDate();
+  return (
+    <div>
+      <p style={{ ...NOTE, fontSize: 13 }}>
+        弁当・惣菜・パン・菓子を作って売る、飲食店・喫茶店を営むための画面です。記録はこの端末の中にだけ残し、送信しません。
+      </p>
+      <div role="group" aria-label="食品の製造販売・飲食店の面" data-food-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {FOOD_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={view === v.key}
+            data-food-view={v.key}
+            className={view === v.key ? 'primary' : undefined}
+            onClick={() => setView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+      <div data-food-panel="recipe" hidden={view !== 'recipe'}>
+        <RecipeView />
+      </div>
+      <div data-food-panel="hygiene" hidden={view !== 'hygiene'}>
+        <HygieneView today={today} />
+      </div>
+      <div data-food-panel="permits" hidden={view !== 'permits'}>
+        <PermitView today={today} />
+      </div>
+      <div data-food-panel="purpose" hidden={view !== 'purpose'}>
+        <PurposeView />
+      </div>
+    </div>
+  );
+}

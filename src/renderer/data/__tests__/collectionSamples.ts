@@ -116,6 +116,21 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['name', 'monthlyRevenue', 'monthlyCustomers', 'lossRatePct'],
     optional: [],
   },
+  'food-recipes': {
+    good: { name: '鮭おにぎり', price: 200, yields: 10, ingredients: [{ name: '米', cost: 1000, purchased: 2000, used: 1000 }] },
+    required: ['name', 'price', 'yields', 'ingredients'],
+    optional: [],
+  },
+  'food-hygiene-logs': {
+    good: { date: '2026-12-13', fridgeC: 4, freezerC: -18, fridgeMaxC: 10, freezerMaxC: -15, handwash: true, healthCheck: true, note: '異常なし' },
+    required: ['date', 'handwash', 'healthCheck'],
+    optional: ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC', 'note'],
+  },
+  'food-permits': {
+    good: { name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' },
+    required: ['name'],
+    optional: ['expiresOn', 'note'],
+  },
   'claim-cases': {
     good: {
       receivedAt: '2026-12-08', channel: 'mail', level: 'caution', problems: ['delivery'], demands: ['refund'],

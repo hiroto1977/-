@@ -1,0 +1,339 @@
+/**
+ * 食品の製造販売・飲食店の記録 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と
+ * 思われる機能を作って」—— 弁当・惣菜・パン・菓子の製造販売と、飲食店・喫茶店の経営)。
+ *
+ * 利用者が自分で記録し、端末の record store に置く (送信しない)。3 つの collection:
+ * - `food-recipes` —— 品ごとのレシピ原価 (材料の仕入れ値と使う量から、1 個あたりの原価と原価率)
+ * - `food-hygiene-logs` —— 衛生管理の記録 (日ごとの冷蔵庫・冷凍庫の温度と、手洗い・体調の確認)
+ * - `food-permits` —— 営業許可・届出・資格と、その期限
+ *
+ * 守る物:
+ * - **法令の数値をここで決めない。** 冷蔵庫・冷凍庫の温度の目安は、利用者が自分の店の衛生管理の手引書から
+ *   入れる (アプリは確かめていない数値を「基準」と名乗らない)。営業許可が要ること・HACCP に沿った衛生管理が
+ *   義務であることは、確証済みの事実 (`complianceKnowledge.ts` の `legal-food-sanitation`) だけを引く。
+ * - **割れない値は 0 にしない** (法則 `blank-states-its-reason`) —— 売値が 0 なら原価率は null。
+ * - **読めない行は計算から外して件数を言い、一覧からは落とさない** (× で消せる逃げ口を閉じない)。
+ *
+ * ここは純関数だけを持つ (保存は `data/store.ts`、画面は `useCollection` で読む)。
+ */
+
+import { finiteNumberOf } from '../../shared/apiResponse';
+import { moreThanChars } from '../../shared/inputCeiling';
+import { readEntryNumber } from '../../shared/readNumeric';
+import { isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
+
+export { FOOD_PERMIT_SUGGESTIONS, FOOD_PURPOSE_EXAMPLES } from '../../shared/foodBusinessGuide';
+
+export const FOOD_RECIPES_COLLECTION = 'food-recipes';
+export const FOOD_HYGIENE_COLLECTION = 'food-hygiene-logs';
+export const FOOD_PERMITS_COLLECTION = 'food-permits';
+
+/** 品名・材料名・許可の名前の上限。入口と表示の天井が同じこの数を読む。 */
+export const MAX_FOOD_NAME_CHARS = 60;
+/** メモの上限。 */
+export const MAX_FOOD_NOTE_CHARS = 200;
+/** 1 つのレシピの材料の数の上限 (打ち間違いで行が膨らむのを止める幅)。 */
+export const MAX_RECIPE_INGREDIENTS = 40;
+/**
+ * 金額の上限 (円)。**桁の打ち間違いを止めるための幅**で、制度上の上限ではない ——
+ * 1 品の売値・材料 1 つの仕入れ値が 1 億円を超えることは無い。
+ */
+export const MAX_FOOD_YEN = 100_000_000;
+/** 量の上限 (仕入れ量・使う量・できる数)。同じく打ち間違いを止める幅。 */
+export const MAX_FOOD_AMOUNT = 1_000_000;
+/** 温度として受ける幅 (℃)。冷蔵庫・冷凍庫の温度計が示しうる範囲で、目安の値ではない。 */
+export const FOOD_TEMP_MIN_C = -60;
+export const FOOD_TEMP_MAX_C = 60;
+/** 許可の期限が近いと言い始める日数。 */
+export const PERMIT_SOON_DAYS = 60;
+
+// ── 共通の読み手 ───────────────────────────────────────────────
+
+function readName(v: unknown, what: string): string {
+  const name = typeof v === 'string' ? v.trim() : '';
+  if (name === '') throw new Error(`${what}が未入力です`);
+  if (moreThanChars(name, MAX_FOOD_NAME_CHARS)) throw new Error(`${what}は ${MAX_FOOD_NAME_CHARS} 文字以内で入力してください`);
+  return name;
+}
+
+function readNote(v: unknown): string | undefined {
+  const note = typeof v === 'string' ? v.trim() : '';
+  if (note === '') return undefined;
+  if (moreThanChars(note, MAX_FOOD_NOTE_CHARS)) throw new Error(`メモは ${MAX_FOOD_NOTE_CHARS} 文字以内で入力してください`);
+  return note;
+}
+
+/** 0 より大きい数を読む (空欄を 0 として入れない)。 */
+function readPositive(v: unknown, label: string, max: number): number {
+  const read = readEntryNumber(v);
+  if (read.kind === 'blank') throw new Error(`${label}が未入力です`);
+  if (read.kind !== 'number') throw new Error(`${label}を数として読めません（数字だけで入力してください）`);
+  if (!(read.value > 0 && read.value <= max)) throw new Error(`${label}は 0 より大きく ${max.toLocaleString('ja-JP')} 以下で入力してください`);
+  return read.value;
+}
+
+/** 0 以上の数を読む。 */
+function readNonNegative(v: unknown, label: string, max: number): number {
+  const read = readEntryNumber(v);
+  if (read.kind === 'blank') throw new Error(`${label}が未入力です（0 なら 0 と入力してください）`);
+  if (read.kind !== 'number') throw new Error(`${label}を数として読めません（数字だけで入力してください）`);
+  if (!(read.value >= 0 && read.value <= max)) throw new Error(`${label}は 0 以上 ${max.toLocaleString('ja-JP')} 以下で入力してください`);
+  return read.value;
+}
+
+/** 温度を読む (任意)。空欄は「測っていない」(undefined) —— 0℃ と混ぜない。 */
+function readTemp(v: unknown, label: string): number | undefined {
+  const read = readEntryNumber(v);
+  if (read.kind === 'blank') return undefined;
+  if (read.kind !== 'number') throw new Error(`${label}を数として読めません（数字だけで入力してください。マイナスは - を付けます）`);
+  if (!(read.value >= FOOD_TEMP_MIN_C && read.value <= FOOD_TEMP_MAX_C)) {
+    throw new Error(`${label}は ${FOOD_TEMP_MIN_C}℃ から ${FOOD_TEMP_MAX_C}℃ の間で入力してください`);
+  }
+  return read.value;
+}
+
+/** 保管した数を読む。数でなければ null。 */
+function storedNumber(v: unknown): number | null {
+  return finiteNumberOf(v);
+}
+
+// ── レシピ原価 ─────────────────────────────────────────────────
+
+/** 材料 1 つ。仕入れた量と値段、その品を 1 回作るのに使う量 (単位はそろえる)。 */
+export interface RecipeIngredient extends Record<string, unknown> {
+  readonly name: string;
+  /** 仕入れ値 (円)。 */
+  readonly cost: number;
+  /** その値段で仕入れた量 (g・ml・個など)。 */
+  readonly purchased: number;
+  /** 1 回作るのに使う量 (仕入れた量と同じ単位)。 */
+  readonly used: number;
+}
+
+/** 品 1 つのレシピ。 */
+export interface FoodRecipe extends Record<string, unknown> {
+  readonly name: string;
+  /** 1 個 (1 食) の売値 (円)。 */
+  readonly price: number;
+  /** 1 回作ると何個 (何食) できるか。 */
+  readonly yields: number;
+  readonly ingredients: readonly RecipeIngredient[];
+}
+
+/** 画面の入力をレシピにする。直せる文を添えて断る。材料の何行目かを名指す。 */
+export function parseFoodRecipe(input: {
+  name?: unknown;
+  price?: unknown;
+  yields?: unknown;
+  ingredients?: readonly { name?: unknown; cost?: unknown; purchased?: unknown; used?: unknown }[];
+}): FoodRecipe {
+  const name = readName(input.name, '品名');
+  const price = readNonNegative(input.price, '売値', MAX_FOOD_YEN);
+  const yields = readPositive(input.yields, 'できる数', MAX_FOOD_AMOUNT);
+  const rows = (input.ingredients ?? []).filter(
+    (r) => !(String(r.name ?? '').trim() === '' && String(r.cost ?? '').trim() === '' && String(r.purchased ?? '').trim() === '' && String(r.used ?? '').trim() === ''),
+  );
+  if (rows.length === 0) throw new Error('材料を 1 つ以上入力してください');
+  if (rows.length > MAX_RECIPE_INGREDIENTS) throw new Error(`材料は ${MAX_RECIPE_INGREDIENTS} 行までです`);
+  const ingredients = rows.map((r, i) => {
+    const at = `材料 ${i + 1} 行目の`;
+    return {
+      name: readName(r.name, `${at}名前`),
+      cost: readNonNegative(r.cost, `${at}仕入れ値`, MAX_FOOD_YEN),
+      purchased: readPositive(r.purchased, `${at}仕入れた量`, MAX_FOOD_AMOUNT),
+      used: readNonNegative(r.used, `${at}使う量`, MAX_FOOD_AMOUNT),
+    };
+  });
+  return { name, price, yields, ingredients };
+}
+
+export interface RecipeCost {
+  /** 1 回作る材料費 (円)。 */
+  readonly batchCost: number;
+  /** 1 個 (1 食) あたりの原価 (円)。 */
+  readonly unitCost: number;
+  /** 原価率 (0〜)。売値が 0 なら null。 */
+  readonly costRatio: number | null;
+  /** 1 個あたりの粗利 (円・売値 − 原価)。 */
+  readonly unitProfit: number;
+  /** 原価の大きい順の材料 (名前と 1 回ぶんの金額)。 */
+  readonly byIngredient: readonly { readonly name: string; readonly amount: number }[];
+}
+
+/**
+ * レシピ 1 つの原価を計算する。材料 1 つの金額は 仕入れ値 × 使う量 ÷ 仕入れた量。
+ * 保管した行が読めなければ null (画面は「読めません」と言い、一覧からは落とさない)。
+ */
+export function recipeCost(row: Readonly<Record<string, unknown>>): RecipeCost | null {
+  const price = storedNumber(row.price);
+  const yields = storedNumber(row.yields);
+  if (price === null || price < 0 || yields === null || !(yields > 0) || !Array.isArray(row.ingredients)) return null;
+  const items: { name: string; amount: number }[] = [];
+  for (const ing of row.ingredients as unknown[]) {
+    if (ing === null || typeof ing !== 'object') return null;
+    const r = ing as Record<string, unknown>;
+    const cost = storedNumber(r.cost);
+    const purchased = storedNumber(r.purchased);
+    const used = storedNumber(r.used);
+    if (typeof r.name !== 'string' || cost === null || cost < 0 || purchased === null || !(purchased > 0) || used === null || used < 0) return null;
+    items.push({ name: r.name, amount: (cost * used) / purchased });
+  }
+  const batchCost = items.reduce((s, x) => s + x.amount, 0);
+  const unitCost = batchCost / yields;
+  return {
+    batchCost,
+    unitCost,
+    costRatio: price > 0 ? unitCost / price : null,
+    unitProfit: price - unitCost,
+    byIngredient: [...items].sort((a, b) => b.amount - a.amount),
+  };
+}
+
+// ── 衛生管理の記録 ─────────────────────────────────────────────
+
+/** 1 日の衛生管理の記録。 */
+export interface HygieneLog extends Record<string, unknown> {
+  /** 記録した日 (`YYYY-MM-DD`)。 */
+  readonly date: string;
+  /** 冷蔵庫の温度 (℃・測っていなければ無い)。 */
+  readonly fridgeC?: number;
+  /** 冷凍庫の温度 (℃・測っていなければ無い)。 */
+  readonly freezerC?: number;
+  /** 冷蔵庫の目安の上限 (℃・自分の店の手引書の値。入れていなければ無い)。 */
+  readonly fridgeMaxC?: number;
+  /** 冷凍庫の目安の上限 (℃・同じ)。 */
+  readonly freezerMaxC?: number;
+  /** 手洗い・消毒を確かめたか。 */
+  readonly handwash: boolean;
+  /** 従事者の体調 (下痢・発熱・手の傷ほか) を確かめたか。 */
+  readonly healthCheck: boolean;
+  readonly note?: string;
+}
+
+/** 画面の入力を 1 日の記録にする。 */
+export function parseHygieneLog(input: {
+  date?: unknown;
+  fridgeC?: unknown;
+  freezerC?: unknown;
+  fridgeMaxC?: unknown;
+  freezerMaxC?: unknown;
+  handwash?: unknown;
+  healthCheck?: unknown;
+  note?: unknown;
+}): HygieneLog {
+  if (!isCalendarDate(input.date)) throw new Error('記録した日は YYYY-MM-DD 形式で入力してください');
+  if (typeof input.handwash !== 'boolean' || typeof input.healthCheck !== 'boolean') throw new Error('手洗いと体調の確認を選んでください');
+  const out: Record<string, unknown> = { date: input.date, handwash: input.handwash, healthCheck: input.healthCheck };
+  const fields: readonly [keyof HygieneLog & string, unknown, string][] = [
+    ['fridgeC', input.fridgeC, '冷蔵庫の温度'],
+    ['freezerC', input.freezerC, '冷凍庫の温度'],
+    ['fridgeMaxC', input.fridgeMaxC, '冷蔵庫の目安'],
+    ['freezerMaxC', input.freezerMaxC, '冷凍庫の目安'],
+  ];
+  for (const [key, raw, label] of fields) {
+    const t = readTemp(raw, label);
+    if (t !== undefined) out[key] = t;
+  }
+  const note = readNote(input.note);
+  if (note !== undefined) out.note = note;
+  return out as HygieneLog;
+}
+
+export interface HygieneFindings {
+  /** 冷蔵庫が目安を超えた。 */
+  readonly fridgeOver: boolean;
+  /** 冷凍庫が目安を超えた。 */
+  readonly freezerOver: boolean;
+  /** 確かめていない項目 (手洗い・体調)。 */
+  readonly missedChecks: readonly string[];
+}
+
+/** 1 日の記録で、目を向けるべき所。目安が入っていなければ温度は判定しない (目安を作らない)。 */
+export function hygieneFindings(row: Readonly<Record<string, unknown>>): HygieneFindings {
+  const over = (value: unknown, max: unknown): boolean => {
+    const v = storedNumber(value);
+    const m = storedNumber(max);
+    return v !== null && m !== null && v > m;
+  };
+  const missedChecks: string[] = [];
+  if (row.handwash !== true) missedChecks.push('手洗い・消毒');
+  if (row.healthCheck !== true) missedChecks.push('従事者の体調');
+  return { fridgeOver: over(row.fridgeC, row.fridgeMaxC), freezerOver: over(row.freezerC, row.freezerMaxC), missedChecks };
+}
+
+/** 直近に入れた目安 (新しい記録を書くときの初期値)。記録の日付の新しい順に探す。 */
+export function lastHygieneTargets(rows: readonly Readonly<Record<string, unknown>>[]): { fridgeMaxC?: number; freezerMaxC?: number } {
+  const dated = rows.filter((r) => isCalendarDate(r.date)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const out: { fridgeMaxC?: number; freezerMaxC?: number } = {};
+  for (const r of dated) {
+    const f = storedNumber(r.fridgeMaxC);
+    const z = storedNumber(r.freezerMaxC);
+    if (out.fridgeMaxC === undefined && f !== null) out.fridgeMaxC = f;
+    if (out.freezerMaxC === undefined && z !== null) out.freezerMaxC = z;
+  }
+  return out;
+}
+
+/** その日の記録が在るか。 */
+export function hasHygieneLogOn(day: string, rows: readonly Readonly<Record<string, unknown>>[]): boolean {
+  return rows.some((r) => r.date === day);
+}
+
+// ── 許可・届出の期限 ───────────────────────────────────────────
+
+/** 許可・届出・資格 1 つ。 */
+export interface FoodPermit extends Record<string, unknown> {
+  readonly name: string;
+  /** 有効期限 (`YYYY-MM-DD`・期限の無い物は無い)。 */
+  readonly expiresOn?: string;
+  readonly note?: string;
+}
+
+export function parseFoodPermit(input: { name?: unknown; expiresOn?: unknown; note?: unknown }): FoodPermit {
+  const name = readName(input.name, '許可・届出の名前');
+  const out: Record<string, unknown> = { name };
+  const exp = typeof input.expiresOn === 'string' ? input.expiresOn.trim() : '';
+  if (exp !== '') {
+    if (!isCalendarDate(exp)) throw new Error('有効期限は YYYY-MM-DD 形式で入力してください (期限が無ければ空欄)');
+    out.expiresOn = exp;
+  }
+  const note = readNote(input.note);
+  if (note !== undefined) out.note = note;
+  return out as FoodPermit;
+}
+
+export type PermitState = 'expired' | 'soon' | 'ok' | 'no-expiry' | 'unreadable';
+
+/** 期限の状態と、残りの日数 (期限の無い・読めない物は null)。 */
+export function permitState(row: Readonly<Record<string, unknown>>, today: string): { readonly state: PermitState; readonly daysLeft: number | null } {
+  if (row.expiresOn === undefined) return { state: 'no-expiry', daysLeft: null };
+  const days = isoDaysBetween(today, row.expiresOn);
+  if (days === null || !isCalendarDate(row.expiresOn)) return { state: 'unreadable', daysLeft: null };
+  if (days < 0) return { state: 'expired', daysLeft: days };
+  return { state: days <= PERMIT_SOON_DAYS ? 'soon' : 'ok', daysLeft: days };
+}
+
+/** ホームの「今やること」へ出す、許可・届出の期限の知らせ (いちばん急ぐ 1 件と、ほかの件数)。 */
+export interface FoodPermitAlert {
+  /** 期限を過ぎていれば now、{@link PERMIT_SOON_DAYS} 日以内なら soon。 */
+  readonly level: 'now' | 'soon';
+  readonly name: string;
+  /** 残りの日数 (過ぎていれば負)。 */
+  readonly daysLeft: number;
+  /** 同じく知らせる段に入っている、ほかの許可の件数。 */
+  readonly others: number;
+}
+
+/** 知らせる段に入った許可を選ぶ。期限の無い・読めない行は数えない。無ければ null。 */
+export function foodPermitAlert(rows: readonly Readonly<Record<string, unknown>>[], today: string): FoodPermitAlert | null {
+  const hits: { name: string; daysLeft: number }[] = [];
+  for (const r of rows) {
+    const st = permitState(r, today);
+    if ((st.state === 'expired' || st.state === 'soon') && st.daysLeft !== null) {
+      hits.push({ name: typeof r.name === 'string' ? r.name : '(名前が読めません)', daysLeft: st.daysLeft });
+    }
+  }
+  if (hits.length === 0) return null;
+  const first = hits.reduce((a, b) => (b.daysLeft < a.daysLeft ? b : a));
+  return { level: first.daysLeft < 0 ? 'now' : 'soon', name: first.name, daysLeft: first.daysLeft, others: hits.length - 1 };
+}

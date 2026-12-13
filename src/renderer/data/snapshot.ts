@@ -33,6 +33,7 @@ import { buildA8netSnapshot } from '../../shared/a8netSnapshot';
 import { buildVrioSnapshot } from '../../shared/vrio';
 import { buildWatchSnapshot } from '../../shared/watchAssistant';
 import { buildClaimSnapshot } from '../../shared/claimShield';
+import { buildFoodSnapshot } from '../../shared/foodBusinessGuide';
 import { buildGoogleAnalyticsSample } from './googleAnalyticsSample';
 
 /**
@@ -1096,6 +1097,8 @@ export const SNAPSHOT = {
   watch: buildWatchSnapshot(),
   /** クレーム一次対応: 窓口と判定の段の見出しだけ。貼り付けた文は画面の中にだけ在り、ここには持たない。 */
   claims: buildClaimSnapshot(),
+  /** 食品の製造販売・飲食店: 許可の名前の候補と事業目的の例文だけ。利用者の記録は record store に在る。 */
+  food: buildFoodSnapshot(),
 
   // 架空の見本 (連携するまで出す)。形は実物と同じ正規化の関数で組む (googleAnalyticsSample.ts)。
   'google-analytics': buildGoogleAnalyticsSample(),

@@ -78,6 +78,7 @@ import { fetchVrioSnapshot } from './vrio';
 import { fetchWatchSnapshot } from './watch';
 import { fetchClaimsSnapshot } from './claims';
 import { fetchGoogleAnalyticsSnapshot, ACTIONS as GOOGLEANALYTICS_ACTIONS } from './google-analytics';
+import { fetchFoodSnapshot } from './food';
 // SCAFFOLD:ADD_FETCHER_IMPORT_ABOVE
 import type { ActionMap, FetchContext } from './types';
 import { SERVICE_IDS, type ServiceId } from '../../shared/serviceId';
@@ -165,6 +166,7 @@ export const LIVE_FETCHERS: Record<ServiceId, (ctx: FetchContext) => Promise<unk
   watch: fetchWatchSnapshot,
   claims: fetchClaimsSnapshot,
   'google-analytics': fetchGoogleAnalyticsSnapshot,
+  food: fetchFoodSnapshot,
   // SCAFFOLD:ADD_FETCHER_ENTRY_ABOVE
 };
 
@@ -271,6 +273,8 @@ export const LOCAL_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>([
   'watch',
   // クレーム一次対応: 判定・伏せ字・下書きは shared/claimShield.ts の純関数、記録は renderer の record store。認証・通信なし。
   'claims',
+  // 食品の製造販売・飲食店: 原価の計算は renderer の純関数、記録は renderer の record store。認証・通信なし。
+  'food',
   'templates',
   'library',
   'settings',
