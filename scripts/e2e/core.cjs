@@ -5335,7 +5335,9 @@ async function controlsSuite(browser) {
       r.applied.design === cfg.design && r.applied.theme === cfg.theme,
       `controls[${cfg.name}]: 配色が実際にその配色になっている (${JSON.stringify(r.applied)})`,
     );
-    assertSweep(cfg.name, r, { minFields: 450, minFocus: 800, ax: cfg.ax === true, minNamed: 3000, hover: true });
+    // AX の名前の床 (2026-12-13): 設定・不動産投資の画面を面に分けたので、隠れた面の操作子は数えない (実測 3,0xx → 2,943)。
+    // 床は実測の 85% (2,500 · スマホの床と同じ)。減ったのは見えない操作子で、名前の無い操作子が増えたのではない。
+    assertSweep(cfg.name, r, { minFields: 450, minFocus: 800, ax: cfg.ax === true, minNamed: 2500, hover: true });
   }
   ok(new Set(bgs).size === 4, `controls: 4 配色の地の色 (--bg) はすべて別 (${JSON.stringify(bgs)}) —— 同じ配色を何度も測っていない`);
 
