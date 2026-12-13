@@ -110,6 +110,20 @@ export const FUNDING_VIEWS: readonly (ScreenView & { readonly key: FundingViewKe
   { key: 'charts', label: 'グラフ・見通し', keywords: ['レーダーチャート', '折れ線グラフ', '円グラフ', 'ランウェイ', 'シナリオ'] },
 ]);
 
+/**
+ * コネクターの画面の 4 つの面 (2026-12-13 · 利用者の依頼「マージして進めて」—— 測り直すと資金調達レーダーの次に長く、
+ * 約 8.1 枚あった。ドライラン・無料コネクター一覧・実行結果・要認証コネクター・プラグイン・接続口 (MCP) を縦に並べていた)。
+ * 概要 (3 つの数) は面の外 (上) に置く。
+ */
+export type ConnectorsViewKey = 'free' | 'auth' | 'plugins' | 'mcp';
+
+export const CONNECTORS_VIEWS: readonly (ScreenView & { readonly key: ConnectorsViewKey })[] = Object.freeze([
+  { key: 'free', label: '無料コネクター', keywords: ['ドライラン', '実行', '実行結果', 'ストレージ', 'ライブラリ'] },
+  { key: 'auth', label: '要認証コネクター', keywords: ['外部サービス連携', '認証'] },
+  { key: 'plugins', label: 'プラグイン', keywords: ['プラグイン', '手順'] },
+  { key: 'mcp', label: 'AI エージェント連携', keywords: ['MCP', '接続口', 'エージェント'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
@@ -119,6 +133,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   settings: SETTINGS_VIEWS,
   'real-estate': REAL_ESTATE_VIEWS,
   funding: FUNDING_VIEWS,
+  connectors: CONNECTORS_VIEWS,
 });
 
 /**
