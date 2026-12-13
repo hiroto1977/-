@@ -14,7 +14,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { SERVICES } from '../../services';
-import { _resetRecordStoreForTests } from '../../data/store';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { waitForElement } from '../../__tests__/jsdomWait';
 
@@ -34,8 +34,8 @@ beforeAll(() => {
 let container: HTMLDivElement;
 let root: Root | null = null;
 
-beforeEach(() => {
-  _resetRecordStoreForTests();
+beforeEach(async () => {
+  await resetRecordStore();
   _resetCollectionSubscribersForTests();
   container = document.createElement('div');
   document.body.appendChild(container);
