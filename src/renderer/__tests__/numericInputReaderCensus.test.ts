@@ -286,7 +286,7 @@ async function mountTax(): Promise<void> {
   await act(async () => {
     root!.render(createElement(def.page));
   });
-  await waitForText(text, '課税所得 (年, 円)');
+  await waitForText(text, '課税所得 (年・円)');
 }
 
 /** ① 課税所得の欄に打つ。`placeholder` で引く (この欄は `aria-label` を持たない)。 */

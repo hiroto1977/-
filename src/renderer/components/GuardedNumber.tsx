@@ -76,7 +76,24 @@ export function GuardedNumber({
  * 「読み取れない入力 1 件」、扶養の人数が 20 人を超えただけ (計算は 20 人で行う) でも
  * 「0 として計算されています」と言っていた。前置きは **0 として計算した欄が在るときだけ**、その数を言う。
  */
-export function GuardSummary({ issues, title = '入力の確認' }: { issues: readonly GuardIssue[]; title?: string }) {
+/**
+ * 指摘の欄が今は見えていない面に在るときに、その面を開く手 (2026-12-13)。
+ * `issues` と同じ並びで、`null` はその欄が見えている (= 出さない) ことを言う。
+ */
+export interface GuardLocation {
+  readonly label: string;
+  readonly onGo: () => void;
+}
+
+export function GuardSummary({
+  issues,
+  title = '入力の確認',
+  locate,
+}: {
+  issues: readonly GuardIssue[];
+  title?: string;
+  locate?: readonly (GuardLocation | null)[];
+}) {
   if (issues.length === 0) return null;
   const { fatal, warn } = guardCounts(issues);
   const zeroed = issues.filter((i) => i.outcome === 'computedAsZero').length;
@@ -106,6 +123,19 @@ export function GuardSummary({ issues, title = '入力の確認' }: { issues: re
       {issues.map((it, i) => (
         <div key={i} style={{ color: it.level === 'fatal' ? FATAL : WARN, marginTop: 4 }}>
           {it.level === 'fatal' ? '⛔' : '⚠️'} 「{it.label}」{it.message}
+          {locate?.[i] && (
+            <>
+              {' '}
+              <button
+                type="button"
+                data-guard-go={i}
+                onClick={locate[i]!.onGo}
+                style={{ fontSize: 11, padding: '0 8px', minHeight: 24 }}
+              >
+                「{locate[i]!.label}」の面を開く
+              </button>
+            </>
+          )}
         </div>
       ))}
     </div>
