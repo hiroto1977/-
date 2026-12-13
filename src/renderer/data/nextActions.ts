@@ -30,7 +30,7 @@ import {
   type WeeklyNumbersGap,
 } from './openLoops';
 import { securityFixTarget, type SettingsPanelKey } from './securityFixTargets';
-import type { FoodViewKey, OverviewViewKey } from './screenViews';
+import type { FoodViewKey, OverviewViewKey, SecurityViewKey } from './screenViews';
 import type { TrendAlerts } from './trendAlerts';
 
 /** 急ぎ (今日のうちに) か、早めに (今週のうちに) か。 */
@@ -110,7 +110,7 @@ export interface NextAction {
    * 開いた画面の中の面・欄。設定画面なら欄 (`SettingsPanelKey`)、経営サマリーなら今月の見通しの面
    * (`OVERVIEW_VIEWS` の鍵 —— `data/screenViews.ts`)。読めない鍵は画面が無視する。
    */
-  readonly view?: SettingsPanelKey | OverviewViewKey | FoodViewKey;
+  readonly view?: SettingsPanelKey | OverviewViewKey | FoodViewKey | SecurityViewKey;
 }
 
 export interface NextActionInputs {
@@ -184,7 +184,8 @@ function securityCritical(i: NextActionInputs): NextAction | null {
     title: `守りの最重要の項目が未達です: ${c.label}`,
     why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
   } as const;
-  return view === null ? { ...base, target: 'security' } : { ...base, target: 'settings', view };
+  // 設定で直せない項目はセキュリティの画面の「この端末の守り」(記録の保管庫の診断) の面で開く。
+  return view === null ? { ...base, target: 'security', view: 'device' } : { ...base, target: 'settings', view };
 }
 
 function deadlineAction(i: NextActionInputs, level: DeadlineLevel): NextAction | null {

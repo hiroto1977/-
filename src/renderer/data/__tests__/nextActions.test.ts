@@ -256,7 +256,7 @@ describe('セキュリティ診断', () => {
     ]);
   });
 
-  it('設定に欄が無い最重要の項目は、診断の画面へ送る (欄の鍵を付けない)', () => {
+  it('設定に欄が無い最重要の項目は、診断の画面の「この端末の守り」の面へ送る', () => {
     expect(run({ securityChecks: [check('no-such-panel', 'critical', '名前')] }).actions).toEqual([
       {
         id: 'security-critical',
@@ -264,6 +264,7 @@ describe('セキュリティ診断', () => {
         title: '守りの最重要の項目が未達です: 名前',
         why: '端末を失くしたり覗かれたりしたときに、売上や顧客の記録を読まれないようにします。',
         target: 'security',
+        view: 'device',
       },
     ]);
   });
