@@ -20,7 +20,8 @@ import {
 import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { SETTINGS_PANEL_LABEL, securityFixTarget } from '../data/securityFixTargets';
-import { navigateTo } from '../navigate';
+import { navigateTo, takeNavigationIntent } from '../navigate';
+import { SECURITY_VIEWS, type SecurityViewKey } from '../data/screenViews';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import type { ActionData } from '../../shared/actionData';
 import { ProxyRequiredNote } from '../components/ProxyRequiredNote';
@@ -67,7 +68,18 @@ const inputStyle: React.CSSProperties = {
 
 // 戻り値の形は台帳 `shared/actionData.ts` から読む (パス 116) —— 2026-09-09 まで 2 つとも手で写していた。
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物は調べる)。 */
+export function initialSecurityView(view: unknown): SecurityViewKey {
+  const hit = SECURITY_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'check';
+}
+
 export function SecurityPage() {
+  // 8 つの区画を 3 つの面に分けて切り替える (2026-12-13 · スマホで約 5.2 枚あった)。どの面も描いたまま (`hidden`)。
+  // コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('security'));
+  const [secView, setSecView] = useState(() => initialSecurityView(intent?.view));
+  const panel = (key: SecurityViewKey) => ({ 'data-security-panel': key, hidden: secView !== key });
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'security',
     SNAPSHOT.security,
@@ -180,38 +192,22 @@ export function SecurityPage() {
         }}
       />
 
-      <Section title="ノートン (Norton 360)">
-        <div className="card" style={{ gap: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            {/*
-              「探して無かった」と「探せない」を分けて描く (パス 165)。
-              警告色は absent だけ —— 見ていない端末について警告を出さない。
-              文面と色は shared/nortonDetection.ts が 1 か所で持つ。
-            */}
-            <span className={`badge ${nortonBadgeTone(norton.detection)}`} data-norton-badge={norton.detection}>
-              {nortonBadgeLabel(norton.detection)}
-            </span>
-            <span style={{ fontSize: 13 }} data-norton-details>
-              {nortonDetailsLine(norton.detection, norton.platform, norton.details)}
-            </span>
-          </div>
-          {norton.installPath ? (
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              <code>{norton.installPath}</code>
-            </div>
-          ) : null}
-          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-            Norton 360 にはコンシューマ向けの公開 REST API が無いため、深い連携は不可能です。
-            ここではインストール検出のみ行い、リアルタイムの脅威統計やスキャン結果は表示しません。
-            業務効率化の中核は下記 HIBP / VirusTotal による横断的なチェックです。
-          </p>
-        </div>
-      </Section>
+      <div role="group" aria-label="セキュリティの面" data-security-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {SECURITY_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={secView === v.key}
+            data-security-view={v.key}
+            className={secView === v.key ? 'primary' : undefined}
+            onClick={() => setSecView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
 
-      <Section title="起動の守りの点検 (ブートセクタ型への備え)">
-        <BootProtectionCard detection={bootProtectionOf(boot)} />
-      </Section>
-
+      <div {...panel('check')}>
       <Section
         title="メール漏洩チェック (Have I Been Pwned)"
         action={
@@ -461,6 +457,41 @@ export function SecurityPage() {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('device')}>
+      <Section title="ノートン (Norton 360)">
+        <div className="card" style={{ gap: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {/*
+              「探して無かった」と「探せない」を分けて描く (パス 165)。
+              警告色は absent だけ —— 見ていない端末について警告を出さない。
+              文面と色は shared/nortonDetection.ts が 1 か所で持つ。
+            */}
+            <span className={`badge ${nortonBadgeTone(norton.detection)}`} data-norton-badge={norton.detection}>
+              {nortonBadgeLabel(norton.detection)}
+            </span>
+            <span style={{ fontSize: 13 }} data-norton-details>
+              {nortonDetailsLine(norton.detection, norton.platform, norton.details)}
+            </span>
+          </div>
+          {norton.installPath ? (
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              <code>{norton.installPath}</code>
+            </div>
+          ) : null}
+          <p style={{ margin: '6px 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
+            Norton 360 にはコンシューマ向けの公開 REST API が無いため、深い連携は不可能です。
+            ここではインストール検出のみ行い、リアルタイムの脅威統計やスキャン結果は表示しません。
+            業務効率化の中核は下記 HIBP / VirusTotal による横断的なチェックです。
+          </p>
+        </div>
+      </Section>
+
+      <Section title="起動の守りの点検 (ブートセクタ型への備え)">
+        <BootProtectionCard detection={bootProtectionOf(boot)} />
+      </Section>
+
       <Section title="データベース・セキュリティ診断 — この端末の記録の保管庫 (IndexedDB)">
         <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12, marginBottom: 10 }}>
           <div style={statCardStyle}>
@@ -601,6 +632,9 @@ export function SecurityPage() {
         </div>
       </Section>
 
+      </div>
+
+      <div {...panel('drill')}>
       <Section title="レッドチーム×ブルーチーム演習場 (実行を伴わない検知精度ハーネス)">
         <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12, marginBottom: 10 }}>
           <div style={statCardStyle}>
@@ -683,6 +717,7 @@ export function SecurityPage() {
           検知ルールの変更は人のレビューを通します。
         </div>
       </Section>
+      </div>
     </div>
   );
 }

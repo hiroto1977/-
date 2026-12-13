@@ -139,6 +139,19 @@ export const BUSINESS_VIEWS: readonly (ScreenView & { readonly key: BusinessView
   { key: 'advisor', label: 'AI 助言・書き出し', keywords: ['AI 経営アドバイザー', 'エクスポート', '書き出し', '横断の重要指標'] },
 ]);
 
+/**
+ * セキュリティの画面の 3 つの面 (2026-12-13 · 利用者の依頼「終わったらマージして進めて」—— スマホの幅で約 5.2 枚あった)。
+ * 調べる (メール漏洩・リンク先・受信の検疫・パスワードの強さ) / この端末の守り (ノートン・起動の守り・記録の保管庫の診断) /
+ * 演習 (レッドチーム×ブルーチーム)。既定は調べる (毎日使う側)。
+ */
+export type SecurityViewKey = 'check' | 'device' | 'drill';
+
+export const SECURITY_VIEWS: readonly (ScreenView & { readonly key: SecurityViewKey })[] = Object.freeze([
+  { key: 'check', label: '調べる', keywords: ['メール漏洩', 'リンク先', 'URL', '受信の検疫', 'パスワード強度'] },
+  { key: 'device', label: 'この端末の守り', keywords: ['ノートン', '起動の守り', 'データベース診断', 'セキュリティ・グレード'] },
+  { key: 'drill', label: '演習', keywords: ['レッドチーム', 'ブルーチーム', '検知率'] },
+]);
+
 // 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
 export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
@@ -166,6 +179,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   connectors: CONNECTORS_VIEWS,
   docstudio: DOCSTUDIO_VIEWS,
   business: BUSINESS_VIEWS,
+  security: SECURITY_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
   'labor-consultant': SHIGYO_VIEWS,

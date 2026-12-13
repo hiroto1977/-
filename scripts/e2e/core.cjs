@@ -117,7 +117,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -3181,6 +3181,8 @@ async function securityPostureSuite(browser) {
       undefined,
       { timeout: 30000 },
     );
+    // 診断は「この端末の守り」の面に在る (2026-12-13 · セキュリティの画面を面に分けた)。
+    await revealInView(page, 'text=セキュリティ・グレード');
     const t = await page.locator('body').innerText();
     const i = t.indexOf('データベース・セキュリティ診断');
     const block = t.slice(i, i + 900);
