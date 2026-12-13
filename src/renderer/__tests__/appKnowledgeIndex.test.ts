@@ -109,7 +109,7 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
   });
 
   /** 面を持つ画面と、その画面が読む面の定数の名前。 */
-  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS' };
+  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS', funding: 'FUNDING_VIEWS' };
 
   it('面の台帳の画面は、面の名前を自分で書かずに台帳から描く', () => {
     for (const id of Object.keys(SCREEN_VIEWS)) {

@@ -110,14 +110,14 @@ async function gotoService(page, hash, readySelector) {
 }
 
 /**
- * 設定・不動産投資の画面は面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
+ * 設定・不動産投資・資金調達レーダーの画面は面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
  * 欄は隠れても描いたまま (`hidden`) なので、まず「在る」で待ち、それから見えるまで待つ。
  */
 async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate']) {
+    for (const kind of ['settings', 'real-estate', 'funding']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -656,6 +656,8 @@ async function desktopSuite(browser) {
   // 申請書類の下書き (2026-11-18): 入力 → 下書きが実際に変わるところ。判定と文面は単体の検査が
   // 値ごと留めているが、欄の state が下書きへ繋がっているかは実ブラウザでしか分からない。
   const application = page.locator('[data-funding-application]');
+  // 下書きは「申請書類の下書き」の面に在る (2026-12-13 に面へ分けた) —— その面を開いてから打つ。
+  await revealInView(page, '[data-funding-application] input[aria-label="事業者名"]');
   const draftHas = (t) => document.querySelector('[data-application-draft]')?.textContent?.includes(t) === true;
   await application.locator('input[aria-label="事業者名"]').fill('E2E商店');
   await page.waitForFunction(draftHas, '事業者名: E2E商店', { timeout: 15000 });
