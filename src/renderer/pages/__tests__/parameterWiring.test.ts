@@ -504,7 +504,7 @@ describe('税 — 消費税率', () => {
     await typeIntoLabeled('額面年収 (円)', '3000000');
     const residentByDefault = statValue('住民税 (税額控除後)');
     await waitForText(text, '(配当×5%)');
-    await waitForText(text, '小規模企業共済 (年・上限¥840,000)');
+    await waitForText(text, '小規模企業共済 (年・円・上限¥840,000)');
     await unmount();
 
     await seed({ 'deduction.basicHumanDeductionDiff': 100_000, 'credit.residentLevyWithholdingRate': 0.1, 'deduction.smallBizMutualAnnualCap': 900_000 });
@@ -515,7 +515,7 @@ describe('税 — 消費税率', () => {
     expect(toNumber(statValue('住民税 (税額控除後)'))).toBe(toNumber(residentByDefault) - 2_500);
     await waitForText(text, '(配当×10%)');
     expect(text()).toContain(`配当割控除 約${jpy(100_000)}`); // 配当 100 万 × 10%
-    await waitForText(text, '小規模企業共済 (年・上限¥900,000)');
+    await waitForText(text, '小規模企業共済 (年・円・上限¥900,000)');
   });
 
   it('不動産・登記・印紙・譲渡: 対照 (既定の率・免税点・特例)', async () => {
