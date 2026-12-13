@@ -126,6 +126,19 @@ export const CONNECTORS_VIEWS: readonly (ScreenView & { readonly key: Connectors
   { key: 'mcp', label: 'AI エージェント連携', keywords: ['MCP', '接続口', 'エージェント'] },
 ]);
 
+/**
+ * 事業ダッシュボードの画面の 3 つの面 (2026-12-13 · 利用者の依頼「終わったらマージして進めて」—— スマホの幅で約 5.3 枚あった。
+ * 全社合算・自動販売機・事業別カード 10 枚・書き出し・AI 経営アドバイザー・横断の重要指標を縦に並べていた)。
+ * 左の絞り込みの列は面の外 (どの面でも使える —— 事業を選ぶと事業の一覧の面へ移る)。
+ */
+export type BusinessViewKey = 'units' | 'vending' | 'advisor';
+
+export const BUSINESS_VIEWS: readonly (ScreenView & { readonly key: BusinessViewKey })[] = Object.freeze([
+  { key: 'units', label: '事業の一覧', keywords: ['全社合算', '事業別カード', '並び順', '詳細ビュー'] },
+  { key: 'vending', label: '自動販売機・無人販売', keywords: ['自販機', '自動販売機', '無人販売', '無人店舗'] },
+  { key: 'advisor', label: 'AI 助言・書き出し', keywords: ['AI 経営アドバイザー', 'エクスポート', '書き出し', '横断の重要指標'] },
+]);
+
 // 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
 export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
@@ -152,6 +165,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   funding: FUNDING_VIEWS,
   connectors: CONNECTORS_VIEWS,
   docstudio: DOCSTUDIO_VIEWS,
+  business: BUSINESS_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
   'labor-consultant': SHIGYO_VIEWS,

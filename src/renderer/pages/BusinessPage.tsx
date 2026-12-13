@@ -19,6 +19,8 @@ import { DESKTOP_PATHS, exportDestinationNote } from '../../shared/buildDestinat
 import { useBuildKind } from '../hooks/useBuildKind';
 import { isSubmitEnter } from '../keyIntent';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
+import { takeNavigationIntent } from '../navigate';
+import { BUSINESS_VIEWS, type BusinessViewKey } from '../data/screenViews';
 
 // 助言の戻り値の形は台帳 (`shared/actionData.ts` → `shared/businessAdvisor.ts`) を読む (パス 117)。
 // それまでここの写しは `categoryId: string` に広がっていた (本物は 10 個の合併型)。
@@ -495,6 +497,15 @@ function DetailView({ unit }: { unit: BusinessUnit }) {
 
 // --- Page -----------------------------------------------------------
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物は事業の一覧)。 */
+export function initialBusinessView(view: unknown): BusinessViewKey {
+  const hit = BUSINESS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'units';
+}
+
+/** 事業別カードのうち、畳まずに並べる枚数 (残りは「ほかの事業を見る」に畳む)。 */
+export const BUSINESS_CARDS_SHOWN = 4;
+
 export function BusinessPage() {
   /** どの実行形態か (パス 161)。分かるまでは null —— 実行形態に依る文を出さない。 */
   const buildKind = useBuildKind();
@@ -505,6 +516,16 @@ export function BusinessPage() {
 
   const [sortKey, setSortKey] = useState<'revenue' | 'profit' | 'margin'>('revenue');
   const [selectedCategory, setSelectedCategory] = useState<string | 'all'>('all');
+  // 6 つの区画を 3 つの面に分けて切り替える (2026-12-13 · スマホで約 5.3 枚あった)。どの面も描いたまま (`hidden`)。
+  // 左の絞り込みの列は面の外。コンシェルジュ・「今やること」が面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('business'));
+  const [bizView, setBizView] = useState(() => initialBusinessView(intent?.view));
+  const panel = (key: BusinessViewKey) => ({ 'data-business-panel': key, hidden: bizView !== key });
+  /** 事業を選んだら、選んだ事業が見える面 (事業の一覧) へ移る —— 他の面のまま選んでも何も変わらないように見えるため。 */
+  const selectUnit = (id: string | 'all') => {
+    setSelectedCategory(id);
+    setBizView('units');
+  };
   const [exportBusy, setExportBusy] = useState(false);
   const [exportMsg, setExportMsg] = useState<string | null>(null);
   const [lastExport, setLastExport] = useState<{ path: string; bytes: number; saved?: string; warning?: string } | null>(null);
@@ -609,6 +630,9 @@ export function BusinessPage() {
     return sortedUnits.filter((u) => u.id === selectedCategory);
   }, [sortedUnits, selectedCategory]);
 
+  /** 事業別カードに並べる事業 (絞り込み中は選んだ事業を除く「その他の事業」)。並び順どおり。 */
+  const cardUnits = selectedCategory === 'all' ? visibleUnits : sortedUnits.filter((u) => u.id !== selectedCategory);
+
   const focusedUnit = useMemo(
     () =>
       selectedCategory === 'all'
@@ -663,10 +687,26 @@ export function BusinessPage() {
         <Sideboard
           units={data.units}
           selected={selectedCategory}
-          onSelect={setSelectedCategory}
+          onSelect={selectUnit}
           aggregateRevenue={agg.revenue}
         />
         <div className="biz-main" data-biz-main>
+      <div role="group" aria-label="事業ダッシュボードの面" data-business-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {BUSINESS_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={bizView === v.key}
+            data-business-view={v.key}
+            className={bizView === v.key ? 'primary' : undefined}
+            onClick={() => setBizView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('units')}>
       <Section title="全社合算" count={data.units.length}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <Tile label="月次売上 (事業合計)" value={yen.format(agg.revenue)} />
@@ -684,8 +724,6 @@ export function BusinessPage() {
           />
         </div>
       </Section>
-
-      <VendingBusinessPanel />
 
       {focusedUnit && (
         <Section title="詳細ビュー" count={1}>
@@ -741,14 +779,35 @@ export function BusinessPage() {
             gap: 12,
           }}
         >
-          {(selectedCategory === 'all'
-            ? visibleUnits
-            : sortedUnits.filter((u) => u.id !== selectedCategory)
-          ).map((u) => (
+          {cardUnits.slice(0, BUSINESS_CARDS_SHOWN).map((u) => (
             <CategoryCard key={u.id} unit={u} />
           ))}
         </div>
+        {cardUnits.length > BUSINESS_CARDS_SHOWN && (
+          <details className="home-start-others" data-business-more-units style={{ marginTop: 12 }}>
+            <summary>ほかの事業を見る（{cardUnits.length - BUSINESS_CARDS_SHOWN} 件）</summary>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))',
+                gap: 12,
+                marginTop: 12,
+              }}
+            >
+              {cardUnits.slice(BUSINESS_CARDS_SHOWN).map((u) => (
+                <CategoryCard key={u.id} unit={u} />
+              ))}
+            </div>
+          </details>
+        )}
       </Section>
+      </div>
+
+      <div {...panel('vending')}>
+      <VendingBusinessPanel />
+      </div>
+
+      <div {...panel('advisor')}>
 
       <Section title="ダッシュボードエクスポート" count={0}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -994,6 +1053,7 @@ export function BusinessPage() {
       </Section>
 
       <CrossServiceKpis />
+      </div>
         </div>
       </div>
     </div>
