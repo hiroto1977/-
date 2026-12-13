@@ -113,7 +113,7 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
   });
 
   /** 面を持つ画面と、その画面が読む面の定数の名前。 */
-  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS', funding: 'FUNDING_VIEWS', connectors: 'CONNECTORS_VIEWS', docstudio: 'DOCSTUDIO_VIEWS', business: 'BUSINESS_VIEWS', security: 'SECURITY_VIEWS', 'tax-accountant': 'SHIGYO_VIEWS', 'cpa': 'SHIGYO_VIEWS', 'labor-consultant': 'SHIGYO_VIEWS', 'lawyer': 'SHIGYO_VIEWS', 'judicial-scrivener': 'SHIGYO_VIEWS', 'admin-scrivener': 'SHIGYO_VIEWS', 'sme-consultant': 'SHIGYO_VIEWS', 'patent-attorney': 'SHIGYO_VIEWS' };
+  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS', food: 'FOOD_VIEWS', settings: 'SETTINGS_VIEWS', 'real-estate': 'REAL_ESTATE_VIEWS', funding: 'FUNDING_VIEWS', connectors: 'CONNECTORS_VIEWS', docstudio: 'DOCSTUDIO_VIEWS', business: 'BUSINESS_VIEWS', security: 'SECURITY_VIEWS', 'mutual-funds': 'MUTUAL_FUNDS_VIEWS', 'tax-accountant': 'SHIGYO_VIEWS', 'cpa': 'SHIGYO_VIEWS', 'labor-consultant': 'SHIGYO_VIEWS', 'lawyer': 'SHIGYO_VIEWS', 'judicial-scrivener': 'SHIGYO_VIEWS', 'admin-scrivener': 'SHIGYO_VIEWS', 'sme-consultant': 'SHIGYO_VIEWS', 'patent-attorney': 'SHIGYO_VIEWS' };
 
   it('面の台帳の画面は、面の名前を自分で書かずに台帳から描く', () => {
     for (const id of Object.keys(SCREEN_VIEWS)) {

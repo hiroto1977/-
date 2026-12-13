@@ -117,7 +117,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security', 'mutual-funds']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
