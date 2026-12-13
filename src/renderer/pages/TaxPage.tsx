@@ -233,7 +233,7 @@ const TRADE_READS = {
 export function TaxPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData('tax', SNAPSHOT.tax);
 
-  // 19 の試算と案内を 4 つの面に分けて切り替える (スマホで約 23 枚あった)。どの面も描いたまま (`hidden`) ——
+  // 19 の試算と案内を 5 つの面に分けて切り替える (スマホで約 23 枚あった)。どの面も描いたまま (`hidden`) ——
   // 切り替えても打ち込んだ値を失わない。コンシェルジュ・「今やること」が面を名指して開ける。
   const [intent] = useState(() => takeNavigationIntent('tax'));
   const [taxView, setTaxView] = useState<string>(() =>
@@ -911,17 +911,17 @@ export function TaxPage() {
       ['income', specificDeps, dependentCountSpec('③ 特定扶養親族 (19〜22歳) の人数')],
       ['income', mortgageBalanceStr, { label: '③ 住宅ローン年末残高 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['income', dividendStr, { label: '③ 配当所得・総合課税 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', severanceStr, { label: '④ 退職金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', yearsStr, { label: '④ 勤続年数 (年・1年未満切上)', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
-      ['income', casualGrossStr, { label: '⑤ 総収入金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', casualExpStr, { label: '⑤ 収入を得るための支出 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', cgProceedsStr, { label: '⑥ 譲渡収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', cgCostStr, { label: '⑥ 取得費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', cgFeeStr, { label: '⑥ 譲渡費用 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', fsDonationStr, { label: '⑦ 寄附額 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', fsMunicipalitiesStr, { label: '⑦ 寄附先の自治体数 (団体)', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
-      ['income', divIncomeStr, { label: '⑧ 上場株式の配当所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
-      ['income', pensionIncomeStr, { label: '⑨ 公的年金等の収入 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', severanceStr, { label: '④ 退職金 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', yearsStr, { label: '④ 勤続年数 (年・1年未満切上)', kind: 'years', allowEmpty: true, allowZero: true, max: 60 }],
+      ['other-income', casualGrossStr, { label: '⑤ 総収入金額 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', casualExpStr, { label: '⑤ 収入を得るための支出 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', cgProceedsStr, { label: '⑥ 譲渡収入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', cgCostStr, { label: '⑥ 取得費 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', cgFeeStr, { label: '⑥ 譲渡費用 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', fsDonationStr, { label: '⑦ 寄附額 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', fsMunicipalitiesStr, { label: '⑦ 寄附先の自治体数 (団体)', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
+      ['other-income', divIncomeStr, { label: '⑧ 上場株式の配当所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', pensionIncomeStr, { label: '⑨ 公的年金等の収入 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1284,6 +1284,10 @@ export function TaxPage() {
           </div>
         </Section>
 
+      </div>
+
+      {/* ④〜⑨ は 2026-12-13 に別の面へ分けた (所得税・住民税の面がスマホで約 7.8 枚あった)。 */}
+      <div data-tax-panel="other-income" hidden={taxView !== 'other-income'}>
         <Section title="④ 退職所得の試算 (分離課税)" count={3}>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
             退職金は給与所得と分離して課税されます。退職所得控除を引いた残額の <strong>1/2</strong> に対し、

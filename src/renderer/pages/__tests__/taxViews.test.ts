@@ -5,6 +5,9 @@
  * 前は 19 の試算と案内を縦に並べ、スマホで約 23 枚あった。所得税・住民税 / 消費税 / 不動産・貿易 /
  * 節税・申告 の 4 つに分け、ボタンで切り替える。どの面も描いたまま (`hidden`) —— 切り替えても
  * 打ち込んだ値を失わない。秒単位の帯と入力の確認は面の外に置き、いつも見える。
+ *
+ * 2026-12-13 (利用者の依頼「推奨案で進めて」): 所得税・住民税の面がまだスマホで約 7.8 枚あったので、
+ * ④〜⑨ (退職金・一時所得・譲渡・ふるさと納税・配当・年金) を「退職金・譲渡・年金ほか」の面へ分けた (5 つの面)。
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -72,21 +75,26 @@ async function click(el: HTMLElement | null, label: string): Promise<void> {
   await act(async () => el.click());
 }
 
-describe('税金・社会保険 —— 19 の試算を 4 つの面に分けて切り替える', () => {
+describe('税金・社会保険 —— 19 の試算を 5 つの面に分けて切り替える', () => {
   it('面のボタンは台帳の名前と並びで出て、既定は所得税・住民税だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-tax-view]')).map((b) => b.textContent);
     expect(labels).toEqual(TAX_VIEWS.map((v) => v.label));
     expect(pressed()).toBe('income');
     expect(shownPanels()).toEqual(['income']);
-    // 4 つとも描いたまま (切り替えても中身を失わない)。
-    expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(4);
+    // 5 つとも描いたまま (切り替えても中身を失わない)。
+    expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(TAX_VIEWS.length);
   });
 
   it('どの試算も、名乗った面の中に在る', async () => {
     await mount();
     expect(headingsIn('income')).toContain('① 課税所得から所得税・住民税を試算');
-    expect(headingsIn('income')).toContain('⑨ 公的年金等の雑所得');
+    expect(headingsIn('income')).toContain('③ 全控除込みの精密試算');
+    // ④〜⑨ は別の面 (2026-12-13 に所得税・住民税の面から分けた)。
+    expect(headingsIn('other-income')).toContain('④ 退職所得の試算');
+    expect(headingsIn('other-income')).toContain('⑦ ふるさと納税');
+    expect(headingsIn('other-income')).toContain('⑨ 公的年金等の雑所得');
+    expect(headingsIn('income')).not.toContain('④ 退職所得の試算');
     expect(headingsIn('consumption')).toContain('消費税の計算');
     expect(headingsIn('consumption')).toContain('⑩-2 納付/還付の金額と時期');
     expect(headingsIn('assets')).toContain('⑪ 不動産・資産にかかる税');

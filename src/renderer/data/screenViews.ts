@@ -49,10 +49,11 @@ export const OVERVIEW_VIEWS: readonly (ScreenView & { readonly key: OverviewView
  * 税金・社会保険の画面の 4 つの面 (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
  * 前は 19 の試算と案内を縦に並べ、スマホで約 23 枚あった。秒単位の帯と入力の確認は面の外 (上) に置く。
  */
-export type TaxViewKey = 'income' | 'consumption' | 'assets' | 'saving';
+export type TaxViewKey = 'income' | 'other-income' | 'consumption' | 'assets' | 'saving';
 
 export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] = Object.freeze([
-  { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金', '住宅ローン控除'] },
+  { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '住宅ローン控除', '医療費', '扶養'] },
+  { key: 'other-income', label: '退職金・譲渡・年金ほか', keywords: ['退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金'] },
   { key: 'consumption', label: '消費税', keywords: ['インボイス', '簡易課税', '2割特例', '還付', '仕入控除'] },
   { key: 'assets', label: '不動産・貿易', keywords: ['固定資産税', '不動産取得税', '登録免許税', '印紙', '関税', '輸入', '輸出', '付加価値税'] },
   { key: 'saving', label: '節税・申告', keywords: ['節税', '福利厚生', '食事補助', 'チェックリスト', 'e-Tax', '国税庁'] },
