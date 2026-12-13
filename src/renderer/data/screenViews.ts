@@ -152,6 +152,20 @@ export const SECURITY_VIEWS: readonly (ScreenView & { readonly key: SecurityView
   { key: 'drill', label: '演習', keywords: ['レッドチーム', 'ブルーチーム', '検知率'] },
 ]);
 
+/**
+ * 投資信託の画面の 4 つの面 (2026-12-13 · 利用者の依頼「推奨案で進めて」—— スマホの幅で約 5.0 枚あった)。
+ * 保有銘柄 (ポートフォリオ・銘柄の追加・一覧・改善提案・分配金) / リターン・コスト / 積立・貯蓄計画 / 外貨・為替。
+ * 既定は保有銘柄 (毎日使う側)。
+ */
+export type MutualFundsViewKey = 'holdings' | 'analysis' | 'plan' | 'fx';
+
+export const MUTUAL_FUNDS_VIEWS: readonly (ScreenView & { readonly key: MutualFundsViewKey })[] = Object.freeze([
+  { key: 'holdings', label: '保有銘柄', keywords: ['ポートフォリオ', '評価額', '銘柄を追加', '分配金', '改善提案'] },
+  { key: 'analysis', label: 'リターン・コスト', keywords: ['トータルリターン', 'リスク', '信託報酬', '実質コスト'] },
+  { key: 'plan', label: '積立・貯蓄計画', keywords: ['ドルコスト平均法', '積立', '複利', '貯蓄計画', '緊急予備資金'] },
+  { key: 'fx', label: '外貨・為替', keywords: ['外貨', '為替', 'TTS', 'TTB'] },
+]);
+
 // 書類スタジオの面は社外向けのポータルにも載るので、別のモジュールに置く (このファイルは社内の画面の検索語を持つ)。
 export { DOCSTUDIO_VIEWS, type DocstudioViewKey } from './docstudioViews';
 
@@ -180,6 +194,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   docstudio: DOCSTUDIO_VIEWS,
   business: BUSINESS_VIEWS,
   security: SECURITY_VIEWS,
+  'mutual-funds': MUTUAL_FUNDS_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
   'labor-consultant': SHIGYO_VIEWS,

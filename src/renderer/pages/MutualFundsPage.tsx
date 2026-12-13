@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { MUTUAL_FUNDS_VIEWS, type MutualFundsViewKey } from '../data/screenViews';
 import {
   MANUAL_OVERRIDES_COLLECTION,
   applyManualOverrides,
@@ -145,7 +147,18 @@ const MF_READS = {
 } as const satisfies Record<string, readonly (keyof typeof MF_REFUSAL_SPECS)[]>;
 
 
+/** 移動の指示の `view` から最初に出す面を決める (読めない物は保有銘柄)。 */
+export function initialMutualFundsView(view: unknown): MutualFundsViewKey {
+  const hit = MUTUAL_FUNDS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'holdings';
+}
+
 export function MutualFundsPage() {
+  // 11 の区画を 4 つの面に分けて切り替える (2026-12-13 · スマホで約 5.0 枚あった)。どの面も描いたまま (`hidden`)。
+  // コンシェルジュが面を名指して開ける。
+  const [intent] = useState(() => takeNavigationIntent('mutual-funds'));
+  const [mfView, setMfView] = useState(() => initialMutualFundsView(intent?.view));
+  const panel = (key: MutualFundsViewKey) => ({ 'data-mutual-funds-panel': key, hidden: mfView !== key });
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'mutual-funds',
     SNAPSHOT.mutualFunds,
@@ -440,6 +453,22 @@ export function MutualFundsPage() {
         who={<>投資信託 · {holdings.length} 銘柄 / 評価額 {jpy(portfolio.totalValuation)}</>}
       />
 
+      <div role="group" aria-label="投資信託の面" data-mutual-funds-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {MUTUAL_FUNDS_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={mfView === v.key}
+            data-mutual-funds-view={v.key}
+            className={mfView === v.key ? 'primary' : undefined}
+            onClick={() => setMfView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('holdings')}>
       <Section title="ポートフォリオ" count={4}>
         <div className="stat-grid" style={{ marginBottom: 16 }}>
           <Stat label="評価額" value={jpy(portfolio.totalValuation)} />
@@ -467,133 +496,6 @@ export function MutualFundsPage() {
             ※ 取得額未入力 {portfolio.costUnmeasured.count} 銘柄 (評価額 {jpy(portfolio.costUnmeasured.valuation)}) は取得原価・評価損益・評価損益率・トータルリターンに含めていません (評価額には含めています)。取得額を入力すると含まれます。
           </div>
         )}
-      </Section>
-
-      <Section title="トータルリターン・リスク (分配金再投資ベース・概算)">
-        <div className="field-grid" style={{ marginBottom: 12 }}>
-          <GuardedNumber spec={{ label: '保有年数', kind: 'years', allowZero: true, max: MAX_HOLDING_YEARS }} value={holdYears} onChange={setHoldYears} width={120} />
-        </div>
-        <div className="stat-grid">
-          <Stat
-            label="トータルリターン"
-            value={totalReturn.totalReturnPct === null ? '—' : `${totalReturn.totalReturnPct}%`}
-            positive={positiveIfKnown(totalReturn.totalReturnPct)}
-          />
-          <Stat
-            label="年率換算 (CAGR)"
-            value={totalReturn.cagrPct === null ? '—' : `${totalReturn.cagrPct}%`}
-            positive={positiveIfKnown(totalReturn.cagrPct)}
-          />
-          <Stat label="累計分配金" value={jpy(totalDividends)} />
-          <Stat label="リスク (銘柄YTDの標準偏差)" value={risk.stdDevPct === null ? '—' : `${risk.stdDevPct}%`} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          {/* **⛔ の保有年数から年率換算を作らない** (パス 207)。パス 198 は同じ年数を
-              読む実質コストの節だけを直しており、ここは `0%` (= 横ばい・赤) を刷っていた。 */}
-          {!isMeasurableHoldingYears(readNumberOr0(holdYears)) && (
-            <>
-              <strong>年率換算 (CAGR) は算定していません</strong> —— 保有年数は {MAX_HOLDING_YEARS} 年以下で
-              入力してください（トータルリターンは年数に依らないのでそのまま出しています）。
-              <br />
-            </>
-          )}
-          {/* **在り得ない値を除いた数を言う** (パス 226)。除くだけでは、標準偏差が
-              4.04% のままである理由 (−250% の行を外した) が画面から分からない。 */}
-          {risk.impossible > 0 && (
-            <>
-              <strong data-impossible-returns={risk.impossible}>
-                年初来リターンが {RETURN_FLOOR_PCT}% より下の銘柄が {risk.impossible} 件あります
-              </strong>
-              —— 買いのみの投資信託で元本を超えて失うことはないので、リスク (標準偏差) と銘柄間の比較から
-              除いています。一覧の ⛔ の行を確認してください。
-              <br />
-            </>
-          )}
-          {/* **入力時の上端を超える値は、除かずに言う** (パス 493j)。本物かもしれないので捨てないが、
-              黙っていると標準偏差 39995.79% の理由が画面から分からない。 */}
-          {risk.aboveEntryCeiling > 0 && (
-            <>
-              <strong data-above-entry-ceiling={risk.aboveEntryCeiling} style={{ color: 'var(--warning)' }}>
-                {aboveEntryCeilingNote(risk.aboveEntryCeiling)}
-              </strong>
-              <br />
-            </>
-          )}
-          ※ 分配金は再投資された前提で元本に対する総合収益として概算。リスクは年初来リターンが入力された {risk.measured} 銘柄の母標準偏差です{risk.unmeasured > 0 ? ` (未入力 ${risk.unmeasured} 銘柄は除外)` : ''}{risk.impossible > 0 ? ` (在り得ない値 ${risk.impossible} 銘柄は除外)` : ''}{risk.measured === 0 ? ' —— 入力された銘柄が無いので算定しません' : ''}。概算であり投資助言ではありません。
-        </div>
-      </Section>
-
-      <Section title="実質コスト (信託報酬 + 隠れコスト・概算)">
-        <div className="field-grid" style={{ marginBottom: 12 }}>
-          <GuardedNumber spec={{ label: '信託報酬 (%)', kind: 'percent', allowZero: true, max: 20 }} value={costExpense} onChange={setCostExpense} width={120} />
-          <GuardedNumber spec={{ label: '隠れコスト (%)', kind: 'percent', allowZero: true, max: 20 }} value={costHidden} onChange={setCostHidden} width={120} />
-          <GuardedNumber spec={{ label: '想定年率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={costGross} onChange={setCostGross} width={120} />
-        </div>
-        <div className="stat-grid">
-          <Stat label="実質コスト率 (年率)" value={realCost.annualCostPct === null ? DASH : `${realCost.annualCostPct}%`} />
-          <Stat label="年間コスト概算" value={jpyOrDash(realCost.annualCostYen)} />
-          {/* 年数は**計算に使った数**から書く (パス 493l)。打った文字列をそのまま載せると、
-              `abc` と打った欄が「0 年 として計算されています」と言う横で「abc年累計の蝕み効果 ¥0」と刷っていた。 */}
-          <Stat label={`${readNumberOr0(holdYears)}年累計の蝕み効果`} value={jpyOrDash(realCost.cumulativeCostYen)} />
-        </div>
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          {/* **「—」の理由をその場で言う。** 欄の ⛔ は「何年以下か」を言うが、
-              タイルが空いている理由は別に述べる必要がある (パス 198)。 */}
-          {/* コスト率が範囲外なら年率のコストそのものが測れない (パス 207)。
-              ⛔ の欄を名指しする —— 2 欄あるので「どちらが」を言わないと直せない。 */}
-          {refusedCostRates.length > 0 && (
-            <>
-              <strong>この節は算定していません</strong> —— {refusedCostRates.join('・')}は {MAX_COST_RATE_PCT}% 以下で
-              入力してください（範囲外の率から実質コストとは答えません）。
-              <br />
-            </>
-          )}
-          {refusedCostRates.length === 0 && !isPlannableRate(readNumberOr0(costGross)) && (
-            <>
-              <strong>累計の蝕み効果は算定していません</strong> —— 想定年率は {MAX_PLAN_RATE_PCT}% 以下で入力してください
-              （年率のコストは想定リターンに依らないのでそのまま出しています）。
-              <br />
-            </>
-          )}
-          {refusedCostRates.length === 0 && !isMeasurableHoldingYears(readNumberOr0(holdYears)) && (
-            <>
-              <strong>累計の蝕み効果は算定していません</strong> —— 保有年数は {MAX_HOLDING_YEARS} 年以下で入力してください
-              （年率のコストは年数に依らないのでそのまま出しています）。
-              <br />
-            </>
-          )}
-          ※ 評価額 {jpy(portfolio.totalValuation)} を元本としコストがリターンを複利で蝕む効果を概算。隠れコストは売買委託手数料等の目安です。概算であり投資助言ではありません。
-        </div>
-        {/* 元本に見本が入っているなら、自分の分の額も言う (でないと 83 倍の負担を自分の物として読む · パス 187)。
-            文面は `data/investments.ts` が 1 か所で持つ。 */}
-        {costPrincipalNote !== null && (
-          <div data-fund-cost-user-only role="alert" style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4, lineHeight: 1.6 }}>
-            ⚠ {costPrincipalNote}
-          </div>
-        )}
-      </Section>
-
-      <Section title="ドルコスト平均法シミュレーション (概算)">
-        <div className="field-grid" style={{ marginBottom: 12 }}>
-          <GuardedNumber spec={MF_REFUSAL_SPECS.dcaMonthly} value={dcaMonthly} onChange={setDcaMonthly} width={120} />
-          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 'min(240px, 100%)' }}>
-            各期の基準価額 (カンマ区切り)
-            <input type="text" value={dcaPrices} onChange={(e) => setDcaPrices(e.target.value)} style={{ ...simInputStyle, width: '100%' }} />
-          </label>
-        </div>
-        {mfRefusedBy.dca.length > 0 ? (
-          <RefusedFieldsNote labels={mfRefusedBy.dca} />
-        ) : (
-        <div className="stat-grid">
-          <Stat label="取得口数" value={dca.totalUnits.toLocaleString()} />
-          <Stat label="平均取得単価" value={dca.averageCost === null ? '—' : jpy(dca.averageCost)} />
-          <Stat label="評価額" value={jpy(dca.finalValuation)} />
-          <Stat label="評価損益" value={jpy(dca.gain)} positive={dca.gain >= 0} />
-        </div>
-        )}
-        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
-          ※ 各期に一定額を投じ、価格が下がった期ほど多くの口数を取得する効果を概算。手数料・税は含みません。概算であり投資助言ではありません。
-        </div>
       </Section>
 
       <Section title={editingFundId !== null ? `銘柄を編集中 — ${fundForm.name || '(無題)'}` : '銘柄を追加 (任意・この端末に保存)'}>
@@ -764,6 +666,139 @@ export function MutualFundsPage() {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('analysis')}>
+      <Section title="トータルリターン・リスク (分配金再投資ベース・概算)">
+        <div className="field-grid" style={{ marginBottom: 12 }}>
+          <GuardedNumber spec={{ label: '保有年数', kind: 'years', allowZero: true, max: MAX_HOLDING_YEARS }} value={holdYears} onChange={setHoldYears} width={120} />
+        </div>
+        <div className="stat-grid">
+          <Stat
+            label="トータルリターン"
+            value={totalReturn.totalReturnPct === null ? '—' : `${totalReturn.totalReturnPct}%`}
+            positive={positiveIfKnown(totalReturn.totalReturnPct)}
+          />
+          <Stat
+            label="年率換算 (CAGR)"
+            value={totalReturn.cagrPct === null ? '—' : `${totalReturn.cagrPct}%`}
+            positive={positiveIfKnown(totalReturn.cagrPct)}
+          />
+          <Stat label="累計分配金" value={jpy(totalDividends)} />
+          <Stat label="リスク (銘柄YTDの標準偏差)" value={risk.stdDevPct === null ? '—' : `${risk.stdDevPct}%`} />
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+          {/* **⛔ の保有年数から年率換算を作らない** (パス 207)。パス 198 は同じ年数を
+              読む実質コストの節だけを直しており、ここは `0%` (= 横ばい・赤) を刷っていた。 */}
+          {!isMeasurableHoldingYears(readNumberOr0(holdYears)) && (
+            <>
+              <strong>年率換算 (CAGR) は算定していません</strong> —— 保有年数は {MAX_HOLDING_YEARS} 年以下で
+              入力してください（トータルリターンは年数に依らないのでそのまま出しています）。
+              <br />
+            </>
+          )}
+          {/* **在り得ない値を除いた数を言う** (パス 226)。除くだけでは、標準偏差が
+              4.04% のままである理由 (−250% の行を外した) が画面から分からない。 */}
+          {risk.impossible > 0 && (
+            <>
+              <strong data-impossible-returns={risk.impossible}>
+                年初来リターンが {RETURN_FLOOR_PCT}% より下の銘柄が {risk.impossible} 件あります
+              </strong>
+              —— 買いのみの投資信託で元本を超えて失うことはないので、リスク (標準偏差) と銘柄間の比較から
+              除いています。一覧の ⛔ の行を確認してください。
+              <br />
+            </>
+          )}
+          {/* **入力時の上端を超える値は、除かずに言う** (パス 493j)。本物かもしれないので捨てないが、
+              黙っていると標準偏差 39995.79% の理由が画面から分からない。 */}
+          {risk.aboveEntryCeiling > 0 && (
+            <>
+              <strong data-above-entry-ceiling={risk.aboveEntryCeiling} style={{ color: 'var(--warning)' }}>
+                {aboveEntryCeilingNote(risk.aboveEntryCeiling)}
+              </strong>
+              <br />
+            </>
+          )}
+          ※ 分配金は再投資された前提で元本に対する総合収益として概算。リスクは年初来リターンが入力された {risk.measured} 銘柄の母標準偏差です{risk.unmeasured > 0 ? ` (未入力 ${risk.unmeasured} 銘柄は除外)` : ''}{risk.impossible > 0 ? ` (在り得ない値 ${risk.impossible} 銘柄は除外)` : ''}{risk.measured === 0 ? ' —— 入力された銘柄が無いので算定しません' : ''}。概算であり投資助言ではありません。
+        </div>
+      </Section>
+
+      <Section title="実質コスト (信託報酬 + 隠れコスト・概算)">
+        <div className="field-grid" style={{ marginBottom: 12 }}>
+          <GuardedNumber spec={{ label: '信託報酬 (%)', kind: 'percent', allowZero: true, max: 20 }} value={costExpense} onChange={setCostExpense} width={120} />
+          <GuardedNumber spec={{ label: '隠れコスト (%)', kind: 'percent', allowZero: true, max: 20 }} value={costHidden} onChange={setCostHidden} width={120} />
+          <GuardedNumber spec={{ label: '想定年率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={costGross} onChange={setCostGross} width={120} />
+        </div>
+        <div className="stat-grid">
+          <Stat label="実質コスト率 (年率)" value={realCost.annualCostPct === null ? DASH : `${realCost.annualCostPct}%`} />
+          <Stat label="年間コスト概算" value={jpyOrDash(realCost.annualCostYen)} />
+          {/* 年数は**計算に使った数**から書く (パス 493l)。打った文字列をそのまま載せると、
+              `abc` と打った欄が「0 年 として計算されています」と言う横で「abc年累計の蝕み効果 ¥0」と刷っていた。 */}
+          <Stat label={`${readNumberOr0(holdYears)}年累計の蝕み効果`} value={jpyOrDash(realCost.cumulativeCostYen)} />
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+          {/* **「—」の理由をその場で言う。** 欄の ⛔ は「何年以下か」を言うが、
+              タイルが空いている理由は別に述べる必要がある (パス 198)。 */}
+          {/* コスト率が範囲外なら年率のコストそのものが測れない (パス 207)。
+              ⛔ の欄を名指しする —— 2 欄あるので「どちらが」を言わないと直せない。 */}
+          {refusedCostRates.length > 0 && (
+            <>
+              <strong>この節は算定していません</strong> —— {refusedCostRates.join('・')}は {MAX_COST_RATE_PCT}% 以下で
+              入力してください（範囲外の率から実質コストとは答えません）。
+              <br />
+            </>
+          )}
+          {refusedCostRates.length === 0 && !isPlannableRate(readNumberOr0(costGross)) && (
+            <>
+              <strong>累計の蝕み効果は算定していません</strong> —— 想定年率は {MAX_PLAN_RATE_PCT}% 以下で入力してください
+              （年率のコストは想定リターンに依らないのでそのまま出しています）。
+              <br />
+            </>
+          )}
+          {refusedCostRates.length === 0 && !isMeasurableHoldingYears(readNumberOr0(holdYears)) && (
+            <>
+              <strong>累計の蝕み効果は算定していません</strong> —— 保有年数は {MAX_HOLDING_YEARS} 年以下で入力してください
+              （年率のコストは年数に依らないのでそのまま出しています）。
+              <br />
+            </>
+          )}
+          ※ 評価額 {jpy(portfolio.totalValuation)} を元本としコストがリターンを複利で蝕む効果を概算。隠れコストは売買委託手数料等の目安です。概算であり投資助言ではありません。
+        </div>
+        {/* 元本に見本が入っているなら、自分の分の額も言う (でないと 83 倍の負担を自分の物として読む · パス 187)。
+            文面は `data/investments.ts` が 1 か所で持つ。 */}
+        {costPrincipalNote !== null && (
+          <div data-fund-cost-user-only role="alert" style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4, lineHeight: 1.6 }}>
+            ⚠ {costPrincipalNote}
+          </div>
+        )}
+      </Section>
+
+      </div>
+
+      <div {...panel('plan')}>
+      <Section title="ドルコスト平均法シミュレーション (概算)">
+        <div className="field-grid" style={{ marginBottom: 12 }}>
+          <GuardedNumber spec={MF_REFUSAL_SPECS.dcaMonthly} value={dcaMonthly} onChange={setDcaMonthly} width={120} />
+          <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 'min(240px, 100%)' }}>
+            各期の基準価額 (カンマ区切り)
+            <input type="text" value={dcaPrices} onChange={(e) => setDcaPrices(e.target.value)} style={{ ...simInputStyle, width: '100%' }} />
+          </label>
+        </div>
+        {mfRefusedBy.dca.length > 0 ? (
+          <RefusedFieldsNote labels={mfRefusedBy.dca} />
+        ) : (
+        <div className="stat-grid">
+          <Stat label="取得口数" value={dca.totalUnits.toLocaleString()} />
+          <Stat label="平均取得単価" value={dca.averageCost === null ? '—' : jpy(dca.averageCost)} />
+          <Stat label="評価額" value={jpy(dca.finalValuation)} />
+          <Stat label="評価損益" value={jpy(dca.gain)} positive={dca.gain >= 0} />
+        </div>
+        )}
+        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+          ※ 各期に一定額を投じ、価格が下がった期ほど多くの口数を取得する効果を概算。手数料・税は含みません。概算であり投資助言ではありません。
+        </div>
+      </Section>
+
       <Section title="積立シミュレーション (複利・概算)">
         <div className="field-grid" style={{ marginBottom: 12 }}>
           <GuardedNumber spec={MF_REFUSAL_SPECS.simMonthly} value={simMonthly} onChange={setSimMonthly} width={120} />
@@ -884,6 +919,9 @@ export function MutualFundsPage() {
         </div>
       </Section>
 
+      </div>
+
+      <div {...panel('fx')}>
       <Section title="外貨換算・為替損益 (概算)">
         <div className="field-grid" style={{ marginBottom: 12 }}>
           <GuardedNumber spec={MF_REFUSAL_SPECS.fxAmount} value={fxAmount} onChange={setFxAmount} width={120} />
@@ -924,6 +962,7 @@ export function MutualFundsPage() {
           ※ 現在レートを TTM(仲値) とみなし、TTS=TTM+手数料 / TTB=TTM−手数料 で算出。往復コストは円→外貨→円の即時往復で失うスプレッド損の概算です。投資助言ではありません。
         </div>
       </Section>
+      </div>
     </div>
   );
 }
