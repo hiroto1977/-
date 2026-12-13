@@ -110,16 +110,19 @@ async function gotoService(page, hash, readySelector) {
 }
 
 /**
- * 設定の画面は 5 つの面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
+ * 設定・不動産投資の画面は面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
  * 欄は隠れても描いたまま (`hidden`) なので、まず「在る」で待ち、それから見えるまで待つ。
  */
 async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
-    const p = el.closest('[data-settings-panel]');
-    if (p instanceof HTMLElement && p.hidden) {
-      const b = document.querySelector(`[data-settings-view="${p.getAttribute('data-settings-panel')}"]`);
-      if (b instanceof HTMLElement) b.click();
+    // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
+    for (const kind of ['settings', 'real-estate']) {
+      const p = el.closest(`[data-${kind}-panel]`);
+      if (p instanceof HTMLElement && p.hidden) {
+        const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
+        if (b instanceof HTMLElement) b.click();
+      }
     }
   });
   await page.waitForSelector(selector, { timeout });
@@ -985,7 +988,7 @@ async function tabletSuite(browser) {
   await page.addInitScript(() => localStorage.setItem('servicehub.plan', 'enterprise'));
   await page.goto(FILE + '#real-estate', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
-  await page.waitForSelector('text=敷地プランナー', { timeout: 30000 });
+  await page.waitForSelector('text=ポートフォリオの重要指標 (KPI)', { timeout: 30000 });
   ok(await noHScroll(page), 'tablet: 横スクロールなし (サイドバー併存)');
   const cols = await page
     .locator('.stat-grid')
