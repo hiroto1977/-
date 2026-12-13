@@ -244,14 +244,26 @@ export function GoogleAnalyticsPage() {
                 ※ 数を読み取れなかった {unreadableDays} 日は図から外しています (下の一覧では「不明」と出します)。
               </div>
             )}
-            <DataList
-              items={shown.daily.map((d, i) => ({
-                key: `${d.date ?? 'unknown'}-${i}`,
-                title: dateText(d.date),
-                meta: `訪問者 ${gaCountText(d.users)} 人`,
-              }))}
-              empty={shown.dailyRead ? 'この期間の訪問はまだありません。' : '日ごとの訪問者数を読み取れませんでした。'}
-            />
+            {/* 日ごとの一覧は畳む (2026-12-13 · スマホで 28 日ぶんの行が約 2 枚あった —— 推移は上の図が示す)。
+                読み取れなかったとき・数が無いときの断りは畳みの外に出す (隠すと「何も無い」の理由が見えない)。 */}
+            {shown.daily.length > 0 ? (
+              <details data-ga-daily style={{ marginTop: 8 }}>
+                <summary>日ごとの数を見る（{shown.daily.length} 日）</summary>
+                <DataList
+                  items={shown.daily.map((d, i) => ({
+                    key: `${d.date ?? 'unknown'}-${i}`,
+                    title: dateText(d.date),
+                    meta: `訪問者 ${gaCountText(d.users)} 人`,
+                  }))}
+                  empty=""
+                />
+              </details>
+            ) : (
+              <DataList
+                items={[]}
+                empty={shown.dailyRead ? 'この期間の訪問はまだありません。' : '日ごとの訪問者数を読み取れませんでした。'}
+              />
+            )}
           </Section>
 
           <Section title="どこから来たか (流入元)" count={shown.channels.length}>
