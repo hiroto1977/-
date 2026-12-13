@@ -184,7 +184,8 @@ async function desktopSuite(browser) {
   await page.locator('button', { hasText: '削除' }).first().click();
   await page.waitForFunction(() => !document.body.textContent.includes('E2E物件'), undefined, { timeout: 15000 });
 
-  // 敷地プランナー: ライブ再計算と道路制限
+  // 敷地プランナー: ライブ再計算と道路制限 (不動産投資の画面は面に分かれている —— 敷地プランナーの面を出す)
+  await page.locator('[data-real-estate-view="site"]').click();
   await page.locator('label', { hasText: '前面道路幅員' }).locator('input').fill('3');
   await page.waitForFunction(() => document.body.textContent.includes('180%'), undefined, { timeout: 15000 });
   ok(true, 'zoning: 道路3m → 実効容積率180% (幅員×6/10)');
