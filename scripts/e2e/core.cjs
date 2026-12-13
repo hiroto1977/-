@@ -106,7 +106,23 @@ async function gotoService(page, hash, readySelector) {
   await page.waitForSelector('text=ロック解除', { timeout: 30000 });
   await page.locator('input[type="password"]').first().fill(PASS);
   await page.getByRole('button', { name: 'ロック解除' }).click();
-  await page.waitForSelector(readySelector, { timeout: 30000 });
+  await revealInView(page, readySelector);
+}
+
+/**
+ * 設定の画面は 5 つの面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
+ * 欄は隠れても描いたまま (`hidden`) なので、まず「在る」で待ち、それから見えるまで待つ。
+ */
+async function revealInView(page, selector, timeout = 30000) {
+  const h = await page.waitForSelector(selector, { state: 'attached', timeout });
+  await h.evaluate((el) => {
+    const p = el.closest('[data-settings-panel]');
+    if (p instanceof HTMLElement && p.hidden) {
+      const b = document.querySelector(`[data-settings-view="${p.getAttribute('data-settings-panel')}"]`);
+      if (b instanceof HTMLElement) b.click();
+    }
+  });
+  await page.waitForSelector(selector, { timeout });
 }
 
 function collectErrors(page, sink) {
@@ -1878,7 +1894,7 @@ async function vaultPasswordSuite(browser) {
   await page.waitForSelector('text=ロック解除', { timeout: 30000 });
   await page.locator('input[type="password"]').first().fill(PASS);
   await page.getByRole('button', { name: 'ロック解除' }).click();
-  await page.waitForSelector('input[placeholder="現在のパスワード"]', { timeout: 30000 });
+  await revealInView(page, 'input[placeholder="現在のパスワード"]');
   await page.locator('input[placeholder="現在のパスワード"]').fill(PASS);
   await page.locator('input[placeholder^="新しいパスワード ("]').first().fill(PW2);
   await page.locator('input[placeholder="新しいパスワード (確認)"]').fill(PW2);
@@ -2004,7 +2020,7 @@ async function crossTabLockSuite(browser) {
 
   // ── タブ A で「🔒 ロックする」を押す ──
   await a.goto(FILE + '#settings', { waitUntil: 'domcontentloaded' });
-  await a.waitForSelector('text=Vault を今すぐロック', { timeout: 30000 });
+  await revealInView(a, 'text=Vault を今すぐロック');
   await a.getByRole('button', { name: /ロックする/ }).click();
 
   const aLocked = await a
@@ -3341,7 +3357,7 @@ async function thirdPartyDisclosureSuite(browser) {
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent('servicehub:navigate', { detail: 'settings' })),
   );
-  await page.waitForSelector('text=BYO プロキシ', { timeout: 30000 });
+  await revealInView(page, 'text=BYO プロキシ');
   const st = await page.locator('body').innerText();
   ok(
     st.includes('あなたが管理している Worker だけ'),

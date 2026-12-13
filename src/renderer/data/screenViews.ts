@@ -70,12 +70,27 @@ export const FOOD_VIEWS: readonly (ScreenView & { readonly key: FoodViewKey })[]
   { key: 'purpose', label: '定款の事業目的', keywords: ['定款', '事業目的', '飲食店の経営', '喫茶店'] },
 ]);
 
+/**
+ * 設定の画面の 5 つの面 (2026-12-13 · 利用者の依頼「機能の統合及びスリム化」)。
+ * 前は 17 の欄を縦に並べていた。セキュリティの断りは面の外 (上) に置く。
+ */
+export type SettingsViewKey = 'look' | 'data' | 'parameters' | 'keys' | 'vault';
+
+export const SETTINGS_VIEWS: readonly (ScreenView & { readonly key: SettingsViewKey })[] = Object.freeze([
+  { key: 'look', label: '見た目・接続状況', keywords: ['デザイン', '配色', 'ダーク', 'ライセンス', '招待コード'] },
+  { key: 'data', label: 'データの守り', keywords: ['バックアップ', '復元', '暗号化', '控え', 'クラウド'] },
+  { key: 'parameters', label: '数値パラメータ', keywords: ['法定値', 'しきい値', '税率', '前提'] },
+  { key: 'keys', label: '接続の鍵・ネットワーク', keywords: ['API キー', 'トークン', 'プロキシ', 'グーグル', '更新の確認'] },
+  { key: 'vault', label: '保管庫', keywords: ['マスターパスワード', 'パスワードの変更', 'ロック', 'すべてのデータを削除'] },
+]);
+
 /** 面を持つ画面の台帳。面を足した画面はここへ載せる。 */
 export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenView[]>>> = Object.freeze({
   hydroponics: FARM_VIEWS,
   overview: OVERVIEW_VIEWS,
   tax: TAX_VIEWS,
   food: FOOD_VIEWS,
+  settings: SETTINGS_VIEWS,
 });
 
 /**

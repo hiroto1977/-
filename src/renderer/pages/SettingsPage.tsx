@@ -1,5 +1,6 @@
 import { navigateTo, takeNavigationIntent } from '../navigate';
-import { SETTINGS_PANEL_SELECTOR, isSettingsPanelKey } from '../data/securityFixTargets';
+import { SETTINGS_PANEL_SELECTOR, isSettingsPanelKey, type SettingsPanelKey } from '../data/securityFixTargets';
+import { SETTINGS_VIEWS, type SettingsViewKey } from '../data/screenViews';
 import { useCallback, useEffect, useState } from 'react';
 import { ThemeSection } from '../components/ThemeSection';
 import { DESIGN_CHOICES, THEME_CHOICES } from '../theme';
@@ -1179,22 +1180,46 @@ export function UnusedCredentialSection({ refreshKey }: { refreshKey: number }) 
   );
 }
 
+/** 欄の鍵 → その欄が載る面。別の画面が欄を名指して開いたら、まずその面を出す。 */
+const PANEL_VIEW: Readonly<Record<SettingsPanelKey, SettingsViewKey>> = Object.freeze({
+  'record-encryption': 'data',
+  'encrypted-copy': 'data',
+});
+
+/** 移動の指示の `view` から、最初に出す面を決める (欄の鍵・面の鍵・どちらでもない)。 */
+export function initialSettingsView(view: unknown): SettingsViewKey {
+  if (isSettingsPanelKey(view)) return PANEL_VIEW[view];
+  const hit = SETTINGS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'look';
+}
+
+const PANEL_STYLE = { display: 'flex', flexDirection: 'column', gap: 20 } as const;
+
 export function SettingsPage() {
   const [refreshKey, setRefreshKey] = useState(0);
 
   /*
-   * 別の画面 (セキュリティ診断の「その設定を開く」) から欄を名指しで送られたら、その欄まで送る。
-   * 指示は 1 度だけ受け取って消える (`takeNavigationIntent`)。欄は子の部品が描くので描画の後に探す。
+   * 17 の欄を 5 つの面に分けて切り替える (2026-12-13)。どの面も描いたまま (`hidden`) ——
+   * 切り替えても打ち込んだ値を失わない。別の画面 (セキュリティ診断の「その設定を開く」) から
+   * 欄を名指しで送られたら、その欄の面を出してから欄まで送る。指示は 1 度だけ受け取って消える
+   * (`takeNavigationIntent`)。欄は子の部品が描くので描画の後に探す。
    */
+  const [intent] = useState(() => takeNavigationIntent('settings'));
+  const [settingsView, setSettingsView] = useState(() => initialSettingsView(intent?.view));
   useEffect(() => {
-    const view = takeNavigationIntent('settings')?.view;
+    const view = intent?.view;
     if (!isSettingsPanelKey(view)) return;
     const el = document.querySelector(SETTINGS_PANEL_SELECTOR[view]);
     if (el instanceof HTMLElement) {
       el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       el.setAttribute('data-settings-focus', 'true');
     }
-  }, []);
+  }, [intent]);
+  const panel = (key: SettingsViewKey) => ({
+    'data-settings-panel': key,
+    hidden: settingsView !== key,
+    style: settingsView === key ? PANEL_STYLE : undefined,
+  });
 
   /*
    * 施錠したときの画面は**このページの持ち物ではない** ——
@@ -1231,63 +1256,88 @@ export function SettingsPage() {
         パスワードを知らない人が IndexedDB を読み取っても復号できません。共用 PC では使わないでください。
       </div>
 
-      <Section title="見た目 (デザイン: すっきり / かわいい · 配色: ライト / ダーク / 端末の設定に合わせる)" count={DESIGN_CHOICES.length + THEME_CHOICES.length}>
-        <ThemeSection />
-      </Section>
+      <div role="group" aria-label="設定の面" data-settings-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {SETTINGS_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={settingsView === v.key}
+            data-settings-view={v.key}
+            className={settingsView === v.key ? 'primary' : undefined}
+            onClick={() => setSettingsView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
 
-      <Section title="接続状況ハブ" count={SERVICES.length}>
-        <ConnectionHub refreshKey={refreshKey} />
-      </Section>
+      <div {...panel('look')}>
+        <Section title="見た目 (デザイン: すっきり / かわいい · 配色: ライト / ダーク / 端末の設定に合わせる)" count={DESIGN_CHOICES.length + THEME_CHOICES.length}>
+          <ThemeSection />
+        </Section>
 
-      <Section title="ライセンス · 招待コード (全機能を無償開放)" count={1}>
-        <LicenseSection />
-      </Section>
+        <Section title="接続状況ハブ" count={SERVICES.length}>
+          <ConnectionHub refreshKey={refreshKey} />
+        </Section>
 
-      <BackupPanel />
+        <Section title="ライセンス · 招待コード (全機能を無償開放)" count={1}>
+          <LicenseSection />
+        </Section>
+      </div>
 
-      <RecordEncryptionPanel />
+      <div {...panel('data')}>
+        <BackupPanel />
 
-      <EncryptedCopyPanel />
+        <RecordEncryptionPanel />
 
-      <RecordShapeAuditPanel />
+        <EncryptedCopyPanel />
 
-      <CloudSyncPanel />
+        <RecordShapeAuditPanel />
 
-      <CloudContinuityPanel />
+        <CloudSyncPanel />
 
-      <Section title="数値パラメータ (法定値・参考値・しきい値・前提)" count={PARAMETERS.length}>
-        <ParametersPanel />
-      </Section>
+        <CloudContinuityPanel />
+      </div>
 
-      <Section title="接続の鍵 (API key) とトークン" count={SLOTS.length}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }} key={refreshKey}>
-          {SLOTS.map((s) => (
-            <CredentialRow key={s.vaultKey} slot={s} onChange={() => setRefreshKey((k) => k + 1)} />
-          ))}
-        </div>
-      </Section>
+      <div {...panel('parameters')}>
+        <Section title="数値パラメータ (法定値・参考値・しきい値・前提)" count={PARAMETERS.length}>
+          <ParametersPanel />
+        </Section>
+      </div>
 
-      <UnusedCredentialSection refreshKey={refreshKey} />
+      <div {...panel('keys')}>
+        <Section title="接続の鍵 (API key) とトークン" count={SLOTS.length}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }} key={refreshKey}>
+            {SLOTS.map((s) => (
+              <CredentialRow key={s.vaultKey} slot={s} onChange={() => setRefreshKey((k) => k + 1)} />
+            ))}
+          </div>
+        </Section>
 
-      <Section title="ネットワーク (Phase D)" count={2}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }}>
-          <ProxySection />
-          <UpdateSection />
-          <FsaSection />
-        </div>
-      </Section>
+        <UnusedCredentialSection refreshKey={refreshKey} />
 
-      <Section title="グーグル (Google) の認可 (OAuth)" count={1}>
-        <GoogleOAuthSection />
-      </Section>
+        <Section title="ネットワーク (Phase D)" count={2}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(380px, 100%), 1fr))', gap: 12 }}>
+            <ProxySection />
+            <UpdateSection />
+            <FsaSection />
+          </div>
+        </Section>
 
-      <Section title="保管庫 (Vault) の管理" count={3}>
-        <VaultControls />
-      </Section>
+        <Section title="グーグル (Google) の認可 (OAuth)" count={1}>
+          <GoogleOAuthSection />
+        </Section>
+      </div>
 
-      <Section title="保存時の保護状態" count={1}>
-        <StorageProtectionNotice />
-      </Section>
+      <div {...panel('vault')}>
+        <Section title="保管庫 (Vault) の管理" count={3}>
+          <VaultControls />
+        </Section>
+
+        <Section title="保存時の保護状態" count={1}>
+          <StorageProtectionNotice />
+        </Section>
+      </div>
     </div>
   );
 }
