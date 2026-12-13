@@ -1,0 +1,140 @@
+/** @vitest-environment jsdom */
+/**
+ * 税金・社会保険の画面の 4 つの面 (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
+ *
+ * 前は 19 の試算と案内を縦に並べ、スマホで約 23 枚あった。所得税・住民税 / 消費税 / 不動産・貿易 /
+ * 節税・申告 の 4 つに分け、ボタンで切り替える。どの面も描いたまま (`hidden`) —— 切り替えても
+ * 打ち込んだ値を失わない。秒単位の帯と入力の確認は面の外に置き、いつも見える。
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { TaxPage } from '../TaxPage';
+import { TAX_VIEWS } from '../../data/screenViews';
+import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
+import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
+import { waitForElement } from '../../__tests__/jsdomWait';
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeAll(() => {
+  (globalThis as unknown as { serviceHub: unknown }).serviceHub = {
+    getVersion: () => Promise.resolve('0.1.0-web'),
+    listConfigured: () => Promise.resolve([]),
+    fetchSnapshot: () => Promise.resolve({ ok: false, code: 'x', message: 'x' }),
+    invoke: () => Promise.resolve({ ok: false, code: 'x', message: 'x' }),
+    openExternal: () => Promise.resolve(),
+    oauthSupported: () => Promise.resolve(false),
+    setToken: () => Promise.resolve(),
+    clearToken: () => Promise.resolve(),
+  };
+});
+
+beforeEach(async () => {
+  await resetRecordStore();
+  _resetCollectionSubscribersForTests();
+  _resetNavigationIntentForTests();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  if (root) {
+    await act(async () => root!.unmount());
+    root = null;
+  }
+  container.remove();
+});
+
+async function mount(): Promise<void> {
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(TaxPage)));
+  await waitForElement(() => container.querySelector('[data-tax-views]'), '税金・社会保険の面のボタン');
+}
+
+const q = (sel: string): HTMLElement | null => container.querySelector<HTMLElement>(sel);
+const pressed = (): string | null => q('[data-tax-view][aria-pressed="true"]')?.getAttribute('data-tax-view') ?? null;
+const shownPanels = (): string[] =>
+  Array.from(container.querySelectorAll<HTMLElement>('[data-tax-panel]'))
+    .filter((p) => !p.hidden)
+    .map((p) => p.getAttribute('data-tax-panel') ?? '');
+/** その面の中にある節の見出し。 */
+const headingsIn = (key: string): string =>
+  Array.from(q(`[data-tax-panel="${key}"]`)?.querySelectorAll('h2, h3') ?? [])
+    .map((h) => h.textContent ?? '')
+    .join(' / ');
+
+async function click(el: HTMLElement | null, label: string): Promise<void> {
+  if (el === null) throw new Error(`${label} が無い`);
+  await act(async () => el.click());
+}
+
+describe('税金・社会保険 —— 19 の試算を 4 つの面に分けて切り替える', () => {
+  it('面のボタンは台帳の名前と並びで出て、既定は所得税・住民税だけが見える', async () => {
+    await mount();
+    const labels = Array.from(container.querySelectorAll('[data-tax-view]')).map((b) => b.textContent);
+    expect(labels).toEqual(TAX_VIEWS.map((v) => v.label));
+    expect(pressed()).toBe('income');
+    expect(shownPanels()).toEqual(['income']);
+    // 4 つとも描いたまま (切り替えても中身を失わない)。
+    expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(4);
+  });
+
+  it('どの試算も、名乗った面の中に在る', async () => {
+    await mount();
+    expect(headingsIn('income')).toContain('① 課税所得から所得税・住民税を試算');
+    expect(headingsIn('income')).toContain('⑨ 公的年金等の雑所得');
+    expect(headingsIn('consumption')).toContain('消費税の計算');
+    expect(headingsIn('consumption')).toContain('⑩-2 納付/還付の金額と時期');
+    expect(headingsIn('assets')).toContain('⑪ 不動産・資産にかかる税');
+    expect(headingsIn('assets')).toContain('⑫ 貿易にかかる税');
+    expect(headingsIn('saving')).toContain('節税制度の案内');
+    expect(headingsIn('saving')).toContain('公式ツールで申告・納付する');
+    // 消費税の節は所得税の面に混ざらない (面の境目が合っている)。
+    expect(headingsIn('income')).not.toContain('消費税の計算');
+  });
+
+  it('★ 秒単位の帯は面の外に在り、どの面でも見える', async () => {
+    await mount();
+    const realtime = Array.from(container.querySelectorAll('h2, h3')).find((h) => h.textContent?.includes('いま この瞬間'));
+    expect(realtime).toBeDefined();
+    expect(realtime!.closest('[data-tax-panel]')).toBeNull();
+  });
+
+  it('ボタンを押すとその面だけが見え、打ち込んだ値は切り替えても残る', async () => {
+    await mount();
+    const input = q('[data-tax-panel="income"] input');
+    if (!(input instanceof HTMLInputElement)) throw new Error('所得税の面の入力欄が無い');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(input, '7777777');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(q('[data-tax-view="consumption"]'), '消費税のボタン');
+    expect(pressed()).toBe('consumption');
+    expect(shownPanels()).toEqual(['consumption']);
+    await click(q('[data-tax-view="income"]'), '所得税・住民税のボタン');
+    expect(shownPanels()).toEqual(['income']);
+    expect(input.value).toBe('7777777');
+  });
+
+  it('★ コンシェルジュが面を名指して開けば、その面から始まる (1 度だけ)', async () => {
+    navigateTo('tax', { view: 'assets' });
+    await mount();
+    expect(pressed()).toBe('assets');
+    expect(shownPanels()).toEqual(['assets']);
+    await act(async () => root!.unmount());
+    root = null;
+    await mount();
+    expect(pressed()).toBe('income');
+  });
+
+  it('読めない面の鍵は所得税・住民税へ倒す', async () => {
+    navigateTo('tax', { view: 'nope' });
+    await mount();
+    expect(pressed()).toBe('income');
+  });
+});

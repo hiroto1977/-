@@ -45,8 +45,9 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
     ['チョコの画面', 'hydroponics/chocolate'],
     ['いちご', 'hydroponics/chocolate'],
     ['はちみつ', 'hydroponics/beekeeping'],
-    ['手取りの計算はどこ', 'tax'],
-    ['消費税の計算', 'tax'],
+    ['手取りの計算はどこ', 'tax/income'],
+    ['消費税の計算', 'tax/consumption'],
+    ['関税はどこ', 'tax/assets'],
     ['バックアップはどこ', 'settings'],
     ['パスワードはどこ', 'settings'],
     ['請求書を作りたい', 'docstudio'],
@@ -108,7 +109,7 @@ describe('画面の中の物の名前は、その画面に本当に在る', () =
   });
 
   /** 面を持つ画面と、その画面が読む面の定数の名前。 */
-  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS' };
+  const VIEWS_CONST: Readonly<Record<string, string>> = { hydroponics: 'FARM_VIEWS', overview: 'OVERVIEW_VIEWS', tax: 'TAX_VIEWS' };
 
   it('面の台帳の画面は、面の名前を自分で書かずに台帳から描く', () => {
     for (const id of Object.keys(SCREEN_VIEWS)) {
