@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   guardAll,
+  guardAllTagged,
   guardCounts,
   guardNumber,
   hasUnitWord,
@@ -525,6 +526,50 @@ describe('guardAll — 並び順', () => {
   it('空の入力一覧では空配列', () => {
     expect(guardAll([])).toEqual([]);
     expect(guardCounts([])).toEqual({ fatal: 0, warn: 0 });
+  });
+});
+
+/**
+ * **札つきの指摘も、`guardAll` と同じ順に並べる** (2026-12-14)。
+ *
+ * `guardAllTagged` (税金の画面の「入力の確認」が「その面を開く」を出すために読む) は 2026-12-13 に
+ * 足したが、検査が 1 件も無く、main への push の変異検査で並べ替えを外す変異体 2 つが生き残って
+ * 塊 0 が break (99.8) を割った (run 49101211195)。札は判定に入らないので、並びは `guardAll` と
+ * 同じでなければならない —— 札が指摘に付いて動くことも見る。
+ */
+describe('guardAllTagged — 札つきの指摘の並び', () => {
+  const entries = [
+    ['income', '', { label: 'W1', kind: 'money' }],
+    ['saving', '', { label: 'W2', kind: 'money' }],
+    ['assets', 'あ', { label: 'F1', kind: 'money' }],
+    ['income', '1', { label: 'OK', kind: 'money' }],
+    ['consumption', 'い', { label: 'F2', kind: 'money' }],
+  ] as const;
+
+  it('★ fatal → warn の順で、同じレベルは検出順のまま (warn が先に来ても並べ替える)', () => {
+    const tagged = guardAllTagged(entries);
+    expect(tagged.map((t) => t.issue.label)).toEqual(['F1', 'F2', 'W1', 'W2']);
+  });
+
+  it('★ 札は自分の指摘に付いて動く (並べ替えで札と指摘が離れない)', () => {
+    const tagged = guardAllTagged(entries);
+    expect(tagged.map((t) => [t.issue.label, t.tag])).toEqual([
+      ['F1', 'assets'],
+      ['F2', 'consumption'],
+      ['W1', 'income'],
+      ['W2', 'saving'],
+    ]);
+  });
+
+  it('指摘の中身と並びは guardAll と同じ (札は判定に入らない)', () => {
+    const tagged = guardAllTagged(entries);
+    const plain = guardAll(entries.map(([, raw, spec]) => [raw, spec] as const));
+    expect(tagged.map((t) => t.issue)).toEqual(plain);
+  });
+
+  it('問題の無い欄だけなら空', () => {
+    expect(guardAllTagged([['income', '1', { label: 'OK', kind: 'money' }]])).toEqual([]);
+    expect(guardAllTagged([])).toEqual([]);
   });
 });
 

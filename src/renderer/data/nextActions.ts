@@ -17,7 +17,7 @@ import { goalMissingNote, goalPaceLine, goalPlanGap, goalPlanReachText, goalStat
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
-import type { FoodPermitAlert } from './foodBusiness';
+import { permitDaysText, type FoodPermitAlert } from './foodBusiness';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { hydroponicsCapacityGap, hydroponicsCapacityText, type HydroponicsCapacity } from './goalPlan';
 import { monthClosePendingLabels, type MonthClose } from './monthClose';
@@ -410,10 +410,7 @@ function foodPermitAction(i: NextActionInputs, level: 'now' | 'soon'): NextActio
   return {
     id: `food-permit-${level}`,
     level,
-    title:
-      a.daysLeft < 0
-        ? `営業許可・届出の期限を ${-a.daysLeft} 日過ぎています: ${a.name}`
-        : `営業許可・届出の期限まで あと ${a.daysLeft} 日です: ${a.name}`,
+    title: `営業許可・届出の${permitDaysText(a.daysLeft)}: ${a.name}`,
     why: `期限が切れたまま営業すると、許可の無い営業になりえます。更新の手続きを保健所で確かめます。${others}`,
     target: 'food',
     view: 'permits',
