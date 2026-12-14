@@ -106,3 +106,20 @@ describe('人材ページ — 保存先の 3 状態を注記が言い分ける (
     await waitForText(text, 'メンバー 1 件 (氏名は 1〜64 文字・STEP は 1〜4・滞留年数は 0〜60) は読み込みで落としました');
   });
 });
+
+describe('人材ページ — 5 つの病の説明は畳んで出す (2026-12-14)', () => {
+  it('説明の一覧は畳みの中で最初は閉じ、見出しの件数は項目の数と同じ。申告の欄は外', async () => {
+    stored = { kind: 'none' };
+    await mountPage();
+    await waitForText(text, '5つの企業組織病');
+    const d = container.querySelector<HTMLDetailsElement>('details[data-talent-diseases]');
+    expect(d).not.toBeNull();
+    expect(d!.open).toBe(false);
+    const n = d!.querySelectorAll('li').length;
+    expect(n).toBe(5);
+    expect(d!.querySelector('summary')?.textContent).toBe(`5つの病の説明を見る（${n} 件）`);
+    const add = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '部署の申告を追加');
+    expect(add).toBeDefined();
+    expect(add!.closest('details')).toBeNull();
+  });
+});
