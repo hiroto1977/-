@@ -132,6 +132,7 @@ import {
 import { stampDutyAmount, type DocumentType } from '../../shared/taxStampDuty';
 import { estimateRealEstatePurchaseTaxCost } from '../../shared/taxRealEstateTransactionCost';
 import { wrapColumns } from '../components/wrapColumns';
+import { useOpenOnAttention } from '../components/useOpenOnAttention';
 
 /**
  * 丸める前に「算定不能」を保つ (パス 208)。
@@ -1003,6 +1004,8 @@ export function TaxPage() {
     () => inputIssues.some((i) => i.label.startsWith('③ ') && !PRECISE_VISIBLE_LABELS.has(i.label)),
     [inputIssues],
   );
+  // 断りが出たら開く。閉じるのは利用者だけ (直した途端に畳むと、入力の最中に欄が消える)。
+  const moreDeductionsFold = useOpenOnAttention(moreDeductionsHaveIssue);
   const issueLocations = useMemo(
     (): readonly (GuardLocation | null)[] =>
       taggedIssues.map((t) => {
@@ -1164,7 +1167,7 @@ export function TaxPage() {
           </div>
           {/* 額面と社会保険料のほかの控除は畳む (2026-12-13 · スマホで ③ だけで約 2 枚あった)。
               畳んだ欄に ⚠️ / ⛔ が在るときは開いて出す —— 畳みの中の問題は押さないと見えないので。 */}
-          <details data-tax-more-deductions open={moreDeductionsHaveIssue || undefined} style={{ marginBottom: 12 }}>
+          <details data-tax-more-deductions open={moreDeductionsFold.open} onToggle={moreDeductionsFold.onToggle} style={{ marginBottom: 12 }}>
             <summary>ほかの控除を入れる（iDeCo・保険料・医療費・ふるさと納税・扶養・住宅ローン・配当）</summary>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 10, margin: '10px 0 12px' }}>
             {([

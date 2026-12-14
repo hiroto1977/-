@@ -119,13 +119,22 @@ describe('③ 全控除込みの精密試算の畳み', () => {
     expect(new Set(outside)).toEqual(new Set(PRECISE_VISIBLE_LABELS));
   });
 
-  it('★ 畳んだ欄に問題が在れば畳みを開き、直れば閉じる', async () => {
+  it('★ 畳んだ欄に問題が在れば畳みを開き、直しても開いたまま (閉じるのは利用者だけ)', async () => {
     await mount();
     const med = inputLabelled('医療費');
     await act(async () => setNative(med, '-5'));
     await settleUntil(() => more().open, '医療費の問題で畳みが開く');
     await act(async () => setNative(med, '100000'));
-    await settleUntil(() => !more().open, '直れば畳みが閉じる');
+    // 直した後の描き直しが済むまで待つ (欄の値が state に届いた印)。
+    await settleUntil(() => inputLabelled('医療費').value === '100000', '直した値が欄に残る');
+    // ★ 2026-12-14 まで、ここで畳みが閉じていた —— 入力の最中に欄が消える。
+    expect(more().open).toBe(true);
+    // 利用者が閉じれば閉じる。
+    await act(async () => {
+      more().open = false;
+      more().dispatchEvent(new Event('toggle'));
+    });
+    expect(more().open).toBe(false);
   });
 
   it('対照: 外の欄 (額面年収) の問題では畳みを開かない', async () => {

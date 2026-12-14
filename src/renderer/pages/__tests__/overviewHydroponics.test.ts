@@ -676,3 +676,28 @@ describe('経営サマリー — 水耕栽培の試算を粗利の目標の見�
     );
   });
 });
+
+describe('★ 栽培設備と費用の欄は畳んで出す (2026-12-14)', () => {
+  const fold = (): HTMLDetailsElement => container.querySelector<HTMLDetailsElement>('details[data-hydro-setup-fold]')!;
+
+  it('保存していなければ畳み、見出しが「まだ保存していません」と言う。品目と設備の欄はその中', async () => {
+    await mountOverview();
+    expect(fold().open).toBe(false);
+    expect(fold().querySelector('summary')?.textContent).toBe('栽培設備と費用を入れる（まだ保存していません）');
+    expect(q.select().closest('details[data-hydro-setup-fold]')).not.toBeNull();
+    expect(q.numInput('床面積 (m²)').closest('details[data-hydro-setup-fold]')).not.toBeNull();
+    expect(q.button('保存して経営サマリーへ反映').closest('details[data-hydro-setup-fold]')).not.toBeNull();
+  });
+
+  it('読めない値を打てば開き、直しても開いたまま。保存すると見出しは「見る・直す」', async () => {
+    await mountOverview();
+    await act(async () => { changeInput(q.numInput('床面積 (m²)'), '百'); });
+    expect(fold().open).toBe(true);
+    await act(async () => { changeInput(q.numInput('床面積 (m²)'), '100'); });
+    expect(q.numInput('床面積 (m²)').getAttribute('aria-invalid')).not.toBe('true');
+    expect(fold().open).toBe(true);
+    await click(q.button('保存して経営サマリーへ反映'));
+    await waitForText(screenText, '保存しました。経営サマリーに反映されています。');
+    expect(fold().querySelector('summary')?.textContent).toBe('栽培設備と費用を見る・直す');
+  });
+});

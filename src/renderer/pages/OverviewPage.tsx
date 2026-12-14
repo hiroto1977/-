@@ -1,4 +1,5 @@
 import { RefreshAllPanel } from '../components/RefreshAllPanel';
+import { useOpenOnAttention } from '../components/useOpenOnAttention';
 import { useEffect, useMemo, useState } from 'react';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { Section } from '../components/StatusBar';
@@ -491,6 +492,10 @@ function HydroponicsPanelForm({ setup, crops, lowKParams, changeCrops }: Hydropo
   // **断った欄が在れば判定しない** (パス 493q)。読めない値を 0 として判定すると
   // 「範囲外です」と、打っていない値について言う。
   const refusedNutrient = refusedFields(NUTRIENT_SPECS, { ec, ph });
+  // 断り・別の画面での保存・一覧に無い品目が在れば畳みを開く (閉じるのは利用者だけ)。
+  const setupFold = useOpenOnAttention(
+    refusedSetup.length > 0 || refusedNutrient.length > 0 || setup.changed || (current !== null && savedCrop === undefined),
+  );
   const nutrient = refusedNutrient.length === 0 && ec.trim() !== '' && ph.trim() !== ''
     ? checkNutrientSolution(crop, n(ec), n(ph))
     : null;
@@ -509,6 +514,10 @@ function HydroponicsPanelForm({ setup, crops, lowKParams, changeCrops }: Hydropo
           品目を選び直して保存してください。
         </div>
       )}
+      <details data-hydro-setup-fold open={setupFold.open} onToggle={setupFold.onToggle}>
+        <summary style={{ fontSize: 12, fontWeight: 600, cursor: 'pointer', color: 'var(--text)', marginBottom: 8 }}>
+          栽培設備と費用を{current === null ? '入れる（まだ保存していません）' : '見る・直す'}
+        </summary>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: 10 }}>
         <label style={cropFieldLabel}>
           品目
@@ -614,6 +623,7 @@ function HydroponicsPanelForm({ setup, crops, lowKParams, changeCrops }: Hydropo
           </div>
         )}
       </div>
+      </details>
       {/* **緑の一文に `refusedSetup` の門は要らない。** 入力欄の `onChange` が
           `setSaved(false)` を呼ぶので、欄を ⛔ にした時点で印は落ちる ——
           対照 G2 (門を外す) が鳴らなかったことでそれが分かった (足した条件は

@@ -112,6 +112,7 @@ async function gotoService(page, hash, readySelector) {
 /**
  * 設定・不動産投資・資金調達レーダーの画面は面に分かれている (2026-12-13) —— 欄が隠れた面に在れば、その面のボタンを押して出す。
  * 欄は隠れても描いたまま (`hidden`) なので、まず「在る」で待ち、それから見えるまで待つ。
+ * 畳んだ節 (`<details>`) の中に在れば、その節も開く。
  */
 async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
@@ -123,6 +124,10 @@ async function revealInView(page, selector, timeout = 30000) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
         if (b instanceof HTMLElement) b.click();
       }
+    }
+    // 畳んだ節 (`<details>`) の中なら開く (2026-12-14 · 経営サマリーの水耕栽培の欄)。
+    for (let d = el.closest('details'); d !== null; d = d.parentElement?.closest('details') ?? null) {
+      if (!d.open) d.open = true;
     }
   });
   await page.waitForSelector(selector, { timeout });
