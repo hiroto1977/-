@@ -317,6 +317,12 @@ export function HomePage() {
         </div>
       </section>
 
+      {/*
+        * 「今すぐ作る」の近道と使い方は畳む (2026-12-14 · スマホで約 1.7 枚あった)。
+        * 見出しが種類の数を名乗るので、何があるかは閉じたままでも分かる。
+        */}
+      <details className="home-make" data-home-make>
+        <summary className="home-make-summary">ファイルを作る（{QUICK_ACTIONS.length} 種類）</summary>
       <div className="home-grid">
         {QUICK_ACTIONS.map((a) => (
           <ActionCard key={a.id} action={a} />
@@ -343,6 +349,7 @@ export function HomePage() {
           </p>
         </div>
       </section>
+      </details>
     </div>
   );
 }

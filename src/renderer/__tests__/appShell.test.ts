@@ -305,6 +305,22 @@ describe('シェル: お気に入りは 1 つの並びを 3 か所が映す (パ
     expect(q('.home-date')?.hasAttribute('data-live-clock'), '日付は壁時計の印を持つ').toBe(true);
     expect(qa('.home-card').length, '8 つの近道は残る').toBe(8);
   });
+
+  it('★ 「今すぐ作る」の近道と 3 ステップは畳んで出し、見出しは近道の数を名乗る (2026-12-14)', async () => {
+    await mount(createElement(HomePage));
+    await waitForText(() => q('[data-home-favorites]')?.textContent ?? '', 'ここに並びます');
+    const make = q('details[data-home-make]') as HTMLDetailsElement | null;
+    expect(make, '畳みが在る').not.toBeNull();
+    expect(make!.open, '既定で閉じている').toBe(false);
+    const cards = make!.querySelectorAll('.home-card').length;
+    expect(cards, '近道は全部畳みの中').toBe(qa('.home-card').length);
+    expect(make!.querySelector('summary')?.textContent).toBe(`ファイルを作る（${cards} 種類）`);
+    expect(make!.querySelector('.home-steps'), '使い方も畳みの中').not.toBeNull();
+    // 今やることと、やりたいことから始めるは畳みの外。
+    expect(q('.home-start'), 'やりたいことから始める が在る').not.toBeNull();
+    expect(q('.home-start')!.closest('details')).toBeNull();
+    expect(q('[data-home-favorites]')!.closest('details')).toBeNull();
+  });
 });
 
 describe('シェル: 先頭へ戻る (パス 322)', () => {
