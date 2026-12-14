@@ -186,6 +186,12 @@ describe('期限の日数の文 (一覧と「今やること」が読む 1 つ)'
     expect(permitDaysText(1)).toBe('期限まで あと 1 日です');
     expect(permitDaysText(PERMIT_SOON_DAYS)).toBe(`期限まで あと ${PERMIT_SOON_DAYS} 日です`);
   });
+
+  it('日数が読めなければ NaN を刷らずにそう言う', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1.5]) {
+      expect(permitDaysText(bad)).toBe('期限までの日数が読めません');
+    }
+  });
 });
 
 describe('定款の事業目的の例と許可の候補', () => {

@@ -323,6 +323,8 @@ export function permitState(row: Readonly<Record<string, unknown>>, today: strin
  * (変異検査が `< 0` と `<= 0` を見分けられなかったのは、その境目を誰も確かめていなかったため)。
  */
 export function permitDaysText(daysLeft: number): string {
+  // 日数が読めなければ「あと NaN 日」と刷らずにそう言う (`deadlineDaysText` と同じ床)。
+  if (!Number.isInteger(daysLeft)) return '期限までの日数が読めません';
   if (daysLeft < 0) return `期限を ${-daysLeft} 日過ぎています`;
   return daysLeft === 0 ? '期限は今日までです' : `期限まで あと ${daysLeft} 日です`;
 }
