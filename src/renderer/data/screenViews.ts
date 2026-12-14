@@ -189,6 +189,18 @@ export const DOCKER_VIEWS: readonly (ScreenView & { readonly key: DockerViewKey 
 ]);
 
 /**
+ * 見張りアシスタントの画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.0 枚あった)。
+ * 平日の文 (メール・スラック・予定を渡して要約と返信の下書き) / 週の数字 (エックス・広告・アナリティクスの週次レポート)。
+ * 既定は平日の文。答えの一覧は面の外に置く (どちらの面の操作の答えも同じ所に並ぶ)。
+ */
+export type WatchViewKey = 'daily' | 'weekly';
+
+export const WATCH_VIEWS: readonly (ScreenView & { readonly key: WatchViewKey })[] = Object.freeze([
+  { key: 'daily', label: '平日の文', keywords: ['メール', 'スラック', '予定', '要約', '返信の下書き', '至急'] },
+  { key: 'weekly', label: '週の数字', keywords: ['エックス', '広告', 'アナリティクス', '週次レポート', '投稿数'] },
+]);
+
+/**
  * VRIO 分析の画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.3 枚あった)。
  * 従業員の評価 / 商品企画の判定。既定は従業員。
  */
@@ -258,6 +270,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   stocks: STOCKS_VIEWS,
   vrio: VRIO_VIEWS,
   docker: DOCKER_VIEWS,
+  watch: WATCH_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,

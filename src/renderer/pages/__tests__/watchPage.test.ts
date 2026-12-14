@@ -15,7 +15,8 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { WatchPage } from '../WatchPage';
+import { WatchPage, initialWatchView } from '../WatchPage';
+import { WATCH_VIEWS } from '../../data/screenViews';
 import { getRecordStore } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { WATCH_REPORT_EMPTY_NOTE, WATCH_WEEKLY_COLLECTION, type WatchWeekEntry } from '../../data/watchWeekly';
@@ -366,5 +367,51 @@ describe('見張りアシスタント —— 週ごとの数字と週次レポ�
     await settleUntil(() => weeks().length === 1, '記録した週 1 件');
     expect(text().length).toBeLessThan(20_000);
     expect(weeks()[0]?.textContent).toContain(`${'x'.repeat(16)}…`);
+  });
+});
+
+/**
+ * **2 つの入力の区画を面に分ける** (2026-12-14 · スマホの幅で約 2.0 枚あった)。
+ * 平日の文 (① 文を渡す・受け取った材料) / 週の数字 (② 週ごとの数字)。答えの一覧は面の外。
+ */
+describe('見張りアシスタントの面', () => {
+  const shown = (): string[] =>
+    all<HTMLElement>('[data-watch-panel]').filter((p) => !p.hidden).map((p) => p.getAttribute('data-watch-panel') ?? '');
+
+  it('既定は平日の文。週の数字は描いたまま隠れていて、答えの一覧はどちらの面の外にも在る', async () => {
+    await mount();
+    expect(all('[data-watch-panel]').map((p) => p.getAttribute('data-watch-panel'))).toEqual(['daily', 'weekly']);
+    expect(shown()).toEqual(['daily']);
+    expect(q('[data-watch-view="daily"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(q('input[aria-label="週の日付"]')?.closest('[data-watch-panel]')?.getAttribute('data-watch-panel')).toBe('weekly');
+    const answersHead = all<HTMLElement>('h2, h3').find((h) => h.textContent?.includes('アシスタントの答え'));
+    expect(answersHead).toBeDefined();
+    expect(answersHead!.closest('[data-watch-panel]')).toBeNull();
+  });
+
+  it('「週の数字」を押すと面が入れ替わり、打ち込んだ値は切り替えても残る', async () => {
+    await mount();
+    const body = control<HTMLTextAreaElement>('textarea', '本文');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(body, '残る文');
+      body.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      q<HTMLButtonElement>('[data-watch-view="weekly"]')!.click();
+    });
+    expect(shown()).toEqual(['weekly']);
+    expect(q('[data-watch-view="weekly"]')?.getAttribute('aria-pressed')).toBe('true');
+    await act(async () => {
+      q<HTMLButtonElement>('[data-watch-view="daily"]')!.click();
+    });
+    expect(shown()).toEqual(['daily']);
+    expect(body.value).toBe('残る文');
+  });
+
+  it('面の鍵で開ける・読めない鍵は平日の文', () => {
+    for (const v of WATCH_VIEWS) expect(initialWatchView(v.key)).toBe(v.key);
+    expect(initialWatchView('nope')).toBe('daily');
+    expect(initialWatchView(undefined)).toBe('daily');
   });
 });

@@ -14,6 +14,8 @@
  */
 
 import { useMemo, useState, type CSSProperties } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { WATCH_VIEWS, type WatchViewKey } from '../data/screenViews';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
@@ -99,7 +101,17 @@ interface Answer {
 const EMPTY_ITEM_FORM = { source: 'mail' as WatchTextSource, from: '', subject: '', body: '' };
 const EMPTY_METRICS = Object.fromEntries(WATCH_METRICS.map((m) => [m.key, ''])) as Record<WatchMetricKey, string>;
 
+/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は平日の文。 */
+export function initialWatchView(view: unknown): WatchViewKey {
+  const hit = WATCH_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'daily';
+}
+
 export function WatchPage() {
+  // 2 つの入力の区画を面に分けて切り替える (2026-12-14 · スマホで約 2.0 枚あった)。どちらも描いたまま (`hidden`)。
+  const [intent] = useState(() => takeNavigationIntent('watch'));
+  const [watchView, setWatchView] = useState(() => initialWatchView(intent?.view));
+  const panel = (key: WatchViewKey) => ({ 'data-watch-panel': key, hidden: watchView !== key });
   const [itemForm, setItemForm] = useState(EMPTY_ITEM_FORM);
   const [itemError, setItemError] = useState<string>();
   const [held, setHeld] = useState<readonly HeldItem[]>([]);
@@ -222,6 +234,22 @@ export function WatchPage() {
         ))}
       </ul>
 
+      <div role="group" aria-label="見張りアシスタントの面" data-watch-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+        {WATCH_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={watchView === v.key}
+            data-watch-view={v.key}
+            className={watchView === v.key ? 'primary' : undefined}
+            onClick={() => setWatchView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('daily')}>
       <Section title="① 文を渡す (メール・スラック・予定)">
         <p style={{ ...MUTED, marginBottom: 8 }}>{WATCH_PRIVACY_NOTE}</p>
         <div className="field-grid" style={{ marginBottom: 8 }}>
@@ -344,6 +372,9 @@ export function WatchPage() {
         </div>
       </Section>
 
+      </div>
+
+      <div {...panel('weekly')}>
       <Section title="② 週ごとの数字 (エックス・広告・アナリティクス)">
         <p style={{ ...MUTED, marginBottom: 8 }}>
           それぞれの管理画面で見た 1 週間の数字を写します。分かる数字だけで構いません（空欄は 0 ではなく「未入力」として扱います）。この端末の中だけに保存し、どこにも送りません。
@@ -418,6 +449,8 @@ export function WatchPage() {
           </div>
         )}
       </Section>
+
+      </div>
 
       <Section title="アシスタントの答え" count={answers.length}>
         {answers.length === 0 ? (
