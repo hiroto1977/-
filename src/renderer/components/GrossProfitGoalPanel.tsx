@@ -9,6 +9,7 @@
  * 「開業前の見込み」(2026-12-11) は、実績が無い間の逆算に使う前提 (業種・粗利率・単価・月の粗利)。
  * 判定と文は `data/goalPlan.ts`、保存は `data/goalPlanStore.ts` が持つ。
  */
+import { useOpenOnAttention } from './useOpenOnAttention';
 import { useMemo, useState } from 'react';
 import {
   GOAL_DISCLAIMER,
@@ -104,10 +105,14 @@ export function GrossProfitGoalPanel({
   const [planMessage, setPlanMessage] = useState<string | null>(null);
   const ratios = useMemo(() => goalPlanRatios(plan), [plan]);
   const g = useMemo(() => grossProfitGoalProgress(rows, today, aov, params, ratios), [rows, today, aov, params, ratios]);
-  if (g === null) return null;
-
   const built = goalPlanFromForm(form);
   const refusals = 'refusals' in built ? built.refusals : [];
+  // 見込みの欄に断り・読めない保存値・保存の知らせが在るときは、畳まずに開いて出す (畳むと押した結果が見えない)。
+  // フックなので、下の早い return より前で呼ぶ。
+  const planNeedsAttention = loaded.note !== null || refusals.length > 0 || planMessage !== null;
+  const planFold = useOpenOnAttention(planNeedsAttention);
+  if (g === null) return null;
+
   const industryIssue = industryRefusal(form.industry);
   const setField = (key: keyof GoalPlanForm) => (v: string) => {
     setForm((f) => ({ ...f, [key]: v }));
@@ -144,8 +149,6 @@ export function GrossProfitGoalPanel({
   const marginNote = goalMarginNote(g);
   const unitPriceNote = goalUnitPriceNote(g);
 
-  // 見込みの欄に断り・読めない保存値・保存の知らせが在るときは、畳まずに開いて出す (畳むと押した結果が見えない)。
-  const planNeedsAttention = loaded.note !== null || refusals.length > 0 || planMessage !== null;
   const pace = goalPaceLine(g);
   const missing = goalMissingNote(g);
   const revenueBlank = goalRevenueBlankReason(g);
@@ -229,7 +232,7 @@ export function GrossProfitGoalPanel({
       </table>
       </details>
 
-      <details data-goal-plan-fold open={planNeedsAttention || undefined}>
+      <details data-goal-plan-fold open={planFold.open} onToggle={planFold.onToggle}>
         <summary style={{ fontSize: 12, fontWeight: 600, cursor: 'pointer', color: 'var(--text)' }}>
           開業前の見込みを{isEmptyGoalPlan(plan) ? '入れる（まだ入れていません）' : '見る・直す'}
         </summary>

@@ -343,3 +343,28 @@ describe('★ 畳んだ節 (月ごとの表・開業前の見込み)', () => {
     expect(container.querySelector<HTMLDetailsElement>('details[data-goal-plan-fold]')!.open).toBe(true);
   });
 });
+
+describe('★ 見込みの畳みは、断りが消えても閉じない (閉じるのは利用者だけ)', () => {
+  it('誤った値で開いた畳みは、直した後も開いたまま', async () => {
+    await render({ today: '2027-03-15' });
+    const fold = (): HTMLDetailsElement => container.querySelector<HTMLDetailsElement>('details[data-goal-plan-fold]')!;
+    expect(fold().open).toBe(false);
+    const input = (): HTMLInputElement => {
+      const el = Array.from(container.querySelectorAll<HTMLInputElement>('[data-goal-plan] input')).find(
+        (i) => i.getAttribute('aria-label')?.startsWith('見込みの粗利率') === true,
+      );
+      if (el === undefined) throw new Error('見込みの粗利率の欄が無い');
+      return el;
+    };
+    const setNative = (el: HTMLInputElement, v: string): void => {
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    await act(async () => setNative(input(), '-5'));
+    expect(container.querySelector('[data-goal-plan-refusals]')).not.toBeNull();
+    expect(fold().open).toBe(true);
+    await act(async () => setNative(input(), '40'));
+    expect(container.querySelector('[data-goal-plan-refusals]')).toBeNull();
+    expect(fold().open).toBe(true);
+  });
+});
