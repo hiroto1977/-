@@ -315,7 +315,11 @@ do_self_test() {
     say_bad '`..` の member の行き先が想定と違う — 封じ込めを読み直すこと'
   fi
   # 外を指す symlink は `find -type f` が拾わないので復元されない。
-  if [ ! -e "$home_dir/escape-link" ]; then
+  # 見るのは「symlink が無いこと」(-L) であって「その名前が無いこと」(-e) ではない
+  # (2026-12-14)。tar によっては外を指すリンクを展開せず、リンク先の文字を書いた
+  # 普通のファイルに置き換える (実測: 一部の環境の GNU tar 1.35)。それは $HOME の外へ
+  # 書けないただの文字のファイルで無害だが、-e で見ると「symlink が置かれた」と誤って鳴る。
+  if [ ! -L "$home_dir/escape-link" ]; then
     say_ok '$HOME の外を指す symlink は復元されない'
   else
     say_bad '外を指す symlink が $HOME へ置かれた'

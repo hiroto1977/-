@@ -4,9 +4,9 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 597
+- ブロック数: 598
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `b46088b6280ad8c01f086648dd746e07397ef8ad1f363bcaace1ade1d70630bb`
+- 末尾(tip)ハッシュ: `8feca3b1cb9cde7749a187e3d9edda602d812dd0b493e22024ec9e904d09bef5`
 - 保護対象: 225 ファイル
 
 ## ブロック
@@ -610,6 +610,7 @@
 | 594 | `caa6f323cab7d2ad` | `543088c802f29a4e` | `ab2961d331714cb0` | update 00-project.mdc,manifest.webmanifest |
 | 595 | `826e6a281e97b203` | `ab2961d331714cb0` | `fc3e8541505193d1` | update pages.yml,build-landing.cjs,vite.config.ts |
 | 596 | `d3ba3928d3c8b454` | `fc3e8541505193d1` | `b46088b6280ad8c0` | update 00-project.mdc,manifest.webmanifest |
+| 597 | `454ce14c0be24105` | `b46088b6280ad8c0` | `8feca3b1cb9cde77` | update migrate.sh |
 
 ## 保護対象ファイル
 

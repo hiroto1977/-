@@ -5004,6 +5004,14 @@
       "leafCount": 225,
       "note": "update 00-project.mdc,manifest.webmanifest",
       "hash": "b46088b6280ad8c01f086648dd746e07397ef8ad1f363bcaace1ade1d70630bb"
+    },
+    {
+      "index": 597,
+      "prevHash": "b46088b6280ad8c01f086648dd746e07397ef8ad1f363bcaace1ade1d70630bb",
+      "merkleRoot": "454ce14c0be241053caefae8f26ffafcfbddb65ccd8ff2c65be1c80c1163855f",
+      "leafCount": 225,
+      "note": "update migrate.sh",
+      "hash": "8feca3b1cb9cde7749a187e3d9edda602d812dd0b493e22024ec9e904d09bef5"
     }
   ],
   "tipManifest": {
@@ -5057,7 +5065,7 @@
     "scripts/make-live-usb.sh": "ece38ba927100fc42f4227fd149f88b9ffbdd67b9fc9d3a37dcbfebff74ca2b1",
     "scripts/mamori.cjs": "ef02324c00b89e59012786f53134d0323fdd0e785695e0279958f407952b1816",
     "scripts/merge-mutation-reports.cjs": "2f278c07cb7bada0861e5f0db5f7916a684b9dc74c79c132033d6fb5f9ae3902",
-    "scripts/migrate.sh": "fe793636d6c87f42b663a42e300207346b40d6adbb057d0ba5696fd4604311ed",
+    "scripts/migrate.sh": "4eee0ae57e4641d1878f15f8980f2594f43367605b9e3e3165df82ef2151936a",
     "scripts/mutate-changed.cjs": "5ba90a0917c8a37c60aa23db516f2d7f53a393f97f29c16fce6ba731892e2c33",
     "scripts/public-host-guard.cjs": "6275b14b2baed632212143d741f15cd9fa856782b0ff66f1b09315533cba355d",
     "scripts/safe-vault-write.cjs": "263ad4e8e52952769cda1be6e25b31025e0f023439e93f6eccdc996ec15215f3",
