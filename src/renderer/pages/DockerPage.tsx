@@ -1,6 +1,9 @@
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { useServiceData } from '../hooks/useServiceData';
+import { useState } from 'react';
+import { takeNavigationIntent } from '../navigate';
+import { DOCKER_VIEWS, type DockerViewKey } from '../data/screenViews';
 
 const STATUS_LABEL: Record<'ok' | 'warn' | 'action', string> = {
   ok: '✅ 達成',
@@ -8,7 +11,17 @@ const STATUS_LABEL: Record<'ok' | 'warn' | 'action', string> = {
   action: '🔴 要対応',
 };
 
+/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は稼働。 */
+export function initialDockerView(view: unknown): DockerViewKey {
+  const hit = DOCKER_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'run';
+}
+
 export function DockerPage() {
+  // 5 つの節を 2 つの面に分けて切り替える (2026-12-14 · スマホで約 2.2 枚あった)。どちらも描いたまま (`hidden`)。
+  const [intent] = useState(() => takeNavigationIntent('docker'));
+  const [dockerView, setDockerView] = useState(() => initialDockerView(intent?.view));
+  const panel = (key: DockerViewKey) => ({ 'data-docker-panel': key, hidden: dockerView !== key });
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'docker',
     SNAPSHOT.docker,
@@ -34,6 +47,22 @@ export function DockerPage() {
         }
       />
 
+      <div role="group" aria-label="ドッカーの面" data-docker-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '8px 0 12px' }}>
+        {DOCKER_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={dockerView === v.key}
+            data-docker-view={v.key}
+            className={dockerView === v.key ? 'primary' : undefined}
+            onClick={() => setDockerView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('run')}>
       <Section title="エンジン (Engine) の概要">
         <table className="kv-table">
           <tbody>
@@ -107,6 +136,9 @@ export function DockerPage() {
         </table>
       </Section>
 
+      </div>
+
+      <div {...panel('review')}>
       <Section title="セキュリティ — ギットハブ (GitHub) 連携" count={security.length}>
         <ul className="check-list">
           {security.map((c) => (
@@ -131,6 +163,7 @@ export function DockerPage() {
           ))}
         </ul>
       </Section>
+      </div>
     </div>
   );
 }

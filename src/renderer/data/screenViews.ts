@@ -178,6 +178,17 @@ export const STOCKS_VIEWS: readonly (ScreenView & { readonly key: StocksViewKey 
 ]);
 
 /**
+ * ドッカーの画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.2 枚あった)。
+ * 稼働 (エンジンの概要・コンテナ・イメージと脆弱性) / 点検 (ギットハブ連携のセキュリティ・業務効率化)。既定は稼働。
+ */
+export type DockerViewKey = 'run' | 'review';
+
+export const DOCKER_VIEWS: readonly (ScreenView & { readonly key: DockerViewKey })[] = Object.freeze([
+  { key: 'run', label: '稼働', keywords: ['エンジン', 'コンテナ', 'イメージ', '脆弱性スキャン', 'rootless'] },
+  { key: 'review', label: '点検', keywords: ['セキュリティ', 'ギットハブ連携', '業務効率化', 'ワークフロー', '自動化'] },
+]);
+
+/**
  * VRIO 分析の画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.3 枚あった)。
  * 従業員の評価 / 商品企画の判定。既定は従業員。
  */
@@ -246,6 +257,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   'mutual-funds': MUTUAL_FUNDS_VIEWS,
   stocks: STOCKS_VIEWS,
   vrio: VRIO_VIEWS,
+  docker: DOCKER_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
