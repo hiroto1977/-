@@ -61,7 +61,7 @@ export const SCREEN_SECTIONS: Readonly<Partial<Record<ServiceId, readonly string
   "shopify": ["注文を売上集計に記録 (→ 重要指標に反映)","最近のアイテム"],
   "skills": ["スキル (Skills)"],
   "slack": ["チャンネル (Channels)"],
-  "stocks": ["ペーパー口座","銘柄登録 / 解除","ウォッチリスト","取引履歴","AI アドバイザー","戦略比較","ダッシュボード書き出し","搭載ストラテジー"],
+  "stocks": ["ペーパー口座","取引履歴","銘柄登録 / 解除","ウォッチリスト","AI アドバイザー","戦略比較","ダッシュボード書き出し","搭載ストラテジー"],
   "storage": ["ディスク使用状況","パフォーマンス指標","容量が大きいフォルダ (上位)","改善提案"],
   "stripe": ["残高","最近の入金"],
   "super-delivery": ["商品 (Items)"],
