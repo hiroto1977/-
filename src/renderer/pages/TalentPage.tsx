@@ -408,7 +408,7 @@ export function TalentPage(): React.JSX.Element {
         <ul style={{ paddingLeft: 0, listStyle: 'none', display: 'grid', gap: 6 }}>
           {disqualifiers.map((d) => (
             <li key={d.id}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 24, cursor: 'pointer' }}>
                 <input
                   type="checkbox"
                   checked={flagged.includes(d.id)}
