@@ -1013,19 +1013,25 @@ function BalanceSheetPanel() {
 
   return (
     <div>
-      <p style={{ color: 'var(--text-mute)', fontSize: 12, marginBottom: 8, lineHeight: 1.6 }}>
-        貸借対照表 (最新時点) を入力すると、自己資本比率・流動比率・総資産利益率・自己資本利益率 などが経営サマリーに表示され、
-        スコアカードの安全性に自己資本比率が加点されます。
-        <br />
-        現預金・棚卸資産・売上債権・仕入債務は内数で、<strong>空欄にすると 0 円ではなく「未入力」として扱い、
-        当座比率・現金化日数・運転資本は算定しません</strong>。
-        本当に 0 円のとき (現金商売で売上債権が無い等) は 0 と入力してください。
-        <br />
-        有利子負債 (借入金・社債など利息の付く負債) は固定負債・流動負債の内数です。
-        <strong>空欄のままだとネットデット・有利子負債比率・実質債務超過の判定は算定しません</strong> ——
-        空欄を「借入なし」と読むと、どの利用者にも「実質無借金」という都合の良い答えが出てしまうためです。
-        <strong>借入が無いなら 0 と入力してください。</strong>
+      <p style={{ color: 'var(--text-mute)', fontSize: 12, marginBottom: 4, lineHeight: 1.6 }}>
+        貸借対照表 (最新時点) を入力すると、自己資本比率・流動比率などが経営サマリーに表示されます。
+        <strong>空欄は 0 円ではなく「未入力」として扱います —— 本当に 0 円 (借入が無い・売上債権が無い等) なら 0 と入力してください。</strong>
       </p>
+      <details data-kpi-bs-howto style={{ marginBottom: 8 }}>
+        <summary style={{ color: 'var(--text-mute)', fontSize: 12, cursor: 'pointer' }}>空欄と 0 の違い・内数の欄を詳しく見る</summary>
+        <p style={{ color: 'var(--text-mute)', fontSize: 12, margin: '6px 0 0', lineHeight: 1.6 }}>
+          総資産利益率・自己資本利益率も経営サマリーに表示され、スコアカードの安全性に自己資本比率が加点されます。
+          <br />
+          現預金・棚卸資産・売上債権・仕入債務は内数で、<strong>空欄にすると 0 円ではなく「未入力」として扱い、
+          当座比率・現金化日数・運転資本は算定しません</strong>。
+          本当に 0 円のとき (現金商売で売上債権が無い等) は 0 と入力してください。
+          <br />
+          有利子負債 (借入金・社債など利息の付く負債) は固定負債・流動負債の内数です。
+          <strong>空欄のままだとネットデット・有利子負債比率・実質債務超過の判定は算定しません</strong> ——
+          空欄を「借入なし」と読むと、どの利用者にも「実質無借金」という都合の良い答えが出てしまうためです。
+          <strong>借入が無いなら 0 と入力してください。</strong>
+        </p>
+      </details>
       <div data-kpi-form="bs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <LabeledField label="基準日">
           <input type="date" value={form.asOf} placeholder="基準日" onChange={set('asOf')} style={{ ...INPUT_STYLE, width: 150 }} />
