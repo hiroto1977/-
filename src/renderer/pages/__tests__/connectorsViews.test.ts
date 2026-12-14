@@ -10,7 +10,8 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { ConnectorsPage, initialConnectorsView } from '../ConnectorsPage';
+import { ConnectorsPage, initialConnectorsView, FREE_CONNECTORS_SHOWN } from '../ConnectorsPage';
+import { FREE_CONNECTORS } from '../../../shared/connectors/freeConnectors';
 import { CONNECTORS_VIEWS } from '../../data/screenViews';
 import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
@@ -114,5 +115,23 @@ describe('コネクター —— 6 つの区画を 4 つの面に分けて切り
     expect(initialConnectorsView('chocolate')).toBe('free');
     expect(initialConnectorsView('toString')).toBe('free');
     expect(initialConnectorsView(undefined)).toBe('free');
+  });
+  it('★ 無料コネクターの一覧は先頭だけを並べ、残りは「ほかのコネクターを見る」に畳む (どの行も描いたまま)', async () => {
+    await mount();
+    expect(FREE_CONNECTORS.length).toBeGreaterThan(FREE_CONNECTORS_SHOWN);
+    const more = q('details[data-connectors-more]') as HTMLDetailsElement | null;
+    expect(more).not.toBeNull();
+    expect(more!.open).toBe(false);
+    expect(more!.querySelector('summary')?.textContent).toContain(`${FREE_CONNECTORS.length - FREE_CONNECTORS_SHOWN} 件`);
+    expect(more!.closest('[data-connectors-panel="free"]')).not.toBeNull();
+    // 並べた行と畳んだ行を合わせると全件で、どの ▶ 実行 も 1 つずつ在る。
+    const outside = Array.from(container.querySelectorAll('[data-connectors-panel="free"] button[aria-label$=" を実行"]')).filter(
+      (b) => b.closest('details[data-connectors-more]') === null,
+    );
+    const inside = more!.querySelectorAll('button[aria-label$=" を実行"]');
+    expect(outside.length).toBe(FREE_CONNECTORS_SHOWN);
+    expect(inside.length).toBe(FREE_CONNECTORS.length - FREE_CONNECTORS_SHOWN);
+    const labels = [...outside, ...Array.from(inside)].map((b) => b.getAttribute('aria-label'));
+    expect(labels).toEqual(FREE_CONNECTORS.map((c) => `${c.id} を実行`));
   });
 });

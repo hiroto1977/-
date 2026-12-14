@@ -87,6 +87,9 @@ export function initialConnectorsView(view: unknown): ConnectorsViewKey {
   return hit ? hit.key : 'free';
 }
 
+/** 無料コネクターの一覧で、畳まずに並べる件数。残りは「ほかのコネクターを見る」に畳む。 */
+export const FREE_CONNECTORS_SHOWN = 4;
+
 export function ConnectorsPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData(
     'connectors',
@@ -163,6 +166,34 @@ export function ConnectorsPage() {
   // 出荷コードから 1 度も呼ばれておらず、名指しされた関門が配線されていなかった。
   // 画面が数えるだけの今は実害が無いが、**実行を書く人はこの行を真似る**。
   const permittedSteps = pluginPlans.reduce((n, pp) => n + planPermittedSteps(pp.steps).length, 0);
+
+  /** 無料コネクターの一覧の 1 行 (並べた分と畳んだ分の 2 つの表が同じ物を描く)。 */
+  const connectorRow = (c: (typeof FREE_CONNECTORS)[number]) => {
+    const res = runResults[c.id];
+    return (
+      <tr key={c.id}>
+        <td style={{ ...tdStyle, fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>{c.id}</td>
+        <td style={tdStyle}>{c.sourceService} → {c.targetService}</td>
+        <td style={tdStyle}>{CAPABILITY_LABEL[c.capability] ?? c.capability}</td>
+        <td style={{ ...tdStyle, fontSize: 12, color: 'var(--text-mute)' }}>{c.description}</td>
+        <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
+          <button
+            type="button"
+            onClick={() => void runConnector(c.id)}
+            disabled={runningId === c.id}
+            aria-label={`${c.id} を実行`}
+          >
+            {runningId === c.id ? '実行中…' : '▶ 実行'}
+          </button>
+          {res ? (
+            <div style={{ fontSize: 10, marginTop: 4, color: res.ok ? 'var(--success)' : 'var(--danger)' }}>
+              {res.ok ? '✅' : '⛔'} {externalTextOnOneLine(res.message)}
+            </div>
+          ) : null}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <div>
@@ -261,36 +292,29 @@ export function ConnectorsPage() {
                 <th style={{ ...thStyle, textAlign: 'center' }}>実行</th>
               </tr>
             </thead>
-            <tbody>
-              {FREE_CONNECTORS.map((c) => {
-                const res = runResults[c.id];
-                return (
-                  <tr key={c.id}>
-                    <td style={{ ...tdStyle, fontFamily: 'ui-monospace, monospace', fontSize: 12 }}>{c.id}</td>
-                    <td style={tdStyle}>{c.sourceService} → {c.targetService}</td>
-                    <td style={tdStyle}>{CAPABILITY_LABEL[c.capability] ?? c.capability}</td>
-                    <td style={{ ...tdStyle, fontSize: 12, color: 'var(--text-mute)' }}>{c.description}</td>
-                    <td style={{ ...tdStyle, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <button
-                        type="button"
-                        onClick={() => void runConnector(c.id)}
-                        disabled={runningId === c.id}
-                        aria-label={`${c.id} を実行`}
-                      >
-                        {runningId === c.id ? '実行中…' : '▶ 実行'}
-                      </button>
-                      {res ? (
-                        <div style={{ fontSize: 10, marginTop: 4, color: res.ok ? 'var(--success)' : 'var(--danger)' }}>
-                          {res.ok ? '✅' : '⛔'} {externalTextOnOneLine(res.message)}
-                        </div>
-                      ) : null}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
+            <tbody>{FREE_CONNECTORS.slice(0, FREE_CONNECTORS_SHOWN).map(connectorRow)}</tbody>
           </table>
         </div>
+        {/* 先頭の {FREE_CONNECTORS_SHOWN} 件だけを並べ、残りは畳む (2026-12-14 · スマホで一覧だけで約 2.5 枚あった)。どの行も描いたまま。 */}
+        {FREE_CONNECTORS.length > FREE_CONNECTORS_SHOWN && (
+          <details data-connectors-more style={{ marginTop: 8 }}>
+            <summary>ほかのコネクターを見る（{FREE_CONNECTORS.length - FREE_CONNECTORS_SHOWN} 件）</summary>
+            <div style={{ overflowX: 'auto' }}>
+              <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={thStyle}>ID</th>
+                <th style={thStyle}>連携</th>
+                <th style={thStyle}>能力</th>
+                <th style={thStyle}>説明</th>
+                <th style={{ ...thStyle, textAlign: 'center' }}>実行</th>
+              </tr>
+            </thead>
+                <tbody>{FREE_CONNECTORS.slice(FREE_CONNECTORS_SHOWN).map(connectorRow)}</tbody>
+              </table>
+            </div>
+          </details>
+        )}
       </Section>
 
       {/*
