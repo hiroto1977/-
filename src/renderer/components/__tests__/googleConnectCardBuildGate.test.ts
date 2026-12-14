@@ -243,3 +243,29 @@ describe('Google のカード: 実行形態ごとの門 (パス 457)', () => {
     expect(call, 'authorize が無い').toBeGreaterThan(floor);
   });
 });
+
+/**
+ * **手順と保存の注意は畳み、送る範囲の断りは畳まない** (2026-12-14 · この枠は 3 画面の先頭に出て
+ * スマホで約 0.64 画面分あった)。
+ */
+describe('Google のカード: 畳み方', () => {
+  it('★ 方法 B と保存の注意は閉じた畳みの中、送る範囲の断りと実行形態の断りは畳みの外', async () => {
+    stubHub(BROWSER);
+    await mount('calendar', () => refusal() !== null && scopeNote() !== null, '実行形態の断りと送る範囲の文');
+    const fold = container.querySelector('[data-google-connect-howto]');
+    if (!(fold instanceof HTMLDetailsElement)) throw new Error('手順の畳みが無い');
+    expect(fold.open).toBe(false);
+    expect(fold.textContent).toContain('OAuth 2.0 Playground を開く');
+    expect(fold.textContent).toContain('トークンの保存方法');
+    expect(container.querySelector('[data-google-live-scope]')!.closest('details')).toBeNull();
+    expect(container.querySelector('[data-google-signin-unsupported]')!.closest('details')).toBeNull();
+  });
+
+  it('デスクトップ版でも方法 A の欄とボタンは畳まない', async () => {
+    stubHub(DESKTOP, true);
+    await mount('drive', () => scopeNote() !== null, '取得・送信の文');
+    const input = await waitForElement(() => field(), 'クライアント ID の欄');
+    expect(input.closest('details')).toBeNull();
+    expect(signInButton()?.closest('details')).toBeNull();
+  });
+});

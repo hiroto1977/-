@@ -260,6 +260,8 @@ describe('Google かんたん接続カード (カバレッジ 38.46% だった�
     });
     await settle();
     expect(second.querySelector('[data-google-client-id-not-saved]')).not.toBeNull();
+    // 警告は手順の畳み (2026-12-14) の外に出る —— 閉じた畳みの中だと、出ても見えない。
+    expect(second.querySelector('[data-google-client-id-not-saved]')!.closest('details')).toBeNull();
     await act(async () => {
       r2.unmount();
     });

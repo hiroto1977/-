@@ -194,17 +194,6 @@ export function GoogleConnectCard({ serviceId, onConnected }: GoogleConnectCardP
             {result.message}
           </span>
         ) : null}
-        <div style={{ fontSize: 13, lineHeight: 1.7, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-          <strong>方法 B（即時・お試し）: OAuth Playground のトークンを貼る</strong>
-          <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
-            <a href="#" onClick={(e) => { e.preventDefault(); openExternal('https://developers.google.com/oauthplayground'); }}>
-              OAuth 2.0 Playground を開く
-            </a>{' '}
-            → 左の一覧で必要なスコープを選択 → Authorize APIs（Google にサインイン）→
-            Exchange authorization code for tokens → <code>Access token</code> をコピー →
-            上部の「トークン設定」に貼り付け。クライアント ID 不要・約 1 時間有効（試用向け）。
-          </div>
-        </div>
         {shareNote !== null && (
           <div
             data-google-client-id-not-saved
@@ -222,17 +211,42 @@ export function GoogleConnectCard({ serviceId, onConnected }: GoogleConnectCardP
             ⚠ {shareNote}Drive / Calendar / Gmail それぞれの画面で貼り直してください。
           </div>
         )}
-        <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
+        {/*
+          * **送る範囲の断りは畳まない** (2026-12-14)。どの実行形態で何が外へ出るかの 1 文なので、
+          * 手順と保存の注意を畳んだ後も、枠の中で見えるまま置く。
+          */}
+        {buildKind !== null && (
+          <div data-google-live-scope style={{ fontSize: 12, lineHeight: 1.6, color: 'var(--text-mute)' }}>
+            {googleLiveScopeNote(buildKind, serviceId)}
+          </div>
+        )}
+        {/*
+          * **手順と保存の注意は畳む** (2026-12-14)。この枠はドライブ・カレンダー・メールの 3 画面の先頭に出て、
+          * スマホでは約 0.64 画面分を使っていた。方法 B の手順と、クライアント ID・トークンの保存の注意は
+          * 一度読めば足りるので、開いたときに見せる (中身はいつも描かれている)。
+          */}
+        <details data-google-connect-howto>
+          <summary style={{ fontSize: 13, cursor: 'pointer' }}>方法 B（OAuth Playground のトークンを貼る）と保存の注意を見る</summary>
+        <div style={{ fontSize: 13, lineHeight: 1.7, borderTop: '1px solid var(--border)', paddingTop: 10, marginTop: 6 }}>
+          <strong>方法 B（即時・お試し）: OAuth Playground のトークンを貼る</strong>
+          <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
+            <a href="#" onClick={(e) => { e.preventDefault(); openExternal('https://developers.google.com/oauthplayground'); }}>
+              OAuth 2.0 Playground を開く
+            </a>{' '}
+            → 左の一覧で必要なスコープを選択 → Authorize APIs（Google にサインイン）→
+            Exchange authorization code for tokens → <code>Access token</code> をコピー →
+            上部の「トークン設定」に貼り付け。クライアント ID 不要・約 1 時間有効（試用向け）。
+          </div>
+        </div>
+        <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6 }}>
           ※ クライアント ID は Drive / Calendar / Gmail で共通（{shareNote === null ? '1 回貼れば各ページで使えます' : 'ただしこの端末では保存できないため、画面ごとに貼り直しが必要です'}）。
-          サインインはサービスごとに行い、必要スコープのみ同意します。
-          {buildKind !== null && (
-            <span data-google-live-scope>{googleLiveScopeNote(buildKind, serviceId)}</span>
-          )}{' '}
+          サインインはサービスごとに行い、必要スコープのみ同意します。{' '}
           トークンの保存方法はビルドと環境で変わります —— デスクトップ版は OS キーチェーン由来の鍵で暗号化、
           ブラウザ版は Vault（AES-GCM-256）で暗号化します。<strong>OS キーチェーンが無い環境
           （gnome-keyring / kwallet 不在の Linux 等）では base64 の難読化のみ</strong>になります。
           いまどちらなのかは「設定」ページに出ます。
         </div>
+        </details>
       </div>
     </Section>
   );
