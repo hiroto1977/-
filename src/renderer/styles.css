@@ -1769,6 +1769,14 @@ button.chip:hover { border-color: var(--accent); background: var(--accent-soft);
 .home-next-body { flex: 1 1 240px; font-size: 13px; line-height: 1.7; color: var(--text); }
 .home-next-body p { margin: 0; color: var(--text-muted); }
 .home-next-scope { margin: 0; font-size: 12px; line-height: 1.7; color: var(--text-muted); }
+.home-make-summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  min-height: 24px;
+}
+.home-make[open] > .home-grid { margin: 12px 0; }
 .home-grid {
   display: grid;
   gap: 14px;
