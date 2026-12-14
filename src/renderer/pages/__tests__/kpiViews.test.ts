@@ -116,3 +116,24 @@ describe('KPI —— 区画を 3 つの面に分けて切り替える', () => {
     expect(initialKpiView(undefined)).toBe('input');
   });
 });
+
+describe('KPI —— 貸借対照表の説明の畳み方 (2026-12-14)', () => {
+  it('★ 「空欄は未入力・0 円なら 0 と入力」の 1 文は畳まずに出る', async () => {
+    await mount();
+    const form = await waitForElement(() => q('[data-kpi-form="bs"]'), '貸借対照表の入力欄');
+    const lead = form.previousElementSibling?.previousElementSibling as HTMLElement | null;
+    expect(lead?.tagName).toBe('P');
+    expect(lead!.closest('details')).toBeNull();
+    expect(lead!.textContent ?? '').toContain('空欄は 0 円ではなく「未入力」として扱います');
+    expect(lead!.textContent ?? '').toContain('0 と入力してください');
+  });
+
+  it('詳しい説明 (内数・有利子負債) は畳んだ中にあり、既定で閉じている', async () => {
+    await mount();
+    const fold = await waitForElement(() => container.querySelector<HTMLDetailsElement>('[data-kpi-bs-howto]'), '貸借対照表の説明の畳み');
+    expect(fold.open).toBe(false);
+    expect(fold.textContent ?? '').toContain('当座比率・現金化日数・運転資本は算定しません');
+    expect(fold.textContent ?? '').toContain('借入が無いなら 0 と入力してください');
+    expect(fold.nextElementSibling?.getAttribute('data-kpi-form')).toBe('bs');
+  });
+});
