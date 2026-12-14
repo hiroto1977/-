@@ -230,6 +230,9 @@ const TRADE_READS = {
   exportDest: ['exGoods', 'exFreight', 'exInsurance'],
 } as const satisfies Record<string, readonly (keyof typeof TRADE_SPECS)[]>;
 
+/** ③ 全控除込みの精密試算で、畳まずに出す欄の関門のラベル (額面と社会保険料)。ほかの ③ の欄は畳みの中。 */
+export const PRECISE_VISIBLE_LABELS: ReadonlySet<string> = new Set(['③ 額面年収 (円)', '③ 支払社会保険料 (実額・年・円)']);
+
 export function TaxPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData('tax', SNAPSHOT.tax);
 
@@ -995,6 +998,11 @@ export function TaxPage() {
     siRates,
   ]);
   const inputIssues = useMemo(() => taggedIssues.map((t) => t.issue), [taggedIssues]);
+  /** ③ の畳んだ欄 (額面と社会保険料のほか) に ⚠️ / ⛔ が在るか —— 在れば畳みを開いて出す。 */
+  const moreDeductionsHaveIssue = useMemo(
+    () => inputIssues.some((i) => i.label.startsWith('③ ') && !PRECISE_VISIBLE_LABELS.has(i.label)),
+    [inputIssues],
+  );
   const issueLocations = useMemo(
     (): readonly (GuardLocation | null)[] =>
       taggedIssues.map((t) => {
@@ -1141,6 +1149,25 @@ export function TaxPage() {
             {([
               ['額面年収 (円)', dGrossStr, setDGrossStr],
               ['支払社会保険料 (実額・年・円)', dSocialStr, setDSocialStr],
+            ] as const).map(([label, val, setter]) => (
+              <label key={label} style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                {label}
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={val}
+                  onChange={(e) => setter(e.target.value)}
+                  style={{ ...inputStyle, width: '100%' }}
+                />
+              </label>
+            ))}
+          </div>
+          {/* 額面と社会保険料のほかの控除は畳む (2026-12-13 · スマホで ③ だけで約 2 枚あった)。
+              畳んだ欄に ⚠️ / ⛔ が在るときは開いて出す —— 畳みの中の問題は押さないと見えないので。 */}
+          <details data-tax-more-deductions open={moreDeductionsHaveIssue || undefined} style={{ marginBottom: 12 }}>
+            <summary>ほかの控除を入れる（iDeCo・保険料・医療費・ふるさと納税・扶養・住宅ローン・配当）</summary>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))', gap: 10, margin: '10px 0 12px' }}>
+            {([
               ['iDeCo 拠出 (年・円)', dIdecoStr, setDIdecoStr],
               [`小規模企業共済 (年・円・上限${jpy(dedParams.smallBizMutualAnnualCap)})`, dSmallBizStr, setDSmallBizStr],
               ['一般生命保険料・新制度 (年・円)', dLifeStr, setDLifeStr],
@@ -1236,11 +1263,14 @@ export function TaxPage() {
               </select>
             </label>
           </div>
+          </details>
           <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 170), gap: 12 }}>
             <Stat label="所得税 (税額控除後)" value={jpy(precise.afterCredits.incomeTax)} />
             <Stat label="住民税 (税額控除後)" value={jpy(precise.afterCredits.residentTax)} />
             <Stat label="手取り (年)" value={jpy(precise.finalTakeHome)} positive />
           </div>
+          <details data-tax-precise-breakdown style={{ marginTop: 8 }}>
+            <summary>計算の内訳を見る</summary>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.7 }}>
             給与所得控除 {jpy(precise.result.salaryDeduction)} / 給与所得 {jpy(precise.result.employmentIncome)}<br />
             所得控除合計: 所得税ベース {jpy(precise.ded.total.incomeTax)} / 住民税ベース {jpy(precise.ded.total.residentTax)}<br />
@@ -1254,6 +1284,7 @@ export function TaxPage() {
             <strong>税額控除</strong>: 住宅ローン (所得税 {jpy(precise.credits.mortgageIncomeTax)} / 住民税 {jpy(precise.credits.mortgageResidentTax)}) /
             配当控除 (所得税 {jpy(precise.credits.dividendIncomeTax)} / 住民税 {jpy(precise.credits.dividendResidentTax)})。
           </div>
+          </details>
           {/* **¥0 は「適用されない」という主張である** (パス 401) —— 5 通りの原因は
               意味も直す手も違うので、数字のすぐ後ろで名指しする。判定は
               `taxCredits.ts` の `noMortgageCreditCause` ただ 1 つ。 */}

@@ -5345,7 +5345,9 @@ async function controlsSuite(browser) {
     );
     // AX の名前の床 (2026-12-13): 設定・不動産投資の画面を面に分けたので、隠れた面の操作子は数えない (実測 3,0xx → 2,943)。
     // 床は実測の 85% (2,500 · スマホの床と同じ)。減ったのは見えない操作子で、名前の無い操作子が増えたのではない。
-    assertSweep(cfg.name, r, { minFields: 450, minFocus: 800, ax: cfg.ax === true, minNamed: 2500, hover: true });
+    // 入力欄の床 (2026-12-14): 税金の ③ の控除の欄・水耕栽培の表ほかを畳んだので、閉じた畳みの中の欄はここでは数えない
+    // (実測 447 —— 畳みを開いて測るのは `opened` suite の仕事で、そちらが畳みの中の欄も測る)。床は実測の 85% (380)。
+    assertSweep(cfg.name, r, { minFields: 380, minFocus: 800, ax: cfg.ax === true, minNamed: 2500, hover: true });
   }
   ok(new Set(bgs).size === 4, `controls: 4 配色の地の色 (--bg) はすべて別 (${JSON.stringify(bgs)}) —— 同じ配色を何度も測っていない`);
 
@@ -5356,7 +5358,7 @@ async function controlsSuite(browser) {
     // 実測 (2026-10-07 · 開いたドロワーを測る段を足した後): すっきり × ライト = 入力欄 515・焦点 689 (sig 単位)・24px 未満の目標 896・
     // AX の名前 3,106・開いたドロワー = 焦点 8 (74 項目は同じ sig なので 1 つに畳まれる) / 入力欄 2 / 24px 未満 0 —— かわいい × ダーク = 515・689・878・
     // ドロワー 8 / 2 / 0。段が無い形は焦点 681・名前 2,940 で、desktop の床 (800 / 10,000) を割った。床は実測の 63〜80%。
-    assertSweep(`スマホ · ${cfg.name}`, r, { minFields: 450, minFocus: 500, ax: cfg === CONFIGS[0], minNamed: 2500 });
+    assertSweep(`スマホ · ${cfg.name}`, r, { minFields: 380, minFocus: 500, ax: cfg === CONFIGS[0], minNamed: 2500 });
   }
 
   // ---- 測定器そのものの対照 (about:blank の探り) ----
