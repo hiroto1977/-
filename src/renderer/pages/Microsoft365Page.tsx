@@ -196,17 +196,7 @@ export function Microsoft365Page() {
               {signInResult.message}
             </span>
           ) : null}
-          <div style={{ fontSize: 13, lineHeight: 1.7, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
-            <strong>方法 B（即時・お試し）: Graph Explorer のトークンを貼る</strong>
-            <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
-              <a href="#" onClick={(e) => { e.preventDefault(); openExternal('https://developer.microsoft.com/graph/graph-explorer'); }}>
-                Graph Explorer を開く
-              </a>{' '}
-              → Microsoft アカウントでサインイン → 「Access token」タブをコピー → 上部の「トークン設定」に貼り付け。
-              アプリ登録不要で約 1 時間有効（試用向け）。
-            </div>
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>
+          <div data-ms365-live-scope style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6 }}>
             {/*
               **画面に星印を出さない。** ここは JSX の素のテキストなので、Markdown の
               強調記法 (`**…**`) は 1 文字も解釈されず、そのまま `**取得**` と描かれていた
@@ -215,12 +205,27 @@ export function Microsoft365Page() {
             */}
             ※ 実データの<strong>取得</strong>はデスクトップ版の機能です（ブラウザ版は同梱スナップショットを表示します）。
             <strong>メール送信と予定作成はブラウザ版でも動きます</strong> —— プロキシ設定が要ります（設定ページ）。
-            サインインはあなたの Microsoft アカウントでのブラウザ認証です。
-            トークンの保存方法はビルドと環境で変わります —— デスクトップ版は OS キーチェーン由来の鍵で暗号化、
-            ブラウザ版は Vault（AES-GCM-256）で暗号化します。<strong>OS キーチェーンが無い環境
-            （gnome-keyring / kwallet 不在の Linux 等）では base64 の難読化のみ</strong>になります。
-            いまどちらなのかは「設定」ページに出ます。
           </div>
+          <details data-ms365-connect-howto>
+            <summary style={{ fontSize: 13, cursor: 'pointer' }}>方法 B（Graph Explorer のトークンを貼る）と保存の注意を見る</summary>
+            <div style={{ fontSize: 13, lineHeight: 1.7, borderTop: '1px solid var(--border)', paddingTop: 10 }}>
+              <strong>方法 B（即時・お試し）: Graph Explorer のトークンを貼る</strong>
+              <div style={{ fontSize: 12, color: 'var(--text-mute)', marginTop: 4 }}>
+                <a href="#" onClick={(e) => { e.preventDefault(); openExternal('https://developer.microsoft.com/graph/graph-explorer'); }}>
+                  Graph Explorer を開く
+                </a>{' '}
+                → Microsoft アカウントでサインイン → 「Access token」タブをコピー → 上部の「トークン設定」に貼り付け。
+                アプリ登録不要で約 1 時間有効（試用向け）。
+              </div>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6 }}>
+              サインインはあなたの Microsoft アカウントでのブラウザ認証です。
+              トークンの保存方法はビルドと環境で変わります —— デスクトップ版は OS キーチェーン由来の鍵で暗号化、
+              ブラウザ版は Vault（AES-GCM-256）で暗号化します。<strong>OS キーチェーンが無い環境
+              （gnome-keyring / kwallet 不在の Linux 等）では base64 の難読化のみ</strong>になります。
+              いまどちらなのかは「設定」ページに出ます。
+            </div>
+          </details>
         </div>
       </Section>
 
