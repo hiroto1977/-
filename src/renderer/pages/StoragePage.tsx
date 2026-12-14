@@ -121,7 +121,10 @@ export function StoragePage() {
       </Section>
 
       <Section title={`クリーンアップ推奨 (解放見込み合計 ${mb(totalPotentialFreeMb)})`} count={cleanupTasks.length}>
-        <table style={tableStyle}>
+        {/* 表は手順の文が長いので畳む (2026-12-14 · スマホで約 1 枚あった)。合計は見出しが名乗る。 */}
+        <details data-storage-cleanup>
+          <summary style={{ fontSize: 13, cursor: 'pointer' }}>項目と手順を見る（{cleanupTasks.length} 件）</summary>
+        <table style={{ ...tableStyle, marginTop: 6 }}>
           <thead>
             <tr>
               <th style={thStyle}>項目</th>
@@ -145,6 +148,7 @@ export function StoragePage() {
             ))}
           </tbody>
         </table>
+        </details>
         <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.5 }}>
           ※ 本サービスは読み取り専用です。クリーンアップの実行は行わず、
           実測した容量に基づく手動操作ガイドのみを表示します。
@@ -152,7 +156,9 @@ export function StoragePage() {
       </Section>
 
       <Section title="容量が大きいフォルダ (上位)" count={largeFolders.length}>
-        <table style={tableStyle}>
+        <details data-storage-folders>
+          <summary style={{ fontSize: 13, cursor: 'pointer' }}>フォルダを見る（{largeFolders.length} 件）</summary>
+        <table style={{ ...tableStyle, marginTop: 6 }}>
           <thead>
             <tr>
               <th style={thStyle}>パス</th>
@@ -174,6 +180,7 @@ export function StoragePage() {
             ))}
           </tbody>
         </table>
+        </details>
       </Section>
 
       <Section title="改善提案" count={recommendations.length}>
