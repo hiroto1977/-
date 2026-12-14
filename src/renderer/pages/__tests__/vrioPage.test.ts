@@ -71,7 +71,11 @@ describe('VRIO 分析の画面: 開いた直後', () => {
 
   it('入力は選択欄だけで、名前を書く欄も保存・送信の操作子も無い', () => {
     expect(container.querySelectorAll('select')).toHaveLength(10);
-    expect(container.querySelectorAll('input, textarea, button')).toHaveLength(0);
+    expect(container.querySelectorAll('input, textarea')).toHaveLength(0);
+    // ボタンは面の切り替えの 2 つだけ (2026-12-14)。保存・送信の操作子は無い。
+    const buttons = Array.from(container.querySelectorAll('button'));
+    expect(buttons.map((b) => b.textContent)).toEqual(['従業員', '商品企画']);
+    for (const b of buttons) expect(b.closest('[data-vrio-views]')).not.toBeNull();
     expect(container.textContent).toContain('保存も送信もしません');
   });
 
@@ -169,5 +173,26 @@ describe('VRIO 分析の画面: 商品企画の判定', () => {
     expect(container.querySelectorAll('[data-vrio-people] li')).toHaveLength(VRIO_VERDICTS.stop.people.length);
     expect(container.querySelector('[data-vrio-example="product"]')).toBeNull();
     expect(container.querySelector('[data-vrio-example="employee"]')).not.toBeNull();
+  });
+});
+
+describe('VRIO 分析の画面: 2 つの面 (2026-12-14)', () => {
+  const panelOf = (key: string): HTMLElement => container.querySelector<HTMLElement>(`[data-vrio-panel="${key}"]`)!;
+
+  it('★ 既定は従業員の面。商品企画の面は描いたまま隠れている', () => {
+    expect(panelOf('employee').hidden).toBe(false);
+    expect(panelOf('product').hidden).toBe(true);
+    expect(panelOf('employee').textContent).toContain('従業員の評価');
+    expect(panelOf('product').textContent).toContain('商品企画の判定');
+    expect(container.querySelector('[data-vrio-view="employee"]')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('★ 「商品企画」を押すと面が入れ替わる', async () => {
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-vrio-view="product"]')!.click();
+    });
+    expect(panelOf('employee').hidden).toBe(true);
+    expect(panelOf('product').hidden).toBe(false);
+    expect(container.querySelector('[data-vrio-view="product"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 });

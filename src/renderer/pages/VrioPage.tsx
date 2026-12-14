@@ -11,6 +11,8 @@
 
 import { useState, type CSSProperties, type ReactElement } from 'react';
 import { Section } from '../components/StatusBar';
+import { takeNavigationIntent } from '../navigate';
+import { VRIO_VIEWS, type VrioViewKey } from '../data/screenViews';
 import { Stat } from '../components/Stat';
 import {
   VRIO_CHECKS,
@@ -66,7 +68,17 @@ function isJobId(value: string): value is VrioJobId {
   return (VRIO_JOB_IDS as readonly string[]).includes(value);
 }
 
+/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は従業員。 */
+export function initialVrioView(view: unknown): VrioViewKey {
+  const hit = VRIO_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'employee';
+}
+
 export function VrioPage(): ReactElement {
+  // 2 つの節を面に分けて切り替える (2026-12-14 · スマホで約 2.3 枚あった)。どちらも描いたまま (`hidden`)。
+  const [intent] = useState(() => takeNavigationIntent('vrio'));
+  const [vrioView, setVrioView] = useState(() => initialVrioView(intent?.view));
+  const panel = (key: VrioViewKey) => ({ 'data-vrio-panel': key, hidden: vrioView !== key });
   const [tier, setTier] = useState<VrioTierId>('staff');
   const [job, setJob] = useState<VrioJobId>('sales');
   const [scores, setScores] = useState<VrioScores>(EXAMPLE_SCORES);
@@ -102,6 +114,22 @@ export function VrioPage(): ReactElement {
         (画面を離れると消えます)。
       </p>
 
+      <div role="group" aria-label="VRIO 分析の面" data-vrio-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        {VRIO_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={vrioView === v.key}
+            data-vrio-view={v.key}
+            className={vrioView === v.key ? 'primary' : undefined}
+            onClick={() => setVrioView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('employee')}>
       <Section title="従業員の評価">
         {employeeExample && (
           <p style={MUTED} data-vrio-example="employee">
@@ -223,6 +251,9 @@ export function VrioPage(): ReactElement {
         )}
       </Section>
 
+      </div>
+
+      <div {...panel('product')}>
       <Section title="商品企画の判定 (GO / NO-GO)">
         {productExample && (
           <p style={MUTED} data-vrio-example="product">
@@ -271,6 +302,7 @@ export function VrioPage(): ReactElement {
             : `判定は V → R → I → O の順に見て、最初の No で決まります (今回は ${used} 問目まで使いました)。それより後ろの答えは判定に使いません。`}
         </p>
       </Section>
+      </div>
     </div>
   );
 }
