@@ -128,6 +128,7 @@ import { restoreResultMessage, type RestorePlan } from '../../renderer/data/back
 import { computeBudgetVarianceFromFundamentals } from '../../renderer/data/budgetVariance';
 import { noBreakEvenNote, unreadablePeriodNote, unreadablePeriodSheetNote } from '../../renderer/data/kpiActuals';
 import { unreadableVendingNote } from '../../renderer/data/vendingBusiness';
+import { permitDaysText } from '../../renderer/data/foodBusiness';
 import { requiredRevenueForTarget } from '../../renderer/data/profitSensitivity';
 import { shigyoDemoMixNote } from '../../renderer/data/shigyoDirectory';
 import { villageSummary } from '../../renderer/data/villageData';
@@ -238,6 +239,8 @@ const ENTRY_POINTS: readonly EntryPoint[] = [
   { label: 'unreadablePeriodSheetNote', args: [2], call: (a) => unreadablePeriodSheetNote(a!) },
   // 自販機・無人店舗の読めない行の件数の断り (2026-11-24)。非有限は「言うことが無い」と同じ null。
   { label: 'unreadableVendingNote', args: [2, 1], call: (a, b) => unreadableVendingNote(a!, b!) },
+  // 許可・届出の期限の日数の文 (2026-12-14)。読めない日数は「あと NaN 日」と刷らずにそう言う。
+  { label: 'permitDaysText', args: [3], call: (a) => permitDaysText(a!) },
   { label: 'floorTaxableThousand', args: [1_234_567], call: (a) => floorTaxableThousand(a!) },
   { label: 'calcBaseIncomeTax', args: [5_000_000], call: (a) => calcBaseIncomeTax(a!) },
   { label: 'marginalIncomeTaxRate', args: [5_000_000], call: (a) => marginalIncomeTaxRate(a!) },

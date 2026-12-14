@@ -40,6 +40,7 @@ import {
   parseFoodPermit,
   parseFoodRecipe,
   parseHygieneLog,
+  permitDaysText,
   permitState,
   recipeCost,
   type FoodPermit,
@@ -361,9 +362,10 @@ function HygieneView({ today }: { today: string }) {
 // ── 許可・届出 ─────────────────────────────────────────────────
 
 const PERMIT_STATE_TEXT = {
-  expired: { color: 'var(--danger)', text: (d: number | null) => `期限を ${d === null ? '' : Math.abs(d)} 日過ぎています` },
-  soon: { color: 'var(--warning)', text: (d: number | null) => `期限まで あと ${d} 日` },
-  ok: { color: 'var(--success)', text: (d: number | null) => `期限まで あと ${d} 日` },
+  // 日数の文は「今やること」と同じ 1 つから (期限の日は「今日まで」と言う · `permitDaysText`)。
+  expired: { color: 'var(--danger)', text: (d: number | null) => (d === null ? '' : permitDaysText(d)) },
+  soon: { color: 'var(--warning)', text: (d: number | null) => (d === null ? '' : permitDaysText(d)) },
+  ok: { color: 'var(--success)', text: (d: number | null) => (d === null ? '' : permitDaysText(d)) },
   'no-expiry': { color: 'var(--text-mute)', text: () => '期限なし' },
   unreadable: { color: 'var(--warning)', text: () => '期限の日付が読めません (× で消して入れ直してください)' },
 } as const;

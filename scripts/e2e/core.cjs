@@ -878,6 +878,9 @@ async function realtimeSuite(browser) {
   await page.goto(FILE + '#tax', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
   await page.waitForSelector('text=いま この瞬間', { timeout: 30000 });
+  // 帯は畳んで出す (2026-12-14) —— 開いてから測る (閉じたまま読むと、見えない物を測ることになる)。
+  await page.locator('[data-tax-realtime] > summary').click();
+  await page.waitForSelector('[data-tax-realtime] [data-live-clock]', { state: 'visible', timeout: 10000 });
   ok(true, 'realtime: 帯が出る');
 
   /** 帯の文字列 (折れ線を持つ「リアルタイム」で始まる箱)。 */

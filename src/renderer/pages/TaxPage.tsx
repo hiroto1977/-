@@ -1048,11 +1048,21 @@ export function TaxPage() {
 
       <GuardSummary issues={inputIssues} locate={issueLocations} title="入力の確認 (試算の前提)" />
 
+      {/*
+        * **畳んで出す** (2026-12-14)。この帯はどの面でも先頭に出るので、スマホでは開くたびに
+        * 0.7 画面分を押し下げていた。年額の按分を眺める物で、入力も判定も持たないので、
+        * 見出しだけを残して中身は開いたときに見せる (中身はいつも描かれていて刻み続ける)。
+        */}
       <Section title="いま この瞬間 (秒単位)">
-        <RealtimeTicker
-          rows={realtimeRows}
-          note="下の各試算の年額を、年内の経過で按分した「ここまでの発生見込み」です。実際の課税・納付の時点とは一致しません (所得税・住民税は申告/特別徴収の時期に、消費税は課税期間ごとに確定します)。"
-        />
+        <details data-tax-realtime>
+          <summary style={{ fontSize: 13, cursor: 'pointer' }}>
+            年内の発生見込みを秒単位で見る（{realtimeRows.length} 項目）
+          </summary>
+          <RealtimeTicker
+            rows={realtimeRows}
+            note="下の各試算の年額を、年内の経過で按分した「ここまでの発生見込み」です。実際の課税・納付の時点とは一致しません (所得税・住民税は申告/特別徴収の時期に、消費税は課税期間ごとに確定します)。"
+          />
+        </details>
       </Section>
 
       <div role="group" aria-label="税金・社会保険の面" data-tax-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>

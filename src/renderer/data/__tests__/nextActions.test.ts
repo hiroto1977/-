@@ -141,6 +141,12 @@ describe('食品の営業許可・届出の期限', () => {
     expect(a?.why).toContain('ほかに 2 件の期限が近づいています。');
   });
 
+  it('★ 期限の日は「今日まで」と言い、「早めに」で出す (変異検査が見ていなかった境目 · run 49178144051)', () => {
+    const a = run({ foodPermit: { level: 'soon', name: '飲食店営業許可', daysLeft: 0, others: 0 } }).actions[0];
+    expect(a?.level).toBe('soon');
+    expect(a?.title).toBe('営業許可・届出の期限は今日までです: 飲食店営業許可');
+  });
+
   it('知らせる物が無ければ出さない', () => {
     expect(ids({ foodPermit: null })).toEqual([]);
   });

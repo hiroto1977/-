@@ -313,6 +313,22 @@ export function permitState(row: Readonly<Record<string, unknown>>, today: strin
   return { state: days <= PERMIT_SOON_DAYS ? 'soon' : 'ok', daysLeft: days };
 }
 
+/**
+ * 残りの日数を 1 文にする (許可・届出の一覧と、ホームの「今やること」が読む 1 つ)。
+ *
+ * **期限の日は「あと 0 日」ではなく「今日まで」と言う** (2026-12-14)。期限の日 (`expiresOn`) は
+ * まだ有効な最後の日なので、その日に「あと 0 日です」と出すと、もう切れたのか今日まで使えるのかが
+ * 読めない。期限のカレンダー (`deadlineDaysText` の「今日が期限です」) と同じ向きにそろえる。
+ * それまでは画面と「今やること」が 0 の境目を別々に書いており、どちらも「あと 0 日」と出していた
+ * (変異検査が `< 0` と `<= 0` を見分けられなかったのは、その境目を誰も確かめていなかったため)。
+ */
+export function permitDaysText(daysLeft: number): string {
+  // 日数が読めなければ「あと NaN 日」と刷らずにそう言う (`deadlineDaysText` と同じ床)。
+  if (!Number.isInteger(daysLeft)) return '期限までの日数が読めません';
+  if (daysLeft < 0) return `期限を ${-daysLeft} 日過ぎています`;
+  return daysLeft === 0 ? '期限は今日までです' : `期限まで あと ${daysLeft} 日です`;
+}
+
 /** ホームの「今やること」へ出す、許可・届出の期限の知らせ (いちばん急ぐ 1 件と、ほかの件数)。 */
 export interface FoodPermitAlert {
   /** 期限を過ぎていれば now、{@link PERMIT_SOON_DAYS} 日以内なら soon。 */

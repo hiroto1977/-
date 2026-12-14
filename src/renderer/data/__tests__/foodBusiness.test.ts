@@ -18,6 +18,7 @@ import {
   parseFoodPermit,
   parseFoodRecipe,
   parseHygieneLog,
+  permitDaysText,
   permitState,
   recipeCost,
 } from '../foodBusiness';
@@ -169,6 +170,27 @@ describe('許可・届出の期限', () => {
     expect(foodPermitAlert(rows, today)).toEqual({ level: 'now', name: '飲食店営業許可', daysLeft: -12, others: 1 });
     expect(foodPermitAlert([rows[0]!], today)).toEqual({ level: 'soon', name: '菓子製造業許可', daysLeft: 28, others: 0 });
     expect(foodPermitAlert([rows[2]!, rows[4]!], today)).toBeNull();
+  });
+});
+
+describe('期限の日数の文 (一覧と「今やること」が読む 1 つ)', () => {
+  it('★ 期限の日は「あと 0 日」ではなく「今日まで」と言う (期限の日はまだ有効な最後の日)', () => {
+    expect(permitDaysText(0)).toBe('期限は今日までです');
+    expect(permitDaysText(0)).not.toContain('あと 0 日');
+    expect(permitDaysText(0)).not.toContain('過ぎ');
+  });
+
+  it('過ぎた日数と、残りの日数 (境目の 1 日ずつ)', () => {
+    expect(permitDaysText(-1)).toBe('期限を 1 日過ぎています');
+    expect(permitDaysText(-12)).toBe('期限を 12 日過ぎています');
+    expect(permitDaysText(1)).toBe('期限まで あと 1 日です');
+    expect(permitDaysText(PERMIT_SOON_DAYS)).toBe(`期限まで あと ${PERMIT_SOON_DAYS} 日です`);
+  });
+
+  it('日数が読めなければ NaN を刷らずにそう言う', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1.5]) {
+      expect(permitDaysText(bad)).toBe('期限までの日数が読めません');
+    }
   });
 });
 
