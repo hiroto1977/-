@@ -112,6 +112,18 @@ describe('税金・社会保険 —— 19 の試算を 5 つの面に分けて�
     expect(realtime!.closest('[data-tax-panel]')).toBeNull();
   });
 
+  it('★ 秒単位の帯は畳んで出し、見出しの件数は帯の行の数と一致する', async () => {
+    await mount();
+    const fold = q('[data-tax-realtime]');
+    if (!(fold instanceof HTMLDetailsElement)) throw new Error('秒単位の帯の畳みが無い');
+    expect(fold.open).toBe(false);
+    const rows = fold.querySelectorAll('[data-ticker-row]').length;
+    expect(rows).toBeGreaterThan(0);
+    expect(fold.querySelector('summary')?.textContent).toContain(`（${rows} 項目）`);
+    // 中身は描かれている (壁時計の印は畳みの中に在る —— 走査の除外が空振りしない)
+    expect(fold.querySelector('[data-live-clock]')).not.toBeNull();
+  });
+
   it('ボタンを押すとその面だけが見え、打ち込んだ値は切り替えても残る', async () => {
     await mount();
     const input = q('[data-tax-panel="income"] input');
