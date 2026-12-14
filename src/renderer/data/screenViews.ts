@@ -178,6 +178,17 @@ export const STOCKS_VIEWS: readonly (ScreenView & { readonly key: StocksViewKey 
 ]);
 
 /**
+ * VRIO 分析の画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.3 枚あった)。
+ * 従業員の評価 / 商品企画の判定。既定は従業員。
+ */
+export type VrioViewKey = 'employee' | 'product';
+
+export const VRIO_VIEWS: readonly (ScreenView & { readonly key: VrioViewKey })[] = Object.freeze([
+  { key: 'employee', label: '従業員', keywords: ['従業員の評価', '階層', '職種', '昇格', '育成'] },
+  { key: 'product', label: '商品企画', keywords: ['商品企画', 'GO', 'NO-GO', '判定'] },
+]);
+
+/**
  * 投資信託の画面の 4 つの面 (2026-12-13 · 利用者の依頼「推奨案で進めて」—— スマホの幅で約 5.0 枚あった)。
  * 保有銘柄 (ポートフォリオ・銘柄の追加・一覧・改善提案・分配金) / リターン・コスト / 積立・貯蓄計画 / 外貨・為替。
  * 既定は保有銘柄 (毎日使う側)。
@@ -234,6 +245,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   security: SECURITY_VIEWS,
   'mutual-funds': MUTUAL_FUNDS_VIEWS,
   stocks: STOCKS_VIEWS,
+  vrio: VRIO_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
