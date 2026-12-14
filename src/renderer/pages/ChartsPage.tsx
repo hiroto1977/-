@@ -11,6 +11,7 @@ import { LineChartView, PieChartView, RadarChartView } from '../components/Chart
 import { Section } from '../components/StatusBar';
 import { CHART_DATASETS, findDataset, type ChartDataset } from '../data/chartFixtures';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
+import { useOpenOnAttention } from '../components/useOpenOnAttention';
 
 const CARD: React.CSSProperties = {
   border: '1px solid var(--border, #333)',
@@ -47,6 +48,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   const dataset = findDataset(datasetId, datasets) ?? datasets[0] ?? null;
   const check = useMemo(() => (dataset === null ? null : checkDataset(dataset)), [dataset]);
   const overall = useMemo(() => runSelfCheck(datasets), [datasets]);
+  // 個別の検査結果は畳んで出す (2026-12-14)。1 つでも落ちていれば開いて出す —— 失敗を畳みに隠さない。
+  const checksFold = useOpenOnAttention(check !== null && check.results.some((r) => !r.ok));
 
   return (
     <div className="page">
@@ -185,6 +188,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
             データセットが無いため、個別の検査結果はありません。
           </p>
         ) : (
+          <details data-charts-checks open={checksFold.open} onToggle={checksFold.onToggle}>
+          <summary style={{ fontSize: 12, cursor: 'pointer' }}>「{check.label}」の検査結果を見る（{check.results.length} 項目）</summary>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
             <caption style={{ textAlign: 'left', paddingBottom: 4, color: 'var(--text-mute, #888)' }}>
               「{check.label}」の検査結果
@@ -210,6 +215,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               ))}
             </tbody>
           </table>
+          </details>
         )}
       </Section>
     </div>

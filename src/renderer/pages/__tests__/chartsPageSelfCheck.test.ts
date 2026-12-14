@@ -24,20 +24,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CHART_DATASETS } from '../../data/chartFixtures';
-import type { SelfCheckReport } from '../../data/chartSelfCheck';
+import type { DatasetCheck, SelfCheckReport } from '../../data/chartSelfCheck';
 
 /**
  * `runSelfCheck` の戻り値だけを差し替えられるようにする。
  * **既定では実物へ委ねる** —— 緑と 0 件の枝は実際の計算を通したい
  * (画面と検査器が繋がっていることも同時に見るため)。
  */
-const h = vi.hoisted(() => ({ override: null as SelfCheckReport | null }));
+const h = vi.hoisted(() => ({ override: null as SelfCheckReport | null, check: null as DatasetCheck | null }));
 vi.mock('../../data/chartSelfCheck', async (orig) => {
   const real = (await orig()) as typeof import('../../data/chartSelfCheck');
   return {
     ...real,
     runSelfCheck: (...args: Parameters<typeof real.runSelfCheck>): SelfCheckReport =>
       h.override ?? real.runSelfCheck(...args),
+    checkDataset: (...args: Parameters<typeof real.checkDataset>): DatasetCheck =>
+      h.check ?? real.checkDataset(...args),
   };
 });
 
@@ -53,6 +55,7 @@ function screen(datasets?: readonly (typeof CHART_DATASETS)[number][]): string {
 
 beforeEach(() => {
   h.override = null;
+  h.check = null;
 });
 
 describe('可視化の自己検査 — 画面の 3 分岐 (パス 150)', () => {
@@ -139,5 +142,39 @@ describe('可視化の自己検査 — 画面の 3 分岐 (パス 150)', () => {
     expect(html).not.toContain('<svg');
     // それでも自己検査は走っている (0 件ではない)。
     expect(html).toContain('すべて通過');
+  });
+});
+
+describe('可視化の自己検査 — 個別の結果は畳む・失敗は畳みに隠さない (2026-12-14)', () => {
+  it('★ すべて通ったときは畳んだまま。見出しの件数は表の行の数と同じ。総合の結果は外', () => {
+    const html = screen();
+    const m = /<details data-charts-checks(?<attrs>[^>]*)>(?<body>[\s\S]*?)<\/details>/.exec(html);
+    expect(m, '個別の結果が畳みの中に無い').not.toBeNull();
+    const attrs = m!.groups!['attrs'] ?? '';
+    const body = m!.groups!['body'] ?? '';
+    expect(attrs).not.toContain('open');
+    const rows = (body.match(/<tr /g) ?? []).length;
+    expect(rows).toBeGreaterThan(1);
+    expect(body).toContain(`の検査結果を見る（${rows} 項目）</summary>`);
+    // 総合の結果は畳みの外に在る。
+    expect(html.indexOf('すべて通過')).toBeLessThan(html.indexOf('<details data-charts-checks'));
+  });
+
+  it('★ 選んだ見本の検査が 1 つでも落ちていれば開いて出す', () => {
+    const d = CHART_DATASETS[0]!;
+    // 画面が描く物は崩れにくく、実物の見本から落ちる検査を作れないので、個別の結果だけを差し替える。
+    h.check = {
+      datasetId: d.id,
+      label: d.label,
+      results: [
+        { name: '折れ線: 系列数が入力と一致', ok: true, detail: null },
+        { name: '円: 割合の合計が 1', ok: false, detail: '0.9' },
+      ],
+      passed: 1,
+      failed: 1,
+    };
+    const html = screen([d]);
+    expect(html).toContain('>NG<');
+    expect(html).toMatch(/<details data-charts-checks[^>]*\sopen=""/);
   });
 });
