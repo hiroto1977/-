@@ -201,6 +201,18 @@ export const WATCH_VIEWS: readonly (ScreenView & { readonly key: WatchViewKey })
 ]);
 
 /**
+ * 可視化の画面の 3 つの面 (2026-12-14 · スマホの幅で約 2.0 枚あった)。
+ * 折れ線 / 円 / レーダー。既定は折れ線。題材の選び方と自己検査は面の外に置く (どの図にも効く)。
+ */
+export type ChartsViewKey = 'line' | 'pie' | 'radar';
+
+export const CHARTS_VIEWS: readonly (ScreenView & { readonly key: ChartsViewKey })[] = Object.freeze([
+  { key: 'line', label: '折れ線', keywords: ['推移', '縦軸', '0 起点'] },
+  { key: 'pie', label: '円', keywords: ['内訳', 'ドーナツ'] },
+  { key: 'radar', label: 'レーダー', keywords: ['評価', '軸'] },
+]);
+
+/**
  * VRIO 分析の画面の 2 つの面 (2026-12-14 · スマホの幅で約 2.3 枚あった)。
  * 従業員の評価 / 商品企画の判定。既定は従業員。
  */
@@ -271,6 +283,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   vrio: VRIO_VIEWS,
   docker: DOCKER_VIEWS,
   watch: WATCH_VIEWS,
+  charts: CHARTS_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,
