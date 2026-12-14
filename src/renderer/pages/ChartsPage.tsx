@@ -12,6 +12,8 @@ import { Section } from '../components/StatusBar';
 import { CHART_DATASETS, findDataset, type ChartDataset } from '../data/chartFixtures';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
 import { useOpenOnAttention } from '../components/useOpenOnAttention';
+import { takeNavigationIntent } from '../navigate';
+import { CHARTS_VIEWS, type ChartsViewKey } from '../data/screenViews';
 
 const CARD: React.CSSProperties = {
   border: '1px solid var(--border, #333)',
@@ -34,6 +36,12 @@ export interface ChartsPageProps {
   readonly datasets?: readonly ChartDataset[];
 }
 
+/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は折れ線。 */
+export function initialChartsView(view: unknown): ChartsViewKey {
+  const hit = CHARTS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'line';
+}
+
 export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): ReactElement {
   // **`CHART_DATASETS[0]!` をモジュールの定数にしていた頃、見本が 0 件だと
   // この行が `undefined.id` で投げていた** (実測 2026-09-12:
@@ -43,6 +51,10 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   const [datasetId, setDatasetId] = useState<string>(datasets[0]?.id ?? '');
   const [donut, setDonut] = useState(false);
   const [zeroBased, setZeroBased] = useState(false);
+  // 3 つの図を面に分けて切り替える (2026-12-14 · スマホで約 2.0 枚あった)。どれも描いたまま (`hidden`)。
+  const [intent] = useState(() => takeNavigationIntent('charts'));
+  const [chartsView, setChartsView] = useState(() => initialChartsView(intent?.view));
+  const panel = (key: ChartsViewKey) => ({ 'data-charts-panel': key, hidden: chartsView !== key });
 
   // 見本が 0 件なら「選ばれているデータセット」は存在しない (null にする)。
   const dataset = findDataset(datasetId, datasets) ?? datasets[0] ?? null;
@@ -105,6 +117,22 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
           </p>
         </Section>
 
+        <div role="group" aria-label="可視化の面" data-charts-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+          {CHARTS_VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              aria-pressed={chartsView === v.key}
+              data-charts-view={v.key}
+              className={chartsView === v.key ? 'primary' : undefined}
+              onClick={() => setChartsView(v.key)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+
+        <div {...panel('line')}>
         <Section title="折れ線グラフ">
           <div style={CARD}>
             <LineChartView
@@ -120,14 +148,9 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
             />
           </div>
         </Section>
+        </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-            gap: 12,
-          }}
-        >
+        <div {...panel('pie')}>
           <Section title="円グラフ">
             <div style={CARD}>
               <PieChartView
@@ -137,7 +160,9 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               />
             </div>
           </Section>
+        </div>
 
+        <div {...panel('radar')}>
           <Section title="レーダーチャート">
             <div style={CARD}>
               <RadarChartView
