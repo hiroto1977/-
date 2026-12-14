@@ -32,6 +32,8 @@ import {
 } from '../../shared/paperAccount';
 import { isSubmitEnter } from '../keyIntent';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
+import { takeNavigationIntent } from '../navigate';
+import { STOCKS_VIEWS, type StocksViewKey } from '../data/screenViews';
 
 // 助言・戦略比較・登録の戻り値の形は台帳 (`shared/actionData.ts` → `shared/stocksTypes.ts`) を読む
 // (パス 117)。それまでここに `AdvisorResponse` の写しが在り、パス 105 まで `notForRealMoney` が
@@ -164,9 +166,26 @@ function Tile({ label, value, sub, accent }: { label: string; value: string; sub
 
 // --- Page ---------------------------------------------------------------
 
+/** 移動の指示で預かった面 (「今やること」・コンシェルジュが名指す)。読めない鍵は口座。 */
+export function initialStocksView(view: unknown): StocksViewKey {
+  const hit = STOCKS_VIEWS.find((v) => v.key === view);
+  return hit ? hit.key : 'account';
+}
+
+const STOCKS_PANEL_STYLE = { display: 'flex', flexDirection: 'column', gap: 24 } as const;
+
 export function StocksPage() {
   /** どの実行形態か (パス 161)。分かるまでは null —— 実行形態に依る文を出さない。 */
   const buildKind = useBuildKind();
+  // 区画を 3 つの面に分けて切り替える (2026-12-14 · スマホで約 3 枚あった)。どの面も描いたまま (`hidden`)。
+  // 表示中の面だけに flex を当てる —— 隠した面に `display` を書くと `hidden` が効かない。
+  const [intent] = useState(() => takeNavigationIntent('stocks'));
+  const [stocksView, setStocksView] = useState(() => initialStocksView(intent?.view));
+  const panel = (key: StocksViewKey) => ({
+    'data-stocks-panel': key,
+    hidden: stocksView !== key,
+    style: stocksView === key ? STOCKS_PANEL_STYLE : undefined,
+  });
   const { data, source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData<StocksSnapshot>(
     'stocks',
     SNAPSHOT.stocks,
@@ -447,6 +466,22 @@ export function StocksPage() {
         </div>
       )}
 
+      <div role="group" aria-label="株式の面" data-stocks-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {STOCKS_VIEWS.map((v) => (
+          <button
+            key={v.key}
+            type="button"
+            aria-pressed={stocksView === v.key}
+            data-stocks-view={v.key}
+            className={stocksView === v.key ? 'primary' : undefined}
+            onClick={() => setStocksView(v.key)}
+          >
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div {...panel('account')}>
       <Section title="ペーパー口座" count={acct.positionCount}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <Tile label="現在資産 (cash + 保有時価)" value={yen.format(acct.equity)} />
@@ -477,6 +512,38 @@ export function StocksPage() {
         )}
       </Section>
 
+
+      {acct.tradeCount > 0 && (
+        <Section title="取引履歴" count={acct.tradeCount}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {portfolio.history.slice(-20).reverse().map((t, i) => (
+              <div
+                key={i}
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '90px 80px 60px 100px 100px 1fr',
+                  gap: 8,
+                  padding: '6px 12px',
+                  fontSize: 12,
+                  borderBottom: '1px solid var(--border)',
+                }}
+              >
+                <span style={{ color: 'var(--text-mute)' }}>{t.date}</span>
+                <span style={{ fontWeight: 600 }}>{t.ticker}</span>
+                <span style={{ color: t.action === 'buy' ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
+                  {ACTION_LABELS[t.action]}
+                </span>
+                <span>{t.shares} 株</span>
+                <span>@ {fmt.format(t.price)}</span>
+                <span style={{ color: 'var(--text-mute)' }}>{t.reason}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+      </div>
+
+      <div {...panel('watch')}>
       <Section title="銘柄登録 / 解除" count={data.watchlist.length}>
         {/*
           **どこに残り、登録が無いと何が出るか**は実行形態で違う (パス 161)。
@@ -661,35 +728,9 @@ export function StocksPage() {
         </div>
       </Section>
 
-      {acct.tradeCount > 0 && (
-        <Section title="取引履歴" count={acct.tradeCount}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {portfolio.history.slice(-20).reverse().map((t, i) => (
-              <div
-                key={i}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '90px 80px 60px 100px 100px 1fr',
-                  gap: 8,
-                  padding: '6px 12px',
-                  fontSize: 12,
-                  borderBottom: '1px solid var(--border)',
-                }}
-              >
-                <span style={{ color: 'var(--text-mute)' }}>{t.date}</span>
-                <span style={{ fontWeight: 600 }}>{t.ticker}</span>
-                <span style={{ color: t.action === 'buy' ? 'var(--success)' : 'var(--danger)', fontWeight: 600 }}>
-                  {ACTION_LABELS[t.action]}
-                </span>
-                <span>{t.shares} 株</span>
-                <span>@ {fmt.format(t.price)}</span>
-                <span style={{ color: 'var(--text-mute)' }}>{t.reason}</span>
-              </div>
-            ))}
-          </div>
-        </Section>
-      )}
+      </div>
 
+      <div {...panel('analysis')}>
       <Section title="AI アドバイザー" count={advisorResult?.recommendations.length ?? 0}>
         <div
           style={{
@@ -1096,6 +1137,7 @@ export function StocksPage() {
           </div>
         </div>
       </Section>
+      </div>
     </div>
   );
 }

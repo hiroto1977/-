@@ -165,6 +165,19 @@ export const SECURITY_VIEWS: readonly (ScreenView & { readonly key: SecurityView
 ]);
 
 /**
+ * 株式の画面の 3 つの面 (2026-12-14 · 利用者の依頼「終わったらマージして進めて」—— スマホの幅で約 3 枚あった)。
+ * 口座 (ペーパー口座・取引履歴) / 銘柄 (登録・解除・ウォッチリスト) / 分析 (AI アドバイザー・戦略比較・書き出し・搭載ストラテジー)。
+ * 既定は口座 (画面の先頭に在った区画)。
+ */
+export type StocksViewKey = 'account' | 'watch' | 'analysis';
+
+export const STOCKS_VIEWS: readonly (ScreenView & { readonly key: StocksViewKey })[] = Object.freeze([
+  { key: 'account', label: '口座', keywords: ['ペーパー口座', '現在資産', '取引履歴', '損益'] },
+  { key: 'watch', label: '銘柄', keywords: ['銘柄登録', 'ウォッチリスト', 'シグナル', '買い', '売り'] },
+  { key: 'analysis', label: '分析', keywords: ['AI アドバイザー', '戦略比較', 'ダッシュボード書き出し', '搭載ストラテジー', 'バックテスト'] },
+]);
+
+/**
  * 投資信託の画面の 4 つの面 (2026-12-13 · 利用者の依頼「推奨案で進めて」—— スマホの幅で約 5.0 枚あった)。
  * 保有銘柄 (ポートフォリオ・銘柄の追加・一覧・改善提案・分配金) / リターン・コスト / 積立・貯蓄計画 / 外貨・為替。
  * 既定は保有銘柄 (毎日使う側)。
@@ -220,6 +233,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   kpi: KPI_VIEWS,
   security: SECURITY_VIEWS,
   'mutual-funds': MUTUAL_FUNDS_VIEWS,
+  stocks: STOCKS_VIEWS,
   teamradar: TEAM_RADAR_VIEWS,
   'tax-accountant': SHIGYO_VIEWS,
   'cpa': SHIGYO_VIEWS,

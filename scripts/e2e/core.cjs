@@ -118,7 +118,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security', 'mutual-funds', 'teamradar']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security', 'mutual-funds', 'teamradar', 'stocks']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -3983,6 +3983,8 @@ async function paperAccountSuite(browser) {
   ok(body.includes('￥1,000,000'), 'paperAccount: 対照 — 現在資産・初期入金は出ている');
 
   // 絞り込みが空になる理由を言う (同梱データではシグナルが 1 度も出ない)。
+  // ウォッチリストは「銘柄」の面に在る (2026-12-14 · 株式の画面を 3 つの面に分けた)。
+  await page.locator('[data-stocks-view="watch"]').click();
   await page.getByRole('button', { name: '買い' }).first().click();
   await page.waitForSelector('[data-watchlist-filter-empty]', { timeout: 15000 });
   const empty = (await page.locator('[data-watchlist-filter-empty]').textContent()) ?? '';
