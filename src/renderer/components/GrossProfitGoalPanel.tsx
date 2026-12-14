@@ -144,6 +144,8 @@ export function GrossProfitGoalPanel({
   const marginNote = goalMarginNote(g);
   const unitPriceNote = goalUnitPriceNote(g);
 
+  // 見込みの欄に断り・読めない保存値・保存の知らせが在るときは、畳まずに開いて出す (畳むと押した結果が見えない)。
+  const planNeedsAttention = loaded.note !== null || refusals.length > 0 || planMessage !== null;
   const pace = goalPaceLine(g);
   const missing = goalMissingNote(g);
   const revenueBlank = goalRevenueBlankReason(g);
@@ -205,7 +207,9 @@ export function GrossProfitGoalPanel({
         </div>
       )}
 
-      <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%', maxWidth: 480 }}>
+      <details data-goal-months>
+        <summary style={{ fontSize: 12, cursor: 'pointer' }}>月ごとの粗利を見る（{g.months.length} か月）</summary>
+      <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%', maxWidth: 480, marginTop: 6 }}>
         <thead>
           <tr>
             <th style={{ ...CELL, textAlign: 'left' }}>月</th>
@@ -223,7 +227,12 @@ export function GrossProfitGoalPanel({
           ))}
         </tbody>
       </table>
+      </details>
 
+      <details data-goal-plan-fold open={planNeedsAttention || undefined}>
+        <summary style={{ fontSize: 12, fontWeight: 600, cursor: 'pointer', color: 'var(--text)' }}>
+          開業前の見込みを{isEmptyGoalPlan(plan) ? '入れる（まだ入れていません）' : '見る・直す'}
+        </summary>
       <div data-goal-plan style={{ ...BOX, display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text)' }}>
           開業前の見込み (後から入れられます){isEmptyGoalPlan(plan) ? ' —— まだ入れていません' : ''}
@@ -291,6 +300,7 @@ export function GrossProfitGoalPanel({
         {hydroponics !== null && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{HYDROPONICS_IMPORT_NOTE}</div>}
         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{GOAL_PERIOD_NOTE}</div>
       </div>
+      </details>
 
       <div>
         <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: 'var(--text)' }}>次にやること</div>

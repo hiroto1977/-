@@ -304,3 +304,42 @@ describe('★ 開業前の見込み (後から入れられる)', () => {
     expect(q('[data-goal-plan]')).toContain('まだ入れていません');
   });
 });
+
+describe('★ 畳んだ節 (月ごとの表・開業前の見込み)', () => {
+  it('月ごとの表は畳んで出し、見出しの件数は表の行の数と同じ', async () => {
+    await render({ today: '2027-03-15' });
+    const d = container.querySelector<HTMLDetailsElement>('details[data-goal-months]');
+    expect(d).not.toBeNull();
+    expect(d!.open).toBe(false);
+    const n = d!.querySelectorAll('[data-goal-month]').length;
+    expect(n).toBeGreaterThan(1);
+    expect(d!.querySelector('summary')?.textContent).toBe(`月ごとの粗利を見る（${n} か月）`);
+  });
+
+  it('見込みは何も無ければ畳み、入れていないことを見出しが言う', async () => {
+    await render({ today: '2027-03-15' });
+    const d = container.querySelector<HTMLDetailsElement>('details[data-goal-plan-fold]');
+    expect(d!.open).toBe(false);
+    expect(d!.querySelector('summary')?.textContent).toBe('開業前の見込みを入れる（まだ入れていません）');
+    expect(d!.querySelector('[data-goal-plan-save]')).not.toBeNull();
+  });
+
+  it('見込みが入っていれば見出しは「見る・直す」', async () => {
+    localStorage.setItem(GOAL_PLAN_KEY, JSON.stringify({ industry: null, marginPct: 40, unitPrice: 5_000, monthlyGross: null }));
+    await render({ today: '2027-03-15' });
+    expect(container.querySelector('details[data-goal-plan-fold] summary')?.textContent).toBe('開業前の見込みを見る・直す');
+  });
+
+  it('保存領域が読めないときは、畳まずに開いて理由を見せる', async () => {
+    const original = Storage.prototype.getItem;
+    Storage.prototype.getItem = function () {
+      throw new DOMException('denied', 'SecurityError');
+    };
+    try {
+      await render({ rows: [], aov: null, today: '2026-12-11' });
+    } finally {
+      Storage.prototype.getItem = original;
+    }
+    expect(container.querySelector<HTMLDetailsElement>('details[data-goal-plan-fold]')!.open).toBe(true);
+  });
+});
