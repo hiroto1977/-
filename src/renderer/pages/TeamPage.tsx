@@ -548,7 +548,11 @@ export function TeamPage() {
       </Section>
 
       <Section title="給与・賞与の概算 (通勤手当の非課税限度・賞与の源泉徴収)">
-        <PayrollPanel />
+        {/* 長い計算の欄は畳んで出す (2026-12-14)。入れた値は保存しないので、開いて入れて読む形で足りる。 */}
+        <details data-team-payroll>
+          <summary style={{ fontSize: 13, cursor: 'pointer' }}>通勤手当・賞与の源泉徴収・人件費を計算する</summary>
+          <PayrollPanel />
+        </details>
       </Section>
     </div>
   );

@@ -181,3 +181,18 @@ describe('チームページ — 人件費の会社負担総額', () => {
     expect(() => q.stat('法定福利費 合計 (1 人・月)')).toThrow('not found');
   });
 });
+
+describe('チームページ — 給与の計算は畳んで出す (2026-12-14)', () => {
+  it('計算の欄は畳みの中で、最初は閉じている。開くと欄と税額が出る', async () => {
+    const d = container.querySelector<HTMLDetailsElement>('details[data-team-payroll]');
+    expect(d).not.toBeNull();
+    expect(d!.open).toBe(false);
+    expect(d!.querySelector('summary')?.textContent).toBe('通勤手当・賞与の源泉徴収・人件費を計算する');
+    // 欄はどれも畳みの中 (外に残った欄は畳んでも画面が短くならない)
+    for (const label of ['賞与額 (円)', '人数 (人)']) {
+      expect(q.input(label).closest('details')).toBe(d);
+    }
+    await act(async () => { d!.open = true; });
+    expect(q.stat('源泉徴収税額')).not.toBe('');
+  });
+});
