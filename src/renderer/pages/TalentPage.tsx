@@ -238,6 +238,9 @@ export function TalentPage(): React.JSX.Element {
           <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>まだ申告がありません。</p>
         )}
 
+        {/* 5 つの病の説明は畳んで出す (2026-12-14)。どれが仕組みの問題かは上の 1 行が名乗る。 */}
+        <details data-talent-diseases>
+        <summary style={{ fontSize: 13, cursor: 'pointer' }}>5つの病の説明を見る（{diseases.length} 件）</summary>
         <ul style={{ paddingLeft: 0, listStyle: 'none', display: 'grid', gap: 10 }}>
           {diseases.map((d) => {
             const tally = snap.diagnosis.tallies.find((t) => t.id === d.id);
@@ -257,6 +260,7 @@ export function TalentPage(): React.JSX.Element {
             );
           })}
         </ul>
+        </details>
 
         <div style={{ display: 'grid', gap: 10, margin: '14px 0' }}>
           {reports.map((r, idx) => (
