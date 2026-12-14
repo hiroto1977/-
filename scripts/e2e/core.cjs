@@ -4613,7 +4613,8 @@ async function parameterSuite(browser) {
   // 対照: 既定 (15 万円) で分けている。
   await page.goto(FILE + '#team', { waitUntil: 'domcontentloaded' });
   await setupVault(page);
-  await page.waitForSelector(NOTE, { timeout: 30000 });
+  // 給与の計算は畳んだ節の中 (2026-12-14) —— revealInView が開く。
+  await revealInView(page, NOTE);
   const before = await page.locator(NOTE).first().innerText();
   ok(/[¥￥]150,000/.test(before), `team: 対照 — 既定の限度 15 万円が文言に出る — 実際 ${JSON.stringify(before)}`);
 
