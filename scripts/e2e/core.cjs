@@ -118,7 +118,7 @@ async function revealInView(page, selector, timeout = 30000) {
   const h = await page.waitForSelector(selector, { state: 'attached', timeout });
   await h.evaluate((el) => {
     // 面を持つ画面ごとの印 (面 = data-<画面>-panel・ボタン = data-<画面>-view)。
-    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security', 'mutual-funds', 'teamradar', 'stocks', 'vrio', 'docker']) {
+    for (const kind of ['settings', 'real-estate', 'funding', 'docstudio', 'shigyo', 'business', 'security', 'mutual-funds', 'teamradar', 'stocks', 'vrio', 'docker', 'watch']) {
       const p = el.closest(`[data-${kind}-panel]`);
       if (p instanceof HTMLElement && p.hidden) {
         const b = document.querySelector(`[data-${kind}-view="${p.getAttribute(`data-${kind}-panel`)}"]`);
@@ -3922,6 +3922,7 @@ async function demoMixSuite(browser) {
     watchDraft.includes('件名: Re: お見積りの件') && watchDraft.includes('E2E商事 様') && watchDraft.includes('【自分の名前】'),
     `demoMix: ★ 見張りアシスタント — 返信の下書きは宛名と件名を入れ、書き換える箇所を【 】で残す — 実際 ${JSON.stringify(watchDraft.slice(0, 120))}`,
   );
+  await revealInView(page, 'input[aria-label="週の日付"]'); // 週の数字は別の面 (2026-12-14)
   await page.locator('input[aria-label="週の日付"]').fill('2026-11-18');
   await page.locator('input[aria-label="エックス (X)の投稿数"]').fill('12');
   await page.getByRole('button', { name: '＋ この週を記録' }).click();
