@@ -8,6 +8,9 @@
  *
  * 2026-12-13 (利用者の依頼「推奨案で進めて」): 所得税・住民税の面がまだスマホで約 7.8 枚あったので、
  * ④〜⑨ (退職金・一時所得・譲渡・ふるさと納税・配当・年金) を「退職金・譲渡・年金ほか」の面へ分けた (5 つの面)。
+ *
+ * 2026-12-14 (利用者の依頼「終わったらマージして進めて」): 不動産・貿易の面がスマホで約 4.9 画面分あった
+ * (⑪ 不動産 2.4 + ⑫ 貿易 2.5) ので、⑫ を「貿易」の面へ分けた (6 つの面)。
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -75,14 +78,14 @@ async function click(el: HTMLElement | null, label: string): Promise<void> {
   await act(async () => el.click());
 }
 
-describe('税金・社会保険 —— 19 の試算を 5 つの面に分けて切り替える', () => {
+describe('税金・社会保険 —— 19 の試算を 6 つの面に分けて切り替える', () => {
   it('面のボタンは台帳の名前と並びで出て、既定は所得税・住民税だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-tax-view]')).map((b) => b.textContent);
     expect(labels).toEqual(TAX_VIEWS.map((v) => v.label));
     expect(pressed()).toBe('income');
     expect(shownPanels()).toEqual(['income']);
-    // 5 つとも描いたまま (切り替えても中身を失わない)。
+    // 6 つとも描いたまま (切り替えても中身を失わない)。
     expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(TAX_VIEWS.length);
   });
 
@@ -98,7 +101,10 @@ describe('税金・社会保険 —— 19 の試算を 5 つの面に分けて�
     expect(headingsIn('consumption')).toContain('消費税の計算');
     expect(headingsIn('consumption')).toContain('⑩-2 納付/還付の金額と時期');
     expect(headingsIn('assets')).toContain('⑪ 不動産・資産にかかる税');
-    expect(headingsIn('assets')).toContain('⑫ 貿易にかかる税');
+    // ⑫ は別の面 (2026-12-14 に不動産の面から分けた)。
+    expect(headingsIn('trade')).toContain('⑫ 貿易にかかる税');
+    expect(headingsIn('assets')).not.toContain('⑫ 貿易にかかる税');
+    expect(headingsIn('trade')).not.toContain('⑪ 不動産・資産にかかる税');
     expect(headingsIn('saving')).toContain('節税制度の案内');
     expect(headingsIn('saving')).toContain('公式ツールで申告・納付する');
     // 消費税の節は所得税の面に混ざらない (面の境目が合っている)。
@@ -142,10 +148,10 @@ describe('税金・社会保険 —— 19 の試算を 5 つの面に分けて�
   });
 
   it('★ コンシェルジュが面を名指して開けば、その面から始まる (1 度だけ)', async () => {
-    navigateTo('tax', { view: 'assets' });
+    navigateTo('tax', { view: 'trade' });
     await mount();
-    expect(pressed()).toBe('assets');
-    expect(shownPanels()).toEqual(['assets']);
+    expect(pressed()).toBe('trade');
+    expect(shownPanels()).toEqual(['trade']);
     await act(async () => root!.unmount());
     root = null;
     await mount();

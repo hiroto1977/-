@@ -2210,7 +2210,9 @@ export function TaxPage() {
             </div>
           </div>
         </Section>
+      </div>
 
+      <div data-tax-panel="trade" hidden={taxView !== 'trade'}>
         <Section title="⑫ 貿易にかかる税 (輸入の関税・消費税 / 輸出と仕向国の付加価値税)" count={2}>
           <div
             role="note"
