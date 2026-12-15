@@ -82,6 +82,20 @@ function viewScore(q: string, core: string, view: ScreenView): number {
 }
 
 /**
+ * 同じ点の面どうしを分ける数 (2026-12-15): 問いの中身の語のうち、面の名前か探すときの語に現れる物の数。
+ * 面の点は合えば 12 の二値なので、「消費税の還付はどこ」は「消費税」(消費税の面の名前) と「還付」(納付・還付の面の語) が
+ * 同点になり、先に並ぶ面が勝っていた。両方の語を持つ面 (「消費税の納付・還付」) を選ぶ。**画面の点には足さない** ——
+ * どの画面を選ぶかは今までどおりで、同じ画面の中の面の選び方だけが変わる。
+ */
+function viewCoverage(q: string, words: readonly string[], view: ScreenView): number {
+  const own = [view.label, ...view.keywords].map(normalizeForSearch);
+  const text = own.join('\n');
+  // 問いの語で面に在る物と、面の語で問いに在る物 (ひらがなだけの語「はちみつ」は問いの語に入らないので両方から数える)。
+  const matched = new Set<string>([...words.filter((w) => text.includes(w)), ...own.filter((w) => q.includes(w))]);
+  return matched.size;
+}
+
+/**
  * 探している物の中身の語 —— ひらがなの並び (助詞・語尾・送り仮名) で切った、漢字・カタカナ・英数字の
  * 2 文字以上の塊 (「手取りの計算」→ 手取・計算、「請求書を作りたい」→ 請求書)。ひらがなだけの語は
  * どの文にも現れて合っていない画面を拾うので数えない。
@@ -121,10 +135,14 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
   }
   let view: ScreenView | null = null;
   let best = 0;
+  let bestCoverage = 0;
   for (const v of entry.views) {
     const s = viewScore(q, core, v);
-    if (s > best) {
+    if (s === 0) continue;
+    const c = viewCoverage(q, words, v);
+    if (s > best || (s === best && c > bestCoverage)) {
       best = s;
+      bestCoverage = c;
       view = v;
     }
   }

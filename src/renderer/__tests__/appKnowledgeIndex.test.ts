@@ -49,6 +49,8 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
     ['消費税の計算', 'tax/consumption'],
     ['インボイスはどこ', 'tax/consumption'],
     ['還付はどこ', 'tax/consumption-refund'],
+    // 2026-12-15: 「消費税」と「還付」の両方を名前に持つ面を選ぶ (前は同点で消費税の面へ届いていた)。
+    ['消費税の還付はどこ', 'tax/consumption-refund'],
     ['関税はどこ', 'tax/trade'],
     ['固定資産税はどこ', 'tax/assets'],
     ['福利厚生はどこ', 'tax/welfare'],
