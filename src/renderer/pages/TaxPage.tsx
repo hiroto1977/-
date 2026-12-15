@@ -1780,12 +1780,17 @@ export function TaxPage() {
           </div>
         </Section>
 
+      </div>
+
+      {/* ⑩-2 は 2026-12-15 に消費税の面から分けた (面がスマホで約 3.7 画面分あり、その 4 割 (約 1.5 画面) がこの欄だった)。
+          入力は消費税の面の ⑩ と共有する (どの面も描いたままなので、切り替えても値は残る)。 */}
+      <div data-tax-panel="consumption-refund" hidden={taxView !== 'consumption-refund'}>
         <Section title="⑩-2 納付/還付の金額と時期 (税率 0%〜50%)" count={4}>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
             消費税率を <strong>0%〜50%</strong> の範囲で動かし、年税額（国税＋地方消費税）、中間申告の回数と各回の納付額・期限、
             確定申告のときに実際に動く金額（納付か還付か）と、その期限・還付の入金目安を出します。
             金額は <strong>国税は100円未満切捨て</strong>（国税通則法119条1項）、<strong>地方消費税は「切捨て後の国税額」× 22/78</strong> で計算します。
-            売上・仕入・事業区分は上の ⑩ の入力を使います。
+            売上・仕入・事業区分は「消費税」の面の ⑩ の入力を使います。
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>

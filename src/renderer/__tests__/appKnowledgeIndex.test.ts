@@ -47,6 +47,8 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
     ['はちみつ', 'hydroponics/beekeeping'],
     ['手取りの計算はどこ', 'tax/income'],
     ['消費税の計算', 'tax/consumption'],
+    ['インボイスはどこ', 'tax/consumption'],
+    ['還付はどこ', 'tax/consumption-refund'],
     ['関税はどこ', 'tax/trade'],
     ['固定資産税はどこ', 'tax/assets'],
     ['福利厚生はどこ', 'tax/welfare'],
