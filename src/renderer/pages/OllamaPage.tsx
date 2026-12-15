@@ -362,6 +362,16 @@ export function OllamaPage() {
  * Electron 版では main プロセスが直接叩くため CORS は関係なく、この案内も出ない。
  */
 /** 検査のために公開している (`ProxySection` と同じ理由 · パス 554)。 */
+/**
+ * 手順の既定の OS (2026-12-15)。この端末の OS に合う物 —— 合わなければ先頭。
+ * Android / iPhone は手順を実行する端末ではないので先頭のまま (どの OS でも同じ扱い)。
+ */
+export function defaultSetupOs(oses: readonly string[], userAgent: string = typeof navigator !== 'undefined' ? navigator.userAgent : ''): string {
+  const mobile = /Android|iPhone|iPad/i.test(userAgent);
+  const want = mobile ? null : /Windows/i.test(userAgent) ? 'Windows' : /Mac OS X|Macintosh/i.test(userAgent) ? 'macOS' : /Linux/i.test(userAgent) ? 'Linux' : null;
+  return (want === null ? undefined : oses.find((o) => o.startsWith(want))) ?? oses[0] ?? '';
+}
+
 export function ConnectionSetup({
   running,
   errorMessage,
@@ -412,6 +422,11 @@ export function ConnectionSetup({
   const steps = originsSetupSteps(origin);
   const fullSetup = setupCommands(origin);
   const desktopSetup = desktopSetupCommands();
+  const setupList = corsBlocked ? steps : desktopMode ? desktopSetup : fullSetup;
+  // 手順は OS ごとに 1 つだけ見せる (2026-12-15 · 3〜4 つを縦に並べるとスマホで約 0.8 画面あった)。
+  // 既定はこの端末の OS (分からなければ先頭)。他の OS はボタンで切り替える —— どれも描いたまま (`hidden`)。
+  const [pickedOs, setPickedOs] = useState<string | null>(null);
+  const shownOs = setupList.some((s) => s.os === pickedOs) ? pickedOs! : defaultSetupOs(setupList.map((s) => s.os));
 
   function applyEndpoint() {
     const next = endpoint.trim();
@@ -720,8 +735,26 @@ export function ConnectionSetup({
               </>
             )}
           </p>
-          {(corsBlocked ? steps : desktopMode ? desktopSetup : fullSetup).map((s) => (
-            <div key={s.os} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
+            Ollama 本体の入手先: <code>https://ollama.com/download</code>
+          </p>
+          <div role="group" aria-label="OS を選ぶ" data-ollama-os-picker style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {setupList.map((s) => (
+              <button
+                key={s.os}
+                type="button"
+                data-ollama-os={s.os}
+                aria-pressed={s.os === shownOs}
+                className={s.os === shownOs ? 'primary' : ''}
+                onClick={() => setPickedOs(s.os)}
+                style={{ fontSize: 11, padding: '4px 10px', minHeight: 28 }}
+              >
+                {s.os}
+              </button>
+            ))}
+          </div>
+          {setupList.map((s) => (
+            <div key={s.os} data-ollama-os-steps={s.os} hidden={s.os !== shownOs} style={{ display: s.os === shownOs ? 'flex' : 'none', flexDirection: 'column', gap: 4 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 12, fontWeight: 600 }}>{s.os}</span>
                 <button
