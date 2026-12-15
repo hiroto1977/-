@@ -314,6 +314,8 @@ const RULE_IDS = [
   'kyuyo-meisai', 'shoyo-meisai', 'yakuin-hoshu-meisai', 'yakuin-shoyo-meisai',
   // 帳簿 4 種 (2026-12-15)。次月繰越がマイナスになったら知らせる。
   'genkin-suitou', 'yokin-suitou', 'urikake-motochou', 'kaikake-motochou',
+  // 仕訳帳 (2026-12-15)。借方と貸方の合計が合わなければ知らせる。
+  'shiwake-chou',
 ] as const;
 
 describe('全ルールの網羅 — 指摘の文面を固定する', () => {

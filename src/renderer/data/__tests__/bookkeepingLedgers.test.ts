@@ -92,3 +92,74 @@ describe('経理の帳簿 —— 国税庁が示す簡易帳簿の標準 5 つ�
     expect(out[0]!.message).toContain('-2,000 円');
   });
 });
+
+describe('仕訳帳 —— 借方と貸方の合計が合わなければ知らせる (2026-12-15)', () => {
+  const base = { company: '山田商店', periodLine: '2026年4月分' };
+  it('★ 合わなければ差の額を添えて警告し、合えば黙る', () => {
+    const d = doc('shiwake-chou');
+    const off = checkDoc(d, { ...base, dra1: '330000', cra1: '300000' }).filter((i) => i.message.includes('借方の合計'));
+    expect(off).toHaveLength(1);
+    expect(off[0]!.message).toContain('30,000 円');
+    // 複合仕訳 (1 行の借方を 2 行の貸方で受ける) も、合計が合えば黙る。
+    const ok = checkDoc(d, { ...base, dra1: '330000', cra1: '300000', cra2: '30000' }).filter((i) => i.message.includes('借方の合計'));
+    expect(ok).toEqual([]);
+    // 何も書いていなければ黙る (0 円と 0 円)。
+    expect(checkDoc(d, base).filter((i) => i.message.includes('借方の合計'))).toEqual([]);
+  });
+
+  it('法的な位置づけは「条件付き」(正規の簿記の主要簿)、保存期間を名乗る', () => {
+    const info = legalStatusOf('shiwake-chou');
+    expect(info.status).toBe('conditional');
+    expect(info.when ?? '').toContain('正規の簿記');
+    expect(info.retention ?? '').toContain('7年');
+  });
+});
+
+/**
+ * 変異検査が教えた標本 (2026-12-15)。文面と段階は値ごと留める (部分一致だと「差 630,000 円」の中の
+ * 「30,000 円」で通ってしまう)。読めない金額は黙る (NaN の差を刷らない)。書面が合計行を持たないときも投げずに黙る。
+ */
+describe('帳簿の検算 —— 文面・読めない金額・合計行の無い書面', () => {
+  const base = { company: '山田商店', periodLine: '2026年4月分' };
+  const balanceOf = (d: ReturnType<typeof doc>, v: Record<string, string>) =>
+    checkDoc(d, { ...base, ...v }).filter((i) => i.message.includes('次月繰越が') || i.message.includes('借方の合計'));
+
+  it('★ 仕訳帳の警告は段階 warn・差の額は借方 − 貸方・文面は丸ごと', () => {
+    const out = balanceOf(doc('shiwake-chou'), { dra1: '330000', cra1: '300000' });
+    expect(out).toEqual([{
+      level: 'warn',
+      field: 'dra1',
+      message: '借方の合計（330,000 円）と貸方の合計（300,000 円）が合いません（差 30,000 円）。'
+        + '複式簿記では必ず同じ額になります —— 記入漏れか金額の誤りを確かめてください。',
+    }]);
+  });
+
+  it('★ 現金出納帳の警告は段階 warn・文面は丸ごと', () => {
+    const out = balanceOf(doc('genkin-suitou'), { carry: '1000', out1: '3000' });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.level).toBe('warn');
+    expect(out[0]!.message).toBe('減った額の合計（3,000 円）が、前月繰越と増えた額の合計（1,000 円）を超えています。'
+      + '次月繰越が -2,000 円 になります。残高はマイナスになりません —— 記入漏れか誤りを確かめてください。');
+  });
+
+  it('★ 片方の金額が読めないときは黙る (NaN の差を刷らない)', () => {
+    expect(balanceOf(doc('shiwake-chou'), { dra1: 'abc', cra1: '100' })).toEqual([]);
+    expect(balanceOf(doc('shiwake-chou'), { dra1: '100', cra1: 'abc' })).toEqual([]);
+    expect(balanceOf(doc('genkin-suitou'), { carry: 'abc', out1: '3000' })).toEqual([]);
+    expect(balanceOf(doc('genkin-suitou'), { carry: '1000', out1: 'abc' })).toEqual([]);
+  });
+
+  it('★ 合計行の無い書面では投げずに黙る / 借方・貸方のどちらかが欠けても黙る', () => {
+    const j = doc('shiwake-chou');
+    const g = doc('genkin-suitou');
+    expect(balanceOf({ ...g, body: [] }, { carry: '1000', out1: '3000' })).toEqual([]);
+    expect(balanceOf({ ...j, body: [] }, { dra1: '330000', cra1: '300000' })).toEqual([]);
+    const sumTables = j.body.filter((b) => b.table?.sum !== undefined);
+    const credit = sumTables.find((b) => b.table!.sum!.label === '貸方の合計')!;
+    const debit = sumTables.find((b) => b.table!.sum!.label === '借方の合計')!;
+    expect(balanceOf({ ...j, body: [debit] }, { dra1: '330000', cra1: '300000' })).toEqual([]);
+    expect(balanceOf({ ...j, body: [credit] }, { dra1: '330000', cra1: '300000' })).toEqual([]);
+    // 合計行の並びが逆でも、借方と貸方は名前で引く (先頭の合計行を借方と見なさない)。
+    expect(balanceOf({ ...j, body: [credit, debit] }, { dra1: '330000', cra1: '300000' })).toHaveLength(1);
+  });
+});
