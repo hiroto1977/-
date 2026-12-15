@@ -66,6 +66,11 @@ const ROWS: readonly DocAssignment[] = [
   // ── 税理士 ────────────────────────────────────────────────
   A('invoice', 'tax-accountant', [], '税率区分・仕入税額控除の判断は税務相談として税理士の領域'),
   A('shiharai', 'tax-accountant', [], '仕入明細書として仕入税額控除の要件に関わる証憑'),
+  A('genkin-suitou', 'tax-accountant', [], '所得税・法人税の帳簿（記帳と保存の義務）。記帳の代行自体は独占業務ではない'),
+  A('yokin-suitou', 'tax-accountant', [], '所得税・法人税の帳簿の補助簿'),
+  A('uriage-chou', 'tax-accountant', [], '売上の記録は所得税・法人税・消費税の申告の基礎'),
+  A('urikake-motochou', 'tax-accountant', [], '青色申告の簡易帳簿の標準の一つ（売掛帳）'),
+  A('kotei-shisan-daichou', 'tax-accountant', [], '減価償却の計算と償却資産の申告の基礎'),
   A('ryoshu', 'tax-accountant', [], '印紙税・消費税の扱いなど税区分の判断が要る証憑'),
   A('nouhin', 'tax-accountant', [], '請求書と合わせて仕入税額控除の記載事項を満たす証憑'),
   A('kenshu', 'tax-accountant', [], '受領・検収の確定は仕入計上と消費税の課税時期の判断に関わる'),

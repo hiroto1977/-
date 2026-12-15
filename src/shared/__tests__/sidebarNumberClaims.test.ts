@@ -101,7 +101,7 @@ const LEDGER: Partial<Record<ServiceId, readonly Claim[]>> = {
   netsea: [{ text: 'B2B', why: '業態の呼び名 (日本語「事業者向け」に添えた英語)' }],
   'super-delivery': [{ text: 'B2B', why: '業態の呼び名 (日本語「事業者向け」に添えた英語)' }],
   village: [{ text: '143 体', measure: () => String(villageBodies()), why: '村人の総数 (orchestration/registry.json から)' }],
-  docstudio: [{ text: '59 書式', measure: () => String(STUDIO_TEMPLATES.length), why: '経営書類の書式の数' }],
+  docstudio: [{ text: '64 書式', measure: () => String(STUDIO_TEMPLATES.length), why: '経営書類の書式の数' }],
   talent: [{ text: '達成確率100%', why: '規則の名前 (talent.ts「達成確率100%キープの法則」。100 は割合の天井)' }],
 };
 

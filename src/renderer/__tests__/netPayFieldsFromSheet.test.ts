@@ -52,9 +52,12 @@ const SHEETS = STUDIO_TEMPLATES
   .map((d) => ({ doc: d, f: declaredNetPayFields(d) }))
   .filter((x): x is { doc: StudioDoc; f: { pay: readonly string[]; ded: readonly string[] } } => x.f !== null);
 
-/** 差引がマイナスになったときの警告だけを取る。 */
+/**
+ * 差引がマイナスになったときの警告だけを取る。2026-12-15 から帳簿 (現金出納帳ほか) も同じ形
+ * (前月繰越 + 増 − 減) の行を持ち、次月繰越がマイナスなら同じように警告する —— 文は書面ごとに違う。
+ */
 const netPayWarnings = (doc: StudioDoc, v: Record<string, string>): string[] =>
-  checkDoc(doc, v).map((i) => i.message).filter((m) => m.includes('控除額の合計'));
+  checkDoc(doc, v).map((i) => i.message).filter((m) => m.includes('控除額の合計') || m.includes('次月繰越が'));
 
 describe('差引支給額の検算は書面の宣言から欄を取る (パス 431)', () => {
   it('★ 母集団は走査で導く —— 差引の行を持つ書面が在る (走査が空でない)', () => {
@@ -90,12 +93,13 @@ describe('差引支給額の検算は書面の宣言から欄を取る (パス 4
   });
 
   it('★ 警告は差引の額を添える (読み手が不足額をその場で読める)', () => {
-    const { doc, f } = SHEETS[0]!;
-    const v: Record<string, string> = { [f.pay[0]!]: '1000', [f.ded[0]!]: '3000' };
-    const [msg] = netPayWarnings(doc, v);
-    expect(msg).toContain('3,000 円');
-    expect(msg).toContain('1,000 円');
-    expect(msg).toContain('-2,000 円');
+    for (const { doc, f } of SHEETS) {
+      const v: Record<string, string> = { [f.pay[0]!]: '1000', [f.ded[0]!]: '3000' };
+      const [msg] = netPayWarnings(doc, v);
+      expect(msg, doc.id).toContain('3,000 円');
+      expect(msg, doc.id).toContain('1,000 円');
+      expect(msg, doc.id).toContain('-2,000 円');
+    }
     // 標本: この針は「額を添えない」文面には当たらない。
     expect('控除額の合計が支給額の合計を超えています。').not.toContain('-2,000 円');
   });

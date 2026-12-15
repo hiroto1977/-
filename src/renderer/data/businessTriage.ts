@@ -114,6 +114,15 @@ const VOUCHER_TRIAGE = (doc: string, ownNote: string): DocTriage => ({
   consult: ['tax-accountant'],
 });
 
+/** 帳簿。自社で付けるのは自由で、記帳の代行も税理士の独占業務ではない。税務の判断は税理士。 */
+const BOOK_TRIAGE = (doc: string, ownNote: string): DocTriage => ({
+  doc,
+  ownUse: 'ok',
+  ownNote,
+  exclusiveTo: [],
+  consult: ['tax-accountant'],
+});
+
 /** 社内文書。法定の様式がなく、他人のために作っても独占に触れない。 */
 const INTERNAL_TRIAGE = (doc: string, ownNote: string): DocTriage => ({
   doc,
@@ -295,6 +304,13 @@ const ROWS: readonly DocTriage[] = [
   VOUCHER_TRIAGE('mitsumori', '見積の有効期限を書かないと、価格が動いた後も同じ条件で求められることがある。'),
   VOUCHER_TRIAGE('hacchu', '委託事業者は発注書面を直ちに交付する義務を負い、取引書類は2年間保存する（取適法4条）。'),
   VOUCHER_TRIAGE('chuumon-uke', '請負なら印紙税第2号文書として課税される（1万円未満は非課税）。電子交付なら課税文書に当たらない。'),
+  // ── 経理の帳簿 (2026-12-15) ───────────────────────────────────
+  // 自社の帳簿を付けるのは自由。記帳の代行も税理士の独占ではないが、税務の判断を含めるなら税理士。
+  BOOK_TRIAGE('genkin-suitou', '現金の出し入れはその都度、日付順に書く。残高が通帳や手元の現金と合うかを月ごとに確かめる。'),
+  BOOK_TRIAGE('yokin-suitou', '口座ごとに分け、毎月通帳の残高と一致することを確かめる。'),
+  BOOK_TRIAGE('uriage-chou', '掛けの売上も現金の売上も、売り上げた日に書く。消費税の税率ごとに分けると申告で集計しやすい。'),
+  BOOK_TRIAGE('urikake-motochou', '得意先ごとに分け、請求漏れと回収遅れを月ごとに確かめる。'),
+  BOOK_TRIAGE('kotei-shisan-daichou', '償却方法・耐用年数・少額資産の特例を使うかの判断は税理士に確認するのが安全。'),
 
   // ── 組織（登記の添付書類になり得る） ───────────────────────────
   {

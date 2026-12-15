@@ -270,6 +270,26 @@ function netPayIssues(v: Values, doc: StudioDoc): DocIssue[] {
 }
 
 /**
+ * 帳簿 (現金出納帳・預金出納帳・売掛金元帳) の次月繰越 (2026-12-15)。**書面の合計と同じ欄・同じ読み方で検算する** ——
+ * 欄は写さず `netPaySumFields` が書面から引く (支払明細書の差引と同じ「前 + 増 − 減」の形)。
+ * 現金と預金の残高はマイナスにならないので、マイナスなら記入漏れか誤り。売掛金がマイナスなのも普通ではない。
+ */
+function ledgerBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
+  const f = netPaySumFields(doc);
+  if (f === null) return [];
+  const added = f.pay.reduce((n, k) => n + money(v, k), 0);
+  const removed = f.ded.reduce((n, k) => n + money(v, k), 0);
+  if (!Number.isFinite(added) || !Number.isFinite(removed)) return [];
+  if (removed <= added) return [];
+  return [{
+    level: 'warn',
+    field: f.pay[0]!,
+    message: `減った額の合計（${fmtYen(removed)}）が、前月繰越と増えた額の合計（${fmtYen(added)}）を超えています。`
+      + `次月繰越が ${fmtYen(added - removed)} になります。残高はマイナスになりません —— 記入漏れか誤りを確かめてください。`,
+  }];
+}
+
+/**
  * 標準賞与額の検算。**1,000 円未満を切り捨てた額**なので、賞与額を超えることはない。
  * 超えていれば桁か欄の取り違えである (上限 —— 健保 年度 573 万円・厚年 1 回 150 万円 ——
  * は判定しない: 年度累計は利用者が入れる値で、この書面だけでは確かめられない)。
@@ -710,6 +730,16 @@ const RULES: Record<string, (v: Values, doc: StudioDoc) => DocIssue[]> = {
       });
     }
     return out;
+  },
+
+  'genkin-suitou'(v, doc) {
+    return ledgerBalanceIssues(v, doc);
+  },
+  'yokin-suitou'(v, doc) {
+    return ledgerBalanceIssues(v, doc);
+  },
+  'urikake-motochou'(v, doc) {
+    return ledgerBalanceIssues(v, doc);
   },
 
   shiharai(v) {
