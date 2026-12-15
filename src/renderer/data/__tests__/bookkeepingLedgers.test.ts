@@ -92,3 +92,25 @@ describe('経理の帳簿 —— 国税庁が示す簡易帳簿の標準 5 つ�
     expect(out[0]!.message).toContain('-2,000 円');
   });
 });
+
+describe('仕訳帳 —— 借方と貸方の合計が合わなければ知らせる (2026-12-15)', () => {
+  const base = { company: '山田商店', periodLine: '2026年4月分' };
+  it('★ 合わなければ差の額を添えて警告し、合えば黙る', () => {
+    const d = doc('shiwake-chou');
+    const off = checkDoc(d, { ...base, dra1: '330000', cra1: '300000' }).filter((i) => i.message.includes('借方の合計'));
+    expect(off).toHaveLength(1);
+    expect(off[0]!.message).toContain('30,000 円');
+    // 複合仕訳 (1 行の借方を 2 行の貸方で受ける) も、合計が合えば黙る。
+    const ok = checkDoc(d, { ...base, dra1: '330000', cra1: '300000', cra2: '30000' }).filter((i) => i.message.includes('借方の合計'));
+    expect(ok).toEqual([]);
+    // 何も書いていなければ黙る (0 円と 0 円)。
+    expect(checkDoc(d, base).filter((i) => i.message.includes('借方の合計'))).toEqual([]);
+  });
+
+  it('法的な位置づけは「条件付き」(正規の簿記の主要簿)、保存期間を名乗る', () => {
+    const info = legalStatusOf('shiwake-chou');
+    expect(info.status).toBe('conditional');
+    expect(info.when ?? '').toContain('正規の簿記');
+    expect(info.retention ?? '').toContain('7年');
+  });
+});

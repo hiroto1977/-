@@ -290,6 +290,26 @@ function ledgerBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
 }
 
 /**
+ * 仕訳帳の借方と貸方 (2026-12-15)。複式簿記では借方の合計と貸方の合計が必ず同じ額になる。
+ * 合わなければ記入漏れか金額の誤り。欄は書面の合計行 (`DocTable.sum`) から引き、写さない。
+ */
+function journalBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
+  const sums = doc.body.flatMap((b) => (b.table?.sum !== undefined ? [b.table.sum] : []));
+  const debit = sums.find((x) => x.label === '借方の合計');
+  const credit = sums.find((x) => x.label === '貸方の合計');
+  if (debit === undefined || credit === undefined) return [];
+  const dr = debit.keys.reduce((n, k) => n + money(v, k), 0);
+  const cr = credit.keys.reduce((n, k) => n + money(v, k), 0);
+  if (!Number.isFinite(dr) || !Number.isFinite(cr) || dr === cr) return [];
+  return [{
+    level: 'warn',
+    field: debit.keys[0]!,
+    message: `借方の合計（${fmtYen(dr)}）と貸方の合計（${fmtYen(cr)}）が合いません（差 ${fmtYen(dr - cr)}）。`
+      + '複式簿記では必ず同じ額になります —— 記入漏れか金額の誤りを確かめてください。',
+  }];
+}
+
+/**
  * 標準賞与額の検算。**1,000 円未満を切り捨てた額**なので、賞与額を超えることはない。
  * 超えていれば桁か欄の取り違えである (上限 —— 健保 年度 573 万円・厚年 1 回 150 万円 ——
  * は判定しない: 年度累計は利用者が入れる値で、この書面だけでは確かめられない)。
@@ -743,6 +763,9 @@ const RULES: Record<string, (v: Values, doc: StudioDoc) => DocIssue[]> = {
   },
   'kaikake-motochou'(v, doc) {
     return ledgerBalanceIssues(v, doc);
+  },
+  'shiwake-chou'(v, doc) {
+    return journalBalanceIssues(v, doc);
   },
 
   shiharai(v) {
