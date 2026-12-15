@@ -1900,6 +1900,8 @@ export function DocstudioPage() {
 
   // 法的区分での絞り込み。null は「すべて」。
   const [legalFilter, setLegalFilter] = useState<LegalStatus | null>(null);
+  /** 何も絞っていない (分類ごとに畳んで並べる)。 */
+  const browsingAll = query.trim() === '' && cat === 'すべて' && legalFilter === null;
   const hits = useMemo(
     () =>
       STUDIO_TEMPLATES.filter(
@@ -2115,24 +2117,39 @@ export function DocstudioPage() {
                 {cats.map((c) => {
                   const inCat = hits.filter((d) => d.cat === c);
                   if (inCat.length === 0) return null;
+                  const buttons = (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {inCat.map((d) => (
+                        <button
+                          key={d.id}
+                          type="button"
+                          data-doc-id={d.id}
+                          onClick={() => pickDoc(d.id)}
+                          className={d.id === studioDoc.id ? 'primary' : ''}
+                          style={{ fontSize: 12, padding: '7px 10px' }}
+                        >
+                          {d.icon} {d.label}
+                          <LegalBadge docId={d.id} onFill={d.id === studioDoc.id} />
+                        </button>
+                      ))}
+                    </div>
+                  );
+                  // 絞り込んでいないときは分類ごとに畳む (2026-12-15 · 59 の書式を並べるとスマホで約 2.3 画面あった)。
+                  // 開いて出るのは選んでいる書式の分類だけ。検索・分類・法的な位置づけで絞ると、当たった物を全部出す。
+                  if (browsingAll) {
+                    return (
+                      <details key={c} data-doc-group={c} open={c === studioDoc.cat}>
+                        <summary style={{ fontSize: 12, fontWeight: 700, color: 'var(--text)', padding: '6px 0', minHeight: 24, cursor: 'pointer' }}>
+                          {c} <span style={{ fontWeight: 400, color: 'var(--text-mute)' }}>{inCat.length}</span>
+                        </summary>
+                        {buttons}
+                      </details>
+                    );
+                  }
                   return (
                     <div key={c}>
                       <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-mute)', margin: '4px 0' }}>{c}</div>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {inCat.map((d) => (
-                          <button
-                            key={d.id}
-                            type="button"
-                            data-doc-id={d.id}
-                            onClick={() => pickDoc(d.id)}
-                            className={d.id === studioDoc.id ? 'primary' : ''}
-                            style={{ fontSize: 12, padding: '7px 10px' }}
-                          >
-                            {d.icon} {d.label}
-                            <LegalBadge docId={d.id} onFill={d.id === studioDoc.id} />
-                          </button>
-                        ))}
-                      </div>
+                      {buttons}
                     </div>
                   );
                 })}
