@@ -141,3 +141,57 @@ describe('書類スタジオ —— 左の列を 3 つの面に分け、書面 (
     expect(initialDocstudioView(null)).toBe('pick');
   });
 });
+
+/**
+ * 2026-12-15 (利用者の依頼「終わったらマージして進めて」): 「書類を選ぶ」の面の書式の一覧 (59 件) がスマホで約 2.3 画面あった。
+ * 何も絞っていないときは分類ごとに畳み、選んでいる書式の分類だけを開く。絞ると当たった物を全部出す。
+ */
+describe('書類スタジオ —— 書式の一覧は、絞っていないとき分類ごとに畳む', () => {
+  const groups = (): HTMLDetailsElement[] => Array.from(container.querySelectorAll<HTMLDetailsElement>('[data-doc-group]'));
+  const typeSearch = async (text: string): Promise<void> => {
+    const input = q('[data-doc-search]') as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+
+  it('★ 開いているのは選んでいる書式の分類だけで、どの書式もどれかの畳みの中に在る', async () => {
+    await mount();
+    const all = groups();
+    expect(all.length).toBeGreaterThanOrEqual(5);
+    const open = all.filter((d) => d.open).map((d) => d.getAttribute('data-doc-group'));
+    const selected = q('[data-doc-id].primary');
+    expect(selected).not.toBeNull();
+    const selectedGroup = selected!.closest('[data-doc-group]')?.getAttribute('data-doc-group');
+    expect(open).toEqual([selectedGroup]);
+    // 59 の書式は 1 つも取り残さない (畳みの外に並ぶ書式ボタンが無い)。
+    const buttons = Array.from(container.querySelectorAll('[data-doc-id]'));
+    expect(buttons.length).toBeGreaterThanOrEqual(50);
+    expect(buttons.filter((b) => b.closest('[data-doc-group]') === null)).toEqual([]);
+  });
+
+  it('別の分類の書式を選ぶと、その分類が開く', async () => {
+    await mount();
+    const closed = groups().find((d) => !d.open)!;
+    const target = closed.querySelector<HTMLElement>('[data-doc-id]')!;
+    await act(async () => target.click());
+    expect(closed.open).toBe(true);
+  });
+
+  it('★ 検索・分類・法的な位置づけで絞ると畳まず、当たった物を全部出す', async () => {
+    await mount();
+    await typeSearch('残業');
+    expect(groups()).toEqual([]);
+    expect(container.querySelectorAll('[data-doc-id]').length).toBeGreaterThan(0);
+    await typeSearch('');
+    expect(groups().length).toBeGreaterThan(0);
+    await act(async () => q('[data-legal-filter="mandatory"]')!.click());
+    expect(groups()).toEqual([]);
+    await act(async () => q('[data-legal-filter="all"]')!.click());
+    const cat = Array.from(container.querySelectorAll<HTMLElement>('[data-cat]')).find((b) => b.getAttribute('data-cat') !== 'すべて')!;
+    await act(async () => cat.click());
+    expect(groups()).toEqual([]);
+  });
+});
