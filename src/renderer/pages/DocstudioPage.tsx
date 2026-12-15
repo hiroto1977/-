@@ -1607,7 +1607,7 @@ function OverviewImportPanel({
   onApply: () => void;
   /**
    * 出所。既定は経営サマリー。仕訳帳から総勘定元帳へ写すときは `journal`。
-   * 見出しは字面で書く —— 画面の節の名前の表 (`screenSections.generated.ts`) は `<Section title="…">` の字面を拾い、
+   * 見出しは字面で書く —— 画面の節の名前の表 (`screenSections.generated.ts`) は節の部品の title に書いた文字列を拾い、
    * コンシェルジュはその名前で節へ案内する (変数にすると表から消える)。
    */
   from?: 'overview' | 'journal';
