@@ -25,7 +25,7 @@ export const SCREEN_SECTIONS: Readonly<Partial<Record<ServiceId, readonly string
   "cursor": ["メンバー","日次の利用状況","今月の支出"],
   "discord": ["参加しているサーバー"],
   "docker": ["エンジン (Engine) の概要","コンテナ","イメージと脆弱性スキャン","セキュリティ — ギットハブ (GitHub) 連携","業務効率化ワークフロー"],
-  "docstudio": ["経営サマリーから取り込む","書類を選ぶ","会社形態","使える制度の判定"],
+  "docstudio": ["仕訳帳から書き写す","経営サマリーから取り込む","書類を選ぶ","会社形態","使える制度の判定"],
   "drive": ["最近のファイル (Recent Files)"],
   "dropbox": ["アカウント","最近のアイテム"],
   "emotions": ["寄り添いカウンセリング (セルフケア支援)","気分ログ (Mood Journal)","過去 30 日のトレンド","テキスト感情分析 (Anthropic API)","分析履歴","セルフケア・ライブラリ (科学的根拠つき)"],

@@ -18,6 +18,7 @@ import { PLAN_ITEMS, PLAN_MONTHS, planKey } from './cashPlan';
 import { fiscalYearMonths, fiscalYearWindow, monthLabel } from './kessanImport';
 import { isValidPeriod, readableKpiRows } from './kpiActuals';
 import { parseIsoDate } from '../../shared/isoDate';
+import { readNumberOrNull } from './inputGuards';
 import { NO_DEAL_INTAKE, dealIntakeImportNote, type FreeeDealIntake } from '../../shared/freeeIntake';
 
 export interface ImportRow {
@@ -172,4 +173,84 @@ export function buildBusinessPlanImport(input: BusinessPlanImportInput): ImportP
   rows.push({ k: 'y1profit', label: '1年目 経常利益（円）', value: String(Math.round(profit)), source });
   notes.push('1 年目の売上高・経常利益は KPI 実績の実績値 (営業外損益は含まない)。計画の出発点として置いたので、計画値へ直すこと。2・3 年目は数字を作らない。');
   return finish(rows, notes, skipped, input.existing);
+}
+
+export interface GeneralLedgerImportInput {
+  /** 仕訳帳 (`shiwake-chou`) に書いた値。 */
+  readonly journal: Readonly<Record<string, string>>;
+  /** 総勘定元帳 (`soukanjou-motochou`) に今書いてある値。 */
+  readonly existing: Readonly<Record<string, string>>;
+}
+
+/** 仕訳帳と総勘定元帳の行の数 (どちらも 6 行の記入用紙)。 */
+export const LEDGER_ROWS = 6;
+
+/**
+ * 仕訳帳 → 総勘定元帳の書き写し (2026-12-15 · 利用者の依頼「推奨案で進めて」)。
+ *
+ * 総勘定元帳に書いた勘定科目と同じ科目が、仕訳帳の借方か貸方に在る行を順に写す。借方に在れば元帳の借方へ、
+ * 貸方に在れば貸方へ置き、相手科目は仕訳の反対側の科目にする。**科目名は書いたとおりに比べる** (前後の空白だけ落とす) ——
+ * 「普通預金」と「預金」を同じ科目と見なす判断はアプリではしない。
+ *
+ * - 写した行は日付・相手科目・摘要・借方・貸方の 5 欄を全部書く (反対側の金額は空にする —— 前の記入が残ると合計が狂う)。
+ * - 写す行より後ろの行は触らない。そこに記入が残っていれば注記で知らせる。
+ * - 前月繰越と残高が残る側は仕訳帳に無いので触らない。事業者名と対象の月は元帳が空のときだけ写す。
+ * - 借方と貸方の両方が同じ科目の行・金額が読めない行は写さず、理由を挙げる。
+ */
+export function buildGeneralLedgerImport(input: GeneralLedgerImportInput): ImportPreview {
+  const { journal, existing } = input;
+  const read = (v: Readonly<Record<string, string>>, k: string): string => (Object.hasOwn(v, k) ? String(v[k]) : '').trim();
+  const rows: ImportRow[] = [];
+  const notes: string[] = [];
+  const skipped: string[] = [];
+  const account = read(existing, 'account');
+  if (account === '') {
+    skipped.push('勘定科目が未入力です —— 先に総勘定元帳の「勘定科目」を書くと、仕訳帳からその科目の行を写せます。');
+    return finish(rows, notes, skipped, existing);
+  }
+  let n = 0;
+  for (let i = 1; i <= LEDGER_ROWS; i++) {
+    const dr = read(journal, `dr${i}`);
+    const cr = read(journal, `cr${i}`);
+    const onDebit = dr === account;
+    const onCredit = cr === account;
+    if (!onDebit && !onCredit) continue;
+    if (onDebit && onCredit) {
+      skipped.push(`仕訳帳の ${i} 行目は借方と貸方が同じ科目「${account}」なので写しません。`);
+      continue;
+    }
+    const amount = read(journal, onDebit ? `dra${i}` : `cra${i}`);
+    const parsed = readNumberOrNull(amount);
+    if (parsed === null) {
+      skipped.push(`仕訳帳の ${i} 行目は${onDebit ? '借方' : '貸方'}の金額が空か読めないので写しません。`);
+      continue;
+    }
+    n += 1;
+    const source = `仕訳帳の ${i} 行目`;
+    rows.push(
+      { k: `d${n}`, label: `日付 ${n}`, value: read(journal, `d${i}`), source },
+      { k: `a${n}`, label: `相手科目 ${n}`, value: onDebit ? cr : dr, source },
+      { k: `m${n}`, label: `摘要 ${n}`, value: read(journal, `m${i}`), source },
+      { k: `dr${n}`, label: `借方 ${n}（円）`, value: onDebit ? String(parsed) : '', source },
+      { k: `cr${n}`, label: `貸方 ${n}（円）`, value: onDebit ? '' : String(parsed), source },
+    );
+  }
+  if (n === 0) {
+    skipped.push(`仕訳帳に勘定科目「${account}」の行がありません (科目名は書いたとおりに比べます)。`);
+    return finish(rows, notes, skipped, existing);
+  }
+  // 写す行が在るときだけ、元帳が空の見出しの欄も仕訳帳から埋める (行が無いのに見出しだけ写すと「取り込める」に見える)。
+  const head: ImportRow[] = [];
+  for (const k of ['company', 'periodLine'] as const) {
+    const label = k === 'company' ? '事業者名' : '対象の月';
+    if (read(existing, k) === '' && read(journal, k) !== '') head.push({ k, label, value: read(journal, k), source: `仕訳帳の${label}` });
+  }
+  rows.unshift(...head);
+  const leftover: number[] = [];
+  for (let j = n + 1; j <= LEDGER_ROWS; j++) {
+    if (['d', 'a', 'm', 'dr', 'cr'].some((p) => read(existing, `${p}${j}`) !== '')) leftover.push(j);
+  }
+  if (leftover.length > 0) notes.push(`総勘定元帳の ${leftover.join('・')} 行目には前の記入が残っています (写した行の後ろなので触っていません)。要らなければ消してください。`);
+  notes.push('前月繰越と残高が残る側は仕訳帳に無いので、今の値のまま残します。');
+  return finish(rows, notes, skipped, existing);
 }
