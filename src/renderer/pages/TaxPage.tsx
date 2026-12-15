@@ -2449,7 +2449,6 @@ export function TaxPage() {
           </div>
         </Section>
 
-        <WelfareSchemeCard />
 
         <Section title="税務コンプライアンス・チェックリスト" count={checklist.items.length}>
           <div
@@ -2579,6 +2578,10 @@ export function TaxPage() {
             ))}
           </div>
         </Section>
+      </div>
+
+      <div data-tax-panel="welfare" hidden={taxView !== 'welfare'}>
+        <WelfareSchemeCard />
       </div>
     </div>
   );

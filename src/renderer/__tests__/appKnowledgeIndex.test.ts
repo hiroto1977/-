@@ -49,6 +49,8 @@ describe('実物の索引で、尋ねる形が正しい画面へ届く', () => {
     ['消費税の計算', 'tax/consumption'],
     ['関税はどこ', 'tax/trade'],
     ['固定資産税はどこ', 'tax/assets'],
+    ['福利厚生はどこ', 'tax/welfare'],
+    ['節税はどこ', 'tax/saving'],
     ['バックアップはどこ', 'settings/data'],
     ['パスワードはどこ', 'settings/vault'],
     ['請求書を作りたい', 'docstudio'],
