@@ -30,6 +30,7 @@ import {
   ALLERGENS_RECOMMENDED,
   ALLERGENS_REQUIRED,
   classifyAllergens,
+  storedAllergens,
   FOOD_HYGIENE_COLLECTION,
   FOOD_PERMITS_COLLECTION,
   FOOD_PERMIT_SUGGESTIONS,
@@ -88,19 +89,35 @@ function pctText(ratio: number | null): string {
 
 const EMPTY_INGREDIENT = { name: '', cost: '', purchased: '', used: '' };
 
+/** 記録した品の、使っているアレルギーの原材料。欄の無い (この欄を足す前の) 記録は何も言わない —— 「無い」と混ぜない。 */
+function RecipeAllergenLine({ row }: { row: Readonly<Record<string, unknown>> }) {
+  const a = storedAllergens(row);
+  if (a === null) return null;
+  return (
+    <span data-food-recipe-allergen-line style={{ flexBasis: '100%', fontSize: 12, color: 'var(--text-mute)' }}>
+      {a.required.length + a.recommended.length === 0
+        ? 'アレルギーの原材料: 印なし'
+        : `アレルギー表示 —— 義務: ${a.required.length === 0 ? 'なし' : a.required.join('・')} / 推奨: ${a.recommended.length === 0 ? 'なし' : a.recommended.join('・')}`}
+    </span>
+  );
+}
+
 function RecipeView() {
   const col = useCollection<FoodRecipe>(FOOD_RECIPES_COLLECTION);
   const win = useRowWindow(col.records);
   const [form, setForm] = useState({ name: '', price: '', yields: '1' });
   const [ings, setIngs] = useState([{ ...EMPTY_INGREDIENT }]);
+  /** 使っているアレルギーの原材料 (印の付いた品目名)。 */
+  const [allergens, setAllergens] = useState<readonly string[]>([]);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const submit = useSubmitGuard();
+  const toggleAllergen = (n: string) => setAllergens((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]));
 
   async function onAdd() {
     let parsed: FoodRecipe;
     try {
-      parsed = parseFoodRecipe({ ...form, ingredients: ings });
+      parsed = parseFoodRecipe({ ...form, ingredients: ings, allergens });
     } catch (e) {
       setError(e instanceof Error ? e.message : '入力エラー');
       setSaved(undefined);
@@ -111,6 +128,7 @@ function RecipeView() {
     setSaved(`「${parsed.name}」を記録しました。`);
     setForm({ name: '', price: '', yields: '1' });
     setIngs([{ ...EMPTY_INGREDIENT }]);
+    setAllergens([]);
   }
 
   const setIng = (i: number, key: keyof typeof EMPTY_INGREDIENT, v: string) =>
@@ -150,6 +168,7 @@ function RecipeView() {
                       )}
                     </span>
                   )}
+                  <RecipeAllergenLine row={r.data} />
                   <button type="button" className="ghost" aria-label={`「${name}」の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
                     ×
                   </button>
@@ -195,6 +214,18 @@ function RecipeView() {
             </label>
           </div>
         ))}
+        <details data-food-recipe-allergens style={{ margin: '4px 0 8px', fontSize: 13 }}>
+          <summary style={{ minHeight: 24 }}>使っているアレルギーの原材料 ({allergens.length} 個に印)</summary>
+          <p style={NOTE}>印を付けた物は、記録した品の行と「食品表示」の面で、表示が義務か推奨かに分けて出ます。</p>
+          <div style={{ fontWeight: 600, margin: '4px 0' }}>表示が義務</div>
+          <div>
+            {ALLERGENS_REQUIRED.map((n) => <AllergenBox key={n} scope="recipe" name={n} picked={allergens.includes(n)} onToggle={toggleAllergen} />)}
+          </div>
+          <div style={{ fontWeight: 600, margin: '8px 0 4px' }}>表示が推奨</div>
+          <div>
+            {ALLERGENS_RECOMMENDED.map((n) => <AllergenBox key={n} scope="recipe" name={n} picked={allergens.includes(n)} onToggle={toggleAllergen} />)}
+          </div>
+        </details>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
@@ -506,19 +537,32 @@ function FactSources({ fact, mark }: { fact: (typeof VERIFIED_COMPLIANCE)[number
   );
 }
 
-function AllergenBox({ name, picked, onToggle }: { name: string; picked: boolean; onToggle: (n: string) => void }) {
+function AllergenBox({ name, picked, onToggle, scope = 'check' }: { name: string; picked: boolean; onToggle: (n: string) => void; scope?: 'check' | 'recipe' }) {
   return (
     <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 24, fontSize: 13, marginRight: 10 }}>
-      <input type="checkbox" data-food-allergen={name} checked={picked} onChange={() => onToggle(name)} />
+      <input
+        type="checkbox"
+        {...(scope === 'recipe' ? { 'data-food-recipe-allergen': name } : { 'data-food-allergen': name })}
+        checked={picked}
+        onChange={() => onToggle(name)}
+      />
       {name}
     </label>
   );
 }
 
 function LabelingView() {
+  const recipes = useCollection<FoodRecipe>(FOOD_RECIPES_COLLECTION);
   const [picked, setPicked] = useState<readonly string[]>([]);
   const toggle = (n: string) => setPicked((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]));
   const check = classifyAllergens(picked);
+  /** 印を記録した品だけを選べる (欄の無い記録は「記録していない」ので並べない)。 */
+  const withAllergens = recipes.records.flatMap((r) => {
+    const a = storedAllergens(r.data);
+    if (a === null) return [];
+    const name = typeof r.data.name === 'string' ? displayField(r.data.name, MAX_FOOD_NAME_CHARS) : '(名前が読めません)';
+    return [{ id: r.id, name, picked: [...a.required, ...a.recommended] }];
+  });
   return (
     <>
       <Section title="アレルギー表示の確認" count={check.required.length + check.recommended.length}>
@@ -527,6 +571,28 @@ function LabelingView() {
           (容器包装の有無・店頭での対面販売か) と表示の書き方は、管轄の保健所に確かめてください。
         </p>
         {ALLERGEN_FACT !== null && <FactSources fact={ALLERGEN_FACT} mark="allergen" />}
+        {withAllergens.length > 0 && (
+          <label style={{ ...LABEL, marginBottom: 8 }}>
+            記録した品から印を写す
+            <select
+              data-food-labeling-recipe
+              style={INPUT}
+              aria-label="記録した品から印を写す"
+              defaultValue=""
+              onChange={(e) => {
+                const hit = withAllergens.find((x) => x.id === e.target.value);
+                if (hit !== undefined) setPicked(hit.picked);
+              }}
+            >
+              <option value="">選ぶ</option>
+              {withAllergens.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div style={{ fontWeight: 600, fontSize: 13, margin: '4px 0' }}>表示が義務 (特定原材料 {ALLERGENS_REQUIRED.length} 品目)</div>
         <div data-food-allergens="required">
           {ALLERGENS_REQUIRED.map((n) => <AllergenBox key={n} name={n} picked={picked.includes(n)} onToggle={toggle} />)}

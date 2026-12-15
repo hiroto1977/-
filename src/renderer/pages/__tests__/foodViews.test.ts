@@ -207,3 +207,42 @@ describe('食品表示 (2026-12-15)', () => {
     }
   });
 });
+
+describe('品ごとにアレルギーの原材料を記録する (2026-12-15)', () => {
+  it('★ 印を付けて記録すると保管され、品の行に義務・推奨が出る。「食品表示」の面で品を選ぶと印が写る', async () => {
+    await mount();
+    typeInto('品名', '鮭弁当');
+    typeInto('売値', '500');
+    typeInto('1 回でできる数', '10');
+    typeInto('材料 1 の名前', '米');
+    typeInto('材料 1 の仕入れ値', '400');
+    typeInto('材料 1 の仕入れた量', '1000');
+    typeInto('材料 1 の使う量', '500');
+    for (const n of ['卵', 'さけ']) await click(q(`input[data-food-recipe-allergen="${n}"]`), n);
+    expect(q('[data-food-recipe-allergens] summary')?.textContent).toContain('2 個に印');
+    await click(q('[data-food-add-recipe]'), 'レシピを足すボタン');
+    await waitForElement(() => q('[data-food-recipe-allergen-line]'), '品の行のアレルギー');
+    expect(q('[data-food-recipe-allergen-line]')!.textContent).toBe('アレルギー表示 —— 義務: 卵 / 推奨: さけ');
+    const stored = await getRecordStore().list(FOOD_RECIPES_COLLECTION);
+    expect((stored[0]!.data as { allergens?: unknown }).allergens).toEqual(['卵', 'さけ']);
+    // 記録したら印は外れる (次の品へ持ち越さない)。
+    expect(q('[data-food-recipe-allergens] summary')?.textContent).toContain('0 個に印');
+    // 「食品表示」の面で品を選ぶと、その品の印が写る。
+    await click(q('[data-food-view="labeling"]'), '食品表示の面のボタン');
+    const select = await waitForElement(() => container.querySelector<HTMLSelectElement>('select[data-food-labeling-recipe]'), '品の選択');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, stored[0]!.id);
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(q('[data-food-allergen-required]')?.textContent).toBe('表示が義務: 卵');
+    expect(q('[data-food-allergen-recommended]')?.textContent).toBe('表示が推奨: さけ');
+  });
+
+  it('★ 印の欄が無い (前の) 記録は何も言わず、「食品表示」の面の選択にも並べない', async () => {
+    await getRecordStore().insert(FOOD_RECIPES_COLLECTION, { name: '前の品', price: 100, yields: 1, ingredients: [{ name: '米', cost: 1, purchased: 1, used: 1 }] });
+    await mount();
+    await waitForElement(() => q('[data-food-recipe-cost]'), '前の品の原価');
+    expect(q('[data-food-recipe-allergen-line]')).toBeNull();
+    expect(q('select[data-food-labeling-recipe]')).toBeNull();
+  });
+});
