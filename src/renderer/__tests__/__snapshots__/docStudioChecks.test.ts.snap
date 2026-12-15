@@ -37,6 +37,7 @@ exports[`全ルールの網羅 — 指摘の文面を固定する > placeholder 
   "jigyo-keikaku-shosai": [],
   "kabunushi-meibo": [],
   "kaijo": [],
+  "kaikake-motochou": [],
   "kaiko-yokoku": [
     "warn|-|業務上の傷病による休業期間及びその後30日間、産前産後の休業期間及びその後30日間は原則として解雇できません。該当しないか確認してください。|労働基準法19条",
   ],
@@ -217,6 +218,11 @@ exports[`全ルールの網羅 — 指摘の文面を固定する > 全欄が空
     "warn|kind|「解除の種類」が未入力です。|-",
     "warn|breach|「債務不履行の内容」が未入力です。|-",
     "warn|date|「発信日」が未入力です。|-",
+  ],
+  "kaikake-motochou": [
+    "warn|company|「事業者名」が未入力です。|-",
+    "warn|periodLine|「対象の月」が未入力です。|-",
+    "warn|supplier|「仕入先」が未入力です。|-",
   ],
   "kaiko-yokoku": [
     "warn|company|「会社名」が未入力です。|-",
