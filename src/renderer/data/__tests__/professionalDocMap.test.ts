@@ -94,6 +94,8 @@ describe('士業ごとの期待セット', () => {
     'tax-accountant': [
       'invoice', 'shiharai', 'ryoshu', 'nouhin', 'kenshu', 'mitsumori', 'hacchu', 'chuumon-uke',
       'yakuin-hoshu-meisai', 'yakuin-shoyo-meisai', 'cf-keikaku', 'shikin-guri', 'kessan',
+      // 帳簿 5 つ (2026-12-15)。
+      'genkin-suitou', 'yokin-suitou', 'uriage-chou', 'urikake-motochou', 'kotei-shisan-daichou',
     ],
     cpa: [],
     'labor-consultant': [

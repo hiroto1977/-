@@ -48,6 +48,9 @@ export interface DocLegalInfo {
   readonly caveat?: string;
 }
 
+/** 税の帳簿の保存期間 (国税庁 No.2080・No.5930)。 */
+const BOOKKEEPING_RETENTION = '個人は7年（白色申告の任意の帳簿は5年）。法人は確定申告書の提出期限の翌日から7年（欠損金が生じた事業年度は10年）';
+
 const LABOR_BOOK_RETENTION = '5年（労働基準法109条。附則143条により当分の間3年）';
 
 /**
@@ -111,6 +114,38 @@ export const DOC_LEGAL_STATUS: Readonly<Record<string, DocLegalInfo>> = {
     status: 'conditional',
     basis: '消費税法30条9項3号',
     when: '仕入明細書として仕入税額控除を受けるには、相手方の確認を受けたものである必要がある。',
+  },
+  // --- 経理の帳簿 (2026-12-15) ---
+  // 個人で事業等を行う人 (白色を含む) と法人には記帳と帳簿の保存の義務があるが、
+  // **どの名前の帳簿を作るかは決まっていない**。国税庁が青色申告の簡易帳簿の標準として示す
+  // 現金出納帳・売掛帳・固定資産台帳は「条件付き」、それ以外 (預金出納帳・売上帳) は「任意」にする。
+  'genkin-suitou': {
+    status: 'conditional',
+    basis: '所得税法148条・232条、法人税法126条・150条の2',
+    when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿の一つ。正規の簿記なら補助簿になる。',
+    retention: BOOKKEEPING_RETENTION,
+  },
+  'yokin-suitou': {
+    status: 'optional',
+    retention: BOOKKEEPING_RETENTION,
+    caveat: '記帳と帳簿の保存は義務だが、この名前の帳簿を作る義務はない。作ったら他の帳簿と同じ期間だけ保存する。',
+  },
+  'uriage-chou': {
+    status: 'optional',
+    retention: BOOKKEEPING_RETENTION,
+    caveat: '売上の記録は帳簿に必ず要るが、この名前の帳簿を作る義務はない。作ったら他の帳簿と同じ期間だけ保存する。',
+  },
+  'urikake-motochou': {
+    status: 'conditional',
+    basis: '所得税法148条・232条、法人税法126条・150条の2',
+    when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿 (売掛帳) の一つ。正規の簿記なら補助簿になる。',
+    retention: BOOKKEEPING_RETENTION,
+  },
+  'kotei-shisan-daichou': {
+    status: 'conditional',
+    basis: '所得税法148条・232条、法人税法126条・150条の2',
+    when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿の一つ。減価償却する資産がある事業者が対象。',
+    retention: BOOKKEEPING_RETENTION,
   },
 
   // --- 組織 ---

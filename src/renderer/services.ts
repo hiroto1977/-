@@ -750,7 +750,7 @@ export const SERVICES: ServiceDefinition[] = [
     label: '書類スタジオ',
     english: 'Document Studio',
     icon: '🗂',
-    description: '契約・経理・人事・組織・規程・社内・通知・事業計画 59 書式＋電子定款＋就業規則 — 入力→交付前チェック（無効リスク検出）→印刷 / ファイル保存 (PDF)',
+    description: '契約・経理・人事・組織・規程・社内・通知・事業計画 64 書式＋電子定款＋就業規則 — 入力→交付前チェック（無効リスク検出）→印刷 / ファイル保存 (PDF)',
     page: DocstudioPage,
     category: 'featured',
   },
