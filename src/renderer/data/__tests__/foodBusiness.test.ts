@@ -8,6 +8,10 @@ import {
   ALLERGENS_REQUIRED,
   classifyAllergens,
   storedAllergens,
+  latestPurchaseOf,
+  MAX_FOOD_UNIT_CHARS,
+  parseFoodPurchase,
+  purchaseMonthTotals,
   FOOD_PERMIT_SUGGESTIONS,
   FOOD_PURPOSE_EXAMPLES,
   MAX_FOOD_AMOUNT,
@@ -278,5 +282,58 @@ describe('レシピのアレルギーの原材料 (2026-12-15)', () => {
     expect(storedAllergens({ allergens: [] })).toEqual({ required: [], recommended: [], unknown: [] });
     expect(storedAllergens({ allergens: ['さけ', 42, '小麦', 'ナツメグ'] })).toEqual({ required: ['小麦'], recommended: ['さけ'], unknown: ['ナツメグ'] });
     expect(storedAllergens(Object.create({ allergens: ['小麦'] }) as Record<string, unknown>)).toBeNull();
+  });
+});
+
+describe('食材の仕入れ記録 (2026-12-15)', () => {
+  const BASE = { date: '2026-12-15', item: '米', qty: '5,000', cost: '2,500' };
+
+  it('★ 書き手: 日付・食材・量・金額は必須、単位・仕入れ先・メモは書いたときだけ持つ', () => {
+    expect(parseFoodPurchase({ ...BASE, unit: ' g ', supplier: '米穀店', note: '新米' })).toEqual({
+      date: '2026-12-15', item: '米', qty: 5000, cost: 2500, unit: 'g', supplier: '米穀店', note: '新米',
+    });
+    expect(parseFoodPurchase(BASE)).toEqual({ date: '2026-12-15', item: '米', qty: 5000, cost: 2500 });
+    expect(parseFoodPurchase({ ...BASE, cost: '0' }).cost).toBe(0);
+  });
+
+  it('★ 断る: 暦に無い日・空の食材・量 0・空の金額・長すぎる単位', () => {
+    expect(() => parseFoodPurchase({ ...BASE, date: '2026-02-30' })).toThrow(new Error('仕入れた日は YYYY-MM-DD 形式で入力してください'));
+    expect(() => parseFoodPurchase({ ...BASE, item: ' ' })).toThrow(new Error('食材の名前が未入力です'));
+    expect(() => parseFoodPurchase({ ...BASE, qty: '0' })).toThrow();
+    expect(() => parseFoodPurchase({ ...BASE, cost: '' })).toThrow(new Error('金額が未入力です（0 なら 0 と入力してください）'));
+    expect(parseFoodPurchase({ ...BASE, unit: 'x'.repeat(MAX_FOOD_UNIT_CHARS) }).unit).toHaveLength(MAX_FOOD_UNIT_CHARS);
+    expect(() => parseFoodPurchase({ ...BASE, unit: 'x'.repeat(MAX_FOOD_UNIT_CHARS + 1) })).toThrow(new Error(`単位は ${MAX_FOOD_UNIT_CHARS} 文字以内で入力してください`));
+  });
+
+  it('★ いちばん新しい仕入れを、書いたとおりの名前で探す (読めない行は飛ばす・同じ日なら後の記録)', () => {
+    const rows = [
+      { date: '2026-12-01', item: '米', qty: 5000, cost: 2400, unit: 'g' },
+      { date: '2026-12-10', item: '米', qty: 10000, cost: 5200 },
+      { date: '2026-12-10', item: '米', qty: 2000, cost: 1100, unit: 'g' },
+      { date: '2026-12-20', item: '米', qty: 0, cost: 9 },
+      { date: 'bad', item: '米', qty: 1, cost: 1 },
+      { date: '2026-12-30', item: '玄米', qty: 1, cost: 1 },
+    ];
+    expect(latestPurchaseOf(' 米 ', rows)).toEqual({ cost: 1100, qty: 2000, date: '2026-12-10', unit: 'g' });
+    expect(latestPurchaseOf('こめ', rows)).toBeNull();
+    expect(latestPurchaseOf('', rows)).toBeNull();
+    expect(latestPurchaseOf('米', [{ date: '2026-12-01', item: '米', qty: 5, cost: -1 }])).toBeNull();
+    expect(latestPurchaseOf('米', [{ date: '2026-12-01', item: '米', qty: 5, cost: 0 }])).toEqual({ cost: 0, qty: 5, date: '2026-12-01' });
+  });
+
+  it('★ 月ごとの合計は新しい月から。読めない行は数えず件数を返す', () => {
+    const r = purchaseMonthTotals([
+      { date: '2026-11-30', cost: 100 },
+      { date: '2026-12-01', cost: 200 },
+      { date: '2026-12-15', cost: 300.5 },
+      { date: '2026-12-15', cost: 'x' },
+      { date: '2026-13-01', cost: 1 },
+      { date: '2026-12-02', cost: -1 },
+    ]);
+    expect(r.months).toEqual([
+      { month: '2026-12', total: 500.5, count: 2 },
+      { month: '2026-11', total: 100, count: 1 },
+    ]);
+    expect(r.unreadable).toBe(3);
   });
 });

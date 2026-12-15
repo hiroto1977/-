@@ -2,8 +2,9 @@
  * 食品の製造販売・飲食店 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と思われる機能を
  * 作って」—— 弁当・惣菜・パン・菓子の製造販売と、飲食店・喫茶店の経営)。
  *
- * 5 つの面をボタンで切り替える (面の名前は `data/screenViews.ts` の `FOOD_VIEWS`。どの面も描いたまま `hidden`):
+ * 6 つの面をボタンで切り替える (面の名前は `data/screenViews.ts` の `FOOD_VIEWS`。どの面も描いたまま `hidden`):
  * - レシピ原価 —— 材料の仕入れ値と使う量から、1 個 (1 食) あたりの原価・原価率・粗利
+ * - 食材の仕入れ —— 仕入れた日・食材・量・金額の記録と月の合計。レシピの材料へ写せる (2026-12-15)
  * - 食品表示 —— 使っている原材料から、アレルギー表示が義務の物・推奨の物を分ける。栄養成分表示の義務の項目
  *   (どちらも確証済みの事実を引く —— 2026-12-15)
  * - 衛生管理の記録 —— 日ごとの冷蔵庫・冷凍庫の温度と、手洗い・体調の確認 (HACCP に沿った衛生管理の記録)
@@ -23,7 +24,7 @@ import { fireReported } from '../data/deviceStoreFailure';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { FOOD_VIEWS } from '../data/screenViews';
 import { VERIFIED_COMPLIANCE } from '../data/complianceKnowledge';
-import { displayField } from '../../shared/apiResponse';
+import { displayField, finiteNumberOf } from '../../shared/apiResponse';
 import { DASH, jpy } from '../../shared/formatters';
 import { localIsoDate } from '../../shared/localDate';
 import {
@@ -32,6 +33,12 @@ import {
   classifyAllergens,
   storedAllergens,
   FOOD_HYGIENE_COLLECTION,
+  FOOD_PURCHASES_COLLECTION,
+  latestPurchaseOf,
+  MAX_FOOD_UNIT_CHARS,
+  parseFoodPurchase,
+  purchaseMonthTotals,
+  type FoodPurchase,
   FOOD_PERMITS_COLLECTION,
   FOOD_PERMIT_SUGGESTIONS,
   FOOD_PURPOSE_EXAMPLES,
@@ -104,6 +111,9 @@ function RecipeAllergenLine({ row }: { row: Readonly<Record<string, unknown>> })
 
 function RecipeView() {
   const col = useCollection<FoodRecipe>(FOOD_RECIPES_COLLECTION);
+  const purchases = useCollection<FoodPurchase>(FOOD_PURCHASES_COLLECTION);
+  /** 材料ごとの「仕入れから写す」の結果の一言 (写せなかったときの理由)。 */
+  const [copyNote, setCopyNote] = useState<Record<number, string>>({});
   const win = useRowWindow(col.records);
   const [form, setForm] = useState({ name: '', price: '', yields: '1' });
   const [ings, setIngs] = useState([{ ...EMPTY_INGREDIENT }]);
@@ -129,10 +139,22 @@ function RecipeView() {
     setForm({ name: '', price: '', yields: '1' });
     setIngs([{ ...EMPTY_INGREDIENT }]);
     setAllergens([]);
+    setCopyNote({});
   }
 
   const setIng = (i: number, key: keyof typeof EMPTY_INGREDIENT, v: string) =>
     setIngs((rows) => rows.map((r, j) => (j === i ? { ...r, [key]: v } : r)));
+  /** その材料の名前で、いちばん新しい仕入れの金額と量を写す (画面に出ている仕入れの一覧から —— 保管層へは書かない)。 */
+  const copyFromPurchase = (i: number) => {
+    const name = ings[i]?.name ?? '';
+    const hit = latestPurchaseOf(name, purchases.records.map((r) => r.data));
+    if (hit === null) {
+      setCopyNote((n) => ({ ...n, [i]: name.trim() === '' ? '先に材料の名前を書いてください。' : `「${displayField(name.trim(), MAX_FOOD_NAME_CHARS)}」の仕入れの記録がありません (名前は書いたとおりに比べます)。` }));
+      return;
+    }
+    setIngs((rows) => rows.map((r, j) => (j === i ? { ...r, cost: String(hit.cost), purchased: String(hit.qty) } : r)));
+    setCopyNote((n) => ({ ...n, [i]: `${hit.date} の仕入れを写しました${hit.unit === undefined ? '' : ` (単位: ${displayField(hit.unit, MAX_FOOD_UNIT_CHARS)})`}。` }));
+  };
 
   return (
     <>
@@ -212,6 +234,14 @@ function RecipeView() {
               使う量 (1 回)
               <input style={INPUT} aria-label={`材料 ${i + 1} の使う量`} inputMode="decimal" value={ing.used} onChange={(e) => setIng(i, 'used', e.target.value)} />
             </label>
+            <button type="button" className="ghost" data-food-copy-purchase={i} aria-label={`材料 ${i + 1} に仕入れから写す`} onClick={() => copyFromPurchase(i)}>
+              仕入れから写す
+            </button>
+            {copyNote[i] !== undefined && (
+              <span data-food-copy-note={i} style={{ fontSize: 11, color: 'var(--text-mute)', flexBasis: '100%' }}>
+                {copyNote[i]}
+              </span>
+            )}
           </div>
         ))}
         <details data-food-recipe-allergens style={{ margin: '4px 0 8px', fontSize: 13 }}>
@@ -247,6 +277,125 @@ function RecipeView() {
         )}
         {saved !== undefined && (
           <p role="status" data-food-recipe-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
+            {saved}
+          </p>
+        )}
+      </Section>
+    </>
+  );
+}
+
+// ── 食材の仕入れ ───────────────────────────────────────────────
+
+function PurchaseView({ today }: { today: string }) {
+  const col = useCollection<FoodPurchase>(FOOD_PURCHASES_COLLECTION);
+  const win = useRowWindow(col.records);
+  const empty = { date: today, item: '', qty: '', unit: '', cost: '', supplier: '', note: '' };
+  const [form, setForm] = useState(empty);
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  const submit = useSubmitGuard();
+  const totals = purchaseMonthTotals(col.records.map((r) => r.data));
+
+  async function onAdd() {
+    let parsed: FoodPurchase;
+    try {
+      parsed = parseFoodPurchase(form);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '入力エラー');
+      setSaved(undefined);
+      return;
+    }
+    setError(undefined);
+    await col.add(parsed);
+    setSaved(`「${parsed.item}」の仕入れを記録しました。`);
+    setForm({ ...empty, date: form.date, supplier: form.supplier });
+  }
+
+  return (
+    <>
+      <Section title="食材の仕入れ" count={col.records.length}>
+        <p style={NOTE}>
+          仕入れた日・食材・量・金額を記録します。食材の名前をレシピの材料と同じ綴りにしておくと、レシピ原価の材料の欄で
+          「仕入れから写す」を押したときに、いちばん新しい仕入れの金額と量が入ります (単位は換算しません —— レシピの使う量と同じ単位で)。
+        </p>
+        {totals.months.length > 0 && (
+          <div data-food-purchase-months style={{ fontSize: 13, margin: '0 0 8px' }}>
+            {totals.months.slice(0, 3).map((m) => (
+              <div key={m.month} data-food-purchase-month={m.month}>
+                {m.month} の仕入れ: {jpy(Math.round(m.total))} ({m.count} 件)
+              </div>
+            ))}
+          </div>
+        )}
+        {totals.unreadable > 0 && (
+          <p data-food-purchase-unreadable style={{ ...NOTE, color: 'var(--warning)' }}>
+            日付か金額が読めない記録が {totals.unreadable} 件あり、月の合計に入れていません (× で消して入れ直してください)。
+          </p>
+        )}
+        {win.visible.length === 0 ? (
+          <p data-food-purchase-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-food-purchases>
+            {win.visible.map((r) => {
+              const item = typeof r.data.item === 'string' ? displayField(r.data.item, MAX_FOOD_NAME_CHARS) : '(名前が読めません)';
+              const cost = finiteNumberOf(r.data.cost);
+              const qty = finiteNumberOf(r.data.qty);
+              const unit = typeof r.data.unit === 'string' ? displayField(r.data.unit, MAX_FOOD_UNIT_CHARS) : '';
+              return (
+                <div key={r.id} data-food-purchase-row style={ROW}>
+                  <span>{typeof r.data.date === 'string' ? displayField(r.data.date, 10) : DASH}</span>
+                  <strong style={{ flex: '1 1 120px' }}>{item}</strong>
+                  <span>{qty === null ? DASH : `${qty.toLocaleString('ja-JP')}${unit}`}</span>
+                  <span>{cost === null ? DASH : jpy(Math.round(cost))}</span>
+                  {typeof r.data.supplier === 'string' && <span style={{ color: 'var(--text-mute)' }}>{displayField(r.data.supplier, MAX_FOOD_NAME_CHARS)}</span>}
+                  <button type="button" className="ghost" aria-label={`${item} の仕入れの記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
+          </div>
+        )}
+      </Section>
+      <Section title="仕入れを記録する">
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+          <label style={LABEL}>
+            仕入れた日
+            <input style={INPUT} type="date" aria-label="仕入れた日" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            食材
+            <input style={INPUT} aria-label="仕入れた食材" value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            量
+            <input style={INPUT} aria-label="仕入れた量" inputMode="decimal" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            単位 (任意)
+            <input style={INPUT} aria-label="量の単位" value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            金額 (円)
+            <input style={INPUT} aria-label="仕入れの金額" inputMode="decimal" value={form.cost} onChange={(e) => setForm({ ...form, cost: e.target.value })} />
+          </label>
+          <label style={LABEL}>
+            仕入れ先 (任意)
+            <input style={INPUT} aria-label="仕入れ先" value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} />
+          </label>
+        </div>
+        <button type="button" className="primary" data-food-add-purchase disabled={submit.busy} onClick={() => fireReported(submit.run(onAdd))}>
+          記録する
+        </button>
+        {error !== undefined && (
+          <p role="alert" data-food-purchase-error style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+            {error}
+          </p>
+        )}
+        {saved !== undefined && (
+          <p role="status" data-food-purchase-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
             {saved}
           </p>
         )}
@@ -686,6 +835,9 @@ export function FoodPage() {
       </div>
       <div data-food-panel="recipe" hidden={view !== 'recipe'}>
         <RecipeView />
+      </div>
+      <div data-food-panel="purchases" hidden={view !== 'purchases'}>
+        <PurchaseView today={today} />
       </div>
       <div data-food-panel="labeling" hidden={view !== 'labeling'}>
         <LabelingView />

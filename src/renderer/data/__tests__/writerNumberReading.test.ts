@@ -69,7 +69,7 @@ import { parseGoal } from '../kpiImprovementStore';
 import { parseAmountInput } from '../../components/serviceActionUtils';
 import { parseNumericInput } from '../eligibility';
 import { parseShigyoContact } from '../shigyoDirectory';
-import { parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
+import { parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { readOriginalDirEntries, readOriginalSource } from '../../../shared/__tests__/originalSource';
 import { stripComments } from '../../../shared/__tests__/stripNonCode';
 
@@ -333,6 +333,16 @@ for (const key of ['cost', 'purchased', 'used'] as const) {
     blank: { refuse: true },
   });
 }
+// 食材の仕入れ (2026-12-15): 量と金額。どちらも空欄は断る。
+for (const key of ['qty', 'cost'] as const) {
+  probes.push({
+    writer: 'parseFoodPurchase',
+    field: key,
+    write: (s) => attempt(() => parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', cost: '2500', [key]: s })),
+    pick: get(key),
+    blank: { refuse: true },
+  });
+}
 // 衛生管理の記録: 温度の 4 欄 (どれも任意)。空欄は「測っていない」として欄ごと持たせない (0℃ と混ぜない)。
 for (const key of ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC'] as const) {
   probes.push({
@@ -549,6 +559,7 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
   parseCropNumber: { kind: 'numbers', why: '品目の下書きの数値の欄' },
   parseFoodRecipe: { kind: 'numbers', why: 'レシピの売値・できる数と、材料ごとの仕入れ値・仕入れた量・使う量 (どれも必須)。品名と材料名は文字列' },
   parseHygieneLog: { kind: 'numbers', why: '衛生管理の記録の冷蔵・冷凍の温度と目安 (任意の 4 欄・空欄は測っていない)。日付と確認は文字列・真偽値' },
+  parseFoodPurchase: { kind: 'numbers', why: '食材の仕入れの量 (0 より大きい) と金額 (0 以上)。空欄は断る (0 円・0 g にしない)。日付・名前・単位・仕入れ先は文字列' },
   parseFoodPermit: { kind: 'no-numbers', why: '許可・届出の名前・期限の日付・メモだけを読む' },
   parseMember: { kind: 'no-numbers', why: 'チームの氏名・メール・役割だけを読む' },
   parseAssignment: { kind: 'numbers', why: '業務の割当の週の時間 (パス 556)' },

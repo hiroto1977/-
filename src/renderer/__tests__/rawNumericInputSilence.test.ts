@@ -223,6 +223,16 @@ const DRAFT_LEDGER: Readonly<Record<string, DraftRow>> = Object.freeze({
     writer: 'parseFoodRecipe',
     why: 'レシピの「記録する」を押したときに読み、0 以上の数でなければ行を名指して断る',
   },
+  'food|仕入れた量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodPurchase',
+    why: '仕入れの「記録する」を押したときに読み、0 より大きい数でなければ断る (保存しない・空欄は 0 にしない)',
+  },
+  'food|仕入れの金額': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodPurchase',
+    why: '仕入れの「記録する」を押したときに読み、0 以上の数でなければ断る (保存しない・空欄は 0 円にしない)',
+  },
   'food|冷蔵庫の温度': {
     file: 'renderer/pages/FoodPage.tsx',
     writer: 'parseHygieneLog',

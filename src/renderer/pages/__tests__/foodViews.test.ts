@@ -15,7 +15,7 @@ import { FOOD_VIEWS } from '../../data/screenViews';
 import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
-import { FOOD_PERMITS_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
+import { FOOD_PERMITS_COLLECTION, FOOD_PURCHASES_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
 import { addIsoDays } from '../../../shared/isoDate';
@@ -244,5 +244,41 @@ describe('品ごとにアレルギーの原材料を記録する (2026-12-15)', 
     await waitForElement(() => q('[data-food-recipe-cost]'), '前の品の原価');
     expect(q('[data-food-recipe-allergen-line]')).toBeNull();
     expect(q('select[data-food-labeling-recipe]')).toBeNull();
+  });
+});
+
+describe('食材の仕入れ (2026-12-15)', () => {
+  it('★ 仕入れを記録すると一覧と月の合計に出て、レシピの材料へ「仕入れから写す」で金額と量が入る', async () => {
+    await mount();
+    await click(q('[data-food-view="purchases"]'), '食材の仕入れの面のボタン');
+    expect(shownPanels()).toEqual(['purchases']);
+    typeInto('仕入れた日', '2026-12-10');
+    typeInto('仕入れた食材', '米');
+    typeInto('仕入れた量', '5000');
+    typeInto('量の単位', 'g');
+    typeInto('仕入れの金額', '2,500');
+    await click(q('[data-food-add-purchase]'), '仕入れを記録するボタン');
+    await waitForElement(() => q('[data-food-purchase-row]'), '仕入れの行');
+    expect(q('[data-food-purchase-saved]')?.textContent).toBe('「米」の仕入れを記録しました。');
+    expect(q('[data-food-purchase-month="2026-12"]')?.textContent).toContain('1 件');
+    const stored = await getRecordStore().list(FOOD_PURCHASES_COLLECTION);
+    expect(stored.map((r) => r.data)).toEqual([{ date: '2026-12-10', item: '米', qty: 5000, unit: 'g', cost: 2500 }]);
+
+    await click(q('[data-food-view="recipe"]'), 'レシピ原価の面のボタン');
+    typeInto('材料 1 の名前', '米');
+    await click(q('[data-food-copy-purchase="0"]'), '仕入れから写すボタン');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="材料 1 の仕入れ値"]')!.value).toBe('2500');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="材料 1 の仕入れた量"]')!.value).toBe('5000');
+    expect(q('[data-food-copy-note="0"]')?.textContent).toBe('2026-12-10 の仕入れを写しました (単位: g)。');
+  });
+
+  it('★ 名前が合う仕入れが無ければ写さず、理由を言う', async () => {
+    await mount();
+    await click(q('[data-food-copy-purchase="0"]'), '仕入れから写すボタン');
+    expect(q('[data-food-copy-note="0"]')?.textContent).toBe('先に材料の名前を書いてください。');
+    typeInto('材料 1 の名前', '鮭');
+    await click(q('[data-food-copy-purchase="0"]'), '仕入れから写すボタン');
+    expect(q('[data-food-copy-note="0"]')?.textContent).toBe('「鮭」の仕入れの記録がありません (名前は書いたとおりに比べます)。');
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="材料 1 の仕入れ値"]')!.value).toBe('');
   });
 });
