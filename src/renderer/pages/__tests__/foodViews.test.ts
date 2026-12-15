@@ -15,7 +15,7 @@ import { FOOD_VIEWS } from '../../data/screenViews';
 import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
-import { FOOD_PERMITS_COLLECTION, FOOD_PURCHASES_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
+import { FOOD_HYGIENE_COLLECTION, FOOD_PERMITS_COLLECTION, FOOD_PURCHASES_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
 import { addIsoDays } from '../../../shared/isoDate';
@@ -148,6 +148,35 @@ describe('衛生管理の記録', () => {
     expect(row).toContain('冷蔵 12℃ ⚠ 目安を超えています');
     expect(row).toContain('未確認');
     expect(q('[data-food-hygiene-today]')!.textContent).not.toContain('まだ');
+  });
+
+  it('★ 6 つの確認を記録し、毎月の振り返りが確かめなかった項目を日数で数える', async () => {
+    const opened: string[] = [];
+    (globalThis as unknown as { serviceHub: { openExternal: (u: string) => Promise<void> } }).serviceHub.openExternal = (u) => {
+      opened.push(u);
+      return Promise.resolve();
+    };
+    navigateTo('food', { view: 'hygiene' });
+    await mount();
+    expect(q('[data-food-hygiene-review-empty]')).not.toBeNull();
+    const boxes = [...container.querySelectorAll<HTMLInputElement>('[data-food-hygiene-check]')];
+    expect(boxes.map((b) => b.getAttribute('data-food-hygiene-check'))).toEqual(['handwash', 'healthCheck', 'receiving', 'crossContamination', 'utensils', 'toilet']);
+    expect(boxes.every((b) => !b.checked)).toBe(true);
+    for (const b of boxes) if (b.getAttribute('data-food-hygiene-check') !== 'utensils') await click(b, `確認欄 ${b.getAttribute('data-food-hygiene-check')}`);
+    await click(q('[data-food-add-hygiene]'), '衛生の記録を足すボタン');
+    await waitForElement(() => q('[data-food-hygiene-month]'), '振り返りの月');
+    const stored = (await getRecordStore().list(FOOD_HYGIENE_COLLECTION)).map((r) => r.data);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ handwash: true, healthCheck: true, receiving: true, crossContamination: true, utensils: false, toilet: true });
+    expect(q('[data-food-hygiene-row]')!.textContent).toContain('未確認: 器具の洗浄・消毒');
+    const month = q('[data-food-hygiene-month]')!;
+    expect(month.getAttribute('data-food-hygiene-month')).toBe(localIsoDate().slice(0, 7));
+    expect(month.textContent).toContain('記録 1 日');
+    expect(month.textContent).toContain('確かめなかった日: 器具の洗浄・消毒 1 日');
+    // 記録した後は確認欄が空に戻る (次の日の記録が前の日の印を引き継がない)。
+    expect([...container.querySelectorAll<HTMLInputElement>('[data-food-hygiene-check]')].every((b) => !b.checked)).toBe(true);
+    await click(q('[data-food-hygiene-handbook]'), '手引書を開くボタン');
+    expect(opened).toEqual(['https://www.mhlw.go.jp/content/11130500/001190337.pdf']);
   });
 
   it('目安を入れていなければ温度を判定しない (値を作らない)', async () => {
