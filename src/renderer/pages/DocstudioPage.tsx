@@ -55,7 +55,7 @@ import { BANK_SUBMISSION_COLLECTION, settingsFromRecord, type BankSubmissionSett
 import { buildKessanImport } from '../data/kessanImport';
 import { KESSAN_SHEETS, docIdOfSheet, fieldsForSheet, inheritedNote, isKessanSheet, sheetDef, sheetOfDoc, type KessanSheet } from '../data/kessanSheets';
 import { sanitizeDocstudioStore, type DocstudioCollection, type StoreShape, type TeikanType, type Values } from '../data/docstudioStore';
-import { buildBusinessPlanImport, buildCashPlanImport, type ImportPreview } from '../data/docImports';
+import { buildBusinessPlanImport, buildCashPlanImport, buildGeneralLedgerImport, type ImportPreview } from '../data/docImports';
 import { tableStyle, thStyle, tdStyle, tdNum } from '../components/tableStyles';
 import {
   STATUS_DESCRIPTION,
@@ -1598,15 +1598,21 @@ function OverviewImportPanel({
   result,
   applied,
   onApply,
+  title = '経営サマリーから取り込む',
+  source = { label: '経営サマリーを開く →', open: () => navigateTo('overview') },
 }: {
   intro: string;
   result: Pick<ImportPreview, 'rows' | 'notes' | 'skipped'>;
   applied: number | null;
   onApply: () => void;
+  /** 見出し。既定は経営サマリーから。仕訳帳から総勘定元帳へ写すときは「仕訳帳から書き写す」。 */
+  title?: string;
+  /** 出所を開くボタン。 */
+  source?: { label: string; open: () => void };
 }) {
   const hasRows = result.rows.length > 0;
   return (
-    <Section title="経営サマリーから取り込む" count={result.rows.length}>
+    <Section title={title} count={result.rows.length}>
       <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 8 }}>{intro}</div>
       {hasRows && (
         <div style={{ overflowX: 'auto' }}>
@@ -1648,7 +1654,7 @@ function OverviewImportPanel({
         <button type="button" className="primary" disabled={!hasRows} onClick={onApply}>
           この内容で取り込む
         </button>
-        <button type="button" onClick={() => navigateTo('overview')}>経営サマリーを開く →</button>
+        <button type="button" onClick={source.open}>{source.label}</button>
       </div>
       {applied !== null && (
         <div role="status" style={{ color: 'var(--success)', fontSize: 12, marginTop: 6 }}>
@@ -1772,6 +1778,15 @@ export function DocstudioPage() {
         existing: store.studio?.['jigyo-keikaku'] ?? {},
       }),
     [kpiCol.records, submissionProfile, store.studio],
+  );
+  // 総勘定元帳は同じ画面の仕訳帳から写す (勘定科目が同じ行だけ)。
+  const generalLedgerImport = useMemo(
+    () =>
+      buildGeneralLedgerImport({
+        journal: store.studio?.['shiwake-chou'] ?? {},
+        existing: store.studio?.['soukanjou-motochou'] ?? {},
+      }),
+    [store.studio],
   );
   /** 取り込んだ件数 (書類ごと)。別の書類へ移ると消える。 */
   const [importApplied, setImportApplied] = useState<{ doc: string; n: number } | null>(null);
@@ -2209,6 +2224,16 @@ export function DocstudioPage() {
               result={cashPlanImport}
               applied={appliedFor('shikin-guri')}
               onApply={() => applyImport('shikin-guri', cashPlanImport.rows)}
+            />
+          )}
+          {collection === 'studio' && docId === 'soukanjou-motochou' && (
+            <OverviewImportPanel
+              title="仕訳帳から書き写す"
+              intro="仕訳帳に書いた行のうち、ここに書いた勘定科目と同じ科目が借方か貸方に在る行を写します。借方に在れば借方へ、貸方に在れば貸方へ置き、相手科目は仕訳の反対側の科目にします。科目名は書いたとおりに比べます。前月繰越と残高が残る側は触りません。"
+              result={generalLedgerImport}
+              applied={appliedFor('soukanjou-motochou')}
+              onApply={() => applyImport('soukanjou-motochou', generalLedgerImport.rows)}
+              source={{ label: '仕訳帳を開く →', open: () => pickDoc('shiwake-chou') }}
             />
           )}
           {collection === 'studio' && docId === 'jigyo-keikaku' && (

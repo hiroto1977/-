@@ -3,7 +3,7 @@
  * 正しく写ること (キーは `planKey` と書式の欄名に一致する)。出所の無い欄は触らない。
  */
 import { describe, expect, it } from 'vitest';
-import { buildBusinessPlanImport, buildCashPlanImport } from '../docImports';
+import { buildBusinessPlanImport, buildCashPlanImport, buildGeneralLedgerImport, LEDGER_ROWS } from '../docImports';
 import { PLAN_MONTHS, buildCashPlan, planKey } from '../cashPlan';
 import { STUDIO_TEMPLATES } from '../docStudioData';
 import { EMPTY_PROFILE, type SubmissionProfile } from '../bankSubmission';
@@ -177,5 +177,103 @@ describe('buildBusinessPlanImport — 事業計画書', () => {
     expect(buildBusinessPlanImport({ kpiActuals: [], profile: EMPTY_PROFILE, today: '2026-09-04x', existing: {} }).values.date).toBe('2026-09-04x');
     expect(r.skipped).toEqual(['会社名・屋号: 提出者情報の商号が未設定', '代表者名: 提出者情報の代表者が未設定', '1 年目の売上高・経常利益: KPI 実績が未入力']);
     expect(r.notes).toEqual([]);
+  });
+});
+
+/**
+ * 仕訳帳 → 総勘定元帳 (2026-12-15)。勘定科目が同じ行を、借方なら借方へ・貸方なら貸方へ写し、相手科目は反対側の科目。
+ */
+describe('総勘定元帳 —— 仕訳帳から書き写す', () => {
+  const JOURNAL: Record<string, string> = {
+    company: '山田商店', periodLine: '2026年4月分',
+    d1: '4月10日', dr1: '普通預金', dra1: '330,000', cr1: '売掛金', cra1: '330,000', m1: '取引先 入金',
+    d2: '4月12日', dr2: '消耗品費', dra2: '1200', cr2: '現金', cra2: '1200', m2: '文具',
+    d3: '4月20日', dr3: '支払手数料', dra3: '440', cr3: '普通預金', cra3: '440', m3: '振込手数料',
+  };
+  const values = (r: ReturnType<typeof buildGeneralLedgerImport>) => r.values;
+
+  it('★ 借方に在る行は借方へ、貸方に在る行は貸方へ。相手科目は反対側の科目・反対側の金額は空', () => {
+    const r = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '普通預金' } });
+    const v = values(r);
+    expect([v.d1, v.a1, v.m1, v.dr1, v.cr1]).toEqual(['4月10日', '売掛金', '取引先 入金', '330000', '']);
+    expect([v.d2, v.a2, v.m2, v.dr2, v.cr2]).toEqual(['4月20日', '支払手数料', '振込手数料', '', '440']);
+    expect(v.d3).toBeUndefined();
+    expect(r.rows.map((x) => x.source)).toContain('仕訳帳の 3 行目');
+    expect(r.rows.find((x) => x.k === 'dr1')!.label).toBe('借方 1（円）');
+    expect(r.skipped).toEqual([]);
+    expect(r.notes).toEqual(['前月繰越と残高が残る側は仕訳帳に無いので、今の値のまま残します。']);
+  });
+
+  it('★ 事業者名と対象の月は元帳が空のときだけ写す', () => {
+    const empty = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金' } });
+    expect(empty.rows.filter((x) => x.k === 'company' || x.k === 'periodLine').map((x) => [x.k, x.value, x.label, x.source])).toEqual([
+      ['company', '山田商店', '事業者名', '仕訳帳の事業者名'],
+      ['periodLine', '2026年4月分', '対象の月', '仕訳帳の対象の月'],
+    ]);
+    const filled = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: '別の名前', periodLine: '5月' } });
+    expect(filled.rows.some((x) => x.k === 'company' || x.k === 'periodLine')).toBe(false);
+    expect(filled.values.company).toBe('別の名前');
+    // 仕訳帳の側も空なら写さない。
+    expect(buildGeneralLedgerImport({ journal: { dr1: '現金', dra1: '1' }, existing: { account: '現金' } }).rows.some((x) => x.k === 'company')).toBe(false);
+  });
+
+  it('★ 勘定科目が未入力なら何も写さず、先に書くよう言う', () => {
+    const r = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '  ' } });
+    expect(r.rows).toEqual([]);
+    expect(r.skipped).toEqual(['勘定科目が未入力です —— 先に総勘定元帳の「勘定科目」を書くと、仕訳帳からその科目の行を写せます。']);
+    expect(r.notes).toEqual([]);
+  });
+
+  it('★ 科目名は書いたとおりに比べる (前後の空白だけ落とす)。無ければ理由を言う', () => {
+    expect(buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: ' 普通預金 ' } }).rows.length).toBeGreaterThan(0);
+    const r = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '預金' } });
+    expect(r.rows).toEqual([]);
+    expect(r.skipped).toEqual(['仕訳帳に勘定科目「預金」の行がありません (科目名は書いたとおりに比べます)。']);
+    expect(r.notes).toEqual([]);
+  });
+
+  it('★ 借方と貸方が同じ科目の行・金額が空か読めない行は写さず、理由を挙げる', () => {
+    const j = { d1: 'a', dr1: '現金', cr1: '現金', dra1: '5', cra1: '5', dr2: '現金', dra2: '', cr2: '売上', cr3: '現金', cra3: 'abc', dr3: '仕入', dr4: '現金', dra4: '700', cr4: '売上' };
+    const r = buildGeneralLedgerImport({ journal: j, existing: { account: '現金' } });
+    expect(r.skipped).toEqual([
+      '仕訳帳の 1 行目は借方と貸方が同じ科目「現金」なので写しません。',
+      '仕訳帳の 2 行目は借方の金額が空か読めないので写しません。',
+      '仕訳帳の 3 行目は貸方の金額が空か読めないので写しません。',
+    ]);
+    // 写すのは 4 行目だけで、元帳の 1 行目に置く。
+    expect([r.values.a1, r.values.dr1, r.values.cr1]).toEqual(['売上', '700', '']);
+    expect(r.rows.every((x) => x.source === '仕訳帳の 4 行目')).toBe(true);
+  });
+
+  it('★ 写した行の後ろに前の記入が残っていれば注記で知らせ、触らない', () => {
+    const r = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: 'x', periodLine: 'y', m3: '古い', cr5: '9' } });
+    expect(r.notes[0]).toBe('総勘定元帳の 3・5 行目には前の記入が残っています (写した行の後ろなので触っていません)。要らなければ消してください。');
+    expect(r.values.m3).toBe('古い');
+    expect(r.rows.some((x) => x.k === 'm3' || x.k === 'cr5')).toBe(false);
+    // 6 行目まで全部を数える。
+    const six = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: 'x', periodLine: 'y', d6: '古い' } });
+    expect(six.notes[0]).toContain('6 行目');
+    for (const p of ['d', 'a', 'm', 'dr']) {
+      expect(buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: 'x', periodLine: 'y', [`${p}2`]: 'z' } }).notes[0], p).toContain('2 行目');
+    }
+  });
+
+  it('★ 仕訳帳の 6 行目まで読む / 鍵は自前の物だけを読む', () => {
+    const r = buildGeneralLedgerImport({ journal: { dr6: '現金', dra6: '6', cr6: '売上' }, existing: { account: '現金' } });
+    expect(r.values.dr1).toBe('6');
+    const proto = buildGeneralLedgerImport({ journal: {}, existing: { account: 'constructor' } });
+    expect(proto.rows).toEqual([]);
+    expect(LEDGER_ROWS).toBe(6);
+  });
+
+  it('★ 写す欄の鍵とラベルは総勘定元帳の書式の欄と同じ (ラベルを写し間違えない)', () => {
+    const ledger = STUDIO_TEMPLATES.find((d) => d.id === 'soukanjou-motochou')!;
+    const journal = Object.fromEntries(Array.from({ length: 6 }, (_, i) => [[`dr${i + 1}`, '現金'], [`dra${i + 1}`, '1'], [`cr${i + 1}`, '売上']]).flat());
+    const r = buildGeneralLedgerImport({ journal: { ...journal, company: 'x', periodLine: 'y' }, existing: { account: '現金' } });
+    expect(r.rows).toHaveLength(2 + 6 * 5);
+    for (const row of r.rows) expect(ledger.fields.find((f) => f.k === row.k)?.label, row.k).toBe(row.label);
+    // 仕訳帳の書式も、読む鍵を持っている。
+    const shiwake = STUDIO_TEMPLATES.find((d) => d.id === 'shiwake-chou')!;
+    for (const k of ['company', 'periodLine', 'd1', 'dr1', 'dra1', 'cr1', 'cra1', 'm1', 'dr6', 'cra6']) expect(shiwake.fields.some((f) => f.k === k), k).toBe(true);
   });
 });

@@ -239,6 +239,31 @@ describe('書類スタジオ — 経営サマリーから計算書類を取り�
     expect(q.button('この内容で取り込む').disabled).toBe(false);
   });
 
+  it('★ 総勘定元帳: 仕訳帳に書いた同じ科目の行が写り、押すまで書かない。「仕訳帳を開く」で仕訳帳へ移る', async () => {
+    localStorage.setItem(LS_KEY, JSON.stringify({
+      studio: {
+        'shiwake-chou': { d1: '4月10日', dr1: '普通預金', dra1: '330000', cr1: '売掛金', cra1: '330000', m1: '入金' },
+        'soukanjou-motochou': { account: '普通預金' },
+      },
+    }));
+    navigateTo('docstudio', { doc: 'soukanjou-motochou' });
+    await mount('docstudio', hasImportRow('借方 1（円）'), '総勘定元帳の取り込み表に借方 1 が出る');
+    expect(body()).toContain('仕訳帳から書き写す');
+    expect(q.importRow('借方 1（円）')).toBe('330,000');
+    expect(q.importRow('相手科目 1')).toBe('売掛金');
+    const before = (JSON.parse(localStorage.getItem(LS_KEY) ?? '{}') as { studio?: Record<string, Record<string, string>> }).studio!;
+    expect(before['soukanjou-motochou']!.dr1).toBeUndefined();
+    await click(q.button('この内容で取り込む'));
+    await waitForText(body, '件を取り込みました');
+    const after = (JSON.parse(localStorage.getItem(LS_KEY) ?? '{}') as { studio?: Record<string, Record<string, string>> }).studio!;
+    expect(after['soukanjou-motochou']!.dr1).toBe('330000');
+    expect(after['soukanjou-motochou']!.a1).toBe('売掛金');
+    expect(after['soukanjou-motochou']!.account).toBe('普通預金');
+    await click(q.button('仕訳帳を開く →'));
+    await settleUntil(() => body().includes('仕 訳 帳'), '仕訳帳の書面が開く');
+    expect(body()).not.toContain('総 勘 定 元 帳');
+  });
+
   it('検索語の指示は経営書類のタブで書式検索に入る', async () => {
     navigateTo('docstudio', { query: '議事録' });
     await mount(
