@@ -177,6 +177,16 @@ describe('点の内訳', () => {
     expect(scoreEntry('はちみつと消費税', { ...FARM, views: v }).view?.key).toBe('b');
   });
 
+  it('★ 問いの語は面の語 1 つの中で探す (2 つの語をまたいで当てない)', () => {
+    // b の語は「消費」と「税額」で、つなげると「消費税額」になるが、どちらの語にも「消費税」は無い。
+    // 正しく数えると a も b も 2 つ (同じ数なら先の面)。またいで数えると b が 3 つになり b を選ぶ。
+    const v = [
+      { key: 'a', label: '消費税', keywords: ['はちみつ'] },
+      { key: 'b', label: 'はちみつ', keywords: ['消費', '税額'] },
+    ];
+    expect(scoreEntry('はちみつと消費税', { ...FARM, views: v }).view?.key).toBe('a');
+  });
+
   it('何も合わなければ 0 点で面は無い', () => {
     const hit = scoreEntry('こんにちは', FARM);
     expect(hit).toEqual({ entry: FARM, view: null, item: null, score: 0 });
