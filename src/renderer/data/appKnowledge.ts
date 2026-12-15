@@ -133,6 +133,7 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
     }
     if (description.includes(w)) score += 4;
   }
+  // 面の点は合えば 12 の二値 (`viewScore`)。合った面のうち、問いの語を多く持つ面を選ぶ (同じ数なら先の面)。
   let view: ScreenView | null = null;
   let best = 0;
   let bestCoverage = 0;
@@ -140,7 +141,7 @@ export function scoreEntry(query: string, entry: KnowledgeEntry): KnowledgeHit {
     const s = viewScore(q, core, v);
     if (s === 0) continue;
     const c = viewCoverage(q, words, v);
-    if (s > best || (s === best && c > bestCoverage)) {
+    if (view === null || c > bestCoverage) {
       best = s;
       bestCoverage = c;
       view = v;

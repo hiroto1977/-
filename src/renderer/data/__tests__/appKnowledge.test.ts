@@ -159,6 +159,24 @@ describe('点の内訳', () => {
     expect(scoreEntry('インボイスと還付', { ...FARM, views: v }).view?.key).toBe('a');
   });
 
+  it('★ 問いの語を面の中に持つだけで、面の名前も語も問いに合わない面は選ばない', () => {
+    // 「申告」は「中間申告」の中に在るが、問い全体は面の語に合わない (面の点 0)。
+    const v = [{ key: 'x', label: 'ぜんぜん', keywords: ['中間申告'] }];
+    const hit = scoreEntry('申告と経費', { ...FARM, views: v });
+    expect(hit.view).toBeNull();
+    expect(hit.score).toBe(0);
+  });
+
+  it('★ 同じ語を両方の向きで数えない (問いの語と面の語が同じ「消費税」は 1 つ)', () => {
+    // a: 「消費税」が問いの語としても面の語としても合う → 1 つ。
+    // b: 「消費税」は面の「消費税額」の中に在り、「はちみつ」は面の語として問いに在る → 2 つ。
+    const v = [
+      { key: 'a', label: '消費税', keywords: [] },
+      { key: 'b', label: '消費税額', keywords: ['はちみつ'] },
+    ];
+    expect(scoreEntry('はちみつと消費税', { ...FARM, views: v }).view?.key).toBe('b');
+  });
+
   it('何も合わなければ 0 点で面は無い', () => {
     const hit = scoreEntry('こんにちは', FARM);
     expect(hit).toEqual({ entry: FARM, view: null, item: null, score: 0 });
