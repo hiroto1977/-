@@ -250,6 +250,10 @@ describe('総勘定元帳 —— 仕訳帳から書き写す', () => {
     expect(r.notes[0]).toBe('総勘定元帳の 3・5 行目には前の記入が残っています (写した行の後ろなので触っていません)。要らなければ消してください。');
     expect(r.values.m3).toBe('古い');
     expect(r.rows.some((x) => x.k === 'm3' || x.k === 'cr5')).toBe(false);
+    // 写した行 (ここでは 1 行目) に前の記入が在っても、それは上書きするので注記には数えない。
+    const over = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: 'x', periodLine: 'y', d1: '前', cr1: '5' } });
+    expect(over.notes).toEqual(['前月繰越と残高が残る側は仕訳帳に無いので、今の値のまま残します。']);
+    expect(over.values.d1).toBe('4月12日');
     // 6 行目まで全部を数える。
     const six = buildGeneralLedgerImport({ journal: JOURNAL, existing: { account: '現金', company: 'x', periodLine: 'y', d6: '古い' } });
     expect(six.notes[0]).toContain('6 行目');
