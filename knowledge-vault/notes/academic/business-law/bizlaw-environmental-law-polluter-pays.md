@@ -31,6 +31,7 @@ OECD環境委員会 ／ 環境省（日本） ／ 欧州委員会（EU-ETS） �
 - [Wikipedia: Polluter pays principle — 汚染者負担原則の法的枠組み](https://en.wikipedia.org/wiki/Polluter_pays_principle) `リファレンス`
 
 ## 関連概念
+- [[bizlaw-environmental-liability-polluter-pays|環境責任と汚染者負担原則の法制度比較]] — 語彙が近い
 - [[econ-braess-paradox|ブライスのパラドックス——道路を増やすと渋滞が悪化する逆説]] — 同じ思想家
 - [[econ-capital-levy-debate|資本課徴金論争——戦後債務処理のための一回的資産課税]] — 同じ思想家
 - [[econ-cost-benefit-analysis-kaldor-hicks|カルドア＝ヒックス基準——勝者が敗者を補償してなお余剰が残るなら改善とみなす潜在的パレート改善で、費用便益分析の理論的基礎]] — 同じ思想家
@@ -40,7 +41,6 @@ OECD環境委員会 ／ 環境省（日本） ／ 欧州委員会（EU-ETS） �
 - [[econ-mohring-effect|モーリング効果——利用者の増加が公共交通の便益を高める]] — 同じ思想家
 - [[econ-pigou-effect|ピグー効果（実質残高効果）]] — 同じ思想家
 - [[econ-pigou-externality|ピグー的外部性とピグー税——私的費用と社会的費用の乖離の是正]] — 同じ思想家
-- [[econ-price-discrimination-monopoly|価格差別と独占力——一・二・三級差別の福祉効果と規制政策への含意]] — 同じ思想家
 
 ## 関連
 - コレクション: [[学術概念]]

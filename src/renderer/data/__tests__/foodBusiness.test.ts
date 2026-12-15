@@ -2,7 +2,11 @@
  * 食品の製造販売・飲食店の記録 (2026-12-13) —— レシピ原価・衛生管理の記録・許可と届出の期限。
  */
 import { describe, expect, it } from 'vitest';
+import { VERIFIED_COMPLIANCE } from '../complianceKnowledge';
 import {
+  ALLERGENS_RECOMMENDED,
+  ALLERGENS_REQUIRED,
+  classifyAllergens,
   FOOD_PERMIT_SUGGESTIONS,
   FOOD_PURPOSE_EXAMPLES,
   MAX_FOOD_AMOUNT,
@@ -219,5 +223,39 @@ describe('入力の天井 (文字で数え、境目ちょうどは通す)', () =
   it('メモは MAX_FOOD_NOTE_CHARS 文字まで', () => {
     expect(parseFoodPermit({ name: '許可', note: 'あ'.repeat(MAX_FOOD_NOTE_CHARS) }).note).toHaveLength(MAX_FOOD_NOTE_CHARS);
     expect(() => parseFoodPermit({ name: '許可', note: 'あ'.repeat(MAX_FOOD_NOTE_CHARS + 1) })).toThrow(Error);
+  });
+});
+
+describe('アレルギー表示の品目 (2026-12-15)', () => {
+  const fact = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-allergen-labeling')!;
+
+  it('★ 品目の表は確証済みの事実の文と同じ (義務 9・推奨 20・重なりなし)', () => {
+    expect(ALLERGENS_REQUIRED).toHaveLength(9);
+    expect(ALLERGENS_RECOMMENDED).toHaveLength(20);
+    expect(ALLERGENS_REQUIRED.filter((a) => ALLERGENS_RECOMMENDED.includes(a))).toEqual([]);
+    const st = fact.value.statement;
+    const req = st.slice(st.indexOf('「特定原材料」は'), st.indexOf('の 9 品目'));
+    const rec = st.slice(st.indexOf('「特定原材料に準ずるもの」は'), st.indexOf('の 20 品目'));
+    expect(req.length).toBeGreaterThan(0);
+    expect(rec.length).toBeGreaterThan(0);
+    for (const a of ALLERGENS_REQUIRED) expect(req, a).toContain(a);
+    for (const a of ALLERGENS_RECOMMENDED) expect(rec, a).toContain(a);
+    // 逆向き: 事実の文が挙げる品目の数と表の数が同じ (文だけに在る品目を作らない)。
+    expect(req.split('、')).toHaveLength(ALLERGENS_REQUIRED.length);
+    expect(rec.split('、')).toHaveLength(ALLERGENS_RECOMMENDED.length);
+  });
+
+  it('★ 分け方: 表の順・重ねても 1 回・表に無い名前は黙って捨てずに返す', () => {
+    expect(classifyAllergens(['アーモンド', '乳', '小麦', '乳', 'ナツメグ'])).toEqual({
+      required: ['小麦', '乳'],
+      recommended: ['アーモンド'],
+      unknown: ['ナツメグ'],
+    });
+    expect(classifyAllergens([])).toEqual({ required: [], recommended: [], unknown: [] });
+  });
+
+  it('栄養成分表示の事実は義務の 5 項目と食塩相当量の換算を名乗る', () => {
+    const n = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-nutrition-labeling')!.value.statement;
+    for (const k of ['熱量', 'たんぱく質', '脂質', '炭水化物', '食塩相当量', '2.54']) expect(n, k).toContain(k);
   });
 });

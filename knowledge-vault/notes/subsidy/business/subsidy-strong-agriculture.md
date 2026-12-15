@@ -44,9 +44,9 @@ national
 - [[subsidy-hilly-mountainous-payment|中山間地域等直接支払制度]] — 出典を共有
 - [[subsidy-multifunctional-payment|多面的機能支払交付金]] — 出典を共有
 - [[subsidy-new-farmer|就農準備資金・経営開始資金（旧 農業次世代人材投資資金）]] — 出典を共有
+- [[legal-food-allergen-labeling|食品のアレルギー表示 —— 表示が義務の特定原材料 9 品目と、推奨の 20 品目]] — 出典を共有
 - [[subsidy-gunma|ぐんまクロススタート補助金（群馬県・旧 起業支援金）]] — 出典を共有
 - [[subsidy-midori-food-system|みどりの食料システム戦略推進対策（みどりの食料システム法）]] — 出典を共有
-- [[subsidy-akita|あきた農商工応援ファンド事業（助成金）（秋田県）]] — 同分野の近傍
 
 ## 関連
 - コレクション: [[補助金・助成金]]

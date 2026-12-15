@@ -3,7 +3,7 @@
  * 食品の製造販売・飲食店の画面 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と
  * 思われる機能を作って」)。
  *
- * 4 つの面 (レシピ原価 / 衛生管理の記録 / 許可・届出 / 定款の事業目的) を切り替え、どの面も描いたまま
+ * 5 つの面 (レシピ原価 / 食品表示 / 衛生管理の記録 / 許可・届出 / 定款の事業目的) を切り替え、どの面も描いたまま
  * (`hidden`) にする。実物の画面を描き、実際に打って押して、保管層へ入って一覧に出ることを見る。
  */
 import 'fake-indexeddb/auto';
@@ -79,7 +79,7 @@ function typeInto(label: string, value: string): void {
   el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-describe('食品の製造販売・飲食店 —— 4 つの面を切り替える', () => {
+describe('食品の製造販売・飲食店 —— 5 つの面を切り替える', () => {
   it('面のボタンは台帳の名前と並びで出て、既定はレシピ原価だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-food-view]')).map((b) => b.textContent);
@@ -169,5 +169,41 @@ describe('許可・届出', () => {
     await waitForElement(() => q('[data-food-permit-row]'), '許可の行');
     expect(q('[data-food-permit-row]')!.getAttribute('data-food-permit-state')).toBe('expired');
     expect(q('[data-food-permit-row]')!.textContent).toContain('期限を 3 日過ぎています');
+  });
+});
+
+describe('食品表示 (2026-12-15)', () => {
+  it('★ 印を付けた原材料を、表示が義務の物と推奨の物に分けて言う。カシューナッツは経過措置を添える', async () => {
+    await mount();
+    await click(q('[data-food-view="labeling"]'), '食品表示の面のボタン');
+    expect(shownPanels()).toEqual(['labeling']);
+    expect(q('[data-food-allergen-result]')?.textContent).toBe('まだ印がありません。');
+    for (const n of ['小麦', 'アーモンド', 'カシューナッツ']) await click(q(`input[data-food-allergen="${n}"]`), n);
+    expect(q('[data-food-allergen-required]')?.textContent).toBe('表示が義務: 小麦・カシューナッツ');
+    expect(q('[data-food-allergen-recommended]')?.textContent).toBe('表示が推奨: アーモンド');
+    expect(q('[data-food-allergen-cashew]')?.textContent).toContain('令和10年3月31日');
+    // もう一度押すと外れる。
+    await click(q('input[data-food-allergen="カシューナッツ"]'), 'カシューナッツ');
+    expect(q('[data-food-allergen-required]')?.textContent).toBe('表示が義務: 小麦');
+    expect(q('[data-food-allergen-cashew]')).toBeNull();
+    await click(q('input[data-food-allergen="小麦"]'), '小麦');
+    expect(q('[data-food-allergen-required]')?.textContent).toBe('表示が義務: ありません');
+  });
+
+  it('★ 確証済みの事実 2 件を出典つきで出し、出典は OS のブラウザで開く', async () => {
+    const opened: string[] = [];
+    const hub = (globalThis as unknown as { serviceHub: { openExternal: (u: string) => Promise<void> } }).serviceHub;
+    const prev = hub.openExternal;
+    hub.openExternal = (u: string) => { opened.push(u); return Promise.resolve(); };
+    try {
+      await mount();
+      expect(q('[data-food-fact="allergen"]')?.textContent).toContain('カシューナッツ の 9 品目');
+      expect(q('[data-food-fact="nutrition"]')?.textContent).toContain('食塩相当量');
+      const first = q('[data-food-fact="allergen"] button');
+      await click(first, '出典のボタン');
+      expect(opened).toEqual(['https://www.caa.go.jp/policies/policy/food_labeling/food_sanitation/allergy/']);
+    } finally {
+      hub.openExternal = prev;
+    }
   });
 });

@@ -42,11 +42,11 @@ prefecture
 - [[subsidy-jinzai-kakuho|人材確保等支援助成金]] — 出典を共有
 - [[subsidy-trial-employment|トライアル雇用助成金]] — 出典を共有
 - [[labor-national-health-insurance|国民健康保険（国保）]] — 出典を共有
+- [[legal-food-nutrition-labeling|栄養成分表示 —— 容器包装に入れた一般用加工食品に義務の 5 項目]] — 出典を共有
 - [[subsidy-age-friendly|エイジフレンドリー補助金]] — 出典を共有
 - [[subsidy-aichi-rd|新あいち創造研究開発補助金（愛知県）]] — 出典を共有
 - [[subsidy-chiba-city|千葉市創業支援補助金]] — 出典を共有
 - [[subsidy-kawasaki|川崎市新技術・新製品開発等支援事業補助金]] — 出典を共有
-- [[subsidy-nagoya|名古屋市スタートアップ企業支援補助金]] — 出典を共有
 
 ## 関連
 - コレクション: [[補助金・助成金]]

@@ -2,8 +2,10 @@
  * 食品の製造販売・飲食店 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と思われる機能を
  * 作って」—— 弁当・惣菜・パン・菓子の製造販売と、飲食店・喫茶店の経営)。
  *
- * 4 つの面をボタンで切り替える (面の名前は `data/screenViews.ts` の `FOOD_VIEWS`。どの面も描いたまま `hidden`):
+ * 5 つの面をボタンで切り替える (面の名前は `data/screenViews.ts` の `FOOD_VIEWS`。どの面も描いたまま `hidden`):
  * - レシピ原価 —— 材料の仕入れ値と使う量から、1 個 (1 食) あたりの原価・原価率・粗利
+ * - 食品表示 —— 使っている原材料から、アレルギー表示が義務の物・推奨の物を分ける。栄養成分表示の義務の項目
+ *   (どちらも確証済みの事実を引く —— 2026-12-15)
  * - 衛生管理の記録 —— 日ごとの冷蔵庫・冷凍庫の温度と、手洗い・体調の確認 (HACCP に沿った衛生管理の記録)
  * - 許可・届出 —— 営業許可・届出・資格と、その期限
  * - 定款の事業目的 —— 業態ごとの書き方の例 (コピーして使う)
@@ -25,6 +27,9 @@ import { displayField } from '../../shared/apiResponse';
 import { DASH, jpy } from '../../shared/formatters';
 import { localIsoDate } from '../../shared/localDate';
 import {
+  ALLERGENS_RECOMMENDED,
+  ALLERGENS_REQUIRED,
+  classifyAllergens,
   FOOD_HYGIENE_COLLECTION,
   FOOD_PERMITS_COLLECTION,
   FOOD_PERMIT_SUGGESTIONS,
@@ -71,6 +76,9 @@ const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeigh
 
 /** 食品衛生法の確証済みの事実 (出典つき)。無ければ何も言わない (確かめていない文を足さない)。 */
 const SANITATION_FACT = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-sanitation') ?? null;
+/** 食品表示の確証済みの事実 (出典つき)。無ければ何も言わない。 */
+const ALLERGEN_FACT = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-allergen-labeling') ?? null;
+const NUTRITION_FACT = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-nutrition-labeling') ?? null;
 
 function pctText(ratio: number | null): string {
   return ratio === null ? DASH : `${(ratio * 100).toFixed(1)}%`;
@@ -477,6 +485,87 @@ function PurposeLine({ text }: { text: string }) {
   );
 }
 
+// ── 食品表示 ───────────────────────────────────────────────────
+
+function FactSources({ fact, mark }: { fact: (typeof VERIFIED_COMPLIANCE)[number]; mark: string }) {
+  return (
+    <p data-food-fact={mark} style={NOTE}>
+      {fact.value.statement} ({fact.value.authority}・{fact.value.asOf} 時点)
+      <span style={{ display: 'block' }}>
+        出典:{' '}
+        {fact.sources.map((src, i) => (
+          <span key={src.url}>
+            {i > 0 && ' / '}
+            <button type="button" className="ghost" onClick={() => void window.serviceHub.openExternal(src.url)}>
+              {src.label}
+            </button>
+          </span>
+        ))}
+      </span>
+    </p>
+  );
+}
+
+function AllergenBox({ name, picked, onToggle }: { name: string; picked: boolean; onToggle: (n: string) => void }) {
+  return (
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 24, fontSize: 13, marginRight: 10 }}>
+      <input type="checkbox" data-food-allergen={name} checked={picked} onChange={() => onToggle(name)} />
+      {name}
+    </label>
+  );
+}
+
+function LabelingView() {
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  const toggle = (n: string) => setPicked((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n]));
+  const check = classifyAllergens(picked);
+  return (
+    <>
+      <Section title="アレルギー表示の確認" count={check.required.length + check.recommended.length}>
+        <p style={NOTE}>
+          その品に使っている原材料に印を付けると、表示が義務の物と推奨の物に分けて並べます。どの商品に表示が要るか
+          (容器包装の有無・店頭での対面販売か) と表示の書き方は、管轄の保健所に確かめてください。
+        </p>
+        {ALLERGEN_FACT !== null && <FactSources fact={ALLERGEN_FACT} mark="allergen" />}
+        <div style={{ fontWeight: 600, fontSize: 13, margin: '4px 0' }}>表示が義務 (特定原材料 {ALLERGENS_REQUIRED.length} 品目)</div>
+        <div data-food-allergens="required">
+          {ALLERGENS_REQUIRED.map((n) => <AllergenBox key={n} name={n} picked={picked.includes(n)} onToggle={toggle} />)}
+        </div>
+        <div style={{ fontWeight: 600, fontSize: 13, margin: '8px 0 4px' }}>表示が推奨 (特定原材料に準ずるもの {ALLERGENS_RECOMMENDED.length} 品目)</div>
+        <div data-food-allergens="recommended">
+          {ALLERGENS_RECOMMENDED.map((n) => <AllergenBox key={n} name={n} picked={picked.includes(n)} onToggle={toggle} />)}
+        </div>
+        <div data-food-allergen-result role="status" style={{ fontSize: 13, marginTop: 10, lineHeight: 1.7 }}>
+          {picked.length === 0 ? (
+            <span style={{ color: 'var(--text-mute)' }}>まだ印がありません。</span>
+          ) : (
+            <>
+              <div data-food-allergen-required>
+                表示が義務: {check.required.length === 0 ? 'ありません' : check.required.join('・')}
+              </div>
+              <div data-food-allergen-recommended>
+                表示が推奨: {check.recommended.length === 0 ? 'ありません' : check.recommended.join('・')}
+              </div>
+              {check.required.includes('カシューナッツ') && (
+                <div data-food-allergen-cashew style={{ color: 'var(--warning)' }}>
+                  カシューナッツは令和8年4月1日から義務になりました。表示の切り替えは令和10年3月31日までです。
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Section>
+      <Section title="栄養成分表示" count={5}>
+        <p style={NOTE}>
+          容器包装に入れて売る品は、熱量・たんぱく質・脂質・炭水化物・食塩相当量の 5 つを表示します。値は分析か、
+          公的な成分表からの計算で出します (このアプリは値を計算しません)。
+        </p>
+        {NUTRITION_FACT !== null && <FactSources fact={NUTRITION_FACT} mark="nutrition" />}
+      </Section>
+    </>
+  );
+}
+
 function PurposeView() {
   return (
     <Section title="定款の事業目的の書き方の例" count={FOOD_PURPOSE_EXAMPLES.length}>
@@ -531,6 +620,9 @@ export function FoodPage() {
       </div>
       <div data-food-panel="recipe" hidden={view !== 'recipe'}>
         <RecipeView />
+      </div>
+      <div data-food-panel="labeling" hidden={view !== 'labeling'}>
+        <LabelingView />
       </div>
       <div data-food-panel="hygiene" hidden={view !== 'hygiene'}>
         <HygieneView today={today} />

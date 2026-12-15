@@ -36,11 +36,11 @@ aliases:
 - [[tax-sole-proprietor-notification|個人事業の開業・廃業等届出書（開業届）]] — 出典を共有
 - [[tax-special-corporate-business-tax|特別法人事業税及び特別法人事業譲与税]] — 出典を共有
 - [[labor-national-health-insurance|国民健康保険（国保）]] — 出典を共有
+- [[legal-food-nutrition-labeling|栄養成分表示 —— 容器包装に入れた一般用加工食品に義務の 5 項目]] — 出典を共有
 - [[tax-automobile-tax|自動車税（種別割）]] — 出典を共有
 - [[tax-business-premise-tax|事業所税（地方税・目的税）]] — 出典を共有
 - [[tax-business-tax-pro-forma|法人事業税の外形標準課税]] — 出典を共有
 - [[tax-city-planning-tax|都市計画税]] — 出典を共有
-- [[tax-fixed-asset-tax|固定資産税（土地・家屋）]] — 出典を共有
 
 ## 関連
 - コレクション: [[法務・税務・労務]]

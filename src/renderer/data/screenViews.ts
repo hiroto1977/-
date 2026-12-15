@@ -71,10 +71,12 @@ export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] =
  * 食品の製造販売・飲食店の画面の 4 つの面 (2026-12-13 · 利用者の依頼「これらの事業をアプリに入れ、その事業に必要と
  * 思われる機能を作って」)。
  */
-export type FoodViewKey = 'recipe' | 'hygiene' | 'permits' | 'purpose';
+export type FoodViewKey = 'recipe' | 'labeling' | 'hygiene' | 'permits' | 'purpose';
 
 export const FOOD_VIEWS: readonly (ScreenView & { readonly key: FoodViewKey })[] = Object.freeze([
   { key: 'recipe', label: 'レシピ原価', keywords: ['原価', '原価率', '材料', '仕入れ', '弁当', '惣菜', 'パン', 'ケーキ', '菓子'] },
+  // 食品表示は 2026-12-15 に足した (アレルギー表示と栄養成分表示 —— 確証済みの事実 2 件を引く)。
+  { key: 'labeling', label: '食品表示', keywords: ['アレルギー', 'アレルゲン', '特定原材料', '栄養成分', '食塩相当量', 'カシューナッツ'] },
   { key: 'hygiene', label: '衛生管理の記録', keywords: ['衛生', 'HACCP', '温度', '冷蔵庫', '冷凍庫', '手洗い'] },
   { key: 'permits', label: '許可・届出', keywords: ['営業許可', '保健所', '食品衛生責任者', '期限', '更新'] },
   { key: 'purpose', label: '定款の事業目的', keywords: ['定款', '事業目的', '飲食店の経営', '喫茶店'] },
