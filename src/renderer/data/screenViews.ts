@@ -49,12 +49,15 @@ export const OVERVIEW_VIEWS: readonly (ScreenView & { readonly key: OverviewView
  * 税金・社会保険の画面の 4 つの面 (2026-12-12 · 利用者の依頼「UI や UX がスッキリするように」)。
  * 前は 19 の試算と案内を縦に並べ、スマホで約 23 枚あった。秒単位の帯と入力の確認は面の外 (上) に置く。
  */
-export type TaxViewKey = 'income' | 'other-income' | 'consumption' | 'assets' | 'trade' | 'saving' | 'welfare';
+export type TaxViewKey = 'income' | 'other-income' | 'consumption' | 'consumption-refund' | 'assets' | 'trade' | 'saving' | 'welfare';
 
 export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] = Object.freeze([
   { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '住宅ローン控除', '医療費', '扶養'] },
   { key: 'other-income', label: '退職金・譲渡・年金ほか', keywords: ['退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金'] },
-  { key: 'consumption', label: '消費税', keywords: ['インボイス', '簡易課税', '2割特例', '還付', '仕入控除'] },
+  { key: 'consumption', label: '消費税', keywords: ['インボイス', '簡易課税', '2割特例', '仕入控除'] },
+  // 納付・還付の金額と時期は 2026-12-15 に消費税の面から分けた (面がスマホで約 3.7 画面分あり、
+  // その 4 割 (約 1.5 画面) がこの欄だった)。
+  { key: 'consumption-refund', label: '消費税の納付・還付', keywords: ['還付', '中間申告', '納付期限'] },
   { key: 'assets', label: '不動産・資産', keywords: ['固定資産税', '不動産取得税', '登録免許税', '印紙'] },
   // 貿易は 2026-12-14 に不動産の面から分けた (1 つの面がスマホで約 4.9 画面分あった —— 不動産 2.4 + 貿易 2.5)。
   { key: 'trade', label: '貿易', keywords: ['関税', '輸入', '輸出', '付加価値税'] },

@@ -14,6 +14,9 @@
  *
  * 2026-12-15 (同じ依頼の続き): 節税・申告の面がスマホで約 4.0 画面分あり、その 4 割強 (約 1.7 画面) が
  * 給与デザイン / 福利厚生スキーム試算だったので、「給与・福利厚生」の面へ分けた (7 つの面)。
+ *
+ * 2026-12-15 (同じ依頼の続き): 消費税の面がスマホで約 3.7 画面分あり、その 4 割 (約 1.5 画面) が
+ * ⑩-2 納付/還付の金額と時期だったので、「消費税の納付・還付」の面へ分けた (8 つの面)。
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -81,14 +84,14 @@ async function click(el: HTMLElement | null, label: string): Promise<void> {
   await act(async () => el.click());
 }
 
-describe('税金・社会保険 —— 19 の試算を 7 つの面に分けて切り替える', () => {
+describe('税金・社会保険 —— 19 の試算を 8 つの面に分けて切り替える', () => {
   it('面のボタンは台帳の名前と並びで出て、既定は所得税・住民税だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-tax-view]')).map((b) => b.textContent);
     expect(labels).toEqual(TAX_VIEWS.map((v) => v.label));
     expect(pressed()).toBe('income');
     expect(shownPanels()).toEqual(['income']);
-    // 7 つとも描いたまま (切り替えても中身を失わない)。
+    // 8 つとも描いたまま (切り替えても中身を失わない)。
     expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(TAX_VIEWS.length);
   });
 
@@ -102,7 +105,10 @@ describe('税金・社会保険 —— 19 の試算を 7 つの面に分けて�
     expect(headingsIn('other-income')).toContain('⑨ 公的年金等の雑所得');
     expect(headingsIn('income')).not.toContain('④ 退職所得の試算');
     expect(headingsIn('consumption')).toContain('消費税の計算');
-    expect(headingsIn('consumption')).toContain('⑩-2 納付/還付の金額と時期');
+    expect(headingsIn('consumption')).toContain('⑩-3 本則課税の仕入控除税額');
+    // ⑩-2 は別の面 (2026-12-15 に消費税の面から分けた)。
+    expect(headingsIn('consumption-refund')).toContain('⑩-2 納付/還付の金額と時期');
+    expect(headingsIn('consumption')).not.toContain('⑩-2 納付/還付の金額と時期');
     expect(headingsIn('assets')).toContain('⑪ 不動産・資産にかかる税');
     // ⑫ は別の面 (2026-12-14 に不動産の面から分けた)。
     expect(headingsIn('trade')).toContain('⑫ 貿易にかかる税');
