@@ -316,6 +316,8 @@ const RULE_IDS = [
   'genkin-suitou', 'yokin-suitou', 'urikake-motochou', 'kaikake-motochou',
   // 仕訳帳 (2026-12-15)。借方と貸方の合計が合わなければ知らせる。
   'shiwake-chou',
+  // 総勘定元帳 (2026-12-15)。残高が残る側で次月繰越を計算し、マイナスなら知らせる。
+  'soukanjou-motochou',
 ] as const;
 
 describe('全ルールの網羅 — 指摘の文面を固定する', () => {
