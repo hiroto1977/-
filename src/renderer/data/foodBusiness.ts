@@ -353,3 +353,37 @@ export function foodPermitAlert(rows: readonly Readonly<Record<string, unknown>>
   const first = hits.reduce((a, b) => (b.daysLeft < a.daysLeft ? b : a));
   return { level: first.daysLeft < 0 ? 'now' : 'soon', name: first.name, daysLeft: first.daysLeft, others: hits.length - 1 };
 }
+
+// ── 食品表示 (アレルギー表示) ───────────────────────────────────
+
+/**
+ * アレルギー表示の品目 (2026-12-15 · 利用者の依頼「進めて」)。**どの品目が義務か推奨かは、確証済みの事実
+ * (`complianceKnowledge.ts` の `legal-food-allergen-labeling`) の文と同じ** —— 検査が品目ごとに突き合わせるので、
+ * 制度が変わって事実を直したのにここだけ古い、という形にならない。
+ */
+export const ALLERGENS_REQUIRED: readonly string[] = Object.freeze([
+  'えび', 'かに', 'くるみ', '小麦', 'そば', '卵', '乳', '落花生（ピーナッツ）', 'カシューナッツ',
+]);
+export const ALLERGENS_RECOMMENDED: readonly string[] = Object.freeze([
+  'アーモンド', 'あわび', 'いか', 'いくら', 'オレンジ', 'キウイフルーツ', '牛肉', 'ごま', 'さけ', 'さば',
+  '大豆', '鶏肉', 'バナナ', 'ピスタチオ', '豚肉', 'マカダミアナッツ', 'もも', 'やまいも', 'りんご', 'ゼラチン',
+]);
+
+export interface AllergenCheck {
+  /** 選んだ物のうち、表示が義務の物 (表の並び順)。 */
+  readonly required: readonly string[];
+  /** 選んだ物のうち、表示が推奨の物 (表の並び順)。 */
+  readonly recommended: readonly string[];
+  /** 表の外の名前 (読めない選択。黙って捨てずに返す)。 */
+  readonly unknown: readonly string[];
+}
+
+/** 使っている原材料 (品目名) を、表示が義務の物・推奨の物に分ける。並びは表の順で、重ねて選んでも 1 回。 */
+export function classifyAllergens(chosen: readonly string[]): AllergenCheck {
+  const set = new Set(chosen);
+  return {
+    required: ALLERGENS_REQUIRED.filter((a) => set.has(a)),
+    recommended: ALLERGENS_RECOMMENDED.filter((a) => set.has(a)),
+    unknown: [...set].filter((a) => !ALLERGENS_REQUIRED.includes(a) && !ALLERGENS_RECOMMENDED.includes(a)),
+  };
+}

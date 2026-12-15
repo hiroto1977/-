@@ -4230,6 +4230,43 @@ export const VERIFIED_COMPLIANCE: readonly SourcedClaim<ComplianceFact>[] = [
   },
   {
     value: {
+      id: 'legal-food-allergen-labeling',
+      domain: 'legal',
+      title: '食品のアレルギー表示 —— 表示が義務の特定原材料 9 品目と、推奨の 20 品目',
+      statement:
+        '食品表示法に基づく食品表示基準では、アレルギー表示が義務の「特定原材料」は えび、かに、くるみ、小麦、そば、卵、乳、落花生（ピーナッツ）、カシューナッツ の 9 品目である' +
+        '（カシューナッツは令和8年4月1日の改正で追加され、表示の切り替えの経過措置は令和10年3月31日まで）。' +
+        '表示が推奨される「特定原材料に準ずるもの」は アーモンド、あわび、いか、いくら、オレンジ、キウイフルーツ、牛肉、ごま、さけ、さば、大豆、鶏肉、バナナ、ピスタチオ、豚肉、マカダミアナッツ、もも、やまいも、りんご、ゼラチン の 20 品目である' +
+        '（同じ改正でピスタチオが加わった）。',
+      authority: '所管: 消費者庁（食品表示法・食品表示基準）',
+      asOf: '2026-12',
+    },
+    sources: [
+      { url: 'https://www.caa.go.jp/policies/policy/food_labeling/food_sanitation/allergy/', type: 'government', label: '消費者庁 食物アレルギー表示に関する情報' },
+      { url: 'https://www.pref.fukushima.lg.jp/sec/21130a/kasyuunattu-hyoji.html', type: 'municipality', label: '福島県 「カシューナッツ」の食物アレルギー表示が義務になりました' },
+      { url: 'https://www.pref.gunma.jp/site/shokunoanzen/200266.html', type: 'municipality', label: '群馬県 カシューナッツの食物アレルギー表示が義務になりました' },
+      { url: 'https://www.city.otaru.lg.jp/docs/2023032900016/', type: 'municipality', label: '小樽市 「カシューナッツ」が特定原材料として追加、特定原材料に準ずるものに「ピスタチオ」が追加' },
+    ],
+  },
+  {
+    value: {
+      id: 'legal-food-nutrition-labeling',
+      domain: 'legal',
+      title: '栄養成分表示 —— 容器包装に入れた一般用加工食品に義務の 5 項目',
+      statement:
+        '食品表示基準により、容器包装に入れられた一般用加工食品及び添加物には、熱量、たんぱく質、脂質、炭水化物、ナトリウム（食塩相当量に換算して表示）の表示が義務付けられている。' +
+        '食塩相当量（g）はナトリウム（mg）× 2.54 ÷ 1,000 で求める。製造場所で直接販売するものや、栄養の供給源としての寄与が小さいものなど、表示を省略できる場合がある。',
+      authority: '所管: 消費者庁（食品表示法・食品表示基準）',
+      asOf: '2026-12',
+    },
+    sources: [
+      { url: 'https://www.caa.go.jp/policies/policy/food_labeling/nutrient_declearation/', type: 'government', label: '消費者庁 栄養成分表示について' },
+      { url: 'https://www.hokeniryo1.metro.tokyo.lg.jp/shokuhin/hyouji/shokuhyouhou_eiyou_summary.html', type: 'municipality', label: '東京都 栄養成分表示の概要' },
+      { url: 'https://www.pref.osaka.lg.jp/o100110/shokuhin/prcessed_food/nutritional_value.html', type: 'municipality', label: '大阪府 加工食品の表示：栄養成分の量及び熱量について' },
+    ],
+  },
+  {
+    value: {
       id: 'tax-registration-license-tax',
       domain: 'tax',
       title: '登録免許税の概要',

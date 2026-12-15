@@ -2,7 +2,7 @@
 title: "pref.gunma.jp"
 type: source-domain
 host: "pref.gunma.jp"
-cite_count: 2
+cite_count: 3
 tags:
   - source-domain
   - index
@@ -10,10 +10,11 @@ tags:
 
 # pref.gunma.jp
 
-> [!info] 出典ドメイン索引 ・ 引用 **2 件**（自治体 2）
+> [!info] 出典ドメイン索引 ・ 引用 **3 件**（自治体 3）
 
 ## このドメインを出典とする項目
 
+- [[legal-food-allergen-labeling|食品のアレルギー表示 —— 表示が義務の特定原材料 9 品目と、推奨の 20 品目]] — 群馬県カシューナッツの食物アレルギー表示が義務になりました
 - [[subsidy-gunma|ぐんまクロススタート補助金（群馬県・旧 起業支援金）]] — 群馬県ぐんまクロススタート補助金公募
 - [[subsidy-strong-agriculture|強い農業づくり総合支援交付金]] — 群馬県強い農業づくり総合支援交付金（産地基幹施設等支援タイプ）
 

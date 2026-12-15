@@ -35,6 +35,7 @@ aliases:
 - [[legal-trade-disparagement|不正競争防止法上の営業誹謗行為（信用毀損行為）]] — 同分野の近傍
 - [[legal-consumer-collective-litigation|消費者団体訴訟制度（差止請求・被害回復）]] — 同分野の近傍
 - [[legal-foreign-bribery|外国公務員贈賄罪（不正競争防止法）]] — 同分野の近傍
+- [[legal-food-nutrition-labeling|栄養成分表示 —— 容器包装に入れた一般用加工食品に義務の 5 項目]] — 同分野の近傍
 - [[legal-corporate-governance|会社法における株式会社の機関設計]] — 同分野の近傍
 - [[legal-financial-statements-disclosure|株式会社の計算書類の公告（決算公告）義務]] — 同分野の近傍
 

@@ -37,14 +37,14 @@ aliases:
 - [[infosoc-agnotology-proctor|アグノトロジー——無知はいかに作り出されるか]]
 - …ほか 583 件 → [[学術概念]]
 
-### 法務・税務・労務 / 法務（全138件）
+### 法務・税務・労務 / 法務（全140件）
 - [[legal-abuse-superior-bargaining-position|優越的地位の濫用（独占禁止法上の不公正な取引方法）]]
 - [[legal-address-change-registration|所有権登記名義人の住所等変更登記の申請義務化（2026年4月1日施行）]]
 - [[legal-adult-age-18|成年年齢の18歳への引下げ（2022年4月1日施行の改正民法）]]
 - [[legal-agency|民法の代理（代理権・無権代理・表見代理）]]
 - [[legal-anonymized-info|匿名加工情報（個人情報保護法）]]
 - [[legal-anti-money-laundering-act|犯罪収益移転防止法（特定事業者の取引時確認・記録保存・疑わしい取引の届出義務）]]
-- …ほか 132 件 → [[法務・税務・労務]]
+- …ほか 134 件 → [[法務・税務・労務]]
 
 
 ## 関連
