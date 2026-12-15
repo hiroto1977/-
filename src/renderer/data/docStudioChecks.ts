@@ -294,9 +294,9 @@ function ledgerBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
  * 合わなければ記入漏れか金額の誤り。欄は書面の合計行 (`DocTable.sum`) から引き、写さない。
  */
 function journalBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
-  const sums = doc.body.flatMap((b) => (b.table?.sum !== undefined ? [b.table.sum] : []));
-  const debit = sums.find((x) => x.label === '借方の合計');
-  const credit = sums.find((x) => x.label === '貸方の合計');
+  const sums = doc.body.map((b) => b.table?.sum);
+  const debit = sums.find((x) => x?.label === '借方の合計');
+  const credit = sums.find((x) => x?.label === '貸方の合計');
   if (debit === undefined || credit === undefined) return [];
   const dr = debit.keys.reduce((n, k) => n + money(v, k), 0);
   const cr = credit.keys.reduce((n, k) => n + money(v, k), 0);
