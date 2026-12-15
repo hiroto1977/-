@@ -72,6 +72,7 @@ const ROWS: readonly DocAssignment[] = [
   A('urikake-motochou', 'tax-accountant', [], '青色申告の簡易帳簿の標準の一つ（売掛帳）'),
   A('kaikake-motochou', 'tax-accountant', [], '青色申告の簡易帳簿の標準の一つ（買掛帳）'),
   A('keihi-chou', 'tax-accountant', [], '必要経費・損金の記録は所得税・法人税の申告の基礎'),
+  A('soukanjou-motochou', 'tax-accountant', [], '正規の簿記の主要簿。科目ごとの残高は決算書の元になる'),
   A('shiwake-chou', 'tax-accountant', [], '正規の簿記の主要簿。仕訳の判断は税務の判断に直結する'),
   A('kotei-shisan-daichou', 'tax-accountant', [], '減価償却の計算と償却資産の申告の基礎'),
   A('ryoshu', 'tax-accountant', [], '印紙税・消費税の扱いなど税区分の判断が要る証憑'),

@@ -10,7 +10,7 @@
  * 勘定科目・償却方法の判断はアプリでは行わない。
  */
 import { describe, expect, it } from 'vitest';
-import { STUDIO_TEMPLATES } from '../docStudioData';
+import { GENERAL_LEDGER_SIDES, STUDIO_TEMPLATES } from '../docStudioData';
 import { legalStatusOf } from '../docLegalStatus';
 import { checkDoc } from '../docStudioChecks';
 
@@ -161,5 +161,68 @@ describe('帳簿の検算 —— 文面・読めない金額・合計行の無�
     expect(balanceOf({ ...j, body: [credit] }, { dra1: '330000', cra1: '300000' })).toEqual([]);
     // 合計行の並びが逆でも、借方と貸方は名前で引く (先頭の合計行を借方と見なさない)。
     expect(balanceOf({ ...j, body: [credit, debit] }, { dra1: '330000', cra1: '300000' })).toHaveLength(1);
+  });
+});
+
+/**
+ * 総勘定元帳 (2026-12-15)。残高が残る側で次月繰越の向きが変わる —— 借方に残る科目は「前月繰越 + 借方 − 貸方」、
+ * 貸方に残る科目は「前月繰越 + 貸方 − 借方」。同じ数字でも、側を変えれば警告の有無が入れ替わることを見る。
+ */
+describe('総勘定元帳 —— 残高が残る側で次月繰越を計算し、マイナスなら知らせる', () => {
+  const base = { company: '山田商店', periodLine: '2026年4月分', account: '普通預金' };
+  const [DEBIT_SIDE, CREDIT_SIDE] = GENERAL_LEDGER_SIDES;
+  const issues = (v: Record<string, string>, d = doc('soukanjou-motochou')) =>
+    checkDoc(d, { ...base, ...v }).filter((i) => i.message.includes('残高が '));
+
+  it('★ 借方に残る科目: 前月繰越 + 借方 − 貸方 がマイナスなら警告 (段階・欄・文面を丸ごと)', () => {
+    expect(issues({ side: DEBIT_SIDE, carry: '1000', dr1: '500', cr1: '2000' })).toEqual([{
+      level: 'warn',
+      field: 'carry',
+      message: '借方に残る科目（資産・費用）として計算すると、残高が -500 円 になります。'
+        + '残高が残る側の選び方か、記入漏れ・金額の誤りを確かめてください。',
+    }]);
+    expect(issues({ side: DEBIT_SIDE, carry: '1000', dr1: '500', cr1: '1500' })).toEqual([]);
+  });
+
+  it('★ 貸方に残る科目: 同じ数字でも向きが逆になる (前月繰越 + 貸方 − 借方)', () => {
+    // 借方に残る科目なら -500 だった数字が、貸方に残る科目では 1000 + 2000 − 500 = 2,500 で黙る。
+    expect(issues({ side: CREDIT_SIDE, carry: '1000', dr1: '500', cr1: '2000' })).toEqual([]);
+    const out = issues({ side: CREDIT_SIDE, carry: '1000', dr1: '3000', cr1: '500' });
+    expect(out).toHaveLength(1);
+    expect(out[0]!.message).toBe('貸方に残る科目（負債・純資産・収益）として計算すると、残高が -1,500 円 になります。'
+      + '残高が残る側の選び方か、記入漏れ・金額の誤りを確かめてください。');
+  });
+
+  it('★ 残高がちょうど 0 なら黙る / 側が選択肢のどれでもなければ黙る / 金額が読めなければ黙る', () => {
+    expect(issues({ side: DEBIT_SIDE, carry: '1000', cr1: '1000' })).toEqual([]);
+    expect(issues({ side: '', carry: '1000', cr1: '5000' })).toEqual([]);
+    expect(issues({ side: '資産', carry: '1000', cr1: '5000' })).toEqual([]);
+    expect(issues({ side: DEBIT_SIDE, carry: 'abc', cr1: '5000' })).toEqual([]);
+    expect(issues({ side: DEBIT_SIDE, carry: '0', dr1: 'abc', cr1: '5000' })).toEqual([]);
+    expect(issues({ side: DEBIT_SIDE, carry: '0', cr1: 'abc', dr1: '-5000' })).toEqual([]);
+  });
+
+  it('★ 合計行の無い書面・借方か貸方の合計行が欠ける書面では黙る。合計行は名前で引く', () => {
+    const d = doc('soukanjou-motochou');
+    const sumTables = d.body.filter((b) => b.table?.sum !== undefined);
+    const debit = sumTables.find((b) => b.table!.sum!.label === '借方の合計')!;
+    const credit = sumTables.find((b) => b.table!.sum!.label === '貸方の合計')!;
+    const v = { side: DEBIT_SIDE, carry: '0', dr1: '100', cr1: '5000' };
+    expect(issues(v, { ...d, body: [] })).toEqual([]);
+    expect(issues(v, { ...d, body: [debit] })).toEqual([]);
+    expect(issues(v, { ...d, body: [credit] })).toEqual([]);
+    expect(issues(v, { ...d, body: [credit, debit] })).toHaveLength(1);
+  });
+
+  it('法的な位置づけは「条件付き」(正規の簿記の主要簿)。残高が残る側の既定は借方で、選択肢は 2 つ', () => {
+    const info = legalStatusOf('soukanjou-motochou');
+    expect(info.status).toBe('conditional');
+    expect(info.when ?? '').toContain('正規の簿記');
+    expect(info.retention ?? '').toContain('7年');
+    const side = doc('soukanjou-motochou').fields.find((f) => f.k === 'side')!;
+    expect(side.options).toEqual(GENERAL_LEDGER_SIDES);
+    expect(side.def).toBe(DEBIT_SIDE);
+    // 合計行は差引 (minus) を持たない —— 向きが科目で変わるので、書面の上では差引の行を刷らない。
+    expect(doc('soukanjou-motochou').body.some((b) => b.table?.sum?.minus !== undefined)).toBe(false);
   });
 });

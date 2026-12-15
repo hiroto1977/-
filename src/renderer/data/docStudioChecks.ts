@@ -14,7 +14,7 @@
  * （src/renderer/__tests__/docStudioChecks.test.ts）。
  */
 
-import type { StudioDoc } from './docStudioData';
+import { GENERAL_LEDGER_SIDES, type StudioDoc } from './docStudioData';
 import { utcMsFromParts } from '../../shared/isoDate';
 import { byIssueLevel, type IssueLevel } from '../../shared/issueLevel';
 import { namedShareholderCount, totalHeldShares } from './shareholders';
@@ -306,6 +306,31 @@ function journalBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
     field: debit.keys[0]!,
     message: `借方の合計（${fmtYen(dr)}）と貸方の合計（${fmtYen(cr)}）が合いません（差 ${fmtYen(dr - cr)}）。`
       + '複式簿記では必ず同じ額になります —— 記入漏れか金額の誤りを確かめてください。',
+  }];
+}
+
+/**
+ * 総勘定元帳の次月繰越 (2026-12-15)。残高が残る側 (借方 / 貸方) で計算の向きが変わるので、利用者が選んだ側で
+ * 「前月繰越 + 残る側の合計 − 反対側の合計」を計算し、マイナスなら知らせる。欄は書面の合計行から引き、写さない。
+ * 側が選択肢のどれでもなければ黙る (どちらの向きで計算すべきか分からない)。
+ */
+function generalLedgerIssues(v: Values, doc: StudioDoc): DocIssue[] {
+  const side = GENERAL_LEDGER_SIDES.indexOf(text(v, 'side') as (typeof GENERAL_LEDGER_SIDES)[number]);
+  if (side === -1) return [];
+  const sums = doc.body.map((b) => b.table?.sum);
+  const debit = sums.find((x) => x?.label === '借方の合計');
+  const credit = sums.find((x) => x?.label === '貸方の合計');
+  if (debit === undefined || credit === undefined) return [];
+  const dr = debit.keys.reduce((n, k) => n + money(v, k), 0);
+  const cr = credit.keys.reduce((n, k) => n + money(v, k), 0);
+  const carry = money(v, 'carry');
+  const balance = side === 0 ? carry + dr - cr : carry + cr - dr;
+  if (!Number.isFinite(balance) || balance >= 0) return [];
+  return [{
+    level: 'warn',
+    field: 'carry',
+    message: `${GENERAL_LEDGER_SIDES[side]}として計算すると、残高が ${fmtYen(balance)} になります。`
+      + '残高が残る側の選び方か、記入漏れ・金額の誤りを確かめてください。',
   }];
 }
 
@@ -766,6 +791,9 @@ const RULES: Record<string, (v: Values, doc: StudioDoc) => DocIssue[]> = {
   },
   'shiwake-chou'(v, doc) {
     return journalBalanceIssues(v, doc);
+  },
+  'soukanjou-motochou'(v, doc) {
+    return generalLedgerIssues(v, doc);
   },
 
   shiharai(v) {

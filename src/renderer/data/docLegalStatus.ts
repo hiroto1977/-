@@ -153,6 +153,12 @@ export const DOC_LEGAL_STATUS: Readonly<Record<string, DocLegalInfo>> = {
     when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿の一つ。正規の簿記なら補助簿になる。',
     retention: BOOKKEEPING_RETENTION,
   },
+  'soukanjou-motochou': {
+    status: 'conditional',
+    basis: '所得税法148条、法人税法126条',
+    when: '青色申告で正規の簿記 (複式簿記) にするとき、仕訳帳と並ぶ主要簿。簡易な帳簿にするなら要らない。',
+    retention: BOOKKEEPING_RETENTION,
+  },
   'shiwake-chou': {
     status: 'conditional',
     basis: '所得税法148条、法人税法126条',
