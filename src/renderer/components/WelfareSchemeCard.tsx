@@ -262,7 +262,7 @@ export function WelfareSchemeCard() {
             />
           </label>
         ))}
-        <label style={{ ...fieldRow, justifyContent: 'flex-start' }}>
+        <label style={{ ...fieldRow, minHeight: 24, justifyContent: 'flex-start' }}>
           <input
             type="checkbox"
             checked={withCare}
@@ -318,7 +318,7 @@ export function WelfareSchemeCard() {
             <option value="650000">65万円 (e-Tax)</option>
           </select>
         </label>
-        <label style={fieldRow}>
+        <label style={{ ...fieldRow, minHeight: 24 }}>
           <span>配偶者</span>
           <input
             type="checkbox"
@@ -342,7 +342,7 @@ export function WelfareSchemeCard() {
                 aria-label="配偶者の合計所得金額"
               />
             </label>
-            <label style={fieldRow}>
+            <label style={{ ...fieldRow, minHeight: 24 }}>
               <span>┗ 配偶者が70歳以上</span>
               <input
                 type="checkbox"

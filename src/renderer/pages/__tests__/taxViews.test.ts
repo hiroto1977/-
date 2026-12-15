@@ -11,6 +11,9 @@
  *
  * 2026-12-14 (利用者の依頼「終わったらマージして進めて」): 不動産・貿易の面がスマホで約 4.9 画面分あった
  * (⑪ 不動産 2.4 + ⑫ 貿易 2.5) ので、⑫ を「貿易」の面へ分けた (6 つの面)。
+ *
+ * 2026-12-15 (同じ依頼の続き): 節税・申告の面がスマホで約 4.0 画面分あり、その 4 割強 (約 1.7 画面) が
+ * 給与デザイン / 福利厚生スキーム試算だったので、「給与・福利厚生」の面へ分けた (7 つの面)。
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -78,14 +81,14 @@ async function click(el: HTMLElement | null, label: string): Promise<void> {
   await act(async () => el.click());
 }
 
-describe('税金・社会保険 —— 19 の試算を 6 つの面に分けて切り替える', () => {
+describe('税金・社会保険 —— 19 の試算を 7 つの面に分けて切り替える', () => {
   it('面のボタンは台帳の名前と並びで出て、既定は所得税・住民税だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-tax-view]')).map((b) => b.textContent);
     expect(labels).toEqual(TAX_VIEWS.map((v) => v.label));
     expect(pressed()).toBe('income');
     expect(shownPanels()).toEqual(['income']);
-    // 6 つとも描いたまま (切り替えても中身を失わない)。
+    // 7 つとも描いたまま (切り替えても中身を失わない)。
     expect(container.querySelectorAll('[data-tax-panel]')).toHaveLength(TAX_VIEWS.length);
   });
 
@@ -107,6 +110,9 @@ describe('税金・社会保険 —— 19 の試算を 6 つの面に分けて�
     expect(headingsIn('trade')).not.toContain('⑪ 不動産・資産にかかる税');
     expect(headingsIn('saving')).toContain('節税制度の案内');
     expect(headingsIn('saving')).toContain('公式ツールで申告・納付する');
+    // 給与デザイン / 福利厚生の試算は別の面 (2026-12-15 に節税・申告の面から分けた)。
+    expect(headingsIn('welfare')).toContain('給与デザイン / 福利厚生スキーム試算');
+    expect(headingsIn('saving')).not.toContain('給与デザイン');
     // 消費税の節は所得税の面に混ざらない (面の境目が合っている)。
     expect(headingsIn('income')).not.toContain('消費税の計算');
   });
@@ -162,5 +168,25 @@ describe('税金・社会保険 —— 19 の試算を 6 つの面に分けて�
     navigateTo('tax', { view: 'nope' });
     await mount();
     expect(pressed()).toBe('income');
+  });
+});
+
+/**
+ * 2026-12-15: 面のボタンが 1 つ増えて段が折り返し、所得税・住民税の面の「40〜64歳 (介護保険料を上乗せ)」が
+ * スマホでチャットの入力欄の下へ下がった。そのチェックボックスの行は高さ 19px で 24px を割り、
+ * 実機の controls suite (WCAG 2.5.8) が鳴った。
+ * 位置の偶然で決まらないよう、チェックボックスを包む行はどの面でも高さ 24px 以上にする。
+ */
+describe('税金・社会保険 —— チェックボックスの行は押せる高さを持つ', () => {
+  it('★ 描いている全部の面のチェックボックスは、包む行の高さが 24px 以上', async () => {
+    await mount();
+    const boxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    // 走査が空にならない床 (2026-12-15 の実測 20 個・畳まれた欄は出ていない)。
+    expect(boxes.length).toBeGreaterThanOrEqual(18);
+    const short = boxes
+      .map((b) => b.closest('label'))
+      .filter((l) => l === null || !(Number.parseFloat(l.style.minHeight) >= 24))
+      .map((l) => l?.textContent?.trim().slice(0, 30) ?? '(行が無い)');
+    expect(short).toEqual([]);
   });
 });
