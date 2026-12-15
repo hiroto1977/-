@@ -1598,21 +1598,24 @@ function OverviewImportPanel({
   result,
   applied,
   onApply,
-  title = '経営サマリーから取り込む',
-  source = { label: '経営サマリーを開く →', open: () => navigateTo('overview') },
+  from = 'overview',
+  onOpenJournal,
 }: {
   intro: string;
   result: Pick<ImportPreview, 'rows' | 'notes' | 'skipped'>;
   applied: number | null;
   onApply: () => void;
-  /** 見出し。既定は経営サマリーから。仕訳帳から総勘定元帳へ写すときは「仕訳帳から書き写す」。 */
-  title?: string;
-  /** 出所を開くボタン。 */
-  source?: { label: string; open: () => void };
+  /**
+   * 出所。既定は経営サマリー。仕訳帳から総勘定元帳へ写すときは `journal`。
+   * 見出しは字面で書く —— 画面の節の名前の表 (`screenSections.generated.ts`) は `<Section title="…">` の字面を拾い、
+   * コンシェルジュはその名前で節へ案内する (変数にすると表から消える)。
+   */
+  from?: 'overview' | 'journal';
+  onOpenJournal?: () => void;
 }) {
   const hasRows = result.rows.length > 0;
-  return (
-    <Section title={title} count={result.rows.length}>
+  const content = (
+    <>
       <div style={{ fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, marginBottom: 8 }}>{intro}</div>
       {hasRows && (
         <div style={{ overflowX: 'auto' }}>
@@ -1654,15 +1657,20 @@ function OverviewImportPanel({
         <button type="button" className="primary" disabled={!hasRows} onClick={onApply}>
           この内容で取り込む
         </button>
-        <button type="button" onClick={source.open}>{source.label}</button>
+        {from === 'journal'
+          ? <button type="button" onClick={onOpenJournal}>仕訳帳を開く →</button>
+          : <button type="button" onClick={() => navigateTo('overview')}>経営サマリーを開く →</button>}
       </div>
       {applied !== null && (
         <div role="status" style={{ color: 'var(--success)', fontSize: 12, marginTop: 6 }}>
           {applied} 件を取り込みました。差込フォームと右の書面に反映されています。
         </div>
       )}
-    </Section>
+    </>
   );
+  return from === 'journal'
+    ? <Section title="仕訳帳から書き写す" count={result.rows.length}>{content}</Section>
+    : <Section title="経営サマリーから取り込む" count={result.rows.length}>{content}</Section>;
 }
 
 /**
@@ -2228,12 +2236,12 @@ export function DocstudioPage() {
           )}
           {collection === 'studio' && docId === 'soukanjou-motochou' && (
             <OverviewImportPanel
-              title="仕訳帳から書き写す"
+              from="journal"
               intro="仕訳帳に書いた行のうち、ここに書いた勘定科目と同じ科目が借方か貸方に在る行を写します。借方に在れば借方へ、貸方に在れば貸方へ置き、相手科目は仕訳の反対側の科目にします。科目名は書いたとおりに比べます。前月繰越と残高が残る側は触りません。"
               result={generalLedgerImport}
               applied={appliedFor('soukanjou-motochou')}
               onApply={() => applyImport('soukanjou-motochou', generalLedgerImport.rows)}
-              source={{ label: '仕訳帳を開く →', open: () => pickDoc('shiwake-chou') }}
+              onOpenJournal={() => pickDoc('shiwake-chou')}
             />
           )}
           {collection === 'studio' && docId === 'jigyo-keikaku' && (
