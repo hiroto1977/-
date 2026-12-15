@@ -197,6 +197,9 @@ describe('総勘定元帳 —— 残高が残る側で次月繰越を計算し�
     expect(issues({ side: DEBIT_SIDE, carry: '1000', cr1: '1000' })).toEqual([]);
     expect(issues({ side: '', carry: '1000', cr1: '5000' })).toEqual([]);
     expect(issues({ side: '資産', carry: '1000', cr1: '5000' })).toEqual([]);
+    // どちらの向きで計算してもマイナスになる数字でも、側が分からなければ黙る。
+    expect(issues({ side: '資産', carry: '1000', dr1: '5000', cr1: '5000', dr2: '0' })).toEqual([]);
+    expect(issues({ side: '資産', carry: '-1000' })).toEqual([]);
     expect(issues({ side: DEBIT_SIDE, carry: 'abc', cr1: '5000' })).toEqual([]);
     expect(issues({ side: DEBIT_SIDE, carry: '0', dr1: 'abc', cr1: '5000' })).toEqual([]);
     expect(issues({ side: DEBIT_SIDE, carry: '0', cr1: 'abc', dr1: '-5000' })).toEqual([]);
