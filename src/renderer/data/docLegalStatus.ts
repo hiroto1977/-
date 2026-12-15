@@ -118,7 +118,7 @@ export const DOC_LEGAL_STATUS: Readonly<Record<string, DocLegalInfo>> = {
   // --- 経理の帳簿 (2026-12-15) ---
   // 個人で事業等を行う人 (白色を含む) と法人には記帳と帳簿の保存の義務があるが、
   // **どの名前の帳簿を作るかは決まっていない**。国税庁が青色申告の簡易帳簿の標準として示す
-  // 現金出納帳・売掛帳・固定資産台帳は「条件付き」、それ以外 (預金出納帳・売上帳) は「任意」にする。
+  // 現金出納帳・売掛帳・買掛帳・経費帳・固定資産台帳は「条件付き」、それ以外 (預金出納帳・売上帳) は「任意」にする。
   'genkin-suitou': {
     status: 'conditional',
     basis: '所得税法148条・232条、法人税法126条・150条の2',
@@ -139,6 +139,18 @@ export const DOC_LEGAL_STATUS: Readonly<Record<string, DocLegalInfo>> = {
     status: 'conditional',
     basis: '所得税法148条・232条、法人税法126条・150条の2',
     when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿 (売掛帳) の一つ。正規の簿記なら補助簿になる。',
+    retention: BOOKKEEPING_RETENTION,
+  },
+  'kaikake-motochou': {
+    status: 'conditional',
+    basis: '所得税法148条・232条、法人税法126条・150条の2',
+    when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿 (買掛帳) の一つ。正規の簿記なら補助簿になる。',
+    retention: BOOKKEEPING_RETENTION,
+  },
+  'keihi-chou': {
+    status: 'conditional',
+    basis: '所得税法148条・232条、法人税法126条・150条の2',
+    when: '青色申告の個人が簡易な帳簿で記帳するとき、国税庁が示す標準の帳簿の一つ。正規の簿記なら補助簿になる。',
     retention: BOOKKEEPING_RETENTION,
   },
   'kotei-shisan-daichou': {

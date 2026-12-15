@@ -1,10 +1,11 @@
 /**
- * 経理の帳簿 5 つ (2026-12-15 · 利用者の依頼「推奨案で進めて」)。
+ * 経理の帳簿 7 つ (2026-12-15 · 利用者の依頼「推奨案で進めて」「終わったらマージして進めて」)。
  *
- * 現金出納帳・預金出納帳・売上帳・売掛金元帳・固定資産台帳を書類スタジオに足した。
+ * 現金出納帳・預金出納帳・売上帳・売掛金元帳・固定資産台帳を書類スタジオに足し、続けて買掛帳・経費帳を足して
+ * 国税庁が示す青色申告の簡易帳簿の標準 (現金出納帳・売掛帳・買掛帳・経費帳・固定資産台帳) をそろえた。
  * 個人で事業等を行う人 (白色申告を含む) と法人には記帳と帳簿の保存の義務がある
  * (所得税法148条・232条、法人税法126条・150条の2) が、**どの名前の帳簿を作るかは決まっていない**。
- * 国税庁が青色申告の簡易帳簿の標準として示す物 (現金出納帳・売掛帳・固定資産台帳) は「条件付き」、
+ * 国税庁が青色申告の簡易帳簿の標準として示す物は「条件付き」、
  * それ以外は「任意」と仕分ける。保存期間は国税庁 No.2080 (個人) と No.5930 (法人) の値。
  * 勘定科目・償却方法の判断はアプリでは行わない。
  */
@@ -13,11 +14,11 @@ import { STUDIO_TEMPLATES } from '../docStudioData';
 import { legalStatusOf } from '../docLegalStatus';
 import { checkDoc } from '../docStudioChecks';
 
-const LEDGERS = ['genkin-suitou', 'yokin-suitou', 'uriage-chou', 'urikake-motochou', 'kotei-shisan-daichou'] as const;
+const LEDGERS = ['genkin-suitou', 'yokin-suitou', 'uriage-chou', 'urikake-motochou', 'kaikake-motochou', 'keihi-chou', 'kotei-shisan-daichou'] as const;
 const doc = (id: string) => STUDIO_TEMPLATES.find((d) => d.id === id)!;
 
-describe('経理の帳簿 —— 5 つの書式', () => {
-  it('5 つとも経理に在り、事業者名と対象の期間を必須で持つ', () => {
+describe('経理の帳簿 —— 7 つの書式', () => {
+  it('7 つとも経理に在り、事業者名と対象の期間を必須で持つ', () => {
     for (const id of LEDGERS) {
       const d = doc(id);
       expect(d, id).toBeDefined();
@@ -33,6 +34,8 @@ describe('経理の帳簿 —— 5 つの書式', () => {
       ['yokin-suitou', 'optional'],
       ['uriage-chou', 'optional'],
       ['urikake-motochou', 'conditional'],
+      ['kaikake-motochou', 'conditional'],
+      ['keihi-chou', 'conditional'],
       ['kotei-shisan-daichou', 'conditional'],
     ]);
     for (const id of LEDGERS) {
@@ -64,11 +67,28 @@ describe('経理の帳簿 —— 次月繰越がマイナスなら知らせる',
     expect(ok).toEqual([]);
   });
 
-  it('売上帳と固定資産台帳は差引の行を持たないので、この検算は出ない', () => {
-    for (const id of ['uriage-chou', 'kotei-shisan-daichou']) {
+  it('売上帳・経費帳・固定資産台帳は差引の行を持たないので、この検算は出ない', () => {
+    for (const id of ['uriage-chou', 'keihi-chou', 'kotei-shisan-daichou']) {
       const out = checkDoc(doc(id), { company: 'x', periodLine: 'y', a1: '-5' }).filter((i) => i.message.includes('次月繰越が'));
       expect(out, id).toEqual([]);
       expect(doc(id).body.some((b) => b.table?.sum?.minus !== undefined), id).toBe(false);
     }
+  });
+});
+
+describe('経理の帳簿 —— 国税庁が示す簡易帳簿の標準 5 つがそろう', () => {
+  it('★ 現金出納帳・売掛帳・買掛帳・経費帳・固定資産台帳の 5 つが在り、どれも「条件付き」', () => {
+    const standard = ['genkin-suitou', 'urikake-motochou', 'kaikake-motochou', 'keihi-chou', 'kotei-shisan-daichou'];
+    for (const id of standard) {
+      expect(doc(id), id).toBeDefined();
+      expect(legalStatusOf(id).status, id).toBe('conditional');
+    }
+  });
+
+  it('買掛金元帳: 支払が前月繰越と仕入を超えると警告する', () => {
+    const out = checkDoc(doc('kaikake-motochou'), { company: 'x', periodLine: 'y', supplier: 'z', carry: '0', in1: '1000', out1: '3000' })
+      .filter((i) => i.message.includes('次月繰越が'));
+    expect(out).toHaveLength(1);
+    expect(out[0]!.message).toContain('-2,000 円');
   });
 });

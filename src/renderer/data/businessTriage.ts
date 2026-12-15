@@ -310,6 +310,8 @@ const ROWS: readonly DocTriage[] = [
   BOOK_TRIAGE('yokin-suitou', '口座ごとに分け、毎月通帳の残高と一致することを確かめる。'),
   BOOK_TRIAGE('uriage-chou', '掛けの売上も現金の売上も、売り上げた日に書く。消費税の税率ごとに分けると申告で集計しやすい。'),
   BOOK_TRIAGE('urikake-motochou', '得意先ごとに分け、請求漏れと回収遅れを月ごとに確かめる。'),
+  BOOK_TRIAGE('kaikake-motochou', '仕入先ごとに分け、支払期日を過ぎた残高がないかを月ごとに確かめる。'),
+  BOOK_TRIAGE('keihi-chou', '領収書・請求書と突き合わせて書く。勘定科目の選び方に迷うなら税理士に確認する。'),
   BOOK_TRIAGE('kotei-shisan-daichou', '償却方法・耐用年数・少額資産の特例を使うかの判断は税理士に確認するのが安全。'),
 
   // ── 組織（登記の添付書類になり得る） ───────────────────────────

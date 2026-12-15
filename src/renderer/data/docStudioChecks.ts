@@ -270,9 +270,9 @@ function netPayIssues(v: Values, doc: StudioDoc): DocIssue[] {
 }
 
 /**
- * 帳簿 (現金出納帳・預金出納帳・売掛金元帳) の次月繰越 (2026-12-15)。**書面の合計と同じ欄・同じ読み方で検算する** ——
+ * 帳簿 (現金出納帳・預金出納帳・売掛金元帳・買掛金元帳) の次月繰越 (2026-12-15)。**書面の合計と同じ欄・同じ読み方で検算する** ——
  * 欄は写さず `netPaySumFields` が書面から引く (支払明細書の差引と同じ「前 + 増 − 減」の形)。
- * 現金と預金の残高はマイナスにならないので、マイナスなら記入漏れか誤り。売掛金がマイナスなのも普通ではない。
+ * 現金と預金の残高はマイナスにならないので、マイナスなら記入漏れか誤り。売掛金・買掛金がマイナスなのも普通ではない。
  */
 function ledgerBalanceIssues(v: Values, doc: StudioDoc): DocIssue[] {
   const f = netPaySumFields(doc);
@@ -739,6 +739,9 @@ const RULES: Record<string, (v: Values, doc: StudioDoc) => DocIssue[]> = {
     return ledgerBalanceIssues(v, doc);
   },
   'urikake-motochou'(v, doc) {
+    return ledgerBalanceIssues(v, doc);
+  },
+  'kaikake-motochou'(v, doc) {
     return ledgerBalanceIssues(v, doc);
   },
 
