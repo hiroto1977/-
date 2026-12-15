@@ -1117,7 +1117,7 @@ export function TaxPage() {
               placeholder="例: 6,000,000"
               style={inputStyle}
             />
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={careInsurance} onChange={(e) => setCareInsurance(e.target.checked)} />
               40〜64歳 (介護保険料を上乗せ)
             </label>
@@ -1220,7 +1220,7 @@ export function TaxPage() {
             </label>
           </div>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={hasSpouse} onChange={(e) => setHasSpouse(e.target.checked)} />
               配偶者あり
             </label>
@@ -1236,7 +1236,7 @@ export function TaxPage() {
                 />
               </label>
             )}
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={singleParent} onChange={(e) => setSingleParent(e.target.checked)} />
               ひとり親
             </label>
@@ -1347,11 +1347,11 @@ export function TaxPage() {
               勤続年数 (年・1年未満切上)
               <input type="text" inputMode="decimal" value={yearsStr} onChange={(e) => setYearsStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={shortTerm} onChange={(e) => setShortTerm(e.target.checked)} />
               短期退職手当等 (勤続5年以下)
             </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={retDisability} onChange={(e) => setRetDisability(e.target.checked)} />
               障害退職 (控除+100万)
             </label>
@@ -1422,7 +1422,7 @@ export function TaxPage() {
                 <option value="listed-stock">上場株式等 (20.315%)</option>
               </select>
             </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={cgUseEstimate} onChange={(e) => setCgUseEstimate(e.target.checked)} />
               取得費不明 (概算取得費{cgEstimatePct}%)
             </label>
@@ -1455,7 +1455,7 @@ export function TaxPage() {
               寄附先の自治体数 (団体)
               <input type="text" inputMode="decimal" value={fsMunicipalitiesStr} onChange={(e) => setFsMunicipalitiesStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={fsFilesReturn} onChange={(e) => setFsFilesReturn(e.target.checked)} />
               確定申告を行う
             </label>
@@ -1565,7 +1565,7 @@ export function TaxPage() {
               公的年金等の収入 (年・円)
               <input type="text" inputMode="decimal" value={pensionIncomeStr} onChange={(e) => setPensionIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
             </label>
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={pensionOver65} onChange={(e) => setPensionOver65(e.target.checked)} />
               65歳以上 (12/31時点)
             </label>
@@ -1593,7 +1593,7 @@ export function TaxPage() {
               placeholder="例: 10,000"
               style={inputStyle}
             />
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={reduced} onChange={(e) => setReduced(e.target.checked)} />
               軽減税率 ({displayValue('tax.consumptionReducedRate', reducedRate)}%)
             </label>
@@ -1820,12 +1820,12 @@ export function TaxPage() {
               width={200}
             />
             {csFiler === 'corporate' && (
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
                 <input type="checkbox" checked={csExtended} onChange={(e) => setCsExtended(e.target.checked)} />
                 申告期限延長の特例あり
               </label>
             )}
-            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
               <input type="checkbox" checked={csETax} onChange={(e) => setCsETax(e.target.checked)} />
               e-Tax で申告する
             </label>
@@ -2041,7 +2041,7 @@ export function TaxPage() {
                 住宅の戸数 (戸)
                 <input type="text" inputMode="decimal" value={faDwellingsStr} onChange={(e) => setFaDwellingsStr(e.target.value)} style={{ ...inputStyle, width: 90 }} />
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
                 <input type="checkbox" checked={faResidential} onChange={(e) => setFaResidential(e.target.checked)} />
                 住宅用地特例を適用
               </label>
@@ -2080,15 +2080,15 @@ export function TaxPage() {
                   <option value="nonResidentialBuilding">{PROPERTY_TYPE_LABEL.nonResidentialBuilding}</option>
                 </select>
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
                 <input type="checkbox" checked={acqReduction} onChange={(e) => setAcqReduction(e.target.checked)} />
                 軽減税率 ({displayValue('acquisition.reducedRate', acqParams.reducedRate)}%)
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
                 <input type="checkbox" checked={acqUrbanLand} onChange={(e) => setAcqUrbanLand(e.target.checked)} />
                 宅地評価 (土地1/2特例)
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
                 <input type="checkbox" checked={acqNewBuilding} onChange={(e) => setAcqNewBuilding(e.target.checked)} />
                 新築家屋
               </label>
@@ -2241,15 +2241,15 @@ export function TaxPage() {
               <GuardedNumber spec={TRADE_SPECS.imInsurance} value={imInsuranceStr} onChange={setImInsuranceStr} width={130} />
               <GuardedNumber spec={{ label: '関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={imDutyStr} onChange={setImDutyStr} width={110} />
               <GuardedNumber spec={TRADE_SPECS.imExcise} value={imExciseStr} onChange={setImExciseStr} width={190} />
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
                 <input type="checkbox" checked={imReduced} onChange={(e) => setImReduced(e.target.checked)} />
                 軽減税率の対象 (飲食料品等)
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
                 <input type="checkbox" checked={imPersonal} onChange={(e) => setImPersonal(e.target.checked)} />
                 個人的使用 (課税価格を小売価格の{displayValue('trade.personalUseFactor', importP.personalUseFactor)}%で計算)
               </label>
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
                 <input type="checkbox" checked={imExcluded} onChange={(e) => setImExcluded(e.target.checked)} />
                 革製バッグ・ニット製衣類等 (少額免税の対象外)
               </label>
@@ -2315,7 +2315,7 @@ export function TaxPage() {
               </label>
               <GuardedNumber spec={{ label: '仕向国の関税率 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exDestDutyStr} onChange={setExDestDutyStr} width={140} />
               <GuardedNumber spec={{ label: '仕向国の付加価値税 (%)', kind: 'percent', allowZero: true, max: 100 }} value={exVatStr} onChange={setExVatStr} width={160} />
-              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: 4, paddingBottom: 6 }}>
+              <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4, paddingBottom: 6 }}>
                 <input type="checkbox" checked={exVatIncludesDuty} onChange={(e) => setExVatIncludesDuty(e.target.checked)} />
                 付加価値税の課税標準に関税を含める
               </label>

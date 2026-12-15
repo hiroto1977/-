@@ -170,3 +170,23 @@ describe('税金・社会保険 —— 19 の試算を 7 つの面に分けて�
     expect(pressed()).toBe('income');
   });
 });
+
+/**
+ * 2026-12-15: 面のボタンが 1 つ増えて段が折り返し、所得税・住民税の面の「40〜64歳 (介護保険料を上乗せ)」が
+ * スマホでチャットの入力欄の下へ下がった。そのチェックボックスの行は高さ 19px で 24px を割り、
+ * 実機の controls suite (WCAG 2.5.8) が鳴った。
+ * 位置の偶然で決まらないよう、チェックボックスを包む行はどの面でも高さ 24px 以上にする。
+ */
+describe('税金・社会保険 —— チェックボックスの行は押せる高さを持つ', () => {
+  it('★ 描いている全部の面のチェックボックスは、包む行の高さが 24px 以上', async () => {
+    await mount();
+    const boxes = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    // 走査が空にならない床 (2026-12-15 の実測 20 個・畳まれた欄は出ていない)。
+    expect(boxes.length).toBeGreaterThanOrEqual(18);
+    const short = boxes
+      .map((b) => b.closest('label'))
+      .filter((l) => l === null || !(Number.parseFloat(l.style.minHeight) >= 24))
+      .map((l) => l?.textContent?.trim().slice(0, 30) ?? '(行が無い)');
+    expect(short).toEqual([]);
+  });
+});
