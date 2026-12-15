@@ -7,6 +7,7 @@ import {
   ALLERGENS_RECOMMENDED,
   ALLERGENS_REQUIRED,
   classifyAllergens,
+  storedAllergens,
   FOOD_PERMIT_SUGGESTIONS,
   FOOD_PURPOSE_EXAMPLES,
   MAX_FOOD_AMOUNT,
@@ -257,5 +258,25 @@ describe('アレルギー表示の品目 (2026-12-15)', () => {
   it('栄養成分表示の事実は義務の 5 項目と食塩相当量の換算を名乗る', () => {
     const n = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-nutrition-labeling')!.value.statement;
     for (const k of ['熱量', 'たんぱく質', '脂質', '炭水化物', '食塩相当量', '2.54']) expect(n, k).toContain(k);
+  });
+});
+
+describe('レシピのアレルギーの原材料 (2026-12-15)', () => {
+  it('★ 渡せば表の順で保管し (義務が先)、渡さなければ欄を作らない', () => {
+    expect(parseFoodRecipe({ ...ONIGIRI, allergens: ['さけ', '小麦', '小麦'] }).allergens).toEqual(['小麦', 'さけ']);
+    expect(parseFoodRecipe({ ...ONIGIRI, allergens: [] }).allergens).toEqual([]);
+    expect(Object.hasOwn(parseFoodRecipe(ONIGIRI), 'allergens')).toBe(false);
+  });
+
+  it('★ 一覧に無い名前は断る (表示の判断に使わない)', () => {
+    expect(() => parseFoodRecipe({ ...ONIGIRI, allergens: ['小麦', 'ナツメグ'] })).toThrow(new Error('アレルギーの原材料の一覧に無い名前です: ナツメグ'));
+  });
+
+  it('★ 保管値の読み: 欄が無い・配列でない → null (記録していない) / 配列 → 一覧の名前だけ', () => {
+    expect(storedAllergens({ name: 'x' })).toBeNull();
+    expect(storedAllergens({ allergens: '小麦' })).toBeNull();
+    expect(storedAllergens({ allergens: [] })).toEqual({ required: [], recommended: [], unknown: [] });
+    expect(storedAllergens({ allergens: ['さけ', 42, '小麦', 'ナツメグ'] })).toEqual({ required: ['小麦'], recommended: ['さけ'], unknown: ['ナツメグ'] });
+    expect(storedAllergens(Object.create({ allergens: ['小麦'] }) as Record<string, unknown>)).toBeNull();
   });
 });

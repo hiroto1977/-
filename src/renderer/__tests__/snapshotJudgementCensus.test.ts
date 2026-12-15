@@ -176,6 +176,12 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
   },
   {
     file: 'src/renderer/pages/FoodPage.tsx',
+    handler: '<onChange>→withAllergens.find',
+    kind: 'show',
+    why: '「食品表示」の面で、利用者が一覧から選んだ品のアレルギーの印を確認の欄へ写す。画面の中の印を替えるだけで保管層へは書かず、「在るか無いか」の判定にも使わない (2026-12-15)。',
+  },
+  {
+    file: 'src/renderer/pages/FoodPage.tsx',
     handler: 'onAdd',
     kind: 'apply-shown',
     why: '衛生の記録の目安の欄は、空なら前回入れた目安を下書きとして欄に出す。押したときに保存するのは、利用者がその欄で見ている値そのもの (写しから値を作らない・「在るか無いか」の判定にも使わない)。',

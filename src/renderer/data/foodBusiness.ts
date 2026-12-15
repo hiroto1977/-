@@ -17,7 +17,7 @@
  * ここは純関数だけを持つ (保存は `data/store.ts`、画面は `useCollection` で読む)。
  */
 
-import { finiteNumberOf } from '../../shared/apiResponse';
+import { displayField, finiteNumberOf } from '../../shared/apiResponse';
 import { moreThanChars } from '../../shared/inputCeiling';
 import { readEntryNumber } from '../../shared/readNumeric';
 import { isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
@@ -118,6 +118,11 @@ export interface FoodRecipe extends Record<string, unknown> {
   /** 1 回作ると何個 (何食) できるか。 */
   readonly yields: number;
   readonly ingredients: readonly RecipeIngredient[];
+  /**
+   * 使っているアレルギーの原材料 (2026-12-15)。品目名は `ALLERGENS_REQUIRED` / `ALLERGENS_RECOMMENDED` のどれか。
+   * **欄が無い記録 (この欄を足す前の記録) は「記録していない」で、空の配列は「1 つも使っていない」** —— 2 つを混ぜない。
+   */
+  readonly allergens?: readonly string[];
 }
 
 /** 画面の入力をレシピにする。直せる文を添えて断る。材料の何行目かを名指す。 */
@@ -126,6 +131,8 @@ export function parseFoodRecipe(input: {
   price?: unknown;
   yields?: unknown;
   ingredients?: readonly { name?: unknown; cost?: unknown; purchased?: unknown; used?: unknown }[];
+  /** 使っているアレルギーの原材料。渡さなければ欄を作らない (記録していない)。 */
+  allergens?: readonly string[];
 }): FoodRecipe {
   const name = readName(input.name, '品名');
   const price = readNonNegative(input.price, '売値', MAX_FOOD_YEN);
@@ -144,7 +151,10 @@ export function parseFoodRecipe(input: {
       used: readNonNegative(r.used, `${at}使う量`, MAX_FOOD_AMOUNT),
     };
   });
-  return { name, price, yields, ingredients };
+  if (input.allergens === undefined) return { name, price, yields, ingredients };
+  const check = classifyAllergens(input.allergens);
+  if (check.unknown.length > 0) throw new Error(`アレルギーの原材料の一覧に無い名前です: ${check.unknown.map((x) => displayField(x, MAX_FOOD_NAME_CHARS)).join('・')}`);
+  return { name, price, yields, ingredients, allergens: [...check.required, ...check.recommended] };
 }
 
 export interface RecipeCost {
@@ -386,4 +396,17 @@ export function classifyAllergens(chosen: readonly string[]): AllergenCheck {
     recommended: ALLERGENS_RECOMMENDED.filter((a) => set.has(a)),
     unknown: [...set].filter((a) => !ALLERGENS_REQUIRED.includes(a) && !ALLERGENS_RECOMMENDED.includes(a)),
   };
+}
+
+/**
+ * 保管したレシピの「使っているアレルギーの原材料」を読む。欄が無ければ null (記録していない)。
+ * 配列なら一覧に在る名前だけを表の順に返す (読めない要素は落とす —— 一覧に無い名前を表示の判断に使わない)。
+ */
+export function storedAllergens(row: Readonly<Record<string, unknown>>): AllergenCheck | null {
+  if (!Object.hasOwn(row, 'allergens')) return null;
+  const v = row.allergens;
+  if (!Array.isArray(v)) return null;
+  const names = v.filter((x): x is string => typeof x === 'string');
+  const c = classifyAllergens(names);
+  return { required: c.required, recommended: c.recommended, unknown: c.unknown };
 }

@@ -117,9 +117,9 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     optional: [],
   },
   'food-recipes': {
-    good: { name: '鮭おにぎり', price: 200, yields: 10, ingredients: [{ name: '米', cost: 1000, purchased: 2000, used: 1000 }] },
+    good: { name: '鮭おにぎり', price: 200, yields: 10, ingredients: [{ name: '米', cost: 1000, purchased: 2000, used: 1000 }], allergens: ['小麦', 'さけ'] },
     required: ['name', 'price', 'yields', 'ingredients'],
-    optional: [],
+    optional: ['allergens'],
   },
   'food-hygiene-logs': {
     good: { date: '2026-12-13', fridgeC: 4, freezerC: -18, fridgeMaxC: 10, freezerMaxC: -15, handwash: true, healthCheck: true, note: '異常なし' },

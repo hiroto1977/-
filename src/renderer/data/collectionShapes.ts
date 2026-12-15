@@ -181,7 +181,7 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   // 食品の製造販売・飲食店 (2026-12-13): 名前は**文字列としてだけ**見る —— 材料の中身・温度の値は読み手
   // (`recipeCost` / `hygieneFindings`) が読めなければ「読めません」と言い、一覧の × で消せる。形で落とすと
   // 復元で行ごと消え、利用者が消す手を失う。
-  'food-recipes': shape({ name: str, price: num, yields: num, ingredients: arr }),
+  'food-recipes': shape({ name: str, price: num, yields: num, ingredients: arr, allergens: opt(arr) }),
   'food-hygiene-logs': shape({
     date: str,
     fridgeC: opt(num),
