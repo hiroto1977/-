@@ -126,6 +126,11 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['date', 'handwash', 'healthCheck'],
     optional: ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC', 'note'],
   },
+  'food-purchases': {
+    good: { date: '2026-12-15', item: '米', qty: 5000, unit: 'g', cost: 2500, supplier: '米穀店', note: '新米' },
+    required: ['date', 'item', 'qty', 'cost'],
+    optional: ['unit', 'supplier', 'note'],
+  },
   'food-permits': {
     good: { name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' },
     required: ['name'],

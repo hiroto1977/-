@@ -110,6 +110,8 @@ export const BACKUP_COLLECTION_RECORD_LIMITS: Readonly<Record<string, number>> =
   'food-recipes': 5_000,
   'food-hygiene-logs': 50_000,
   'food-permits': 1_000,
+  // 食材の仕入れ記録 (2026-12-15): 仕入れ 1 回ずつ。日に十数件 × 数年より十分広い天井。
+  'food-purchases': 20_000,
   'realestate-properties': 2_000,
   'shigyo-contacts': 5_000,
   'shigyo-consultations': 5_000,

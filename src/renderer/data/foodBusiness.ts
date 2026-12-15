@@ -27,6 +27,7 @@ export { FOOD_PERMIT_SUGGESTIONS, FOOD_PURPOSE_EXAMPLES } from '../../shared/foo
 export const FOOD_RECIPES_COLLECTION = 'food-recipes';
 export const FOOD_HYGIENE_COLLECTION = 'food-hygiene-logs';
 export const FOOD_PERMITS_COLLECTION = 'food-permits';
+export const FOOD_PURCHASES_COLLECTION = 'food-purchases';
 
 /** 品名・材料名・許可の名前の上限。入口と表示の天井が同じこの数を読む。 */
 export const MAX_FOOD_NAME_CHARS = 60;
@@ -409,4 +410,101 @@ export function storedAllergens(row: Readonly<Record<string, unknown>>): Allerge
   const names = v.filter((x): x is string => typeof x === 'string');
   const c = classifyAllergens(names);
   return { required: c.required, recommended: c.recommended, unknown: c.unknown };
+}
+
+// ── 食材の仕入れ記録 ───────────────────────────────────────────
+
+/**
+ * 食材の仕入れ 1 回 (2026-12-15 · 利用者の依頼「推奨案で進めて」)。仕入れた日・食材・量・金額・仕入れ先。
+ * レシピ原価の材料の「仕入れ値」「仕入れた量」へ写せる (同じ数字を 2 回書かない)。量の単位は利用者が決める
+ * (レシピの「使う量」と同じ単位で入れる —— アプリは単位を換算しない)。
+ */
+export interface FoodPurchase extends Record<string, unknown> {
+  /** 仕入れた日 (`YYYY-MM-DD`)。 */
+  readonly date: string;
+  /** 食材の名前 (レシピの材料の名前と同じ綴りなら写せる)。 */
+  readonly item: string;
+  /** 仕入れた量。 */
+  readonly qty: number;
+  /** 量の単位 (g・ml・個など・任意)。 */
+  readonly unit?: string;
+  /** 払った金額 (円)。 */
+  readonly cost: number;
+  readonly supplier?: string;
+  readonly note?: string;
+}
+
+export function parseFoodPurchase(input: {
+  date?: unknown;
+  item?: unknown;
+  qty?: unknown;
+  unit?: unknown;
+  cost?: unknown;
+  supplier?: unknown;
+  note?: unknown;
+}): FoodPurchase {
+  const date = typeof input.date === 'string' ? input.date.trim() : '';
+  if (!isCalendarDate(date)) throw new Error('仕入れた日は YYYY-MM-DD 形式で入力してください');
+  const item = readName(input.item, '食材の名前');
+  const qty = readPositive(input.qty, '仕入れた量', MAX_FOOD_AMOUNT);
+  const cost = readNonNegative(input.cost, '金額', MAX_FOOD_YEN);
+  const out: Record<string, unknown> = { date, item, qty, cost };
+  const unit = typeof input.unit === 'string' ? input.unit.trim() : '';
+  if (unit !== '') {
+    if (moreThanChars(unit, MAX_FOOD_UNIT_CHARS)) throw new Error(`単位は ${MAX_FOOD_UNIT_CHARS} 文字以内で入力してください`);
+    out.unit = unit;
+  }
+  const supplier = typeof input.supplier === 'string' ? input.supplier.trim() : '';
+  if (supplier !== '') out.supplier = readName(supplier, '仕入れ先');
+  const note = readNote(input.note);
+  if (note !== undefined) out.note = note;
+  return out as FoodPurchase;
+}
+
+/** 単位の欄の天井 (g・kg・ml・個・袋 などの短い語)。 */
+export const MAX_FOOD_UNIT_CHARS = 10;
+
+/**
+ * 食材の名前で、いちばん新しい仕入れを探す (日付の新しい順・同じ日なら後に並ぶ記録)。名前は前後の空白だけ落として
+ * 書いたとおりに比べる (「鶏もも」と「鶏肉」を同じ食材と見なす判断はしない)。読めない行は飛ばす。無ければ null。
+ */
+export function latestPurchaseOf(
+  item: string,
+  rows: readonly Readonly<Record<string, unknown>>[],
+): { readonly cost: number; readonly qty: number; readonly date: string; readonly unit?: string } | null {
+  const want = item.trim();
+  if (want === '') return null;
+  let best: { cost: number; qty: number; date: string; unit?: string } | null = null;
+  for (const r of rows) {
+    if (typeof r.item !== 'string' || r.item.trim() !== want) continue;
+    if (!isCalendarDate(r.date)) continue;
+    const cost = storedNumber(r.cost);
+    const qty = storedNumber(r.qty);
+    if (cost === null || qty === null || cost < 0 || qty <= 0) continue;
+    if (best === null || String(r.date) >= best.date) {
+      best = { cost, qty, date: String(r.date), ...(typeof r.unit === 'string' ? { unit: r.unit } : {}) };
+    }
+  }
+  return best;
+}
+
+/** 月ごとの仕入れの合計 (`YYYY-MM` の新しい順)。読めない行は数えず、その件数を返す。 */
+export function purchaseMonthTotals(rows: readonly Readonly<Record<string, unknown>>[]): {
+  readonly months: readonly { readonly month: string; readonly total: number; readonly count: number }[];
+  readonly unreadable: number;
+} {
+  const map = new Map<string, { total: number; count: number }>();
+  let unreadable = 0;
+  for (const r of rows) {
+    const cost = storedNumber(r.cost);
+    if (!isCalendarDate(r.date) || cost === null || cost < 0) {
+      unreadable += 1;
+      continue;
+    }
+    const month = String(r.date).slice(0, 7);
+    const cur = map.get(month) ?? { total: 0, count: 0 };
+    map.set(month, { total: cur.total + cost, count: cur.count + 1 });
+  }
+  const months = [...map.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([month, v]) => ({ month, ...v }));
+  return { months, unreadable };
 }

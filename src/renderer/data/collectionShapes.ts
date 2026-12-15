@@ -193,6 +193,7 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     note: opt(str),
   }),
   'food-permits': shape({ name: str, expiresOn: opt(str), note: opt(str) }),
+  'food-purchases': shape({ date: str, item: str, qty: num, unit: opt(str), cost: num, supplier: opt(str), note: opt(str) }),
   'watch-weekly': shape({
     week: str,
     xPosts: opt(num),

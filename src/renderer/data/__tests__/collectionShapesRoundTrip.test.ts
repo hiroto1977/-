@@ -51,7 +51,7 @@ import { parseA8netReward } from '../a8netRewards';
 import { parseUnmannedStore, parseVendingMachine } from '../vendingBusiness';
 import { parseWatchWeek } from '../watchWeekly';
 import { claimCaseFromTriage } from '../claimCases';
-import { parseFoodPermit, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
+import { parseFoodPermit, parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { triageClaim } from '../../../shared/claimShield';
 
 /** IndexedDB / バックアップと同じ往復 (structured clone は NaN を残すが、バックアップ JSON は null にする)。 */
@@ -249,6 +249,8 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
     roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-12', handwash: false, healthCheck: false }), 'bare');
     roundTrips('food-permits', parseFoodPermit({ name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' }), 'full');
     roundTrips('food-permits', parseFoodPermit({ name: '食品衛生責任者' }), 'bare');
+    roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', unit: 'g', cost: '2,500', supplier: '米穀店', note: '新米' }), 'full');
+    roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', cost: '2500' }), 'bare');
   });
 
   it('watch-weekly: 実物の書き手 (parseWatchWeek) の出力', () => {
