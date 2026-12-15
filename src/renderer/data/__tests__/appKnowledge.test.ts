@@ -141,6 +141,52 @@ describe('点の内訳', () => {
     expect(hit.view?.key).toBe('beekeeping');
   });
 
+  /**
+   * 2026-12-15: 面の点は合えば 12 の二値なので、「消費税の還付はどこ」は「消費税」(先の面の名前) と「還付」(後の面の語) が
+   * 同点になり、先の面が勝っていた。問いの語を多く持つ面を選ぶ (画面の点には足さない)。
+   */
+  it('★ 同点の面どうしは、問いの語を多く持つ面を選ぶ', () => {
+    const v = [
+      { key: 'a', label: '消費税', keywords: ['インボイス'] },
+      { key: 'b', label: '消費税の納付・還付', keywords: ['還付'] },
+    ];
+    const hit = scoreEntry('消費税の還付はどこ', { ...FARM, views: v });
+    expect(hit.view?.key).toBe('b');
+    // 画面の点は面を何枚選んでも 12 しか増えない (選び方を変えても点は変えない)。
+    expect(hit.score).toBe(scoreEntry('消費税の還付はどこ', { ...FARM, views: [v[0]!] }).score);
+    // 問いの語を同じ数だけ持つなら、今までどおり先の面。
+    expect(scoreEntry('消費税はどこ', { ...FARM, views: v }).view?.key).toBe('a');
+    expect(scoreEntry('インボイスと還付', { ...FARM, views: v }).view?.key).toBe('a');
+  });
+
+  it('★ 問いの語を面の中に持つだけで、面の名前も語も問いに合わない面は選ばない', () => {
+    // 「申告」は「中間申告」の中に在るが、問い全体は面の語に合わない (面の点 0)。
+    const v = [{ key: 'x', label: 'ぜんぜん', keywords: ['中間申告'] }];
+    const hit = scoreEntry('申告と経費', { ...FARM, views: v });
+    expect(hit.view).toBeNull();
+    expect(hit.score).toBe(0);
+  });
+
+  it('★ 同じ語を両方の向きで数えない (問いの語と面の語が同じ「消費税」は 1 つ)', () => {
+    // a: 「消費税」が問いの語としても面の語としても合う → 1 つ。
+    // b: 「消費税」は面の「消費税額」の中に在り、「はちみつ」は面の語として問いに在る → 2 つ。
+    const v = [
+      { key: 'a', label: '消費税', keywords: [] },
+      { key: 'b', label: '消費税額', keywords: ['はちみつ'] },
+    ];
+    expect(scoreEntry('はちみつと消費税', { ...FARM, views: v }).view?.key).toBe('b');
+  });
+
+  it('★ 問いの語は面の語 1 つの中で探す (2 つの語をまたいで当てない)', () => {
+    // b の語は「消費」と「税額」で、つなげると「消費税額」になるが、どちらの語にも「消費税」は無い。
+    // 正しく数えると a も b も 2 つ (同じ数なら先の面)。またいで数えると b が 3 つになり b を選ぶ。
+    const v = [
+      { key: 'a', label: '消費税', keywords: ['はちみつ'] },
+      { key: 'b', label: 'はちみつ', keywords: ['消費', '税額'] },
+    ];
+    expect(scoreEntry('はちみつと消費税', { ...FARM, views: v }).view?.key).toBe('a');
+  });
+
   it('何も合わなければ 0 点で面は無い', () => {
     const hit = scoreEntry('こんにちは', FARM);
     expect(hit).toEqual({ entry: FARM, view: null, item: null, score: 0 });
