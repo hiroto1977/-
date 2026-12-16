@@ -79,6 +79,7 @@ import { fetchWatchSnapshot } from './watch';
 import { fetchClaimsSnapshot } from './claims';
 import { fetchGoogleAnalyticsSnapshot, ACTIONS as GOOGLEANALYTICS_ACTIONS } from './google-analytics';
 import { fetchFoodSnapshot } from './food';
+import { fetchDailyChecksSnapshot } from './daily-checks';
 // SCAFFOLD:ADD_FETCHER_IMPORT_ABOVE
 import type { ActionMap, FetchContext } from './types';
 import { SERVICE_IDS, type ServiceId } from '../../shared/serviceId';
@@ -167,6 +168,7 @@ export const LIVE_FETCHERS: Record<ServiceId, (ctx: FetchContext) => Promise<unk
   claims: fetchClaimsSnapshot,
   'google-analytics': fetchGoogleAnalyticsSnapshot,
   food: fetchFoodSnapshot,
+  'daily-checks': fetchDailyChecksSnapshot,
   // SCAFFOLD:ADD_FETCHER_ENTRY_ABOVE
 };
 
@@ -275,6 +277,8 @@ export const LOCAL_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>([
   'claims',
   // 食品の製造販売・飲食店: 原価の計算は renderer の純関数、記録は renderer の record store。認証・通信なし。
   'food',
+  // 毎日の点検: 項目と記録は renderer の record store。認証・通信なし。
+  'daily-checks',
   'templates',
   'library',
   'settings',

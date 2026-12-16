@@ -79,6 +79,7 @@ import { WatchPage } from './pages/WatchPage';
 import { ClaimsPage } from './pages/ClaimsPage';
 import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 import { FoodPage } from './pages/FoodPage';
+import { DailyChecksPage } from './pages/DailyChecksPage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
 import type { ComponentType } from 'react';
 import type { ServiceId } from '../shared/serviceId';
@@ -851,6 +852,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '食',
     description: '弁当・惣菜・パン・菓子を作って売る、飲食店・喫茶店を営む —— レシピ原価 (原価率)・衛生管理の記録 (温度と手洗い・体調)・営業許可と届出の期限・定款の事業目的の例 (記録は端末の中だけ)',
     page: FoodPage,
+    category: 'tools',
+  },
+  {
+    id: 'daily-checks',
+    label: '毎日の点検',
+    english: 'Daily Checks',
+    icon: '点',
+    description: '開ける前・閉めた後・作業の前後など、毎日確かめることを自分で決めて記録する —— 項目を足す・外す、日ごとの記録、毎月の振り返り (どの事業でも使える・記録は端末の中だけ)',
+    page: DailyChecksPage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE

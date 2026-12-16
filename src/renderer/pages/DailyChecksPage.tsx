@@ -1,0 +1,284 @@
+/**
+ * 毎日の点検 (2026-12-16 · 利用者の依頼「どんな事業にも連携出来る汎用性の高いアプリ」の続き)。
+ *
+ * 点検の項目を自分で決め、日ごとに「確かめた / 確かめなかった」を残す画面。開店前・閉店後・作業の前後など、
+ * どの事業でも使える。**項目はアプリが決めない** (例は押すと足せるだけ)。
+ *
+ * 計算と読み取りは `data/dailyChecks.ts` の純関数で、ここは入力と描画だけ。記録は端末の record store に在り、送信しない。
+ */
+import { useMemo, useState, type CSSProperties } from 'react';
+import { Section } from '../components/StatusBar';
+import { RowWindowMore } from '../components/RowWindowMore';
+import { useSubmitGuard } from '../hooks/useSubmitGuard';
+import { useCollection } from '../data/useCollection';
+import { useRowWindow } from '../data/useRowWindow';
+import { fireReported } from '../data/deviceStoreFailure';
+import { readRecordsNow, unreadableForJudgementNote } from '../data/readCollectionNow';
+import { displayField } from '../../shared/apiResponse';
+import { localIsoDate } from '../../shared/localDate';
+import { DAILY_CHECK_EXAMPLES } from '../../shared/dailyChecksGuide';
+import {
+  DAILY_CHECK_ITEMS_COLLECTION,
+  DAILY_CHECK_LOGS_COLLECTION,
+  MAX_CHECK_ITEMS,
+  MAX_CHECK_ITEM_CHARS,
+  MAX_CHECK_NOTE_CHARS,
+  checkItemLabels,
+  checkMonthReview,
+  hasCheckLogOn,
+  missedChecks,
+  parseCheckItem,
+  parseCheckLog,
+  storedChecks,
+  type CheckItem,
+  type CheckLog,
+} from '../data/dailyChecks';
+
+const INPUT: CSSProperties = {
+  padding: '6px 8px',
+  border: '1px solid var(--control-border)',
+  borderRadius: 6,
+  background: 'var(--panel)',
+  color: 'var(--text)',
+  fontSize: 13,
+  minHeight: 24,
+};
+const LABEL: CSSProperties = { fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 };
+const ROW: CSSProperties = {
+  display: 'flex',
+  flexWrap: 'wrap',
+  gap: 8,
+  alignItems: 'center',
+  padding: '6px 0',
+  borderBottom: '1px solid var(--border)',
+  fontSize: 13,
+};
+const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
+
+export function DailyChecksPage() {
+  const today = localIsoDate();
+  const itemsCol = useCollection<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION);
+  const logsCol = useCollection<CheckLog>(DAILY_CHECK_LOGS_COLLECTION);
+  // 項目は足した順 (保管層の一覧は新しい順なので並べ直す)。
+  const itemRows = useMemo(() => [...itemsCol.records].sort((a, b) => a.createdAt - b.createdAt), [itemsCol.records]);
+  const labels = useMemo(() => checkItemLabels(itemRows.map((r) => r.data)), [itemRows]);
+  const sortedLogs = useMemo(
+    () => [...logsCol.records].sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))),
+    [logsCol.records],
+  );
+  const win = useRowWindow(sortedLogs);
+  const review = useMemo(() => checkMonthReview(logsCol.records.map((r) => r.data)), [logsCol.records]);
+  const recordedToday = hasCheckLogOn(today, logsCol.records.map((r) => r.data));
+
+  const [newItem, setNewItem] = useState('');
+  const [itemError, setItemError] = useState<string>();
+  const [date, setDate] = useState(today);
+  const [done, setDone] = useState<readonly string[]>([]);
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string>();
+  const [saved, setSaved] = useState<string>();
+  const itemSubmit = useSubmitGuard();
+  const logSubmit = useSubmitGuard();
+
+  /** 項目を足す。重複と数の天井は、購読の写しではなく保管層の今で決める (別のタブで足した項目を見落とさない)。 */
+  async function addItem(label: string) {
+    const now = await readRecordsNow<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION);
+    if (now === null) {
+      setItemError(unreadableForJudgementNote('項目', '同じ項目が既に在るか'));
+      return;
+    }
+    let parsed: CheckItem;
+    try {
+      parsed = parseCheckItem({ label }, checkItemLabels(now.map((r) => r.data)));
+    } catch (e) {
+      setItemError(e instanceof Error ? e.message : '入力エラー');
+      return;
+    }
+    setItemError(undefined);
+    await itemsCol.add(parsed);
+    setNewItem('');
+  }
+
+  async function onRecord() {
+    let parsed: CheckLog;
+    try {
+      parsed = parseCheckLog({ date, checks: labels.map((label) => ({ label, ok: done.includes(label) })), note });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '入力エラー');
+      setSaved(undefined);
+      return;
+    }
+    setError(undefined);
+    await logsCol.add(parsed);
+    setSaved(`${parsed.date} の点検を記録しました。`);
+    setDate(today);
+    setDone([]);
+    setNote('');
+  }
+
+  return (
+    <div>
+      <p style={{ ...NOTE, fontSize: 13 }}>
+        開ける前・閉めた後・作業の前後など、毎日確かめることを自分で決めて記録する画面です。記録はこの端末の中にだけ残し、送信しません。
+      </p>
+      <Section title="今日の点検を記録する">
+        <p data-daily-check-today style={{ ...NOTE, color: recordedToday ? 'var(--success)' : 'var(--warning)' }}>
+          {recordedToday ? `今日 (${today}) の記録はあります。` : `今日 (${today}) の記録はまだです。`}
+        </p>
+        {labels.length === 0 ? (
+          <p data-daily-check-no-items style={NOTE}>
+            まだ項目がありません。下の「点検の項目を決める」で、確かめることを足してください。
+          </p>
+        ) : (
+          <>
+            <label style={{ ...LABEL, marginBottom: 8, maxWidth: 200 }}>
+              日付
+              <input style={INPUT} type="date" aria-label="記録した日" value={date} onChange={(e) => setDate(e.target.value)} />
+            </label>
+            <div data-daily-check-boxes style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8, fontSize: 13 }}>
+              {labels.map((label) => (
+                <label key={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 24 }}>
+                  <input
+                    type="checkbox"
+                    data-daily-check-box={label}
+                    checked={done.includes(label)}
+                    onChange={(e) => setDone(e.target.checked ? [...done, label] : done.filter((x) => x !== label))}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <label style={{ ...LABEL, marginBottom: 8 }}>
+              気づいたこと (任意)
+              <input style={INPUT} aria-label="気づいたこと" value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <button type="button" className="primary" data-daily-check-record disabled={logSubmit.busy} onClick={() => fireReported(logSubmit.run(onRecord))}>
+              記録する
+            </button>
+            <p style={{ ...NOTE, marginTop: 8 }}>印を付けなかった項目は「確かめなかった」として残ります。</p>
+          </>
+        )}
+        {error !== undefined && (
+          <p role="alert" data-daily-check-error style={{ color: 'var(--danger)', fontSize: 12, marginTop: 8 }}>
+            {error}
+          </p>
+        )}
+        {saved !== undefined && (
+          <p role="status" data-daily-check-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
+            {saved}
+          </p>
+        )}
+      </Section>
+      <Section title="点検の項目を決める" count={labels.length}>
+        <p style={NOTE}>
+          項目は {MAX_CHECK_ITEMS} 個まで足せます。このアプリは項目を決めません —— 業界や法令で決まった点検がある事業は、その決まりの項目を入れてください。
+          項目を外しても、過去の記録はそのまま残ります。
+        </p>
+        {itemRows.length > 0 && (
+          <div data-daily-check-items>
+            {itemRows.map((r) => {
+              const label = typeof r.data.label === 'string' ? displayField(r.data.label, MAX_CHECK_ITEM_CHARS) : '(名前が読めません)';
+              return (
+                <div key={r.id} data-daily-check-item style={ROW}>
+                  <span>{label}</span>
+                  <button type="button" className="ghost" aria-label={`項目「${label}」を外す`} onClick={() => fireReported(itemsCol.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end', margin: '8px 0' }}>
+          <label style={LABEL}>
+            足す項目
+            <input style={INPUT} aria-label="足す項目" placeholder="例: 火の元を確かめた" value={newItem} onChange={(e) => setNewItem(e.target.value)} />
+          </label>
+          <button type="button" data-daily-check-add-item disabled={itemSubmit.busy} onClick={() => fireReported(itemSubmit.run(() => addItem(newItem)))}>
+            項目を足す
+          </button>
+        </div>
+        {itemError !== undefined && (
+          <p role="alert" data-daily-check-item-error style={{ color: 'var(--danger)', fontSize: 12, margin: '0 0 8px' }}>
+            {itemError}
+          </p>
+        )}
+        <details data-daily-check-examples>
+          <summary style={{ fontSize: 12, color: 'var(--text-mute)', minHeight: 24 }}>項目の例から足す</summary>
+          {DAILY_CHECK_EXAMPLES.map((g) => (
+            <div key={g.title} style={{ ...ROW, borderBottom: 'none' }}>
+              <strong style={{ fontSize: 12 }}>{g.title}</strong>
+              {g.items.map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  className="ghost"
+                  data-daily-check-example={item}
+                  disabled={itemSubmit.busy || labels.includes(item)}
+                  onClick={() => fireReported(itemSubmit.run(() => addItem(item)))}
+                >
+                  ＋ {item}
+                </button>
+              ))}
+            </div>
+          ))}
+        </details>
+      </Section>
+      <Section title="点検の記録 (日ごと)" count={logsCol.records.length}>
+        {win.visible.length === 0 ? (
+          <p data-daily-check-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-daily-check-logs>
+            {win.visible.map((r) => {
+              const checks = storedChecks(r.data);
+              const missed = missedChecks(r.data);
+              const day = typeof r.data.date === 'string' ? displayField(r.data.date, 10) : '(日付が読めません)';
+              return (
+                <div key={r.id} data-daily-check-row style={ROW}>
+                  <strong>{day}</strong>
+                  {checks.length === 0 ? (
+                    <span style={{ color: 'var(--text-mute)' }}>項目が読めません</span>
+                  ) : missed.length > 0 ? (
+                    <span style={{ color: 'var(--warning)' }}>確かめなかった: {missed.join('・')}</span>
+                  ) : (
+                    <span style={{ color: 'var(--success)' }}>{checks.length} 項目すべて確かめた</span>
+                  )}
+                  {typeof r.data.note === 'string' && <span style={{ color: 'var(--text-mute)' }}>{displayField(r.data.note, MAX_CHECK_NOTE_CHARS)}</span>}
+                  <button type="button" className="ghost" aria-label={`${day} の記録を消す`} onClick={() => fireReported(logsCol.remove(r.id))}>
+                    ×
+                  </button>
+                </div>
+              );
+            })}
+            <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
+          </div>
+        )}
+      </Section>
+      <Section title="毎月の点検の振り返り">
+        <p style={NOTE}>月ごとに記録を見返して、同じ項目が続けて抜けていないか確かめてください。</p>
+        {review.unreadable > 0 && (
+          <p role="alert" data-daily-check-unreadable style={{ ...NOTE, color: 'var(--warning)' }}>
+            日付が読めない記録が {review.unreadable} 件あり、振り返りに入っていません。上の一覧の × で消せます。
+          </p>
+        )}
+        {review.months.length === 0 ? (
+          <p data-daily-check-review-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-daily-check-review>
+            {review.months.map((m) => (
+              <div key={m.month} data-daily-check-month={m.month} style={ROW}>
+                <strong>{m.month}</strong>
+                <span>記録 {m.days} 日</span>
+                {m.missed.length === 0 ? (
+                  <span style={{ color: 'var(--success)' }}>確かめなかった項目なし</span>
+                ) : (
+                  <span style={{ color: 'var(--warning)' }}>確かめなかった日: {m.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+    </div>
+  );
+}

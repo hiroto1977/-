@@ -1,0 +1,158 @@
+/**
+ * 毎日の点検 —— 項目を自分で決められる、日ごとの点検の記録 (2026-12-16 · 利用者の依頼「どんな事業にも連携出来る
+ * 汎用性の高いアプリ」の続き)。
+ *
+ * 「食品の製造販売・飲食店」の衛生管理の記録は項目が食品に固定で、他の事業の開店前の点検・安全点検には使えなかった。
+ * ここは**項目をアプリが決めない** —— 利用者が自分の事業の項目を足し、日ごとに「確かめた / 確かめなかった」を残す。
+ *
+ * 記録は端末の record store の 2 つの collection:
+ * - `daily-check-items` —— 点検の項目 (1 行 = 1 項目・並びは足した順)
+ * - `daily-check-logs` —— 日ごとの記録。**その日の項目の名前ごと残す** (後から項目を消しても変えても、過去の記録は
+ *   その日に何を確かめたかを言える)
+ *
+ * ここは純関数だけで、読み書きと描画は `pages/DailyChecksPage.tsx`。
+ */
+import { moreThanChars } from '../../shared/inputCeiling';
+import { isCalendarDate } from '../../shared/isoDate';
+
+export const DAILY_CHECK_ITEMS_COLLECTION = 'daily-check-items';
+export const DAILY_CHECK_LOGS_COLLECTION = 'daily-check-logs';
+
+/** 項目の名前の長さ (文字)。 */
+export const MAX_CHECK_ITEM_CHARS = 40;
+/** 項目の数。1 日に確かめる数として十分広く、記録 1 件が大きくなりすぎない天井。 */
+export const MAX_CHECK_ITEMS = 30;
+/** 気づいたことの長さ (文字)。 */
+export const MAX_CHECK_NOTE_CHARS = 200;
+
+/** 点検の項目 1 つ。 */
+export interface CheckItem extends Record<string, unknown> {
+  readonly label: string;
+}
+
+/** 1 項目の結果。 */
+export interface CheckResult {
+  readonly label: string;
+  /** 確かめたか。 */
+  readonly ok: boolean;
+}
+
+/** 1 日の点検の記録。 */
+export interface CheckLog extends Record<string, unknown> {
+  /** 記録した日 (`YYYY-MM-DD`)。 */
+  readonly date: string;
+  readonly checks: readonly CheckResult[];
+  readonly note?: string;
+}
+
+/** 読める項目の名前か (文字列で、空でなく、天井の中)。 */
+function readableLabel(v: unknown): v is string {
+  return typeof v === 'string' && v.trim() !== '' && !moreThanChars(v, MAX_CHECK_ITEM_CHARS);
+}
+
+/**
+ * 保管した項目の行から、項目の名前を並びのまま取り出す。読めない行と、同じ名前の 2 つ目は落とす
+ * (復元や古い版で入った行が、記録の画面を使えなくしないように)。
+ */
+export function checkItemLabels(rows: readonly Readonly<Record<string, unknown>>[]): readonly string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    if (!readableLabel(r.label)) continue;
+    const label = r.label.trim();
+    if (!out.includes(label)) out.push(label);
+  }
+  return out.slice(0, MAX_CHECK_ITEMS);
+}
+
+/** 画面の入力を項目にする。`existing` は今の項目の名前 (保管層から読み直した物)。 */
+export function parseCheckItem(input: { label?: unknown }, existing: readonly string[]): CheckItem {
+  const label = typeof input.label === 'string' ? input.label.trim() : '';
+  if (label === '') throw new Error('項目の名前が未入力です');
+  if (moreThanChars(label, MAX_CHECK_ITEM_CHARS)) throw new Error(`項目の名前は ${MAX_CHECK_ITEM_CHARS} 文字以内で入力してください`);
+  if (existing.includes(label)) throw new Error(`「${label}」は既に項目にあります`);
+  if (existing.length >= MAX_CHECK_ITEMS) throw new Error(`項目は ${MAX_CHECK_ITEMS} 個までです（使わない項目を外してから足してください）`);
+  return { label };
+}
+
+/** 画面の入力を 1 日の記録にする。 */
+export function parseCheckLog(input: { date?: unknown; checks?: unknown; note?: unknown }): CheckLog {
+  if (!isCalendarDate(input.date)) throw new Error('記録した日は YYYY-MM-DD 形式で入力してください');
+  const raw = Array.isArray(input.checks) ? input.checks : [];
+  if (raw.length === 0) throw new Error('点検の項目がありません（先に項目を足してください）');
+  if (raw.length > MAX_CHECK_ITEMS) throw new Error(`項目は ${MAX_CHECK_ITEMS} 個までです`);
+  const checks: CheckResult[] = [];
+  for (const c of raw) {
+    const row = Object(c) as Record<string, unknown>;
+    if (!readableLabel(row.label) || typeof row.ok !== 'boolean') throw new Error('項目を確かめたかを選んでください');
+    checks.push({ label: row.label.trim(), ok: row.ok });
+  }
+  const note = typeof input.note === 'string' ? input.note.trim() : '';
+  if (moreThanChars(note, MAX_CHECK_NOTE_CHARS)) throw new Error(`気づいたことは ${MAX_CHECK_NOTE_CHARS} 文字以内で入力してください`);
+  return note === '' ? { date: input.date, checks } : { date: input.date, checks, note };
+}
+
+/** 保管した記録から、読める結果だけを取り出す (名前が読めない・確かめたかが真偽でない物は落とす)。 */
+export function storedChecks(row: Readonly<Record<string, unknown>>): readonly CheckResult[] {
+  if (!Array.isArray(row.checks)) return [];
+  const out: CheckResult[] = [];
+  for (const c of row.checks.slice(0, MAX_CHECK_ITEMS)) {
+    const item = Object(c) as Record<string, unknown>;
+    if (readableLabel(item.label) && typeof item.ok === 'boolean') out.push({ label: item.label.trim(), ok: item.ok });
+  }
+  return out;
+}
+
+/** その記録で確かめなかった項目の名前。 */
+export function missedChecks(row: Readonly<Record<string, unknown>>): readonly string[] {
+  return storedChecks(row)
+    .filter((c) => !c.ok)
+    .map((c) => c.label);
+}
+
+/** その日の記録が在るか。 */
+export function hasCheckLogOn(day: string, rows: readonly Readonly<Record<string, unknown>>[]): boolean {
+  return rows.some((r) => r.date === day);
+}
+
+/** 1 か月の振り返り。 */
+export interface CheckMonth {
+  /** `YYYY-MM`。 */
+  readonly month: string;
+  /** 記録した日の数 (同じ日の記録が 2 件あっても 1 日)。 */
+  readonly days: number;
+  /** 項目ごとに、確かめなかった日の数 (0 の項目は載せない・その月に初めて出た順)。 */
+  readonly missed: readonly { readonly label: string; readonly days: number }[];
+}
+
+/**
+ * 記録を月ごとに畳む (新しい月から)。日付が読めない記録は月に入れず、数だけ返す ——
+ * 黙って落とすと、振り返りの数が記録より少ないことに気付けない。
+ */
+export function checkMonthReview(rows: readonly Readonly<Record<string, unknown>>[]): { months: readonly CheckMonth[]; unreadable: number } {
+  const byMonth = new Map<string, { days: Set<string>; missed: Map<string, Set<string>> }>();
+  let unreadable = 0;
+  for (const r of rows) {
+    if (!isCalendarDate(r.date)) {
+      unreadable += 1;
+      continue;
+    }
+    const day = r.date;
+    const month = day.slice(0, 7);
+    const m = byMonth.get(month) ?? { days: new Set<string>(), missed: new Map<string, Set<string>>() };
+    byMonth.set(month, m);
+    m.days.add(day);
+    for (const label of missedChecks(r)) {
+      const set = m.missed.get(label) ?? new Set<string>();
+      m.missed.set(label, set);
+      set.add(day);
+    }
+  }
+  const months = [...byMonth.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([month, m]) => ({
+      month,
+      days: m.days.size,
+      missed: [...m.missed.entries()].map(([label, set]) => ({ label, days: set.size })),
+    }));
+  return { months, unreadable };
+}

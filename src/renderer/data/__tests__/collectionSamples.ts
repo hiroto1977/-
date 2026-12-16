@@ -131,6 +131,16 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['date', 'item', 'qty', 'cost'],
     optional: ['unit', 'supplier', 'note'],
   },
+  'daily-check-items': {
+    good: { label: '火の元を確かめた' },
+    required: ['label'],
+    optional: [],
+  },
+  'daily-check-logs': {
+    good: { date: '2026-12-16', checks: [{ label: '火の元を確かめた', ok: true }], note: '異常なし' },
+    required: ['date', 'checks'],
+    optional: ['note'],
+  },
   'food-permits': {
     good: { name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' },
     required: ['name'],
