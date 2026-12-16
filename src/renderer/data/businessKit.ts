@@ -77,8 +77,10 @@ export const KIT_TOOLS: readonly KitTool[] = [
   { key: 'teikan', stage: 'start', label: '定款を作る', screen: 'docstudio', doc: 'teikan-kk', for: ['company'] },
   { key: 'kabunushi-meibo', stage: 'start', label: '株主名簿を作る', screen: 'docstudio', doc: 'kabunushi-meibo', for: ['company'] },
   // ── 仕入れる・作る ──
-  { key: 'food-recipe', stage: 'make', label: '品の原価と原価率を出す', screen: 'food', view: 'recipe', for: ['food', 'making'] },
-  { key: 'food-purchases', stage: 'make', label: '材料の仕入れを記録する', screen: 'food', view: 'purchases', for: ['food', 'making'] },
+  { key: 'food-recipe', stage: 'make', label: 'レシピの原価と原価率を出す', screen: 'food', view: 'recipe', for: ['food'] },
+  { key: 'food-purchases', stage: 'make', label: '食材の仕入れを記録する', screen: 'food', view: 'purchases', for: ['food'] },
+  { key: 'product-cost', stage: 'make', label: '品の原価と原価率を出す', screen: 'product-cost', view: 'cost', for: ['making', 'retail', 'unmanned', 'farm'] },
+  { key: 'product-purchases', stage: 'make', label: '材料・商品の仕入れを記録する', screen: 'product-cost', view: 'purchases', for: ['making', 'retail', 'unmanned', 'farm'] },
   { key: 'hacchu', stage: 'make', label: '発注書を作る', screen: 'docstudio', doc: 'hacchu', for: ['food', 'retail', 'making', 'unmanned'] },
   { key: 'farm-hydro', stage: 'make', label: '水耕栽培の運転を記録する', screen: 'hydroponics', view: 'hydroponics', for: ['farm'] },
   { key: 'farm-bee', stage: 'make', label: '養蜂を記録する', screen: 'hydroponics', view: 'beekeeping', for: ['farm'] },

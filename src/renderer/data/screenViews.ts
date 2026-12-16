@@ -85,6 +85,17 @@ export const FOOD_VIEWS: readonly (ScreenView & { readonly key: FoodViewKey })[]
 ]);
 
 /**
+ * 品の原価と仕入れの画面の 2 つの面 (2026-12-16 · 食品の画面の「レシピ原価」「食材の仕入れ」と同じ記録を、
+ * 業種に依らない言葉で出す)。
+ */
+export type ProductCostViewKey = 'cost' | 'purchases';
+
+export const PRODUCT_COST_VIEWS: readonly (ScreenView & { readonly key: ProductCostViewKey })[] = Object.freeze([
+  { key: 'cost', label: '品の原価', keywords: ['原価', '原価率', '粗利', '材料', '部品', '売値'] },
+  { key: 'purchases', label: '仕入れの記録', keywords: ['仕入れ', '仕入れ先', '商品', '部品'] },
+]);
+
+/**
  * 設定の画面の 5 つの面 (2026-12-13 · 利用者の依頼「機能の統合及びスリム化」)。
  * 前は 17 の欄を縦に並べていた。セキュリティの断りは面の外 (上) に置く。
  */
@@ -282,6 +293,7 @@ export const SCREEN_VIEWS: Readonly<Partial<Record<ServiceId, readonly ScreenVie
   overview: OVERVIEW_VIEWS,
   tax: TAX_VIEWS,
   food: FOOD_VIEWS,
+  'product-cost': PRODUCT_COST_VIEWS,
   settings: SETTINGS_VIEWS,
   'real-estate': REAL_ESTATE_VIEWS,
   funding: FUNDING_VIEWS,

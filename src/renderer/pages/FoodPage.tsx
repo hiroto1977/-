@@ -14,7 +14,7 @@
  * 計算と読み取りは `data/foodBusiness.ts` の純関数で、ここは入力と描画だけ。記録は端末の record store に在り、
  * 送信しない。**法令の数値をこの画面で決めない** —— 温度の目安は利用者が自分の店の手引書から入れる。
  */
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
@@ -104,6 +104,34 @@ function pctText(ratio: number | null): string {
 
 const EMPTY_INGREDIENT = { name: '', cost: '', purchased: '', used: '' };
 
+/**
+ * 原価と仕入れの面を包む枠 (2026-12-16)。この 2 つの面は「品の原価と仕入れ」の画面 (`ProductCostPage`) も描くので、
+ * 節の題名は面の中に書かず、描く画面が渡す —— 題名はその画面のファイルに字面で在る (節の台帳がそこから拾う)。
+ */
+export interface CostViewFrame {
+  /** 一覧の節 (中身と件数を受け取って包む)。 */
+  readonly list: (body: ReactNode, count: number) => ReactNode;
+  /** 記録する欄の節。 */
+  readonly form: (body: ReactNode) => ReactNode;
+}
+
+const RECIPE_FRAME: CostViewFrame = {
+  list: (body, count) => (
+    <Section title="レシピ原価 (1 個あたりの原価・原価率)" count={count}>
+      {body}
+    </Section>
+  ),
+  form: (body) => <Section title="品を記録する">{body}</Section>,
+};
+const PURCHASE_FRAME: CostViewFrame = {
+  list: (body, count) => (
+    <Section title="食材の仕入れ" count={count}>
+      {body}
+    </Section>
+  ),
+  form: (body) => <Section title="仕入れを記録する">{body}</Section>,
+};
+
 /** 記録した品の、使っているアレルギーの原材料。欄の無い (この欄を足す前の) 記録は何も言わない —— 「無い」と混ぜない。 */
 function RecipeAllergenLine({ row }: { row: Readonly<Record<string, unknown>> }) {
   const a = storedAllergens(row);
@@ -117,7 +145,11 @@ function RecipeAllergenLine({ row }: { row: Readonly<Record<string, unknown>> })
   );
 }
 
-function RecipeView() {
+/**
+ * 品の原価の面。`generic` は「品の原価と仕入れ」の画面から描くとき —— 食品に固有の物 (アレルギーの原材料) を出さず、
+ * 記録にもその欄を持たせない (欄が無い = 記録していない。「印なし」と混ぜない)。
+ */
+export function RecipeView({ generic = false, frame = RECIPE_FRAME }: { generic?: boolean; frame?: CostViewFrame }) {
   const col = useCollection<FoodRecipe>(FOOD_RECIPES_COLLECTION);
   const purchases = useCollection<FoodPurchase>(FOOD_PURCHASES_COLLECTION);
   /** 材料ごとの「仕入れから写す」の結果の一言 (写せなかったときの理由)。 */
@@ -135,7 +167,7 @@ function RecipeView() {
   async function onAdd() {
     let parsed: FoodRecipe;
     try {
-      parsed = parseFoodRecipe({ ...form, ingredients: ings, allergens });
+      parsed = parseFoodRecipe(generic ? { ...form, ingredients: ings } : { ...form, ingredients: ings, allergens });
     } catch (e) {
       setError(e instanceof Error ? e.message : '入力エラー');
       setSaved(undefined);
@@ -166,10 +198,12 @@ function RecipeView() {
 
   return (
     <>
-      <Section title="レシピ原価 (1 個あたりの原価・原価率)" count={col.records.length}>
+      {frame.list(
+        <>
         <p style={NOTE}>
           材料ごとに「仕入れ値」と「その値段で仕入れた量」、1 回作るのに「使う量」を入れます (量の単位は材料ごとにそろえる —— g なら両方 g)。
-          1 回で何個 (何食) できるかで割って、1 個あたりの原価を出します。光熱費・包材・人件費は入っていません。
+          1 回で何個{generic ? '' : ' (何食)'} できるかで割って、1 個あたりの原価を出します。光熱費・包材・人件費は入っていません。
+          {generic && ' 仕入れた物をそのまま売るときは、材料を 1 つだけ入れ、仕入れた量と使う量を同じ数にします。'}
         </p>
         {win.visible.length === 0 ? (
           <p data-food-recipe-empty style={NOTE}>
@@ -198,7 +232,7 @@ function RecipeView() {
                       )}
                     </span>
                   )}
-                  <RecipeAllergenLine row={r.data} />
+                  {!generic && <RecipeAllergenLine row={r.data} />}
                   <button type="button" className="ghost" aria-label={`「${name}」の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
                     ×
                   </button>
@@ -208,8 +242,11 @@ function RecipeView() {
             <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
           </div>
         )}
-      </Section>
-      <Section title="品を記録する">
+        </>,
+        col.records.length,
+      )}
+      {frame.form(
+        <>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
           <label style={LABEL}>
             品名
@@ -252,6 +289,7 @@ function RecipeView() {
             )}
           </div>
         ))}
+        {!generic && (
         <details data-food-recipe-allergens style={{ margin: '4px 0 8px', fontSize: 13 }}>
           <summary style={{ minHeight: 24 }}>使っているアレルギーの原材料 ({allergens.length} 個に印)</summary>
           <p style={NOTE}>印を付けた物は、記録した品の行と「食品表示」の面で、表示が義務か推奨かに分けて出ます。</p>
@@ -264,6 +302,7 @@ function RecipeView() {
             {ALLERGENS_RECOMMENDED.map((n) => <AllergenBox key={n} scope="recipe" name={n} picked={allergens.includes(n)} onToggle={toggleAllergen} />)}
           </div>
         </details>
+        )}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <button
             type="button"
@@ -288,14 +327,16 @@ function RecipeView() {
             {saved}
           </p>
         )}
-      </Section>
+        </>,
+      )}
     </>
   );
 }
 
 // ── 食材の仕入れ ───────────────────────────────────────────────
 
-function PurchaseView({ today }: { today: string }) {
+/** 仕入れの面。`generic` は「品の原価と仕入れ」の画面から描くとき (食材と言わず、材料・商品と言う)。 */
+export function PurchaseView({ today, generic = false, frame = PURCHASE_FRAME }: { today: string; generic?: boolean; frame?: CostViewFrame }) {
   const col = useCollection<FoodPurchase>(FOOD_PURCHASES_COLLECTION);
   const win = useRowWindow(col.records);
   const empty = { date: today, item: '', qty: '', unit: '', cost: '', supplier: '', note: '' };
@@ -308,7 +349,7 @@ function PurchaseView({ today }: { today: string }) {
   async function onAdd() {
     let parsed: FoodPurchase;
     try {
-      parsed = parseFoodPurchase(form);
+      parsed = parseFoodPurchase(form, generic ? '品の名前' : '食材の名前');
     } catch (e) {
       setError(e instanceof Error ? e.message : '入力エラー');
       setSaved(undefined);
@@ -322,11 +363,19 @@ function PurchaseView({ today }: { today: string }) {
 
   return (
     <>
-      <Section title="食材の仕入れ" count={col.records.length}>
+      {frame.list(
+        <>
+        {generic ? (
+          <p style={NOTE}>
+            仕入れた日・品 (材料・部品・商品)・量・金額を記録します。品の名前を「品の原価」の材料と同じ綴りにしておくと、材料の欄で
+            「仕入れから写す」を押したときに、いちばん新しい仕入れの金額と量が入ります (単位は換算しません —— 使う量と同じ単位で)。
+          </p>
+        ) : (
         <p style={NOTE}>
           仕入れた日・食材・量・金額を記録します。食材の名前をレシピの材料と同じ綴りにしておくと、レシピ原価の材料の欄で
           「仕入れから写す」を押したときに、いちばん新しい仕入れの金額と量が入ります (単位は換算しません —— レシピの使う量と同じ単位で)。
         </p>
+        )}
         {totals.months.length > 0 && (
           <div data-food-purchase-months style={{ fontSize: 13, margin: '0 0 8px' }}>
             {totals.months.slice(0, 3).map((m) => (
@@ -366,16 +415,19 @@ function PurchaseView({ today }: { today: string }) {
             <RowWindowMore hidden={win.hidden} total={win.total} showMore={win.showMore} />
           </div>
         )}
-      </Section>
-      <Section title="仕入れを記録する">
+        </>,
+        col.records.length,
+      )}
+      {frame.form(
+        <>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
           <label style={LABEL}>
             仕入れた日
             <input style={INPUT} type="date" aria-label="仕入れた日" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           </label>
           <label style={LABEL}>
-            食材
-            <input style={INPUT} aria-label="仕入れた食材" value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
+            {generic ? '品 (材料・商品)' : '食材'}
+            <input style={INPUT} aria-label={generic ? '仕入れた品' : '仕入れた食材'} value={form.item} onChange={(e) => setForm({ ...form, item: e.target.value })} />
           </label>
           <label style={LABEL}>
             量
@@ -407,7 +459,8 @@ function PurchaseView({ today }: { today: string }) {
             {saved}
           </p>
         )}
-      </Section>
+        </>,
+      )}
     </>
   );
 }

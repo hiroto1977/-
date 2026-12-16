@@ -88,8 +88,15 @@ describe('道具箱の中身', () => {
     expect(food).toContain('food-hygiene');
     expect(food).toContain('food-recipe');
     expect(food).not.toContain('farm-hydro');
-    const both = keysOf({ ...EMPTY_KIT_SETTINGS, types: ['making', 'food', 'employer'] });
-    expect(both.filter((k) => k === 'food-recipe')).toHaveLength(1);
+    // 原価と仕入れは、食品には食品の言葉の面を、ほかの型には業種に依らない画面を出す (同じ記録の 2 つの見せ方)。
+    expect(food).not.toContain('product-cost');
+    const making = keysOf({ ...EMPTY_KIT_SETTINGS, types: ['making'] });
+    expect(making).toContain('product-cost');
+    expect(making).toContain('product-purchases');
+    expect(making).not.toContain('food-recipe');
+    const both = keysOf({ ...EMPTY_KIT_SETTINGS, types: ['making', 'retail', 'food', 'employer'] });
+    expect(both.filter((k) => k === 'product-cost')).toHaveLength(1);
+    expect(both).toContain('food-recipe');
     expect(both).toContain('roudou');
     expect(both).toContain('nda');
     expect(both).toEqual(KIT_TOOLS.map((t) => t.key).filter((k) => both.includes(k)));

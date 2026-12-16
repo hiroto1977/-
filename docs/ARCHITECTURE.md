@@ -21,12 +21,12 @@ standalone HTML (403 KB) はブラウザ単体で動作する。
 
 | 軸 | 値 | 出典 |
 |---|---:|---|
-| サービス数 | 82 | `src/shared/serviceId.ts:9-43` |
+| サービス数 | 83 | `src/shared/serviceId.ts:9-43` |
 | IPC ハンドラ数 | 15 | `src/main/main.ts:213-432` |
-| client モジュール (fetcher + actions) | 82 | `src/main/clients/index.ts:44-83` |
+| client モジュール (fetcher + actions) | 83 | `src/main/clients/index.ts:44-83` |
 | OAuth 対応サービス | 11 (drive / calendar / gmail / google-analytics / freee / microsoft-365 / slack / notion / canva / wordpress / atlassian) | `src/main/oauth.ts:103-255` |
 | 外部接続先ホスト | 38 (§3.3 の Host 欄に載る名前。うちローカル `127.0.0.1` 1 件。ユーザー指定の AI 互換 API は数に入らない) | §3.3 |
-| ユニットテスト | **23304** | `npm test` (静的 `it(` 数; `it.each` / テンプレート for ループ展開で実行時はさらに増える) |
+| ユニットテスト | **23317** | `npm test` (静的 `it(` 数; `it.each` / テンプレート for ループ展開で実行時はさらに増える) |
 | 追跡行数（リポジトリ全体・下限） | **≥ 600000** | 自己検証（`git ls-files` 全ファイルの改行数合算。現在 ~650k。インライン化したブラウザ版 HTML（約 39 万行のビルド生成物）を追跡から外したため、100 万行台から実ソース基準の 65 万行台へ再設定した。なお生成物へのパス参照をこの表に書くと、ローカルでは実ファイルがあって通り CI の fresh checkout で落ちるため書かない） |
 | Mutation score (total) | **100.00%** | `docs/QUALITY.md` (**2026-09-01 の報告** —— 今のコードを測った物ではない。`docs/REMAINING_WORK.md` の「パス 494」) |
 | Mutation score (covered) | **100.00%** | `docs/QUALITY.md` (同上) |
@@ -34,7 +34,7 @@ standalone HTML (403 KB) はブラウザ単体で動作する。
 | `npm audit` (prod / dev) | 0 vulnerabilities (2026-09-10 実測。CI が `--omit=dev --audit-level=high` で毎回確認 —— dev 依存と moderate 以下を落とさないのは意図的で、理由は `ci.yml` の注記。**その外側は `lint:deps` のセキュリティの床 6 件**が受け持つ: 自分で押さえた版は道を問わず台帳に載り、緩めば落ちる) | `package-lock.json` |
 | 陰性対照つきゲート | 36 / 39 (`lint:malware` を足した · パス 510。残る 3 件は外部ツール 2 (`typecheck` / eslint) と `chain:verify` (対照は `integrityChainWitness.test.ts` が持つ)。★ 2026-09-25 (パス 467) に `lint:knowledge-refs` と `verify:orchestration` へ `--self-test` を付けた —— 2 本は「2026-08-25 に実物へ違反を植えて鳴ることを確認済み」という理由で免除されていたが、それは**母集団が非空のとき**の対照で、**空にする側**は 1 度も試されておらず、実測すると壊れた台帳も `rounds: []` も `org.secretaries` 削除も**すべて ✅ exit 0** だった。`lint:doi-prefix` は同じ理由で今も免除だが、空にする側は測っていない) | `package.json` |
 | 不変条件 (CI で fail-on-violation) | 16 | §8.1 |
-| `file:line` 参照数 | 711 | 自己検証 |
+| `file:line` 参照数 | 713 | 自己検証 |
 | 図の中の `file:line` 参照数 | 29 | 自己検証 (mermaid のクラス図・パス 180) |
 
 ### 統合フロー図
@@ -1770,6 +1770,7 @@ union を参照する。
 | `hydroponics` | 水耕栽培 — 運転管理 (測定の判定 / 今日やること / 栽培ロットの日程) | none | ✅ | | (read-only — fetcher は「何を測るか」の台帳だけを返す。測定・ロット・設定は端末内の record store。組み立ては `src/shared/hydroponicsControl.ts` に 1 つ) |
 | `food` | 食品の製造販売・飲食店 — レシピ原価 / 衛生管理の記録 / 許可・届出の期限 / 定款の事業目的の記載例 | none | ✅ | | (read-only — fetcher は許可・届出の候補と事業目的の記載例だけを返す。レシピ・衛生の記録・許可は端末内の record store。計算は `src/renderer/data/foodBusiness.ts`) |
 | `daily-checks` | 毎日の点検 — 項目を自分で決める日ごとの点検の記録 / 毎月の振り返り | none | ✅ | | (read-only — fetcher は項目の例だけを返す。項目と記録は端末内の record store `daily-check-items` / `daily-check-logs`。読み取りは `src/renderer/data/dailyChecks.ts`) |
+| `product-cost` | 品の原価と仕入れ — 品の原価・原価率・粗利 / 材料・部品・商品の仕入れの記録 (業種に依らない言葉) | none | ✅ | | (read-only — fetcher は原価に入れていない物の断りだけを返す。記録は端末内の record store `food-recipes` / `food-purchases` (食品の画面と同じ記録)。計算は `src/renderer/data/foodBusiness.ts`・面は `src/renderer/pages/FoodPage.tsx` の 2 つを描く) |
 | `mentor` | 専属カウンセラー — メンバー 1 人に 1 人の相談役 (聞き取り / 週 1 のチェックイン / 関係の仲介 / 助言) | none | ✅ | | (read-only — fetcher は聞き取りの問いの台帳だけを返す。記録は端末内の record store `mentor-sessions`。判断は `src/shared/mentor.ts` に 1 つ。AI へ送るのは本人の記録と相談文だけで、画面が送る前に断る) |
 | `grok` | Grok (xAI) — 接続状態の確認と直接の質問 (AI 提供者 Grok の窓) | none | ✅ | | (read-only — fetcher は提供者の台帳から導いた見本だけを返す。鍵と既定の提供者は `assistant` スロット (エージェント設定)・質問は `assistant/chat` の `provider: 'grok'`。画面は送る前に送り先を名乗る) |
 | `watch` | 見張りアシスタント — 貼り付けたメール・スラック・予定の文から平日の要約と返信の下書きを、週ごとの数字 (エックス・広告・アナリティクス) から週次レポートを作る | none | ✅ | | (read-only — fetcher は見張る先と返信の方向の一覧だけを返す。貼り付けた文は画面の中にだけ在り、保存も送信もしない。週ごとの数字は record store の `watch-weekly`。読み取り・要約・下書きは `src/shared/watchAssistant.ts`、レポートは `src/renderer/data/watchWeekly.ts`) |
@@ -2512,7 +2513,7 @@ classDiagram
 | 11 | Gmail `to` は CR/LF/NUL を含まない | `rfc2822.test.ts` (shared の 1 つ) + `gmail.test.ts` + property fuzz 400 試行 |
 | 12 | OAuth callback の Host ヘッダは loopback のみ | `isLoopbackHost` `src/main/oauth.ts:408-413` |
 | 13 | secrets.json は ≤ 1 MB かつ plain object | `MAX_STORE_SIZE` `src/main/secrets.ts:46` / `parseStore` `src/main/secrets.ts:93-115` |
-| 14 | 新規 client は `LIVE_FETCHERS` (`src/main/clients/index.ts:81-90`) / `SERVICES` (`src/renderer/services.ts:102`) 両方に登録 | scaffold script + `lint:test-coverage` |
+| 14 | 新規 client は `LIVE_FETCHERS` (`src/main/clients/index.ts:81-90`) / `SERVICES` (`src/renderer/services.ts:118`) 両方に登録 | scaffold script + `lint:test-coverage` |
 | 15 | ブラウザ権限は**既定で拒否** — 許すのはクリップボードの 2 つだけ (Electron の既定は全部承認) | `ALLOWED_PERMISSIONS` `src/main/main.ts:65` + `src/main/__tests__/mainWindow.test.ts` 「権限要求 — 既定は拒否、クリップボードだけ許す」24 件 |
 | 16 | PR で `npm run typecheck && npm test && npm run verify:arch` が green | CI (`.github/workflows/ci.yml`) |
 

@@ -150,6 +150,8 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
 
   'daily-checks': at('field', '毎日確かめることを自分で決めて記録する (開ける前・閉めた後・作業の前後の点検)。'),
 
+  'product-cost': at('field', '品の原価・原価率・粗利を出し、材料・部品・商品の仕入れを記録する。'),
+
   food: at('field', '食品を作って売る・飲食店を営む (レシピ原価・衛生管理の記録・許可の期限)。'),
 
   claims: at('center', 'クレームを受け止めて事実を整理し、責任者へ引き継ぐ (従業員の防波堤)。'),

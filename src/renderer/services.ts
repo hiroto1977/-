@@ -80,6 +80,7 @@ import { ClaimsPage } from './pages/ClaimsPage';
 import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 import { FoodPage } from './pages/FoodPage';
 import { DailyChecksPage } from './pages/DailyChecksPage';
+import { ProductCostPage } from './pages/ProductCostPage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
 import type { ComponentType } from 'react';
 import type { ServiceId } from '../shared/serviceId';
@@ -861,6 +862,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '点',
     description: '開ける前・閉めた後・作業の前後など、毎日確かめることを自分で決めて記録する —— 項目を足す・外す、日ごとの記録、毎月の振り返り (どの事業でも使える・記録は端末の中だけ)',
     page: DailyChecksPage,
+    category: 'tools',
+  },
+  {
+    id: 'product-cost',
+    label: '品の原価と仕入れ',
+    english: 'Product Cost',
+    icon: '原',
+    description: '作って売る品・仕入れて売る品の原価・原価率・粗利を出し、材料・部品・商品の仕入れを記録する (どの事業でも使える・食品の画面の原価と仕入れと同じ記録・記録は端末の中だけ)',
+    page: ProductCostPage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE
