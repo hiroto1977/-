@@ -233,6 +233,41 @@ const DRAFT_LEDGER: Readonly<Record<string, DraftRow>> = Object.freeze({
     writer: 'parseFoodPurchase',
     why: '仕入れの「記録する」を押したときに読み、0 以上の数でなければ断る (保存しない・空欄は 0 円にしない)',
   },
+  'product-cost|売値': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 以上の数でなければ断る (保存しない・空欄は 0 円にしない)',
+  },
+  'product-cost|1 回でできる数': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 より大きい数でなければ断る (保存しない)',
+  },
+  'product-cost|材料 1 の仕入れ値': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 以上の数でなければ行を名指して断る (空欄は 0 円にしない)',
+  },
+  'product-cost|材料 1 の仕入れた量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 より大きい数でなければ行を名指して断る',
+  },
+  'product-cost|材料 1 の使う量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodRecipe',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 以上の数でなければ行を名指して断る',
+  },
+  'product-cost|仕入れた量': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodPurchase',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 より大きい数でなければ断る (保存しない・空欄は 0 にしない)',
+  },
+  'product-cost|仕入れの金額': {
+    file: 'renderer/pages/FoodPage.tsx',
+    writer: 'parseFoodPurchase',
+    why: '「品の原価と仕入れ」の画面は食品の画面と同じ面 (FoodPage.tsx の欄) を描く。「記録する」を押したときに同じ書き手が読み、0 以上の数でなければ断る (保存しない・空欄は 0 円にしない)',
+  },
   'food|冷蔵庫の温度': {
     file: 'renderer/pages/FoodPage.tsx',
     writer: 'parseHygieneLog',

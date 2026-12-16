@@ -585,10 +585,10 @@ export function parseFoodPurchase(input: {
   cost?: unknown;
   supplier?: unknown;
   note?: unknown;
-}): FoodPurchase {
+}, itemLabel = '食材の名前'): FoodPurchase {
   const date = typeof input.date === 'string' ? input.date.trim() : '';
   if (!isCalendarDate(date)) throw new Error('仕入れた日は YYYY-MM-DD 形式で入力してください');
-  const item = readName(input.item, '食材の名前');
+  const item = readName(input.item, itemLabel);
   const qty = readPositive(input.qty, '仕入れた量', MAX_FOOD_AMOUNT);
   const cost = readNonNegative(input.cost, '金額', MAX_FOOD_YEN);
   const out: Record<string, unknown> = { date, item, qty, cost };

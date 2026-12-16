@@ -377,6 +377,9 @@ describe('食材の仕入れ記録 (2026-12-15)', () => {
   it('★ 断る: 暦に無い日・空の食材・量 0・空の金額・長すぎる単位', () => {
     expect(() => parseFoodPurchase({ ...BASE, date: '2026-02-30' })).toThrow(new Error('仕入れた日は YYYY-MM-DD 形式で入力してください'));
     expect(() => parseFoodPurchase({ ...BASE, item: ' ' })).toThrow(new Error('食材の名前が未入力です'));
+    // 「品の原価と仕入れ」の画面からは、食材と言わずに断る (欄の呼び名を渡す)。
+    expect(() => parseFoodPurchase({ ...BASE, item: ' ' }, '品の名前')).toThrow(new Error('品の名前が未入力です'));
+    expect(parseFoodPurchase(BASE, '品の名前')).toEqual(parseFoodPurchase(BASE));
     expect(() => parseFoodPurchase({ ...BASE, qty: '0' })).toThrow();
     expect(() => parseFoodPurchase({ ...BASE, cost: '' })).toThrow(new Error('金額が未入力です（0 なら 0 と入力してください）'));
     expect(parseFoodPurchase({ ...BASE, unit: 'x'.repeat(MAX_FOOD_UNIT_CHARS) }).unit).toHaveLength(MAX_FOOD_UNIT_CHARS);

@@ -38,6 +38,7 @@ const EXPECTED: ReadonlyArray<readonly [ServiceId, DataOrigin]> = [
   ['hydroponics', 'local'],
   ['food', 'local'],
   ['daily-checks', 'local'],
+  ['product-cost', 'local'],
   ['templates', 'local'],
   ['library', 'local'],
   ['settings', 'local'],
@@ -108,7 +109,7 @@ describe('SERVICE_DATA_ORIGIN', () => {
   it('3 分類の件数を固定する — 片方向に倒れた表を検出する', () => {
     const count = (o: DataOrigin) => EXPECTED.filter(([, v]) => v === o).length;
     expect(count('sample')).toBe(11);
-    expect(count('local')).toBe(47); // daily-checks (2026-12-16)
+    expect(count('local')).toBe(48); // daily-checks / product-cost (2026-12-16)
     expect(count('remote')).toBe(24); // google-analytics (2026-11-22)
   });
 });
