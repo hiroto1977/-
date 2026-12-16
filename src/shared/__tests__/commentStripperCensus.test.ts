@@ -304,6 +304,7 @@ const MIGRATED: readonly string[] = [
   'src/shared/__tests__/commentBlindLedger.test.ts',
   'src/shared/__tests__/controlCharSingleRule.test.ts',
   'src/shared/__tests__/dateAssemblyCensus.test.ts',
+  'src/shared/__tests__/directJsxRuntime.test.ts',
   'src/shared/__tests__/dualBuildDecisions.test.ts',
   'src/shared/__tests__/e2eSuiteFloors.test.ts',
   'src/shared/__tests__/e2eWaitMargin.test.ts',
