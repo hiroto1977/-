@@ -48,7 +48,11 @@ import {
   MAX_RECIPE_INGREDIENTS,
   PERMIT_SOON_DAYS,
   hasHygieneLogOn,
+  HYGIENE_CHECKS,
+  HYGIENE_HANDBOOK,
   hygieneFindings,
+  hygieneMonthReview,
+  type HygieneCheckKey,
   lastHygieneTargets,
   parseFoodPermit,
   parseFoodRecipe,
@@ -81,6 +85,8 @@ const ROW: CSSProperties = {
   fontSize: 13,
 };
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
+/** 新しい記録の確認欄 (どれも未チェックから始める —— 確かめていないことを確かめたことにしない)。 */
+const NO_CHECKS = Object.fromEntries(HYGIENE_CHECKS.map((c) => [c.key, false])) as Record<HygieneCheckKey, boolean>;
 
 /** 食品衛生法の確証済みの事実 (出典つき)。無ければ何も言わない (確かめていない文を足さない)。 */
 const SANITATION_FACT = VERIFIED_COMPLIANCE.find((f) => f.value.id === 'legal-food-sanitation') ?? null;
@@ -415,12 +421,12 @@ function HygieneView({ today }: { today: string }) {
   const win = useRowWindow(sorted);
   const targets = useMemo(() => lastHygieneTargets(col.records.map((r) => r.data)), [col.records]);
   const [form, setForm] = useState({ date: today, fridgeC: '', freezerC: '', fridgeMaxC: '', freezerMaxC: '', note: '' });
-  const [handwash, setHandwash] = useState(false);
-  const [healthCheck, setHealthCheck] = useState(false);
+  const [checks, setChecks] = useState<Record<HygieneCheckKey, boolean>>(NO_CHECKS);
   const [error, setError] = useState<string>();
   const [saved, setSaved] = useState<string>();
   const submit = useSubmitGuard();
   const recordedToday = hasHygieneLogOn(today, col.records.map((r) => r.data));
+  const review = useMemo(() => hygieneMonthReview(col.records.map((r) => r.data)), [col.records]);
 
   // 目安の欄が空なら、前回入れた目安を下書きに使う (入れ直さずに済むように —— 値を作らず、前回の値を写すだけ)。
   const fridgeMax = form.fridgeMaxC !== '' ? form.fridgeMaxC : targets.fridgeMaxC === undefined ? '' : String(targets.fridgeMaxC);
@@ -429,7 +435,7 @@ function HygieneView({ today }: { today: string }) {
   async function onAdd() {
     let parsed: HygieneLog;
     try {
-      parsed = parseHygieneLog({ ...form, fridgeMaxC: fridgeMax, freezerMaxC: freezerMax, handwash, healthCheck });
+      parsed = parseHygieneLog({ ...form, fridgeMaxC: fridgeMax, freezerMaxC: freezerMax, ...checks });
     } catch (e) {
       setError(e instanceof Error ? e.message : '入力エラー');
       setSaved(undefined);
@@ -439,8 +445,7 @@ function HygieneView({ today }: { today: string }) {
     await col.add(parsed);
     setSaved(`${parsed.date} の記録を残しました。`);
     setForm({ date: today, fridgeC: '', freezerC: '', fridgeMaxC: '', freezerMaxC: '', note: '' });
-    setHandwash(false);
-    setHealthCheck(false);
+    setChecks(NO_CHECKS);
   }
 
   return (
@@ -481,7 +486,7 @@ function HygieneView({ today }: { today: string }) {
                   {f.missedChecks.length > 0 ? (
                     <span style={{ color: 'var(--warning)' }}>未確認: {f.missedChecks.join('・')}</span>
                   ) : (
-                    <span style={{ color: 'var(--success)' }}>手洗い・体調 確認済み</span>
+                    <span style={{ color: 'var(--success)' }}>確かめた項目に漏れなし</span>
                   )}
                   {typeof r.data.note === 'string' && <span style={{ color: 'var(--text-mute)' }}>{displayField(r.data.note, MAX_FOOD_NOTE_CHARS)}</span>}
                   <button type="button" className="ghost" aria-label={`${date} の記録を消す`} onClick={() => fireReported(col.remove(r.id))}>
@@ -517,13 +522,18 @@ function HygieneView({ today }: { today: string }) {
             <input style={INPUT} aria-label="冷凍庫の目安" inputMode="decimal" value={freezerMax} onChange={(e) => setForm({ ...form, freezerMaxC: e.target.value })} />
           </label>
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginBottom: 8, fontSize: 13 }}>
-          <label>
-            <input type="checkbox" checked={handwash} onChange={(e) => setHandwash(e.target.checked)} /> 手洗い・消毒を確かめた
-          </label>
-          <label>
-            <input type="checkbox" checked={healthCheck} onChange={(e) => setHealthCheck(e.target.checked)} /> 従事者の体調 (下痢・発熱・手の傷) を確かめた
-          </label>
+        <div data-food-hygiene-checks style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8, fontSize: 13 }}>
+          {HYGIENE_CHECKS.map((c) => (
+            <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 24 }}>
+              <input
+                type="checkbox"
+                data-food-hygiene-check={c.key}
+                checked={checks[c.key]}
+                onChange={(e) => setChecks({ ...checks, [c.key]: e.target.checked })}
+              />
+              {c.box}
+            </label>
+          ))}
         </div>
         <label style={{ ...LABEL, marginBottom: 8 }}>
           気づいたこと (任意)
@@ -541,6 +551,40 @@ function HygieneView({ today }: { today: string }) {
           <p role="status" data-food-hygiene-saved style={{ color: 'var(--success)', fontSize: 12, marginTop: 8 }}>
             {saved}
           </p>
+        )}
+      </Section>
+      <Section title="毎月の振り返り">
+        <p style={NOTE}>
+          月ごとに記録を見返して、同じ問題が続いていないか確かめてください。確かめる項目は、厚生労働省が公開している小規模な飲食店向けの手引書
+          (日本食品衛生協会・令和6年1月改訂) の一般的衛生管理に合わせています。{' '}
+          <button type="button" className="ghost" data-food-hygiene-handbook onClick={() => void window.serviceHub.openExternal(HYGIENE_HANDBOOK.url)}>
+            手引書を開く
+          </button>
+        </p>
+        {review.unreadable > 0 && (
+          <p role="alert" data-food-hygiene-unreadable style={{ ...NOTE, color: 'var(--warning)' }}>
+            日付が読めない記録が {review.unreadable} 件あり、振り返りに入っていません。上の一覧の × で消せます。
+          </p>
+        )}
+        {review.months.length === 0 ? (
+          <p data-food-hygiene-review-empty style={NOTE}>まだ記録がありません。</p>
+        ) : (
+          <div data-food-hygiene-review>
+            {review.months.map((m) => (
+              <div key={m.month} data-food-hygiene-month={m.month} style={ROW}>
+                <strong>{m.month}</strong>
+                <span>記録 {m.days} 日</span>
+                <span style={{ color: m.tempOverDays > 0 ? 'var(--danger)' : undefined }}>温度が目安を超えた日 {m.tempOverDays} 日</span>
+                {m.missed.length === 0 ? (
+                  <span style={{ color: 'var(--success)' }}>確かめなかった項目なし</span>
+                ) : (
+                  <span style={{ color: 'var(--warning)' }}>
+                    確かめなかった日: {m.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
         )}
       </Section>
     </>

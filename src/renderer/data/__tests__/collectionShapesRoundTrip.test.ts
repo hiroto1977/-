@@ -245,7 +245,7 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
       parseFoodRecipe({ name: '鮭おにぎり', price: '200', yields: '10', ingredients: [{ name: '米', cost: '1,000', purchased: '2000', used: '1000' }] }),
       'recipe',
     );
-    roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-13', fridgeC: '4', freezerC: '-18', fridgeMaxC: '10', freezerMaxC: '-15', handwash: true, healthCheck: true, note: '異常なし' }), 'full');
+    roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-13', fridgeC: '4', freezerC: '-18', fridgeMaxC: '10', freezerMaxC: '-15', handwash: true, healthCheck: true, receiving: true, crossContamination: true, utensils: false, toilet: true, note: '異常なし' }), 'full');
     roundTrips('food-hygiene-logs', parseHygieneLog({ date: '2026-12-12', handwash: false, healthCheck: false }), 'bare');
     roundTrips('food-permits', parseFoodPermit({ name: '飲食店営業許可', expiresOn: '2031-03-31', note: '保健所' }), 'full');
     roundTrips('food-permits', parseFoodPermit({ name: '食品衛生責任者' }), 'bare');

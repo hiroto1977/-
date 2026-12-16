@@ -218,8 +218,42 @@ export interface HygieneLog extends Record<string, unknown> {
   readonly handwash: boolean;
   /** 従事者の体調 (下痢・発熱・手の傷ほか) を確かめたか。 */
   readonly healthCheck: boolean;
+  /** 原材料の受入を確かめたか (2026-12 に足した欄 —— それより前の記録には無い)。 */
+  readonly receiving?: boolean;
+  /** 交差汚染・二次汚染を防いだか (同じ)。 */
+  readonly crossContamination?: boolean;
+  /** 器具の洗浄・消毒をしたか (同じ)。 */
+  readonly utensils?: boolean;
+  /** トイレの洗浄・消毒をしたか (同じ)。 */
+  readonly toilet?: boolean;
   readonly note?: string;
 }
+
+/**
+ * 日ごとに確かめる項目 (温度のほか)。
+ *
+ * 並びと名前は、厚生労働省が公開している「HACCPの考え方を取り入れた衛生管理のための手引書
+ * (小規模な一般飲食店事業者向け・令和6年1月改訂・日本食品衛生協会)」の一般的衛生管理の項目に合わせた
+ * (冷蔵・冷凍庫の温度は数で別に持つ)。手洗いと体調は最初から在った欄なので必ず選ぶ。残りの 4 つは
+ * 2026-12 に足した欄で、それより前の記録には無い —— 無い欄を「確かめなかった」とは数えない
+ * (確かめたかどうかが分からないだけ)。
+ */
+export const HYGIENE_CHECKS = [
+  { key: 'handwash', label: '手洗い・消毒', box: '手洗い・消毒を確かめた', required: true },
+  { key: 'healthCheck', label: '従事者の体調', box: '従事者の体調 (下痢・発熱・手の傷) と作業着を確かめた', required: true },
+  { key: 'receiving', label: '原材料の受入', box: '原材料の受入 (見た目・におい・包装・表示) を確かめた', required: false },
+  { key: 'crossContamination', label: '交差汚染・二次汚染の防止', box: '生の食材と、そのまま食べる物を分けて扱った', required: false },
+  { key: 'utensils', label: '器具の洗浄・消毒', box: '包丁・まな板などの器具を洗って消毒した', required: false },
+  { key: 'toilet', label: 'トイレの洗浄・消毒', box: 'トイレを洗って消毒した', required: false },
+] as const;
+
+export type HygieneCheckKey = (typeof HYGIENE_CHECKS)[number]['key'];
+
+/** 記録の項目の拠り所 (画面の「手引書を開く」が開く)。 */
+export const HYGIENE_HANDBOOK = {
+  label: '厚生労働省: HACCPの考え方を取り入れた衛生管理のための手引書 (小規模な一般飲食店事業者向け)',
+  url: 'https://www.mhlw.go.jp/content/11130500/001190337.pdf',
+} as const;
 
 /** 画面の入力を 1 日の記録にする。 */
 export function parseHygieneLog(input: {
@@ -230,11 +264,22 @@ export function parseHygieneLog(input: {
   freezerMaxC?: unknown;
   handwash?: unknown;
   healthCheck?: unknown;
+  receiving?: unknown;
+  crossContamination?: unknown;
+  utensils?: unknown;
+  toilet?: unknown;
   note?: unknown;
 }): HygieneLog {
   if (!isCalendarDate(input.date)) throw new Error('記録した日は YYYY-MM-DD 形式で入力してください');
   if (typeof input.handwash !== 'boolean' || typeof input.healthCheck !== 'boolean') throw new Error('手洗いと体調の確認を選んでください');
   const out: Record<string, unknown> = { date: input.date, handwash: input.handwash, healthCheck: input.healthCheck };
+  for (const c of HYGIENE_CHECKS) {
+    if (c.required) continue;
+    const v = input[c.key];
+    if (v === undefined) continue;
+    if (typeof v !== 'boolean') throw new Error(`「${c.label}」を確かめたかを選んでください`);
+    out[c.key] = v;
+  }
   const fields: readonly [keyof HygieneLog & string, unknown, string][] = [
     ['fridgeC', input.fridgeC, '冷蔵庫の温度'],
     ['freezerC', input.freezerC, '冷凍庫の温度'],
@@ -255,7 +300,7 @@ export interface HygieneFindings {
   readonly fridgeOver: boolean;
   /** 冷凍庫が目安を超えた。 */
   readonly freezerOver: boolean;
-  /** 確かめていない項目 (手洗い・体調)。 */
+  /** 確かめていない項目 (`HYGIENE_CHECKS` の並び)。後から足した欄が記録に無いときは数えない。 */
   readonly missedChecks: readonly string[];
 }
 
@@ -267,8 +312,10 @@ export function hygieneFindings(row: Readonly<Record<string, unknown>>): Hygiene
     return v !== null && m !== null && v > m;
   };
   const missedChecks: string[] = [];
-  if (row.handwash !== true) missedChecks.push('手洗い・消毒');
-  if (row.healthCheck !== true) missedChecks.push('従事者の体調');
+  for (const c of HYGIENE_CHECKS) {
+    const v = row[c.key];
+    if (c.required ? v !== true : v === false) missedChecks.push(c.label);
+  }
   return { fridgeOver: over(row.fridgeC, row.fridgeMaxC), freezerOver: over(row.freezerC, row.freezerMaxC), missedChecks };
 }
 
@@ -288,6 +335,57 @@ export function lastHygieneTargets(rows: readonly Readonly<Record<string, unknow
 /** その日の記録が在るか。 */
 export function hasHygieneLogOn(day: string, rows: readonly Readonly<Record<string, unknown>>[]): boolean {
   return rows.some((r) => r.date === day);
+}
+
+/** 1 か月の振り返り。 */
+export interface HygieneMonth {
+  /** `YYYY-MM`。 */
+  readonly month: string;
+  /** 記録した日の数 (同じ日の記録が 2 件あっても 1 日)。 */
+  readonly days: number;
+  /** 冷蔵庫か冷凍庫が目安を超えた日の数。 */
+  readonly tempOverDays: number;
+  /** 項目ごとに、確かめなかった日の数 (0 の項目は載せない・`HYGIENE_CHECKS` の並び)。 */
+  readonly missed: readonly { readonly label: string; readonly days: number }[];
+}
+
+/**
+ * 記録を月ごとに畳む (新しい月から)。日付が読めない記録は月に入れず、数だけ返す ——
+ * 黙って落とすと、振り返りの数が記録より少ないことに気付けない。
+ */
+export function hygieneMonthReview(rows: readonly Readonly<Record<string, unknown>>[]): { months: readonly HygieneMonth[]; unreadable: number } {
+  const byMonth = new Map<string, { days: Set<string>; over: Set<string>; missed: Map<string, Set<string>> }>();
+  let unreadable = 0;
+  for (const r of rows) {
+    if (!isCalendarDate(r.date)) {
+      unreadable += 1;
+      continue;
+    }
+    const day = r.date;
+    const month = day.slice(0, 7);
+    const m = byMonth.get(month) ?? { days: new Set<string>(), over: new Set<string>(), missed: new Map<string, Set<string>>() };
+    byMonth.set(month, m);
+    m.days.add(day);
+    const f = hygieneFindings(r);
+    if (f.fridgeOver || f.freezerOver) m.over.add(day);
+    for (const label of f.missedChecks) {
+      const set = m.missed.get(label) ?? new Set<string>();
+      m.missed.set(label, set);
+      set.add(day);
+    }
+  }
+  const months = [...byMonth.entries()]
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .map(([month, m]) => ({
+      month,
+      days: m.days.size,
+      tempOverDays: m.over.size,
+      missed: HYGIENE_CHECKS.flatMap((c) => {
+        const set = m.missed.get(c.label);
+        return set === undefined ? [] : [{ label: c.label, days: set.size }];
+      }),
+    }));
+  return { months, unreadable };
 }
 
 // ── 許可・届出の期限 ───────────────────────────────────────────

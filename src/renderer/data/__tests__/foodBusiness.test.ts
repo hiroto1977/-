@@ -30,6 +30,9 @@ import {
   permitDaysText,
   permitState,
   recipeCost,
+  HYGIENE_CHECKS,
+  HYGIENE_HANDBOOK,
+  hygieneMonthReview,
 } from '../foodBusiness';
 
 const ONIGIRI = {
@@ -126,6 +129,60 @@ describe('衛生管理の記録', () => {
       freezerOver: true,
       missedChecks: ['手洗い・消毒', '従事者の体調'],
     });
+  });
+
+  it('★ 後から足した 4 項目: 選べば書き、無ければ書かない (古い記録を「確かめなかった」にしない)', () => {
+    const full = parseHygieneLog({ date: '2026-12-14', handwash: true, healthCheck: true, receiving: true, crossContamination: false, utensils: true, toilet: false });
+    expect(full).toEqual({ date: '2026-12-14', handwash: true, healthCheck: true, receiving: true, crossContamination: false, utensils: true, toilet: false });
+    expect(Object.keys(parseHygieneLog({ date: '2026-12-14', handwash: true, healthCheck: true }))).toEqual(['date', 'handwash', 'healthCheck']);
+    expect(() => parseHygieneLog({ date: '2026-12-14', handwash: true, healthCheck: true, utensils: 'yes' })).toThrow(
+      new Error('「器具の洗浄・消毒」を確かめたかを選んでください'),
+    );
+    // 確かめなかった (false) は数え、欄が無い (古い記録) は数えない。手洗い・体調は欄が無くても数える。
+    expect(hygieneFindings(full).missedChecks).toEqual(['交差汚染・二次汚染の防止', 'トイレの洗浄・消毒']);
+    expect(hygieneFindings({ handwash: true, healthCheck: true }).missedChecks).toEqual([]);
+    expect(hygieneFindings({}).missedChecks).toEqual(['手洗い・消毒', '従事者の体調']);
+    expect(hygieneFindings({ handwash: true, healthCheck: true, receiving: 'x' }).missedChecks).toEqual([]);
+  });
+
+  it('★ 項目の並びと名前 (手引書の一般的衛生管理に合わせる・手洗いと体調だけが必ず選ぶ欄)', () => {
+    expect(HYGIENE_CHECKS.map((c) => c.label)).toEqual([
+      '手洗い・消毒',
+      '従事者の体調',
+      '原材料の受入',
+      '交差汚染・二次汚染の防止',
+      '器具の洗浄・消毒',
+      'トイレの洗浄・消毒',
+    ]);
+    expect(HYGIENE_CHECKS.filter((c) => c.required).map((c) => c.key)).toEqual(['handwash', 'healthCheck']);
+    expect(HYGIENE_HANDBOOK.url).toBe('https://www.mhlw.go.jp/content/11130500/001190337.pdf');
+  });
+
+  it('★ 毎月の振り返り: 月ごとに、記録した日・温度が超えた日・確かめなかった日を数える (同じ日の 2 件は 1 日)', () => {
+    const rows = [
+      { date: '2026-12-01', fridgeC: 12, fridgeMaxC: 10, handwash: true, healthCheck: true, utensils: false },
+      { date: '2026-12-01', handwash: false, healthCheck: true },
+      { date: '2026-12-02', freezerC: -10, freezerMaxC: -15, handwash: false, healthCheck: true, utensils: false },
+      { date: '2026-12-03', handwash: true, healthCheck: true },
+      { date: '2026-11-30', handwash: true, healthCheck: false },
+      { date: '2026-02-31', handwash: true, healthCheck: true },
+      { handwash: true, healthCheck: true },
+    ];
+    const r = hygieneMonthReview(rows);
+    expect(r.unreadable).toBe(2);
+    expect(r.months).toEqual([
+      {
+        month: '2026-12',
+        days: 3,
+        tempOverDays: 2,
+        missed: [
+          { label: '手洗い・消毒', days: 2 },
+          { label: '器具の洗浄・消毒', days: 2 },
+        ],
+      },
+      { month: '2026-11', days: 1, tempOverDays: 0, missed: [{ label: '従事者の体調', days: 1 }] },
+    ]);
+    expect(hygieneMonthReview([])).toEqual({ months: [], unreadable: 0 });
   });
 
   it('前回入れた目安を、新しい順に探して下書きにする', () => {

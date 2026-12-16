@@ -122,9 +122,9 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     optional: ['allergens'],
   },
   'food-hygiene-logs': {
-    good: { date: '2026-12-13', fridgeC: 4, freezerC: -18, fridgeMaxC: 10, freezerMaxC: -15, handwash: true, healthCheck: true, note: '異常なし' },
+    good: { date: '2026-12-13', fridgeC: 4, freezerC: -18, fridgeMaxC: 10, freezerMaxC: -15, handwash: true, healthCheck: true, receiving: true, crossContamination: true, utensils: false, toilet: true, note: '異常なし' },
     required: ['date', 'handwash', 'healthCheck'],
-    optional: ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC', 'note'],
+    optional: ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC', 'receiving', 'crossContamination', 'utensils', 'toilet', 'note'],
   },
   'food-purchases': {
     good: { date: '2026-12-15', item: '米', qty: 5000, unit: 'g', cost: 2500, supplier: '米穀店', note: '新米' },
