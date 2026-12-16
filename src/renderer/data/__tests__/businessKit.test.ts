@@ -125,6 +125,18 @@ describe('道具箱の中身', () => {
     expect(viaType).toEqual({ types: ['food'], added: [], removed: ['food-hygiene'] });
     // 外した道具は、型を足しても入らない (外した意思を型が覆さない)。
     expect(keysOf({ types: ['food'], added: [], removed: ['food-hygiene'] })).not.toContain('food-hygiene');
+    // ほかの道具の足す・外すは、1 つ押しても消えない。
+    expect(toggleKitTool({ types: [], added: ['food-hygiene'], removed: ['sales'] }, 'kpi')).toEqual({ types: [], added: ['food-hygiene'], removed: ['sales', 'kpi'] });
+    expect(toggleKitTool({ types: [], added: ['food-hygiene'], removed: ['sales'] }, 'food-labeling')).toEqual({
+      types: [],
+      added: ['food-hygiene', 'food-labeling'],
+      removed: ['sales'],
+    });
+    expect(toggleKitTool({ types: [], added: ['food-hygiene', 'roudou'], removed: ['sales', 'kpi'] }, 'sales')).toEqual({
+      types: [],
+      added: ['food-hygiene', 'roudou'],
+      removed: ['kpi'],
+    });
     // 知らない鍵は何も変えない。
     expect(toggleKitTool(added, 'no-such-tool')).toBe(added);
   });
@@ -135,6 +147,9 @@ describe('保存値を読む', () => {
     expect(sanitizeKitSettings(null)).toEqual(EMPTY_KIT_SETTINGS);
     expect(sanitizeKitSettings('x')).toEqual(EMPTY_KIT_SETTINGS);
     expect(sanitizeKitSettings([])).toEqual(EMPTY_KIT_SETTINGS);
+    expect(sanitizeKitSettings(undefined)).toEqual(EMPTY_KIT_SETTINGS);
+    expect(sanitizeKitSettings(7)).toEqual(EMPTY_KIT_SETTINGS);
+    expect(sanitizeKitSettings(['food'])).toEqual(EMPTY_KIT_SETTINGS);
     expect(sanitizeKitSettings({ types: 'food', added: 3, removed: null })).toEqual(EMPTY_KIT_SETTINGS);
     expect(sanitizeKitSettings({ types: ['food', 'food', 'nope', 7, 'company'], added: ['sales', 'x', 'sales'], removed: ['kpi', {}, 'kpi'] })).toEqual({
       types: ['food', 'company'],

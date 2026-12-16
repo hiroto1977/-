@@ -149,14 +149,19 @@ export interface KitSettings {
 
 export const EMPTY_KIT_SETTINGS: KitSettings = Object.freeze({ types: [], added: [], removed: [] });
 
-const TYPE_KEYS: ReadonlySet<string> = new Set(KIT_TYPES.map((t) => t.key));
-const TOOL_KEYS: ReadonlySet<string> = new Set(KIT_TOOLS.map((t) => t.key));
+const TYPE_KEYS: readonly string[] = KIT_TYPES.map((t) => t.key);
+const TOOL_KEYS: readonly string[] = KIT_TOOLS.map((t) => t.key);
 
-function knownKeys(raw: unknown, known: ReadonlySet<string>): string[] {
+/**
+ * 保存値の配列から、台帳に在る鍵だけを保存値の並びで拾う (重複は 1 度だけ)。
+ * 台帳の鍵と `===` で比べるので、文字列でない値はどの鍵にも当たらない (型を別に見ない)。
+ */
+function knownKeys(raw: unknown, known: readonly string[]): string[] {
   if (!Array.isArray(raw)) return [];
   const out: string[] = [];
   for (const v of raw) {
-    if (typeof v === 'string' && known.has(v) && !out.includes(v)) out.push(v);
+    const key = known.find((k) => k === v);
+    if (key !== undefined && !out.includes(key)) out.push(key);
   }
   return out;
 }
@@ -166,8 +171,9 @@ function knownKeys(raw: unknown, known: ReadonlySet<string>): string[] {
  * 足した・外したの両方に在る道具は「外した」を採る (最後に押した向きを 1 つにする —— `toggleKitTool` が両方へ入れない)。
  */
 export function sanitizeKitSettings(raw: unknown): KitSettings {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return EMPTY_KIT_SETTINGS;
-  const r = raw as Record<string, unknown>;
+  // `Object(raw)` は null・undefined を空の物に、文字列・数を欄の無い包みにする —— どれも下の 3 欄が
+  // 「配列でない」で空になるので、形を先に断る枝を持たない (持つと、どの入力でも答えの変わらない枝になる)。
+  const r = Object(raw) as Record<string, unknown>;
   const removed = knownKeys(r.removed, TOOL_KEYS);
   return {
     types: knownKeys(r.types, TYPE_KEYS) as KitTypeKey[],
