@@ -196,6 +196,9 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     toilet: opt(bool),
     note: opt(str),
   }),
+  // 毎日の点検 (2026-12-16): 項目は名前だけ、記録はその日の項目の名前ごと持つ。
+  'daily-check-items': shape({ label: str }),
+  'daily-check-logs': shape({ date: str, checks: arr, note: opt(str) }),
   'food-permits': shape({ name: str, expiresOn: opt(str), note: opt(str) }),
   'food-purchases': shape({ date: str, item: str, qty: num, unit: opt(str), cost: num, supplier: opt(str), note: opt(str) }),
   'watch-weekly': shape({

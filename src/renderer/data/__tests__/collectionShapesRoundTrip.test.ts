@@ -52,6 +52,7 @@ import { parseUnmannedStore, parseVendingMachine } from '../vendingBusiness';
 import { parseWatchWeek } from '../watchWeekly';
 import { claimCaseFromTriage } from '../claimCases';
 import { parseFoodPermit, parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
+import { parseCheckItem, parseCheckLog } from '../dailyChecks';
 import { triageClaim } from '../../../shared/claimShield';
 
 /** IndexedDB / バックアップと同じ往復 (structured clone は NaN を残すが、バックアップ JSON は null にする)。 */
@@ -251,6 +252,16 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
     roundTrips('food-permits', parseFoodPermit({ name: '食品衛生責任者' }), 'bare');
     roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', unit: 'g', cost: '2,500', supplier: '米穀店', note: '新米' }), 'full');
     roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', cost: '2500' }), 'bare');
+  });
+
+  it('daily-check-items / daily-check-logs: 実物の書き手の出力', () => {
+    roundTrips('daily-check-items', parseCheckItem({ label: '火の元を確かめた' }, []), 'item');
+    roundTrips(
+      'daily-check-logs',
+      parseCheckLog({ date: '2026-12-16', checks: [{ label: '火の元を確かめた', ok: true }, { label: '戸締まりをした', ok: false }], note: '異常なし' }),
+      'full',
+    );
+    roundTrips('daily-check-logs', parseCheckLog({ date: '2026-12-15', checks: [{ label: '火の元を確かめた', ok: false }] }), 'bare');
   });
 
   it('watch-weekly: 実物の書き手 (parseWatchWeek) の出力', () => {

@@ -175,6 +175,12 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: '実績・予算・貸借対照表の「×」は行の id で消す (写しで判定しない)。行の中身は「元に戻す」のための控えに取るだけで、戻すのは利用者が消す直前に見ていた中身そのものである。実績と予算は、戻すときに保管層を読み直して同じ期・事業が在れば戻さない (追加と同じ判定)。',
   },
   {
+    file: 'src/renderer/pages/DailyChecksPage.tsx',
+    handler: 'onRecord',
+    kind: 'apply-shown',
+    why: '毎日の点検の記録は、利用者が画面で見て印を付けた項目 (写しから導いた `labels`) をそのまま残す。押したときに保存するのは見ている項目そのもので、写しから「在るか無いか」を判定しない (項目を足すときの重複と数の天井は `addItem` が保管層を読み直して決める · 2026-12-16)。',
+  },
+  {
     file: 'src/renderer/pages/FoodPage.tsx',
     handler: '<onChange>→withAllergens.find',
     kind: 'show',

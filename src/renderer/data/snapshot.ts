@@ -34,6 +34,7 @@ import { buildVrioSnapshot } from '../../shared/vrio';
 import { buildWatchSnapshot } from '../../shared/watchAssistant';
 import { buildClaimSnapshot } from '../../shared/claimShield';
 import { buildFoodSnapshot } from '../../shared/foodBusinessGuide';
+import { buildDailyChecksSnapshot } from '../../shared/dailyChecksGuide';
 import { buildGoogleAnalyticsSample } from './googleAnalyticsSample';
 
 /**
@@ -1099,6 +1100,8 @@ export const SNAPSHOT = {
   claims: buildClaimSnapshot(),
   /** 食品の製造販売・飲食店: 許可の名前の候補と事業目的の例文だけ。利用者の記録は record store に在る。 */
   food: buildFoodSnapshot(),
+  /** 毎日の点検: 項目の例だけ。利用者の項目と記録は record store に在る。 */
+  'daily-checks': buildDailyChecksSnapshot(),
 
   // 架空の見本 (連携するまで出す)。形は実物と同じ正規化の関数で組む (googleAnalyticsSample.ts)。
   'google-analytics': buildGoogleAnalyticsSample(),

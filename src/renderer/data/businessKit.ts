@@ -114,6 +114,7 @@ export const KIT_TOOLS: readonly KitTool[] = [
   { key: 'deadlines', stage: 'protect', label: '申告・納付の期限を見る', screen: 'overview', view: 'deadlines', for: 'all' },
   { key: 'compliance', stage: 'protect', label: '法令の決まりを調べる', screen: 'compliance', for: 'all' },
   { key: 'backup', stage: 'protect', label: '記録の控えを取る', screen: 'settings', view: 'data', for: 'all' },
+  { key: 'daily-check', stage: 'protect', label: '毎日の点検を記録する', screen: 'daily-checks', for: 'all' },
   { key: 'food-labeling', stage: 'protect', label: 'アレルギー・栄養成分の表示を確かめる', screen: 'food', view: 'labeling', for: ['food'] },
   { key: 'food-hygiene', stage: 'protect', label: '衛生管理を毎日記録する', screen: 'food', view: 'hygiene', for: ['food'] },
   { key: 'sokai', stage: 'protect', label: '株主総会の議事録を作る', screen: 'docstudio', doc: 'sokai', for: ['company'] },
