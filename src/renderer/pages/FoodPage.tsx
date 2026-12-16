@@ -27,6 +27,7 @@ import { VERIFIED_COMPLIANCE } from '../data/complianceKnowledge';
 import { displayField, finiteNumberOf } from '../../shared/apiResponse';
 import { DASH, jpy } from '../../shared/formatters';
 import { localIsoDate } from '../../shared/localDate';
+import { printDocument } from '../data/printDocument';
 import {
   ALLERGENS_RECOMMENDED,
   ALLERGENS_REQUIRED,
@@ -52,6 +53,7 @@ import {
   HYGIENE_HANDBOOK,
   hygieneFindings,
   hygieneMonthReview,
+  hygieneSheet,
   type HygieneCheckKey,
   lastHygieneTargets,
   parseFoodPermit,
@@ -412,7 +414,7 @@ function PurchaseView({ today }: { today: string }) {
 
 // ── 衛生管理の記録 ─────────────────────────────────────────────
 
-function HygieneView({ today }: { today: string }) {
+function HygieneView({ today, onOpenSheet }: { today: string; onOpenSheet: (month: string) => void }) {
   const col = useCollection<HygieneLog>(FOOD_HYGIENE_COLLECTION);
   const sorted = useMemo(
     () => [...col.records].sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))),
@@ -582,6 +584,9 @@ function HygieneView({ today }: { today: string }) {
                     確かめなかった日: {m.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}
                   </span>
                 )}
+                <button type="button" className="ghost" data-food-hygiene-open-sheet={m.month} onClick={() => onOpenSheet(m.month)}>
+                  記録用紙を開く
+                </button>
               </div>
             ))}
           </div>
@@ -854,46 +859,147 @@ function PurposeView() {
   );
 }
 
+/**
+ * 1 か月分の衛生管理の記録用紙 (印刷して手元に残す)。記録の無い日も行を残す —— 手で書き足せるように。
+ * 店名・確認者は保存せず、紙の上で書く欄にする。
+ */
+function HygieneSheetPanel({ month, onClose }: { month: string; onClose: () => void }) {
+  const col = useCollection<HygieneLog>(FOOD_HYGIENE_COLLECTION);
+  const data = useMemo(() => col.records.map((r) => r.data), [col.records]);
+  const rows = useMemo(() => hygieneSheet(month, data), [month, data]);
+  const review = useMemo(() => hygieneMonthReview(data).months.find((m) => m.month === month) ?? null, [month, data]);
+  return (
+    <div data-food-hygiene-sheet={month}>
+      <div className="bank-toolbar">
+        <div className="bank-toolbar-row">
+          <button type="button" data-food-hygiene-sheet-close onClick={onClose}>
+            ← 衛生管理の記録へ戻る
+          </button>
+          <button type="button" className="primary" data-food-hygiene-print onClick={() => printDocument()}>
+            印刷 / 文書ファイル (PDF) に保存
+          </button>
+        </div>
+        <span className="bank-hint">記録の無い日も行を残しています (手で書き足せます)。店名と確認者は保存せず、紙に書く欄です。</span>
+      </div>
+      {rows === null ? (
+        <p role="alert" style={NOTE}>
+          月が読めないため、記録用紙を作れません。
+        </p>
+      ) : (
+        <div className="bank-sheet food-sheet">
+          <h1>衛生管理の記録</h1>
+          <p className="bank-sheet-sub">
+            {Number(month.slice(0, 4))}年{Number(month.slice(5, 7))}月
+          </p>
+          <table className="bank-meta">
+            <tbody>
+              <tr>
+                <th>店名</th>
+                <td />
+                <th>確認者</th>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+          <table className="bank-table food-sheet-table">
+            <thead>
+              <tr>
+                <th>日</th>
+                <th>冷蔵 (℃)</th>
+                <th>冷凍 (℃)</th>
+                {HYGIENE_CHECKS.map((c) => (
+                  <th key={c.key}>{c.label}</th>
+                ))}
+                <th>気づいたこと</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={`${r.date}-${i}`} data-food-hygiene-sheet-row={r.date} data-recorded={r.recorded ? 'yes' : 'no'}>
+                  <td>{Number(r.date.slice(8))}</td>
+                  <td>{r.fridge}</td>
+                  <td>{r.freezer}</td>
+                  {r.marks.map((mk, j) => (
+                    <td key={j}>{mk}</td>
+                  ))}
+                  <td className="food-sheet-note">{displayField(r.note, MAX_FOOD_NOTE_CHARS)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="bank-caption">
+            ○ = 確かめた・× = 確かめなかった・空欄 = 記録が無い (2026年12月より前の記録には、後から足した 4 項目の欄がありません)。※ = 自分の店の目安を超えた温度。
+          </p>
+          <h2>毎月の振り返り</h2>
+          <p className="bank-caption" data-food-hygiene-sheet-review>
+            {review === null
+              ? 'この月の記録はありません。'
+              : `記録 ${review.days} 日・温度が目安を超えた日 ${review.tempOverDays} 日・` +
+                (review.missed.length === 0 ? '確かめなかった項目なし' : `確かめなかった日: ${review.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}`)}
+          </p>
+          <table className="bank-meta food-sheet-review">
+            <tbody>
+              <tr>
+                <th>続いている問題と、その原因</th>
+                <td />
+              </tr>
+              <tr>
+                <th>直したこと・来月気をつけること</th>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function FoodPage() {
   const [intent] = useState(() => takeNavigationIntent('food'));
   const [view, setView] = useState<string>(() => (FOOD_VIEWS.some((v) => v.key === intent?.view) ? intent!.view! : 'recipe'));
   const today = localIsoDate();
+  const [sheetMonth, setSheetMonth] = useState<string | null>(null);
   return (
     <div>
-      <p style={{ ...NOTE, fontSize: 13 }}>
-        弁当・惣菜・パン・菓子を作って売る、飲食店・喫茶店を営むための画面です。記録はこの端末の中にだけ残し、送信しません。
-      </p>
-      <div role="group" aria-label="食品の製造販売・飲食店の面" data-food-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
-        {FOOD_VIEWS.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            aria-pressed={view === v.key}
-            data-food-view={v.key}
-            className={view === v.key ? 'primary' : undefined}
-            onClick={() => setView(v.key)}
-          >
-            {v.label}
-          </button>
-        ))}
-      </div>
-      <div data-food-panel="recipe" hidden={view !== 'recipe'}>
-        <RecipeView />
-      </div>
-      <div data-food-panel="purchases" hidden={view !== 'purchases'}>
-        <PurchaseView today={today} />
-      </div>
-      <div data-food-panel="labeling" hidden={view !== 'labeling'}>
-        <LabelingView />
-      </div>
-      <div data-food-panel="hygiene" hidden={view !== 'hygiene'}>
-        <HygieneView today={today} />
-      </div>
-      <div data-food-panel="permits" hidden={view !== 'permits'}>
-        <PermitView today={today} />
-      </div>
-      <div data-food-panel="purpose" hidden={view !== 'purpose'}>
-        <PurposeView />
+      {sheetMonth !== null && <HygieneSheetPanel month={sheetMonth} onClose={() => setSheetMonth(null)} />}
+      {/* 記録用紙を開いている間も画面は描いたまま隠す (打ちかけの入力を失わない・印刷にも出ない)。 */}
+      <div hidden={sheetMonth !== null}>
+        <p style={{ ...NOTE, fontSize: 13 }}>
+          弁当・惣菜・パン・菓子を作って売る、飲食店・喫茶店を営むための画面です。記録はこの端末の中にだけ残し、送信しません。
+        </p>
+        <div role="group" aria-label="食品の製造販売・飲食店の面" data-food-views style={{ display: 'flex', gap: 8, flexWrap: 'wrap', margin: '0 0 12px' }}>
+          {FOOD_VIEWS.map((v) => (
+            <button
+              key={v.key}
+              type="button"
+              aria-pressed={view === v.key}
+              data-food-view={v.key}
+              className={view === v.key ? 'primary' : undefined}
+              onClick={() => setView(v.key)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
+        <div data-food-panel="recipe" hidden={view !== 'recipe'}>
+          <RecipeView />
+        </div>
+        <div data-food-panel="purchases" hidden={view !== 'purchases'}>
+          <PurchaseView today={today} />
+        </div>
+        <div data-food-panel="labeling" hidden={view !== 'labeling'}>
+          <LabelingView />
+        </div>
+        <div data-food-panel="hygiene" hidden={view !== 'hygiene'}>
+          <HygieneView today={today} onOpenSheet={setSheetMonth} />
+        </div>
+        <div data-food-panel="permits" hidden={view !== 'permits'}>
+          <PermitView today={today} />
+        </div>
+        <div data-food-panel="purpose" hidden={view !== 'purpose'}>
+          <PurposeView />
+        </div>
       </div>
     </div>
   );

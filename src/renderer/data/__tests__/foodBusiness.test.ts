@@ -33,6 +33,7 @@ import {
   HYGIENE_CHECKS,
   HYGIENE_HANDBOOK,
   hygieneMonthReview,
+  hygieneSheet,
 } from '../foodBusiness';
 
 const ONIGIRI = {
@@ -183,6 +184,26 @@ describe('衛生管理の記録', () => {
       { month: '2026-11', days: 1, tempOverDays: 0, missed: [{ label: '従事者の体調', days: 1 }] },
     ]);
     expect(hygieneMonthReview([])).toEqual({ months: [], unreadable: 0 });
+  });
+
+  it('★ 記録用紙: 月の全日に行を作り、記録の無い日は空の行・同じ日の 2 件は 2 行 (値を作らない)', () => {
+    const rows = [
+      { date: '2026-02-03', fridgeC: 12, fridgeMaxC: 10, freezerC: -18, handwash: true, healthCheck: false, utensils: true, note: '扉が開いていた' },
+      { date: '2026-02-03', handwash: true, healthCheck: true },
+      { date: '2026-03-01', handwash: true, healthCheck: true },
+    ];
+    const sheet = hygieneSheet('2026-02', rows)!;
+    // 2026 年 2 月は 28 日 + 同じ日の 2 件目で 29 行。
+    expect(sheet).toHaveLength(29);
+    expect(sheet[0]).toEqual({ date: '2026-02-01', fridge: '', freezer: '', marks: ['', '', '', '', '', ''], note: '', recorded: false });
+    expect(sheet[2]).toEqual({ date: '2026-02-03', fridge: '12 ※', freezer: '-18', marks: ['○', '×', '', '', '○', ''], note: '扉が開いていた', recorded: true });
+    expect(sheet[3]).toMatchObject({ date: '2026-02-03', fridge: '', marks: ['○', '○', '', '', '', ''], recorded: true });
+    expect(sheet[28]!.date).toBe('2026-02-28');
+    expect(hygieneSheet('2024-02', [])).toHaveLength(29);
+    expect(hygieneSheet('2026-04', [])!.at(-1)!.date).toBe('2026-04-30');
+    expect(hygieneSheet('2026-13', rows)).toBeNull();
+    expect(hygieneSheet('2026-02-03', rows)).toBeNull();
+    expect(hygieneSheet(202602, rows)).toBeNull();
   });
 
   it('前回入れた目安を、新しい順に探して下書きにする', () => {

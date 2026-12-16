@@ -179,6 +179,44 @@ describe('衛生管理の記録', () => {
     expect(opened).toEqual(['https://www.mhlw.go.jp/content/11130500/001190337.pdf']);
   });
 
+  it('★ 振り返りから記録用紙を開いて印刷でき、戻ると打ちかけの入力が残っている', async () => {
+    const today = localIsoDate();
+    await getRecordStore().insert(FOOD_HYGIENE_COLLECTION, { date: today, fridgeC: 3, handwash: true, healthCheck: true, toilet: false });
+    navigateTo('food', { view: 'hygiene' });
+    await mount();
+    await waitForElement(() => q('[data-food-hygiene-open-sheet]'), '記録用紙を開くボタン');
+    typeInto('気づいたこと', '書きかけ');
+    await click(q(`[data-food-hygiene-open-sheet="${today.slice(0, 7)}"]`), '記録用紙を開くボタン');
+    const sheet = await waitForElement(() => q('[data-food-hygiene-sheet]'), '記録用紙');
+    // 記録用紙は自分で保管層を読む —— 記録が届くまで待つ (空の月を測らない)。
+    await waitForElement(() => q('[data-food-hygiene-sheet-row][data-recorded="yes"]'), '記録のある行');
+    expect(sheet.textContent).toContain(`${Number(today.slice(0, 4))}年${Number(today.slice(5, 7))}月`);
+    const rows = [...container.querySelectorAll('[data-food-hygiene-sheet-row]')];
+    const lastDay = new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0).getDate();
+    expect(rows).toHaveLength(lastDay);
+    const mine = rows.find((r) => r.getAttribute('data-food-hygiene-sheet-row') === today)!;
+    expect(mine.getAttribute('data-recorded')).toBe('yes');
+    expect([...mine.querySelectorAll('td')].map((td) => td.textContent)).toEqual([String(Number(today.slice(8))), '3', '', '○', '○', '', '', '', '×', '']);
+    expect(q('[data-food-hygiene-sheet-review]')!.textContent).toContain('確かめなかった日: トイレの洗浄・消毒 1 日');
+    // 画面の残りは描いたまま隠す (印刷にも出ない)。
+    expect(q('[data-food-views]')!.closest('[hidden]')).not.toBeNull();
+    let printed = 0;
+    const original = window.print;
+    window.print = () => {
+      printed += 1;
+    };
+    try {
+      await click(q('[data-food-hygiene-print]'), '印刷のボタン');
+    } finally {
+      window.print = original;
+    }
+    expect(printed).toBe(1);
+    await click(q('[data-food-hygiene-sheet-close]'), '戻るボタン');
+    expect(q('[data-food-hygiene-sheet]')).toBeNull();
+    expect(q('[data-food-views]')!.closest('[hidden]')).toBeNull();
+    expect((container.querySelector<HTMLInputElement>('input[aria-label="気づいたこと"]'))!.value).toBe('書きかけ');
+  });
+
   it('目安を入れていなければ温度を判定しない (値を作らない)', async () => {
     navigateTo('food', { view: 'hygiene' });
     await mount();

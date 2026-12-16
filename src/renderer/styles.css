@@ -2011,6 +2011,12 @@ button.chip:hover { border-color: var(--accent); background: var(--accent-soft);
 .bank-attest td { padding: 4px 0; min-width: 60mm; }
 .bank-seal { display: inline-block; width: 16mm; height: 16mm; margin-left: 8px; border: 0.5pt solid #111;
              border-radius: 50%; text-align: center; line-height: 16mm; color: #999; font-size: 9pt; vertical-align: middle; }
+/* 衛生管理の記録用紙 (食品の画面・2026-12-16) —— 金融機関向けの書面と同じ紙の上に、1 か月分の日 × 項目の表を刷る。
+   列が多いので字を小さくし、印は中央に置く。書く欄 (振り返り) は手で書けるだけの高さを取る。 */
+.food-sheet-table th, .food-sheet-table td { font-size: 8pt; text-align: center; padding: 2px 3px; }
+.food-sheet-table td.food-sheet-note { text-align: left; }
+.food-sheet-review th { width: 30%; }
+.food-sheet-review td { height: 18mm; }
 
 @media print {
   @page { size: A4 portrait; margin: 15mm 14mm; }
