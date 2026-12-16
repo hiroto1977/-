@@ -152,6 +152,7 @@
     "src/renderer/data/investments.ts",
     "src/renderer/data/a8netRewards.ts",
     "src/renderer/data/vendingBusiness.ts",
+    "src/renderer/data/businessKit.ts",
     "src/renderer/data/watchWeekly.ts",
     "src/renderer/data/claimCases.ts",
     "src/renderer/data/browserBundledFetch.ts",
