@@ -6,6 +6,7 @@ import { useShell, type ShellService } from '../shellContext';
 import type { ServiceId } from '../../shared/serviceId';
 import { exportSavedNote, exportWarning } from '../data/exportOutcome';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
+import { BusinessKitPanel } from '../components/BusinessKitPanel';
 import { StartGuide } from '../components/StartGuide';
 import { NextActionsPanel } from '../components/NextActionsPanel';
 import { localIsoDate } from '../../shared/localDate';
@@ -295,6 +296,8 @@ export function HomePage() {
       </section>
 
       <NextActionsPanel today={localIsoDate()} />
+
+      <BusinessKitPanel />
 
       <StartGuide />
 

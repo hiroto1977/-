@@ -98,6 +98,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.deadlines.v1'],
     why: '入口 (readLocalJson) を通す。読めなければ「何も選んでいない」として描き、期限のカレンダーがその理由を言う (2026-12-10)。壊れた保存値は sanitizeDeadlineSettings が欄ごとに「選んでいない」へ倒す。',
   },
+  'src/renderer/data/businessKitStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.businessKit.v1'],
+    why: '入口 (readLocalJson) を通す。読めなければ「何も選んでいない」として描き、ホームの道具箱がその理由を言う (2026-12-16)。壊れた保存値は sanitizeKitSettings が知らない鍵・重複・形の違う欄を落とす。',
+  },
   'src/renderer/data/goalPlanStore.ts': {
     policy: 'three-state',
     keys: ['servicehub.goalPlan.v1'],
