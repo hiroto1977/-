@@ -3,7 +3,7 @@
  * 毎日の点検の画面 (2026-12-16)。実物の画面を描き、実際に打って押して、保管層へ入って一覧に出ることを見る。
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { DailyChecksPage } from '../DailyChecksPage';
@@ -238,5 +238,74 @@ describe('毎日の点検 —— 記録して振り返る', () => {
     expect(q('[data-daily-check-row]')!.textContent).toContain('項目が読めません');
     expect(itemTexts()).toEqual(['(名前が読めません)']);
     expect(boxLabels()).toEqual([]);
+  });
+});
+
+describe('毎日の点検 —— 記録用紙 (1 か月分を印刷)', () => {
+  const today = localIsoDate();
+  const month = today.slice(0, 7);
+
+  it('★ 振り返りの月から開くと、その月の全部の日・番号の付いた項目・記録した日の印が出て、戻ると打ちかけの入力が残る', async () => {
+    const store = getRecordStore();
+    await store.insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元を確かめた' });
+    await store.insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '戸締まりをした' });
+    await store.insert(DAILY_CHECK_LOGS_COLLECTION, {
+      date: today,
+      checks: [
+        { label: '火の元を確かめた', ok: true },
+        { label: '戸締まりをした', ok: false },
+      ],
+      note: '裏口の鍵が固い',
+    });
+    await mount();
+    await waitForElement(() => q('[data-daily-check-box]'), '確認欄');
+    await act(async () => typeInto('気づいたこと', '打ちかけ'));
+    await click(await waitForElement(() => q(`[data-daily-check-open-sheet="${month}"]`), '記録用紙を開くボタン'), '記録用紙を開くボタン');
+    const sheet = await waitForElement(() => q('[data-daily-check-sheet]'), '記録用紙');
+    expect(sheet.getAttribute('data-daily-check-sheet')).toBe(month);
+    await waitForElement(() => q('[data-daily-check-sheet-row][data-recorded="yes"]'), '記録のある行');
+    expect(q('[data-daily-check-sheet-legend]')!.textContent).toBe('点検の項目: 1 火の元を確かめた / 2 戸締まりをした');
+    expect(all('[data-daily-check-sheet] thead th').map((th) => th.textContent)).toEqual(['日', '1', '2', '気づいたこと']);
+    const rows = all('[data-daily-check-sheet-row]');
+    const days = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+    expect(rows).toHaveLength(days);
+    const mine = rows.find((r) => r.getAttribute('data-daily-check-sheet-row') === today)!;
+    expect(Array.from(mine.querySelectorAll('td')).map((td) => td.textContent)).toEqual([String(Number(today.slice(8))), '○', '×', '裏口の鍵が固い']);
+    expect(rows.filter((r) => r.getAttribute('data-recorded') === 'yes')).toHaveLength(1);
+    expect(q('[data-daily-check-sheet-review]')!.textContent).toBe('記録 1 日・確かめなかった日: 戸締まりをした 1 日');
+    // 用紙を開いている間、ふだんの画面は隠す (印刷に出ない)。
+    expect((q('[data-daily-check-today]')!.closest('div[hidden]') as HTMLElement | null) !== null).toBe(true);
+
+    const printed = vi.fn();
+    const original = window.print;
+    window.print = printed;
+    try {
+      await click(q('[data-daily-check-print]'), '印刷のボタン');
+      expect(printed).toHaveBeenCalledTimes(1);
+    } finally {
+      window.print = original;
+    }
+
+    await click(q('[data-daily-check-sheet-close]'), '戻るボタン');
+    expect(q('[data-daily-check-sheet]')).toBeNull();
+    expect(q('[data-daily-check-today]')!.closest('div[hidden]')).toBeNull();
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="気づいたこと"]')!.value).toBe('打ちかけ');
+  });
+
+  it('今月の記録がまだ無くても、項目が在れば今月の用紙を開ける (全部の行が手で書く欄)', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元を確かめた' });
+    await mount();
+    const open = await waitForElement(() => q(`[data-daily-check-open-sheet="${month}"]`), '今月の用紙を開くボタン');
+    expect(open.textContent).toBe(`今月 (${month}) の記録用紙を開く`);
+    await click(open, '今月の用紙を開くボタン');
+    await waitForElement(() => q('[data-daily-check-sheet-row]'), '用紙の行');
+    await settleUntil(() => q('[data-daily-check-sheet-legend]')?.textContent === '点検の項目: 1 火の元を確かめた', '項目の番号');
+    expect(all('[data-daily-check-sheet-row]').every((r) => r.getAttribute('data-recorded') === 'no')).toBe(true);
+    expect(q('[data-daily-check-sheet-review]')!.textContent).toBe('この月の記録はありません。');
+  });
+
+  it('項目が 1 つも無ければ、今月の用紙を開くボタンを出さない', async () => {
+    await mount();
+    expect(q('[data-daily-check-open-sheet]')).toBeNull();
   });
 });

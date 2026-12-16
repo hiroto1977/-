@@ -8,6 +8,7 @@ import {
   MAX_CHECK_NOTE_CHARS,
   checkItemLabels,
   checkMonthReview,
+  checkSheet,
   hasCheckLogOn,
   missedChecks,
   parseCheckItem,
@@ -181,5 +182,66 @@ describe('毎月の振り返り', () => {
 
   it('記録が無ければ月も無い', () => {
     expect(checkMonthReview([])).toEqual({ months: [], unreadable: 0 });
+  });
+});
+
+describe('記録用紙 (1 か月分)', () => {
+  const ok = (label: string) => ({ label, ok: true });
+  const ng = (label: string) => ({ label, ok: false });
+
+  it('★ その月の全部の日が 1 行ずつ並び、記録の無い日は空の行 (手で書く欄)', () => {
+    const sheet = checkSheet('2026-02', [{ date: '2026-02-03', checks: [ok('火の元'), ng('戸締まり')], note: '裏口' }], ['火の元', '戸締まり'])!;
+    expect(sheet.columns).toEqual(['火の元', '戸締まり']);
+    expect(sheet.rows).toHaveLength(28);
+    expect(sheet.rows.map((r) => r.date)).toEqual(Array.from({ length: 28 }, (_, i) => `2026-02-${String(i + 1).padStart(2, '0')}`));
+    expect(sheet.rows[2]).toEqual({ date: '2026-02-03', marks: ['○', '×'], note: '裏口', recorded: true });
+    expect(sheet.rows[0]).toEqual({ date: '2026-02-01', marks: ['', ''], note: '', recorded: false });
+    expect(sheet.rows.filter((r) => r.recorded)).toHaveLength(1);
+  });
+
+  it('月の日数は暦どおり (うるう年の 2 月は 29 行・12 月は 31 行)', () => {
+    expect(checkSheet('2028-02', [], [])!.rows).toHaveLength(29);
+    expect(checkSheet('2026-12', [], [])!.rows).toHaveLength(31);
+    expect(checkSheet('2026-04', [], [])!.rows).toHaveLength(30);
+  });
+
+  it('★ 列は、その月の記録に出た項目 (日付の古い順) の後に、今の項目のうちまだ出ていない物', () => {
+    const rows = [
+      { date: '2026-12-05', checks: [ok('釣り銭'), ok('火の元')] },
+      { date: '2026-12-02', checks: [ok('火の元'), ng('外した項目')] },
+      { date: '2026-11-30', checks: [ok('先月だけの項目')] },
+    ];
+    const sheet = checkSheet('2026-12', rows, ['戸締まり', '火の元'])!;
+    expect(sheet.columns).toEqual(['火の元', '外した項目', '釣り銭', '戸締まり']);
+    // 外した項目も、記録した日の印が残る。その日の記録に無い項目は空欄 (「確かめなかった」と書かない)。
+    expect(sheet.rows[1]!.marks).toEqual(['○', '×', '', '']);
+    expect(sheet.rows[4]!.marks).toEqual(['○', '', '○', '']);
+  });
+
+  it('同じ日の 2 件は 2 行になる', () => {
+    const rows = [
+      { date: '2026-12-01', checks: [ok('火の元')] },
+      { date: '2026-12-01', checks: [ng('火の元')] },
+    ];
+    const sheet = checkSheet('2026-12', rows, [])!;
+    expect(sheet.rows).toHaveLength(32);
+    expect(sheet.rows.slice(0, 2).map((r) => r.marks)).toEqual([['○'], ['×']]);
+  });
+
+  it('気づいたことが文字列でない記録は、空欄にする (投げない)', () => {
+    const sheet = checkSheet('2026-12', [{ date: '2026-12-01', checks: [ok('火の元')], note: { a: 1 } }], [])!;
+    expect(sheet.rows[0]).toEqual({ date: '2026-12-01', marks: ['○'], note: '', recorded: true });
+  });
+
+  it('項目も記録も無ければ、列の無い空の用紙', () => {
+    const sheet = checkSheet('2026-12', [], [])!;
+    expect(sheet.columns).toEqual([]);
+    expect(sheet.rows.every((r) => !r.recorded && r.marks.length === 0)).toBe(true);
+  });
+
+  it('★ 読めない月は null (用紙を作らない)', () => {
+    for (const month of ['2026-13', '2026-1', '2026/12', '', undefined, 202612, '2026-12-01']) {
+      expect(checkSheet(month, [], ['火の元']), String(month)).toBeNull();
+    }
   });
 });

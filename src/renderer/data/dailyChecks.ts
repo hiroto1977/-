@@ -13,7 +13,7 @@
  * ここは純関数だけで、読み書きと描画は `pages/DailyChecksPage.tsx`。
  */
 import { moreThanChars } from '../../shared/inputCeiling';
-import { isCalendarDate } from '../../shared/isoDate';
+import { isCalendarDate, isCalendarMonth } from '../../shared/isoDate';
 
 export const DAILY_CHECK_ITEMS_COLLECTION = 'daily-check-items';
 export const DAILY_CHECK_LOGS_COLLECTION = 'daily-check-logs';
@@ -155,4 +155,68 @@ export function checkMonthReview(rows: readonly Readonly<Record<string, unknown>
       missed: [...m.missed.entries()].map(([label, set]) => ({ label, days: set.size })),
     }));
   return { months, unreadable };
+}
+
+/** 記録用紙の 1 行 (その日の記録 1 件。記録の無い日は手で書くための空の行)。 */
+export interface CheckSheetRow {
+  /** `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 列ごとの印: ○ = 確かめた・× = 確かめなかった・空 = その日の記録にその項目が無い / 記録の無い日。 */
+  readonly marks: readonly string[];
+  readonly note: string;
+  /** その日の記録が在るか (無ければ手で書く行)。 */
+  readonly recorded: boolean;
+}
+
+/** 1 か月の記録用紙。 */
+export interface CheckSheet {
+  /** 列になる項目の名前。その月の記録に出た項目 (日付の古い順・記録の中の並び) の後に、今の項目のうちまだ出ていない物。 */
+  readonly columns: readonly string[];
+  readonly rows: readonly CheckSheetRow[];
+}
+
+/**
+ * 印刷する記録用紙の月 (読めない月は `null` —— 値を作らない)。
+ *
+ * 項目は利用者が変えられるので、列は月ごとに決める: その月の記録に出た項目は全部載せ (外した項目も、記録した日の印が残る)、
+ * 今の項目でまだ記録に出ていない物も載せる (記録の無い日に手で書けるように)。
+ */
+export function checkSheet(
+  month: unknown,
+  rows: readonly Readonly<Record<string, unknown>>[],
+  currentLabels: readonly string[],
+): CheckSheet | null {
+  if (!isCalendarMonth(month)) return null;
+  const byDay: { date: string; logs: readonly Readonly<Record<string, unknown>>[] }[] = [];
+  for (let day = 1; day <= 31; day += 1) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    if (!isCalendarDate(date)) break;
+    byDay.push({ date, logs: rows.filter((r) => r.date === date) });
+  }
+  const columns: string[] = [];
+  const add = (label: string) => {
+    if (!columns.includes(label)) columns.push(label);
+  };
+  for (const d of byDay) for (const r of d.logs) for (const c of storedChecks(r)) add(c.label);
+  for (const label of currentLabels) add(label);
+  const out: CheckSheetRow[] = [];
+  for (const d of byDay) {
+    if (d.logs.length === 0) {
+      out.push({ date: d.date, marks: columns.map(() => ''), note: '', recorded: false });
+      continue;
+    }
+    for (const r of d.logs) {
+      const checks = storedChecks(r);
+      out.push({
+        date: d.date,
+        marks: columns.map((label) => {
+          const hit = checks.find((c) => c.label === label);
+          return hit === undefined ? '' : hit.ok ? '○' : '×';
+        }),
+        note: typeof r.note === 'string' ? r.note : '',
+        recorded: true,
+      });
+    }
+  }
+  return { columns, rows: out };
 }
