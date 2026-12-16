@@ -116,6 +116,26 @@ function academicJsonParse(): Plugin {
   };
 }
 
+// 部品を組む呼び出しを短くする (2026-12-16 · 軽量版が上限 4,000,000 B まで残り約 59 KB になったので測った)。
+//
+// `react/jsx-runtime` は CommonJS の配布物なので、束ねた後の呼び出しは名前空間のメンバを引く形になり、
+// 1 か所あたり 8〜9 バイト余計に掛かる (軽量版に 8,257 か所)。束ねるときだけ、画面のコードからの
+// `react/jsx-runtime` を `src/renderer/jsxRuntimeDirect.ts` (同じ 3 つを名前つきの束縛で出し直す) へ向ける。
+// 向け直すのは綴りがちょうど `react/jsx-runtime` の取り込みだけで、出し直すファイル自身からの取り込みは本物へ通す。
+function directJsxRuntime(): Plugin {
+  const direct = path.resolve(projectRoot, 'src/renderer/jsxRuntimeDirect.ts');
+  return {
+    name: 'direct-jsx-runtime',
+    apply: 'build',
+    enforce: 'pre',
+    resolveId(source: string, importer: string | undefined) {
+      if (source !== 'react/jsx-runtime' || importer === undefined) return null;
+      if (path.resolve(importer.split('?')[0] ?? importer) === direct) return null;
+      return direct;
+    },
+  };
+}
+
 // Vite HMR は 5173 へ WebSocket を張るので、開発時だけ CSP にその origin が要る。
 // index.html には**書かない** — Electron 版はあの meta をそのまま同梱するので、
 // 書いておくと製品版のレンダラが 5173 を握るローカルプロセスへ通信できてしまう
@@ -140,6 +160,7 @@ export default defineConfig({
   root: 'src/renderer',
   plugins: [
     academicJsonParse(),
+    directJsxRuntime(),
     devCspOrigins(),
     react(),
     electron([

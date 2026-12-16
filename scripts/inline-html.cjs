@@ -303,10 +303,36 @@ function inlineStandalone(html, readAsset) {
   return html;
 }
 
+/**
+ * 部品を組む呼び出しが、名前空間のメンバを引く形 (`(0,X.jsx)(…)` / `(0,X.jsxs)(…)`) で残っている数 (2026-12-16)。
+ *
+ * `vite.config.ts` の `directJsxRuntime` は、この呼び出しを束縛を直に呼ぶ形へ変える (軽量版で約 70 KB 小さくなる ——
+ * 8,257 か所 × 8〜9 バイト)。向け直しが外れても画面は同じに動くので、**大きさが戻ったことに誰も気付かない**。
+ * だから束を畳み込む所で数える。
+ */
+function indirectJsxCalls(js) {
+  return (js.match(/\(0,[\w$]+\.jsxs?\)\(/g) || []).length;
+}
+
+/** 残っていてよい数の天井。向け直しが外れると数千になるので、他の物が少し持ち込んでも鳴らない幅にする。 */
+const MAX_INDIRECT_JSX_CALLS = 100;
+
+function assertDirectJsx(js) {
+  const n = indirectJsxCalls(js);
+  if (n > MAX_INDIRECT_JSX_CALLS) {
+    throw new Error(
+      `inline-html: 部品を組む呼び出しが名前空間のメンバを引く形で ${n} か所残っています (天井 ${MAX_INDIRECT_JSX_CALLS})。` +
+        ' vite.config.ts の directJsxRuntime (react/jsx-runtime を src/renderer/jsxRuntimeDirect.ts へ向ける) が効いていません —— 軽量版が約 70 KB 大きくなります。',
+    );
+  }
+}
+
 function main() {
-  const html = inlineStandalone(fs.readFileSync(inHtml, 'utf8'), (rel) =>
-    fs.readFileSync(path.join(DIST, rel), 'utf8'),
-  );
+  const html = inlineStandalone(fs.readFileSync(inHtml, 'utf8'), (rel) => {
+    const text = fs.readFileSync(path.join(DIST, rel), 'utf8');
+    if (rel.endsWith('.js')) assertDirectJsx(text);
+    return text;
+  });
   fs.writeFileSync(outHtml, html);
   console.log('Wrote', outHtml, '(' + Math.round(fs.statSync(outHtml).size / 1024) + ' KB)');
 }
@@ -315,6 +341,9 @@ if (require.main === module) main();
 
 module.exports = {
   inlineStandalone,
+  indirectJsxCalls,
+  assertDirectJsx,
+  MAX_INDIRECT_JSX_CALLS,
   inlineScriptSources,
   assertRawTextInert,
   endTagHazard,
