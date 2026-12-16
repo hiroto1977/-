@@ -17,6 +17,7 @@ import { readRecordsNow, unreadableForJudgementNote } from '../data/readCollecti
 import { displayField } from '../../shared/apiResponse';
 import { localIsoDate } from '../../shared/localDate';
 import { DAILY_CHECK_EXAMPLES } from '../../shared/dailyChecksGuide';
+import { printDocument } from '../data/printDocument';
 import {
   DAILY_CHECK_ITEMS_COLLECTION,
   DAILY_CHECK_LOGS_COLLECTION,
@@ -25,6 +26,7 @@ import {
   MAX_CHECK_NOTE_CHARS,
   checkItemLabels,
   checkMonthReview,
+  checkSheet,
   hasCheckLogOn,
   missedChecks,
   parseCheckItem,
@@ -55,8 +57,109 @@ const ROW: CSSProperties = {
 };
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
 
+/**
+ * 1 か月の記録用紙 (印刷する)。項目の名前は番号を付けて上に並べ、表の列は番号だけにする (項目が多くても A4 に収まるように)。
+ * 自分で保管層を購読する (開いている間に別の所で足された記録も出る)。事業所の名前と確認者は保存せず、紙に書く欄。
+ */
+function CheckSheetPanel({ month, onClose }: { month: string; onClose: () => void }) {
+  const itemsCol = useCollection<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION);
+  const logsCol = useCollection<CheckLog>(DAILY_CHECK_LOGS_COLLECTION);
+  const labels = useMemo(
+    () => checkItemLabels([...itemsCol.records].sort((a, b) => a.createdAt - b.createdAt).map((r) => r.data)),
+    [itemsCol.records],
+  );
+  const data = useMemo(() => logsCol.records.map((r) => r.data), [logsCol.records]);
+  const sheet = useMemo(() => checkSheet(month, data, labels), [month, data, labels]);
+  const review = useMemo(() => checkMonthReview(data).months.find((m) => m.month === month) ?? null, [month, data]);
+  return (
+    <div data-daily-check-sheet={month}>
+      <div className="bank-toolbar">
+        <div className="bank-toolbar-row">
+          <button type="button" data-daily-check-sheet-close onClick={onClose}>
+            ← 毎日の点検へ戻る
+          </button>
+          <button type="button" className="primary" data-daily-check-print onClick={() => printDocument()}>
+            印刷 / 文書ファイル (PDF) に保存
+          </button>
+        </div>
+        <span className="bank-hint">記録の無い日も行を残しています (手で書き足せます)。事業所の名前と確認者は保存せず、紙に書く欄です。</span>
+      </div>
+      {sheet === null ? (
+        <p role="alert" style={NOTE}>
+          月が読めないため、記録用紙を作れません。
+        </p>
+      ) : (
+        <div className="bank-sheet food-sheet">
+          <h1>毎日の点検の記録</h1>
+          <p className="bank-sheet-sub">
+            {Number(month.slice(0, 4))}年{Number(month.slice(5, 7))}月
+          </p>
+          <table className="bank-meta">
+            <tbody>
+              <tr>
+                <th>事業所</th>
+                <td />
+                <th>確認者</th>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+          <p className="bank-caption" data-daily-check-sheet-legend>
+            {sheet.columns.length === 0
+              ? '点検の項目がありません。'
+              : `点検の項目: ${sheet.columns.map((label, i) => `${i + 1} ${displayField(label, MAX_CHECK_ITEM_CHARS)}`).join(' / ')}`}
+          </p>
+          <table className="bank-table food-sheet-table">
+            <thead>
+              <tr>
+                <th>日</th>
+                {sheet.columns.map((label, i) => (
+                  <th key={label}>{i + 1}</th>
+                ))}
+                <th>気づいたこと</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sheet.rows.map((r, i) => (
+                <tr key={`${r.date}-${i}`} data-daily-check-sheet-row={r.date} data-recorded={r.recorded ? 'yes' : 'no'}>
+                  <td>{Number(r.date.slice(8))}</td>
+                  {r.marks.map((mk, j) => (
+                    <td key={j}>{mk}</td>
+                  ))}
+                  <td className="food-sheet-note">{displayField(r.note, MAX_CHECK_NOTE_CHARS)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="bank-caption">○ = 確かめた・× = 確かめなかった・空欄 = その日の記録にその項目が無い (記録の無い日は手で書く欄)。</p>
+          <h2>毎月の振り返り</h2>
+          <p className="bank-caption" data-daily-check-sheet-review>
+            {review === null
+              ? 'この月の記録はありません。'
+              : `記録 ${review.days} 日・` +
+                (review.missed.length === 0 ? '確かめなかった項目なし' : `確かめなかった日: ${review.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}`)}
+          </p>
+          <table className="bank-meta food-sheet-review">
+            <tbody>
+              <tr>
+                <th>続いている問題と、その原因</th>
+                <td />
+              </tr>
+              <tr>
+                <th>直したこと・来月気をつけること</th>
+                <td />
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function DailyChecksPage() {
   const today = localIsoDate();
+  const [sheetMonth, setSheetMonth] = useState<string | null>(null);
   const itemsCol = useCollection<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION);
   const logsCol = useCollection<CheckLog>(DAILY_CHECK_LOGS_COLLECTION);
   // 項目は足した順 (保管層の一覧は新しい順なので並べ直す)。
@@ -116,8 +219,12 @@ export function DailyChecksPage() {
     setNote('');
   }
 
+  const thisMonth = today.slice(0, 7);
   return (
     <div>
+      {sheetMonth !== null && <CheckSheetPanel month={sheetMonth} onClose={() => setSheetMonth(null)} />}
+      {/* 記録用紙を開いている間も画面は描いたまま隠す (打ちかけの入力を失わない・印刷にも出ない)。 */}
+      <div hidden={sheetMonth !== null}>
       <p style={{ ...NOTE, fontSize: 13 }}>
         開ける前・閉めた後・作業の前後など、毎日確かめることを自分で決めて記録する画面です。記録はこの端末の中にだけ残し、送信しません。
       </p>
@@ -255,7 +362,14 @@ export function DailyChecksPage() {
         )}
       </Section>
       <Section title="毎月の点検の振り返り">
-        <p style={NOTE}>月ごとに記録を見返して、同じ項目が続けて抜けていないか確かめてください。</p>
+        <p style={NOTE}>
+          月ごとに記録を見返して、同じ項目が続けて抜けていないか確かめてください。記録用紙は 1 か月分を紙に刷れます (記録の無い日は手で書く欄)。
+        </p>
+        {labels.length > 0 && !review.months.some((m) => m.month === thisMonth) && (
+          <button type="button" className="ghost" data-daily-check-open-sheet={thisMonth} onClick={() => setSheetMonth(thisMonth)}>
+            今月 ({thisMonth}) の記録用紙を開く
+          </button>
+        )}
         {review.unreadable > 0 && (
           <p role="alert" data-daily-check-unreadable style={{ ...NOTE, color: 'var(--warning)' }}>
             日付が読めない記録が {review.unreadable} 件あり、振り返りに入っていません。上の一覧の × で消せます。
@@ -274,11 +388,15 @@ export function DailyChecksPage() {
                 ) : (
                   <span style={{ color: 'var(--warning)' }}>確かめなかった日: {m.missed.map((x) => `${x.label} ${x.days} 日`).join('・')}</span>
                 )}
+                <button type="button" className="ghost" data-daily-check-open-sheet={m.month} onClick={() => setSheetMonth(m.month)}>
+                  記録用紙を開く
+                </button>
               </div>
             ))}
           </div>
         )}
       </Section>
+      </div>
     </div>
   );
 }
