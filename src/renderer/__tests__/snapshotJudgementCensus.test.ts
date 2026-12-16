@@ -182,6 +182,12 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
   },
   {
     file: 'src/renderer/pages/FoodPage.tsx',
+    handler: '<onClick>→onOpenSheet',
+    kind: 'show',
+    why: '「毎月の振り返り」の行から、その行の月 (振り返りの写しの `month`) を渡して記録用紙を開くだけ。用紙は自分で保管層を読み直して刷り、ここでは書き込みも「在るか無いか」の判定もしない (2026-12-16)。',
+  },
+  {
+    file: 'src/renderer/pages/FoodPage.tsx',
     handler: 'onAdd',
     kind: 'apply-shown',
     why: '衛生の記録の目安の欄は、空なら前回入れた目安を下書きとして欄に出す。押したときに保存するのは、利用者がその欄で見ている値そのもの (写しから値を作らない・「在るか無いか」の判定にも使わない)。',

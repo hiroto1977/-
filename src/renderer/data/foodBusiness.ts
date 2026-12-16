@@ -20,7 +20,7 @@
 import { displayField, finiteNumberOf } from '../../shared/apiResponse';
 import { moreThanChars } from '../../shared/inputCeiling';
 import { readEntryNumber } from '../../shared/readNumeric';
-import { isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
+import { isCalendarDate, isCalendarMonth, isoDaysBetween } from '../../shared/isoDate';
 
 export { FOOD_PERMIT_SUGGESTIONS, FOOD_PURPOSE_EXAMPLES } from '../../shared/foodBusinessGuide';
 
@@ -386,6 +386,51 @@ export function hygieneMonthReview(rows: readonly Readonly<Record<string, unknow
       }),
     }));
   return { months, unreadable };
+}
+
+/** 記録用紙の 1 行 (その日の記録 1 件。記録の無い日は手で書くための空の行)。 */
+export interface HygieneSheetRow {
+  /** `YYYY-MM-DD`。 */
+  readonly date: string;
+  /** 冷蔵庫・冷凍庫の欄に刷る字 (`12 ※` = 目安を超えた・空 = 測っていない / 記録の無い日)。 */
+  readonly fridge: string;
+  readonly freezer: string;
+  /** 項目ごとの印 (`HYGIENE_CHECKS` の並び): ○ = 確かめた・× = 確かめなかった・空 = 記録に欄が無い / 記録の無い日。 */
+  readonly marks: readonly string[];
+  readonly note: string;
+  /** その日の記録が在るか (無ければ手で書く行)。 */
+  readonly recorded: boolean;
+}
+
+/** 印刷する記録用紙の月 (読めない月は `null` —— 値を作らない)。 */
+export function hygieneSheet(month: unknown, rows: readonly Readonly<Record<string, unknown>>[]): readonly HygieneSheetRow[] | null {
+  if (!isCalendarMonth(month)) return null;
+  const temp = (v: unknown, over: boolean): string => {
+    const n = storedNumber(v);
+    return n === null ? '' : `${n}${over ? ' ※' : ''}`;
+  };
+  const out: HygieneSheetRow[] = [];
+  for (let day = 1; day <= 31; day += 1) {
+    const date = `${month}-${String(day).padStart(2, '0')}`;
+    if (!isCalendarDate(date)) break;
+    const mine = rows.filter((r) => r.date === date);
+    if (mine.length === 0) {
+      out.push({ date, fridge: '', freezer: '', marks: HYGIENE_CHECKS.map(() => ''), note: '', recorded: false });
+      continue;
+    }
+    for (const r of mine) {
+      const f = hygieneFindings(r);
+      out.push({
+        date,
+        fridge: temp(r.fridgeC, f.fridgeOver),
+        freezer: temp(r.freezerC, f.freezerOver),
+        marks: HYGIENE_CHECKS.map((c) => (r[c.key] === true ? '○' : r[c.key] === false ? '×' : '')),
+        note: typeof r.note === 'string' ? r.note : '',
+        recorded: true,
+      });
+    }
+  }
+  return out;
 }
 
 // ── 許可・届出の期限 ───────────────────────────────────────────
