@@ -437,6 +437,8 @@ describe('足した欄', () => {
     expect([...f.extras[0]!.text].length).toBe(MAX_RESUME_EXTRA_TEXT_CHARS);
     expect(resumeFromStored({ extras: 'x' }).extras).toEqual([]);
     expect(resumeFromStored({ extras: [{ label: ' 名前 ', text: 5 }] }).extras).toEqual([{ label: '名前', text: '' }]);
+    // 内容も前後の空白を落とす (名前だけでなく)。
+    expect(resumeFromStored({ extras: [{ label: '名前', text: ' 中身 ' }] }).extras).toEqual([{ label: '名前', text: '中身' }]);
   });
 });
 

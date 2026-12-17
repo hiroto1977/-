@@ -196,7 +196,8 @@ function textOf(v: unknown): string {
 
 /** 外した欄のまとまりを読む (知らない名前・重なりは落とし、紙の上の並びにそろえる)。 */
 function readHidden(v: unknown): ResumeSectionKey[] {
-  const list: readonly unknown[] = Array.isArray(v) ? v : [];
+  if (!Array.isArray(v)) return [];
+  const list: readonly unknown[] = v;
   return RESUME_SECTIONS.map((s) => s.key).filter((k) => list.includes(k));
 }
 
@@ -210,7 +211,8 @@ function dropHidden(input: Readonly<Record<string, unknown>>): Record<string, un
 /** 画面の行を、保管する行にする。年月も内容も空の行は落とす。 */
 function parseLines(raw: unknown, list: ResumeListField): ResumeLine[] {
   const out: ResumeLine[] = [];
-  (Array.isArray(raw) ? raw : []).forEach((r, i) => {
+  if (!Array.isArray(raw)) return out;
+  raw.forEach((r: unknown, i) => {
     const row = Object(r) as Record<string, unknown>;
     const ym = textOf(row.ym);
     const text = textOf(row.text).trim();
@@ -229,7 +231,8 @@ function parseLines(raw: unknown, list: ResumeListField): ResumeLine[] {
 /** 足した欄を、保管する形にする。名前も内容も空の欄は落とす (名前だけの欄は、手で書く欄として残す)。 */
 function parseExtras(raw: unknown): ResumeExtra[] {
   const out: ResumeExtra[] = [];
-  (Array.isArray(raw) ? raw : []).forEach((r, i) => {
+  if (!Array.isArray(raw)) return out;
+  raw.forEach((r: unknown, i) => {
     const row = Object(r) as Record<string, unknown>;
     const label = textOf(row.label).trim();
     const text = textOf(row.text).trim();
@@ -274,7 +277,8 @@ export function parseResume(raw: Readonly<Record<string, unknown>>): Resume {
 /** 保管した行を読む。読めない行・内容が空の行は落とし、長すぎる内容は天井で切る。 */
 function storedLines(raw: unknown, max: number): ResumeLine[] {
   const out: ResumeLine[] = [];
-  for (const r of Array.isArray(raw) ? raw.slice(0, max) : []) {
+  if (!Array.isArray(raw)) return out;
+  for (const r of raw.slice(0, max) as readonly unknown[]) {
     const row = Object(r) as Record<string, unknown>;
     const text = clampToCeiling(textOf(row.text).trim(), MAX_RESUME_LINE_CHARS);
     if (text !== '') out.push({ ym: isCalendarMonth(row.ym) ? row.ym : '', text });
@@ -285,7 +289,8 @@ function storedLines(raw: unknown, max: number): ResumeLine[] {
 /** 保管した「足した欄」を読む。名前の無い欄は落とし、長すぎる文字は天井で切る。 */
 function storedExtras(raw: unknown): ResumeExtra[] {
   const out: ResumeExtra[] = [];
-  for (const r of Array.isArray(raw) ? raw.slice(0, MAX_RESUME_EXTRAS) : []) {
+  if (!Array.isArray(raw)) return out;
+  for (const r of raw.slice(0, MAX_RESUME_EXTRAS) as readonly unknown[]) {
     const row = Object(r) as Record<string, unknown>;
     const label = clampToCeiling(textOf(row.label).trim(), MAX_RESUME_EXTRA_LABEL_CHARS);
     if (label !== '') out.push({ label, text: clampToCeiling(textOf(row.text).trim(), MAX_RESUME_EXTRA_TEXT_CHARS) });
@@ -402,9 +407,9 @@ function paperLine(line: ResumeLine, era: EraStyle): ResumePaperRow {
   };
 }
 
-/** 表を、決めた行の数まで空けてある行で埋める。 */
+/** 表を、決めた行の数まで空けてある行で埋める (足りているときは 0 行を足す —— 長さが負の並びは空になる)。 */
 function padRows(rows: readonly ResumePaperRow[], min: number): readonly ResumePaperRow[] {
-  return rows.length >= min ? rows : [...rows, ...Array.from({ length: min - rows.length }, () => BLANK_ROW)];
+  return [...rows, ...Array.from({ length: min - rows.length }, () => BLANK_ROW)];
 }
 
 /**
@@ -418,23 +423,24 @@ export function resumePaper(form: ResumeForm): ResumePaper {
   const age = ageOn(f.birth, f.asOf);
   const born = f.birth === '' ? '　　　　年　　月　　日生' : `${formatDate(f.birth, era)}生`;
   const shown = RESUME_LISTS.filter((l) => l.key !== 'licenses' && on(l.key));
-  const both = shown.length > 1;
+  const [first, second] = shown;
+  const both = second !== undefined;
   const lines = shown.flatMap((l) => [
     ...(both ? [{ kind: 'head', year: '', month: '', text: l.label } as const] : []),
     ...f[l.key].map((x) => paperLine(x, f.era)),
   ]);
   const written = shown.some((l) => f[l.key].length > 0);
-  const telLines = [...(on('phone') ? [f.phone] : []), ...(on('email') && f.email !== '' ? [f.email] : [])];
+  const telLines = [...(on('phone') ? [f.phone] : []), ...(f.email !== '' ? [f.email] : [])];
   const boxes: ResumePaperBox[] = [
     ...(on('motivation') ? [{ title: RESUME_MOTIVATION_TITLE, text: f.motivation, size: 'tall' } as const] : []),
     ...(on('wishes') ? [{ title: RESUME_WISHES_TITLE, text: f.wishes, size: 'short' } as const] : []),
     ...f.extras.map((x) => ({ title: x.label, text: x.text, size: 'small' }) as const),
   ];
   const history =
-    shown.length === 0
+    first === undefined
       ? null
       : {
-          title: both ? RESUME_HISTORY_TITLE : shown.map((l) => l.label).join(''),
+          title: both ? RESUME_HISTORY_TITLE : first.label,
           rows: padRows(written ? [...lines, END_ROW] : lines, MIN_RESUME_HISTORY_ROWS),
         };
   const licenses = on('licenses') ? padRows(f.licenses.map((x) => paperLine(x, f.era)), MIN_RESUME_LICENSE_ROWS) : null;
