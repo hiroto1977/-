@@ -612,6 +612,7 @@ export const PERSONAL_DATA_LABELS: Readonly<Record<string, string>> = {
   'mentor-sessions': '専属カウンセラーの記録 (聞き取り・チェックイン・同僚との関係)',
   'work-assignments': '業務の割当 (メンバーごとの業務名と週の時間)',
   'claim-cases': 'クレーム一次対応の記録 (伏せた文面・受け付けた日・内容と求め)',
+  resumes: '履歴書 (氏名・生年月日・住所・電話番号・学歴・職歴)',
 };
 
 export function plaintextExposure(records: readonly { readonly collection: string }[]): PlaintextExposure {

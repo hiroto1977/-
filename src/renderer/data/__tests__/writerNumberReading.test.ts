@@ -560,6 +560,7 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
   parseFoodRecipe: { kind: 'numbers', why: 'レシピの売値・できる数と、材料ごとの仕入れ値・仕入れた量・使う量 (どれも必須)。品名と材料名は文字列' },
   parseHygieneLog: { kind: 'numbers', why: '衛生管理の記録の冷蔵・冷凍の温度と目安 (任意の 4 欄・空欄は測っていない)。日付と確認は文字列・真偽値' },
   parseFoodPurchase: { kind: 'numbers', why: '食材の仕入れの量 (0 より大きい) と金額 (0 以上)。空欄は断る (0 円・0 g にしない)。日付・名前・単位・仕入れ先は文字列' },
+  parseResume: { kind: 'no-numbers', why: '履歴書の文字の欄・日付・年月・行の内容・外した欄の名前・足した欄だけを読む。数の欄は無い (満年齢は読むときに日付から出す)' },
   parseCheckItem: { kind: 'no-numbers', why: '毎日の点検の項目の名前だけを読む' },
   parseCheckLog: { kind: 'no-numbers', why: '毎日の点検の記録の日付・項目ごとの名前と真偽値・気づいたことだけを読む。数の欄は無い' },
   parseFoodPermit: { kind: 'no-numbers', why: '許可・届出の名前・期限の日付・メモだけを読む' },

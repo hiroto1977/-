@@ -2075,9 +2075,43 @@ button.fin-map-node[aria-pressed="true"], button.fin-map-chip[aria-pressed="true
 .food-sheet-review th { width: 30%; }
 .food-sheet-review td { width: 70%; height: 18mm; }
 
+/* 履歴書の紙 (2026-12-17) —— 金融機関向けの書面と同じ紙の上に、厚生労働省の様式例の欄を並べる。
+   罫線と見出しの地は `.bank-table` の規則を使い、ここは並びと大きさだけを決める (色を書かない)。
+   氏名・住所・学歴・職歴の表 → 免許・資格と字を書く箱 (志望の動機・本人希望・足した欄) の順に流す。学歴・職歴の表は 26 行で
+   2 枚目へ続く (行は途中で切らず、見出しの行は繰り返す)。
+   欄は外せるので、列の幅は行ではなく `<col>` で決める (行が減っても幅が変わらない)。空けてある行も手で書ける高さを取る。 */
+.resume-sheet .bank-table { table-layout: fixed; }
+.resume-sheet .bank-table td { overflow-wrap: anywhere; }
+.resume-sheet col.resume-col-label { width: 18%; }
+.resume-sheet col.resume-col-side-label { width: 10%; }
+.resume-sheet col.resume-col-side { width: 26%; }
+.resume-sheet col.resume-col-year { width: 15%; }
+.resume-sheet col.resume-col-month { width: 8%; }
+.resume-asof { margin: 2px 0 6px; text-align: right; font-size: 10pt; }
+.resume-top { display: flex; gap: 6mm; align-items: flex-end; justify-content: flex-end; margin-bottom: 4mm; }
+.resume-top > .bank-table { flex: 1; min-width: 0; }
+.resume-photo { flex: none; width: 30mm; height: 40mm; border: 0.5pt dashed currentColor; display: flex;
+                flex-direction: column; align-items: center; justify-content: center; text-align: center;
+                font-size: 8pt; line-height: 1.6; }
+.resume-sheet td.resume-side { vertical-align: top; font-size: 9pt; }
+.resume-sheet td.resume-kana { font-size: 8pt; }
+.resume-sheet td.resume-name { font-size: 16pt; height: 15mm; }
+.resume-sheet td.resume-addr { height: 13mm; vertical-align: top; }
+.resume-sheet td.resume-gender { text-align: center; }
+.resume-history { margin-top: 4mm; }
+.resume-history td { height: 7.5mm; }
+.resume-history td.resume-ym { text-align: center; }
+.resume-history tr[data-kind="head"] td.resume-text { text-align: center; letter-spacing: 1em; }
+.resume-history tr[data-kind="end"] td.resume-text { text-align: right; }
+.resume-box { margin-top: 4mm; }
+.resume-box td { height: 60mm; vertical-align: top; white-space: pre-wrap; }
+.resume-box[data-size="short"] td { height: 38mm; }
+.resume-box[data-size="small"] td { height: 16mm; }
+
 @media print {
   @page { size: A4 portrait; margin: 15mm 14mm; }
   body.ds-printing .bank-toolbar { display: none !important; }
+  body.ds-printing .resume-history tr, body.ds-printing .resume-box { break-inside: avoid; page-break-inside: avoid; }
   body.ds-printing .bank-sheet { box-shadow: none; border-radius: 0; max-width: none; padding: 0; }
   body.ds-printing .bank-section, body.ds-printing .bank-attest { break-inside: avoid; page-break-inside: avoid; }
   body.ds-printing .bank-table thead { display: table-header-group; }

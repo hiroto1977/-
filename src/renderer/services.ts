@@ -81,6 +81,7 @@ import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 import { FoodPage } from './pages/FoodPage';
 import { DailyChecksPage } from './pages/DailyChecksPage';
 import { ProductCostPage } from './pages/ProductCostPage';
+import { ResumePage } from './pages/ResumePage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
 import type { ComponentType } from 'react';
 import type { ServiceId } from '../shared/serviceId';
@@ -871,6 +872,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '原',
     description: '作って売る品・仕入れて売る品の原価・原価率・粗利を出し、材料・部品・商品の仕入れを記録する (どの事業でも使える・食品の画面の原価と仕入れと同じ記録・記録は端末の中だけ)',
     page: ProductCostPage,
+    category: 'tools',
+  },
+  {
+    id: 'resume',
+    label: '履歴書',
+    english: 'Resume',
+    icon: '履',
+    description: '自分の履歴書を書いて紙に刷る —— 厚生労働省の様式例の欄 (氏名・学歴・職歴・免許・資格・志望の動機・本人希望)、満年齢の計算、応募先ごとの控え',
+    page: ResumePage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE

@@ -132,6 +132,12 @@ const LEDGER: readonly Row[] = [
     why: '売上集計の明細の行ごとのボタン (2026-11-20)。書き換えられていたときの断りの「書き換えられた内容から始め直すなら」の側が名指しする —— 押すと今の中身が欄に入り、比べる基準もその行へ移る。',
   },
   {
+    name: '保存する',
+    kind: 'same-screen-control',
+    renderedIn: 'src/renderer/pages/ResumePage.tsx',
+    why: '履歴書の保存のボタン (2026-12-17)。開いた後に書き換えられていた・消されていたときの断りが名指しする —— どちらの断りの後も、同じボタンがこの綴りのまま出ている。',
+  },
+  {
     name: '追加',
     kind: 'same-screen-control',
     renderedIn: 'src/renderer/pages/SalesPage.tsx',

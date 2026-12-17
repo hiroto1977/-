@@ -53,6 +53,7 @@ import { parseWatchWeek } from '../watchWeekly';
 import { claimCaseFromTriage } from '../claimCases';
 import { parseFoodPermit, parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { parseCheckItem, parseCheckLog } from '../dailyChecks';
+import { parseResume } from '../resume';
 import { triageClaim } from '../../../shared/claimShield';
 
 /** IndexedDB / バックアップと同じ往復 (structured clone は NaN を残すが、バックアップ JSON は null にする)。 */
@@ -262,6 +263,30 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
       'full',
     );
     roundTrips('daily-check-logs', parseCheckLog({ date: '2026-12-15', checks: [{ label: '火の元を確かめた', ok: false }] }), 'bare');
+  });
+
+  it('resumes: 実物の書き手 (parseResume) の出力', () => {
+    roundTrips(
+      'resumes',
+      parseResume({
+        era: 'wareki',
+        title: 'A社 営業職',
+        asOf: '2026-12-17',
+        birth: '1990-04-01',
+        name: '見本 太郎',
+        kana: 'みほん たろう',
+        address: '東京都千代田区千代田1-1',
+        phone: '03-0000-0000',
+        education: [{ ym: '2009-03', text: '見本高等学校 卒業' }],
+        work: [{ ym: '', text: 'なし' }],
+        licenses: [{ ym: '2010-08', text: '普通自動車第一種運転免許 取得' }],
+        motivation: '見本の志望動機',
+        hidden: ['gender', 'contact'],
+        extras: [{ label: '趣味・特技', text: '見本の趣味' }],
+      }),
+      'full',
+    );
+    roundTrips('resumes', parseResume({ name: '見本 太郎' }), 'bare');
   });
 
   it('watch-weekly: 実物の書き手 (parseWatchWeek) の出力', () => {

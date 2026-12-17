@@ -115,6 +115,8 @@ export const BACKUP_COLLECTION_RECORD_LIMITS: Readonly<Record<string, number>> =
   // 毎日の点検 (2026-12-16): 項目は 30 個までだが、外した項目の行も控えに在りうる。記録は日に数行 × 数十年。
   'daily-check-items': 1_000,
   'daily-check-logs': 50_000,
+  // 履歴書 (2026-12-17): 応募先ごとの控え。1 人が持つ数として十分広い天井。
+  resumes: 500,
   'realestate-properties': 2_000,
   'shigyo-contacts': 5_000,
   'shigyo-consultations': 5_000,

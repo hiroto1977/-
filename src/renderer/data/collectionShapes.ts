@@ -199,6 +199,34 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   // 毎日の点検 (2026-12-16): 項目は名前だけ、記録はその日の項目の名前ごと持つ。
   'daily-check-items': shape({ label: str }),
   'daily-check-logs': shape({ date: str, checks: arr, note: opt(str) }),
+  // 履歴書 (2026-12-17): 氏名と 3 つの表だけを必須にし、他の欄は文字としてだけ見る。長さと日付の綴りは
+  // 読み手 (`resumeFromStored`) が欄ごとに直す —— 形で落とすと、1 欄が読めないだけで履歴書 1 通を復元で失う。
+  resumes: shape({
+    name: str,
+    era: opt(str),
+    title: opt(str),
+    asOf: opt(str),
+    birth: opt(str),
+    kana: opt(str),
+    gender: opt(str),
+    zip: opt(str),
+    address: opt(str),
+    addressKana: opt(str),
+    phone: opt(str),
+    email: opt(str),
+    contactZip: opt(str),
+    contactAddress: opt(str),
+    contactAddressKana: opt(str),
+    contactPhone: opt(str),
+    motivation: opt(str),
+    wishes: opt(str),
+    education: arr,
+    work: arr,
+    licenses: arr,
+    // 外した欄のまとまりと、利用者が足した欄 (2 つとも後から足した欄なので、無い行も通す)。
+    hidden: opt(arr),
+    extras: opt(arr),
+  }),
   'food-permits': shape({ name: str, expiresOn: opt(str), note: opt(str) }),
   'food-purchases': shape({ date: str, item: str, qty: num, unit: opt(str), cost: num, supplier: opt(str), note: opt(str) }),
   'watch-weekly': shape({
