@@ -74,6 +74,7 @@ const QUIET: NextActionInputs = {
   salesGap: null,
   hydroponics: null,
   foodPermit: null,
+  dailyCheck: null,
 };
 
 const ROSTER = [
@@ -149,6 +150,40 @@ describe('食品の営業許可・届出の期限', () => {
 
   it('知らせる物が無ければ出さない', () => {
     expect(ids({ foodPermit: null })).toEqual([]);
+  });
+});
+
+describe('毎日の点検 —— 今日の記録がまだ', () => {
+  it('昨日まで記録していれば「早めに」で出し、毎日の点検の画面を開く', () => {
+    expect(run({ dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 } }).actions).toEqual([
+      {
+        id: 'daily-check',
+        level: 'soon',
+        title: '今日の点検がまだです (3 項目)',
+        why: '最後の記録は昨日 (2026-12-16) です。確かめた項目に印を付けて記録すると、毎月の振り返りと記録用紙に残ります。',
+        target: 'daily-checks',
+      },
+    ]);
+  });
+
+  it('2 日以上あいていれば、日数を言う', () => {
+    const a = run({ dailyCheck: { items: 1, lastDate: '2026-12-14', days: 3 } }).actions[0];
+    expect(a?.title).toBe('今日の点検がまだです (1 項目)');
+    expect(a?.why).toBe('最後の記録は 3 日前 (2026-12-14) です。確かめた項目に印を付けて記録すると、毎月の振り返りと記録用紙に残ります。');
+  });
+
+  it('知らせる物が無ければ出さない', () => {
+    expect(ids({ dailyCheck: null })).toEqual([]);
+  });
+
+  it('順位: 許可の期限 (早めに) の後・士業への相談の前', () => {
+    expect(
+      ids({
+        foodPermit: { level: 'soon', name: '飲食店営業許可', daysLeft: 20, others: 0 },
+        dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 },
+        consultations: { count: 1, target: 'lawyer', oldest: null },
+      }),
+    ).toEqual(['food-permit-soon', 'daily-check', 'consultations-open']);
   });
 });
 
@@ -794,6 +829,7 @@ describe('順位と上限', () => {
       ...ids({ salesGap: { lastDate: '2027-02-20', days: 18 } }),
       ...ids({ foodPermit: { level: 'now', name: '飲食店営業許可', daysLeft: -3, others: 0 } }),
       ...ids({ foodPermit: { level: 'soon', name: '飲食店営業許可', daysLeft: 20, others: 1 } }),
+      ...ids({ dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 } }),
     ]);
     expect([...seen].sort()).toEqual([
       'assignments-over',
@@ -801,6 +837,7 @@ describe('順位と上限', () => {
       'claims-harassment',
       'claims-open',
       'consultations-open',
+      'daily-check',
       'deadline-now',
       'deadline-soon',
       'food-permit-now',
@@ -833,6 +870,7 @@ describe('定型・定量・判断の仕分け', () => {
     'deadline-soon': ['routine', null],
     'food-permit-now': ['routine', null],
     'food-permit-soon': ['routine', null],
+    'daily-check': ['routine', null],
     'goal-missing': ['routine', null],
     'goal-behind': ['measure', '粗利のペース'],
     'goal-plan-short': ['measure', '見込みの月の粗利'],
@@ -856,7 +894,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 13]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 14]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -869,8 +907,8 @@ describe('定型・定量・判断の仕分け', () => {
     const src = readOriginalSource(path.join(__dirname, '../nextActions.ts'));
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
     const found = new Set([...literal, 'deadline-now', 'deadline-soon', 'food-permit-now', 'food-permit-soon']);
-    // 針が生きていること: 素の字面の id は 18 個 (deadline と食品の許可はテンプレートで組む)。
-    expect(literal).toHaveLength(18);
+    // 針が生きていること: 素の字面の id は 19 個 (deadline と食品の許可はテンプレートで組む)。
+    expect(literal).toHaveLength(19);
     expect(src).toContain('id: `deadline-${level}`');
     expect(src).toContain('id: `food-permit-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
@@ -936,8 +974,8 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       MAX_NEXT_ACTIONS: 5,
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
-        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 20,
+        'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録) だけを見て並べています。ここに出ない用事までは分かりません。',
+      NEXT_ACTION_RULE_COUNT: 21,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);

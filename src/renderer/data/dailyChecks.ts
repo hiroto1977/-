@@ -13,7 +13,7 @@
  * ここは純関数だけで、読み書きと描画は `pages/DailyChecksPage.tsx`。
  */
 import { moreThanChars } from '../../shared/inputCeiling';
-import { isCalendarDate, isCalendarMonth } from '../../shared/isoDate';
+import { isCalendarDate, isCalendarMonth, isoDaysBetween } from '../../shared/isoDate';
 
 export const DAILY_CHECK_ITEMS_COLLECTION = 'daily-check-items';
 export const DAILY_CHECK_LOGS_COLLECTION = 'daily-check-logs';
@@ -112,6 +112,48 @@ export function missedChecks(row: Readonly<Record<string, unknown>>): readonly s
 /** その日の記録が在るか。 */
 export function hasCheckLogOn(day: string, rows: readonly Readonly<Record<string, unknown>>[]): boolean {
   return rows.some((r) => r.date === day);
+}
+
+/**
+ * 何日止まったら、ホームで知らせるのをやめるか。これより長く止まった記録は「毎日の点検を使うのをやめた」と見る ——
+ * いつまでも「今日がまだ」と言い続けない (売上の記録・週ごとの数字の止まりと同じ考え方)。
+ */
+export const DAILY_CHECK_QUIET_AFTER_DAYS = 7;
+
+/** 今日の点検がまだ記録されていない様子。 */
+export interface DailyCheckGap {
+  /** 決めてある項目の数 (1 以上)。 */
+  readonly items: number;
+  /** 最後に記録した日。 */
+  readonly lastDate: string;
+  /** その日から今日までの日数 (1 以上)。 */
+  readonly days: number;
+}
+
+/**
+ * 今日の点検がまだか。まだなら、項目の数・最後に記録した日・そこからの日数を返す。
+ * - 項目を 1 つも決めていない → null (点検する物が無い)。
+ * - 記録が 1 件も無い (始めていない) → null。日付が読めない行は数えない (読める行だけで決める)。
+ * - 今日の記録が在る → null。今日より先の日付の記録が在っても null (日数が 0 以下になる)。
+ * - 最後の記録から `DAILY_CHECK_QUIET_AFTER_DAYS` 日を過ぎたら null (使うのをやめたと見る)。
+ */
+export function dailyCheckGap(
+  itemRows: readonly Readonly<Record<string, unknown>>[],
+  logRows: readonly Readonly<Record<string, unknown>>[],
+  today: string,
+): DailyCheckGap | null {
+  const items = checkItemLabels(itemRows).length;
+  if (items === 0) return null;
+  const last = logRows
+    .flatMap((r) => (isCalendarDate(r.date) ? r.date : []))
+    .sort()
+    .pop();
+  const days = isoDaysBetween(last, today);
+  // Stryker disable next-line ConditionalExpression: 等価 —— 読めないとき (null) は下の比べが 0 として真になり、同じく知らせない (型の絞り込みのためだけに在る)
+  if (days === null) return null;
+  if (days < 1 || days > DAILY_CHECK_QUIET_AFTER_DAYS) return null;
+  // `days` が出たので、`last` は暦に在る日である。
+  return { items, lastDate: last as string, days };
 }
 
 /** 1 か月の振り返り。 */

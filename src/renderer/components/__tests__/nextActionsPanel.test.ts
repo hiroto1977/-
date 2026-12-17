@@ -27,6 +27,7 @@ import { saveDeadlineSettings } from '../../data/deadlineStore';
 import { saveGoalPlan } from '../../data/goalPlanStore';
 import { economicsFromSetup, HYDROPONICS_COLLECTION, HYDROPONICS_DEFAULTS } from '../../data/hydroponicsSetup';
 import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
+import { DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION } from '../../data/dailyChecks';
 import { MEMBERS_COLLECTION } from '../../data/members';
 import { WORK_ASSIGNMENTS_COLLECTION } from '../../../shared/workAssignment';
 import { SERVICES } from '../../services';
@@ -464,6 +465,57 @@ describe('★ 売上の記録の止まり —— 売上集計の記録から、�
     await getRecordStore().insert(SALES_COLLECTION, sale('2026-12-05'));
     await mount('2026-12-09');
     expect(shown()).toEqual(['security-critical', 'backup', 'month-close', 'goal-before']);
+  });
+});
+
+describe('★ 毎日の点検 —— 項目と記録から、今日の記録がまだのことを出す', () => {
+  const log = (date: string) => ({ date, checks: [{ label: '火の元', ok: true }] });
+
+  it('項目を決めただけ (記録が 1 件も無い) なら出さない', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元' });
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+  });
+
+  it('昨日まで記録していて今日がまだなら「早めに」で出し、押すと毎日の点検へ移る', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元' });
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '戸締まり' });
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, log('2026-12-08'));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'daily-check', 'goal-before']);
+    expect(item('daily-check').getAttribute('data-next-level')).toBe('soon');
+    expect(item('daily-check').textContent).toContain('今日の点検がまだです (2 項目)');
+    expect(item('daily-check').textContent).toContain('最後の記録は昨日 (2026-12-08) です。');
+
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    const open = item('daily-check').querySelector<HTMLButtonElement>('button')!;
+    expect(open.textContent).toBe(labelOf('daily-checks'));
+    await act(async () => open.click());
+    off();
+    expect(seen).toEqual(['daily-checks']);
+  });
+
+  it('今日ぶんを記録すると、一覧から消える (開いたままの一覧に届く)', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元' });
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, log('2026-12-08'));
+    await mount('2026-12-09');
+    expect(shown()).toContain('daily-check');
+    await act(async () => {
+      await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, log('2026-12-09'));
+    });
+    await waitForElement(
+      () => (container.querySelector('[data-next-action="daily-check"]') === null ? container.querySelector('[data-next-actions]') : null),
+      '今日ぶんを入れたら、点検の知らせが消える',
+    );
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+  });
+
+  it('8 日より前で止まった記録は出さない (使うのをやめたと見る)', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元' });
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, log('2026-12-01'));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
   });
 });
 

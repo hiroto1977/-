@@ -3,12 +3,14 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  DAILY_CHECK_QUIET_AFTER_DAYS,
   MAX_CHECK_ITEMS,
   MAX_CHECK_ITEM_CHARS,
   MAX_CHECK_NOTE_CHARS,
   checkItemLabels,
   checkMonthReview,
   checkSheet,
+  dailyCheckGap,
   hasCheckLogOn,
   missedChecks,
   parseCheckItem,
@@ -243,5 +245,60 @@ describe('記録用紙 (1 か月分)', () => {
     for (const month of ['2026-13', '2026-1', '2026/12', '', undefined, 202612, '2026-12-01']) {
       expect(checkSheet(month, [], ['火の元']), String(month)).toBeNull();
     }
+  });
+});
+
+describe('今日の点検がまだか (ホームの「今やること」へ渡す)', () => {
+  const ITEMS = [{ label: '火の元' }, { label: '戸締まり' }];
+  const TODAY = '2026-12-17';
+
+  it('昨日まで記録していて、今日がまだなら知らせる (項目の数・最後の日・日数)', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-15' }, { date: '2026-12-16' }], TODAY)).toEqual({
+      items: 2,
+      lastDate: '2026-12-16',
+      days: 1,
+    });
+  });
+
+  it('最後の記録は、並びに依らずいちばん新しい日', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-14' }, { date: '2026-12-11' }], TODAY)).toEqual({
+      items: 2,
+      lastDate: '2026-12-14',
+      days: 3,
+    });
+  });
+
+  it('今日の記録が在れば知らせない', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: TODAY }], TODAY)).toBeNull();
+  });
+
+  it('項目を 1 つも決めていなければ知らせない (記録が在っても)', () => {
+    expect(dailyCheckGap([], [{ date: '2026-12-16' }], TODAY)).toBeNull();
+    // 名前が読めない項目は数えない。
+    expect(dailyCheckGap([{ label: 42 }, { label: '' }], [{ date: '2026-12-16' }], TODAY)).toBeNull();
+  });
+
+  it('記録が 1 件も無ければ知らせない (始めていない)', () => {
+    expect(dailyCheckGap(ITEMS, [], TODAY)).toBeNull();
+  });
+
+  it(`★ 境目: ${DAILY_CHECK_QUIET_AFTER_DAYS} 日前までは知らせ、それより前は黙る (使うのをやめたと見る)`, () => {
+    expect(DAILY_CHECK_QUIET_AFTER_DAYS).toBe(7);
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-10' }], TODAY)).toEqual({ items: 2, lastDate: '2026-12-10', days: 7 });
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-09' }], TODAY)).toBeNull();
+  });
+
+  it('今日より先の日付の記録が在れば知らせない', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: '2026-12-18' }], TODAY)).toBeNull();
+  });
+
+  it('日付が読めない記録は数えない (読める行だけで決める)', () => {
+    const unreadable = [{ date: '2026-13-01' }, { date: 20261216 }, { date: '2026-12-99' }, {}];
+    expect(dailyCheckGap(ITEMS, unreadable, TODAY)).toBeNull();
+    expect(dailyCheckGap(ITEMS, [...unreadable, { date: '2026-12-16' }], TODAY)).toEqual({ items: 2, lastDate: '2026-12-16', days: 1 });
+  });
+
+  it('今日の日付が読めなければ知らせない', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }], 'today')).toBeNull();
   });
 });

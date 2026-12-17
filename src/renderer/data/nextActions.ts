@@ -17,6 +17,7 @@ import { goalMissingNote, goalPaceLine, goalPlanGap, goalPlanReachText, goalStat
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
+import type { DailyCheckGap } from './dailyChecks';
 import { permitDaysText, type FoodPermitAlert } from './foodBusiness';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { hydroponicsCapacityGap, hydroponicsCapacityText, type HydroponicsCapacity } from './goalPlan';
@@ -142,6 +143,8 @@ export interface NextActionInputs {
   readonly hydroponics: HydroponicsCapacity | null;
   /** 食品の営業許可・届出の期限 (`foodBusiness.ts` の `foodPermitAlert`。知らせる物が無ければ `null`)。 */
   readonly foodPermit: FoodPermitAlert | null;
+  /** 毎日の点検の、今日ぶんの記録がまだの様子 (`dailyChecks.ts` の `dailyCheckGap`。知らせる物が無ければ `null`)。 */
+  readonly dailyCheck: DailyCheckGap | null;
 }
 
 export interface NextActions {
@@ -158,7 +161,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -420,6 +423,20 @@ function foodPermitAction(i: NextActionInputs, level: 'now' | 'soon'): NextActio
 const foodPermitNow = (i: NextActionInputs): NextAction | null => foodPermitAction(i, 'now');
 const foodPermitSoon = (i: NextActionInputs): NextAction | null => foodPermitAction(i, 'soon');
 
+/** 今日の点検がまだ (項目を決めていて、最近まで記録を続けていた人にだけ知らせる)。 */
+function dailyCheckToday(i: NextActionInputs): NextAction | null {
+  const g = i.dailyCheck;
+  if (g === null) return null;
+  const last = g.days === 1 ? `昨日 (${g.lastDate})` : ` ${g.days} 日前 (${g.lastDate})`;
+  return {
+    id: 'daily-check',
+    level: 'soon',
+    title: `今日の点検がまだです (${g.items} 項目)`,
+    why: `最後の記録は${last} です。確かめた項目に印を付けて記録すると、毎月の振り返りと記録用紙に残ります。`,
+    target: 'daily-checks',
+  };
+}
+
 /** 規則 (上が先)。順位はこの並びで決まる。 */
 const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimHarassment,
@@ -435,6 +452,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   monthCloseLeft,
   deadlineSoon,
   foodPermitSoon,
+  dailyCheckToday,
   consultationsOpen,
   improvementLoop,
   assignmentsLoad,
