@@ -36,6 +36,7 @@ import { buildClaimSnapshot } from '../../shared/claimShield';
 import { buildFoodSnapshot } from '../../shared/foodBusinessGuide';
 import { buildDailyChecksSnapshot } from '../../shared/dailyChecksGuide';
 import { buildProductCostSnapshot } from '../../shared/productCostGuide';
+import { buildResumeSnapshot } from '../../shared/resumeGuide';
 import { buildGoogleAnalyticsSample } from './googleAnalyticsSample';
 
 /**
@@ -1105,6 +1106,8 @@ export const SNAPSHOT = {
   'daily-checks': buildDailyChecksSnapshot(),
   /** 品の原価と仕入れ: 原価に入れていない物の断りだけ。利用者の記録は record store に在る。 */
   'product-cost': buildProductCostSnapshot(),
+  /** 履歴書: 様式の断り書きと写真の大きさだけ。利用者の履歴書は record store に在る。 */
+  resume: buildResumeSnapshot(),
 
   // 架空の見本 (連携するまで出す)。形は実物と同じ正規化の関数で組む (googleAnalyticsSample.ts)。
   'google-analytics': buildGoogleAnalyticsSample(),

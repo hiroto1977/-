@@ -1830,6 +1830,93 @@ async function kessanTaxSuite(browser) {
   ok(squeezed.narrowest < squeezed.fourChars, `記録用紙: 対照 — 最小の幅の規則を消すと列が縮む (${squeezed.narrowest}px < ${squeezed.fourChars}px)`);
   await page.emulateMedia({ media: null });
 
+  // --- 履歴書の紙を印刷の形で測る (2026-12-17) ---
+  // 履歴書は A4 2 枚 (氏名・住所・学歴・職歴の表 26 行 → 免許・資格・志望の動機・本人希望。表は 2 枚目へ続く)。刷ったときの枚数と、
+  // 写真をはる位置の大きさ (30mm × 40mm) は、描いて刷らないと測れない。氏名ほかは架空の人 (見本)。
+  await openService(page, 'resume');
+  await page.locator('[aria-label="氏名"]').fill('見本 太郎');
+  await page.locator('[aria-label="氏名のふりがな"]').fill('みほん たろう');
+  await page.locator('[aria-label="生年月日"]').fill('1990-04-01');
+  await page.locator('[aria-label="記入日"]').fill('2026-12-17');
+  await page.locator('[aria-label="現住所"]').fill('東京都千代田区千代田1-1 見本ビル 101 号室');
+  await page.locator('[data-resume-add-line="education"]').click();
+  await page.locator('[aria-label="学歴 1 行目の年月"]').fill('2009-03');
+  await page.locator('[aria-label="学歴 1 行目の内容"]').fill('見本高等学校 卒業');
+  await page.locator('[data-resume-add-line="work"]').click();
+  await page.locator('[aria-label="職歴 1 行目の内容"]').fill('なし');
+  await page.locator('[aria-label="志望の動機、特技、好きな学科、アピールポイントなど"]').fill('志望の動機の欄をいっぱいまで書いた場合の折り返しを見るための長い文です。'.repeat(20).slice(0, 600));
+  await page.locator('[data-resume-open-sheet]').click();
+  await page.waitForSelector('[data-resume-sheet] [data-resume-table="history"] tr[data-kind="end"]', { timeout: 15000 });
+  await page.emulateMedia({ media: 'print' });
+  const resumeShape = await page.evaluate(() => {
+    document.body.classList.add('ds-printing');
+    const sheet = document.querySelector('.resume-sheet');
+    const mm = (px) => Math.round((px * 25.4) / 96);
+    const photo = sheet.querySelector('[data-resume-photo]').getBoundingClientRect();
+    const out = {
+      name: sheet.querySelector('[data-resume-name]').textContent,
+      birth: sheet.querySelector('[data-resume-birth]').textContent,
+      kinds: [...sheet.querySelectorAll('[data-resume-table="history"] tbody tr')].map((tr) => tr.getAttribute('data-kind')).filter((k) => k !== 'blank').join(','),
+      photoW: mm(photo.width),
+      photoH: mm(photo.height),
+      sheetW: Math.round(sheet.getBoundingClientRect().width),
+      widest: Math.round(Math.max(...[...sheet.querySelectorAll('table, .resume-top')].map((t) => t.getBoundingClientRect().width))),
+      lowestRow: mm(Math.min(...[...sheet.querySelectorAll('.resume-history tbody tr')].map((tr) => tr.getBoundingClientRect().height))),
+    };
+    document.body.classList.remove('ds-printing');
+    return out;
+  });
+  ok(
+    resumeShape.name === '見本 太郎' && resumeShape.birth === '1990年4月1日生 (満 36 歳)' && resumeShape.kinds === 'head,line,head,line,end',
+    `履歴書: ★ 紙に氏名・満年齢と、学歴 → 職歴 → 以上の並びが出る (${resumeShape.name} / ${resumeShape.birth} / ${resumeShape.kinds})`,
+  );
+  ok(resumeShape.photoW === 30 && resumeShape.photoH === 40, `履歴書: ★ 写真をはる位置は 横 30mm × 縦 40mm (実際 ${resumeShape.photoW} × ${resumeShape.photoH}mm)`);
+  ok(
+    resumeShape.widest <= resumeShape.sheetW + 1 && resumeShape.lowestRow >= 7,
+    `履歴書: ★ どの表も紙の幅に収まり、表の行は手で書ける高さ (最も広い表 ${resumeShape.widest}px ≤ 紙 ${resumeShape.sheetW}px・最も低い行 ${resumeShape.lowestRow}mm ≥ 7mm)`,
+  );
+  const resumeLeaked = await outsideSheet(page, true);
+  ok(resumeLeaked.length === 0, `履歴書: ★ 印刷の形では、紙の外に見える部品が 0 件 (実際 ${resumeLeaked.join(' / ') || '0 件'})`);
+  const resumeRows = await page.evaluate(() => {
+    document.body.classList.add('ds-printing');
+    const table = document.querySelector('[data-resume-table="history"]');
+    const rows = [...table.querySelectorAll('tbody tr')];
+    // 紙の 1 枚ぶんの高さ (A4 縦 297mm − 上下の余白 30mm) を超える表は、2 枚目へ続く。
+    const pageMm = 297 - 30;
+    const out = { rows: rows.length, tableMm: Math.round((table.getBoundingClientRect().height * 25.4) / 96), topMm: Math.round((table.getBoundingClientRect().top - document.querySelector('.resume-sheet').getBoundingClientRect().top) * 25.4 / 96), pageMm };
+    document.body.classList.remove('ds-printing');
+    return out;
+  });
+  ok(
+    resumeRows.rows === 26 && resumeRows.topMm + resumeRows.tableMm > resumeRows.pageMm,
+    `履歴書: ★ 学歴・職歴の表は 26 行で、1 枚目から 2 枚目へ続く (${resumeRows.rows} 行・表の始まり ${resumeRows.topMm}mm + 高さ ${resumeRows.tableMm}mm > 1 枚 ${resumeRows.pageMm}mm)`,
+  );
+  const resumePages = await pdfPageCount();
+  ok(resumePages === 2, `履歴書: ★ 印刷は A4 2 枚に収まる (改ページを決め打ちにしない · 実際 ${resumePages} 枚)`);
+  await page.emulateMedia({ media: null });
+  // 欄は外せて、足せる (2026-12-17): 性別と写真の印を外し、名前を付けた欄を 1 つ足して、紙がそのとおりに変わることを見る。
+  await page.locator('[data-resume-sheet-close]').click();
+  await page.locator('[data-resume-section="gender"]').click();
+  await page.locator('[data-resume-section="photo"]').click();
+  await page.locator('[data-resume-add-extra]').click();
+  await page.locator('[aria-label="足した欄 1 の名前"]').fill('趣味・特技');
+  await page.locator('[aria-label="足した欄 1 の内容"]').fill('読書');
+  await page.locator('[data-resume-open-sheet]').click();
+  await page.waitForSelector('[data-resume-sheet] [data-resume-box="3"]', { timeout: 15000 });
+  const resumeCustom = await page.evaluate(() => {
+    const sheet = document.querySelector('.resume-sheet');
+    return {
+      gender: sheet.querySelector('[data-resume-gender]') !== null || (sheet.textContent ?? '').includes('性別'),
+      photo: sheet.querySelector('[data-resume-photo]') !== null,
+      name: sheet.querySelector('[data-resume-name]')?.textContent ?? '',
+      extra: [...sheet.querySelectorAll('[data-resume-box="3"] th, [data-resume-box="3"] td')].map((c) => c.textContent).join(' / '),
+    };
+  });
+  ok(
+    !resumeCustom.gender && !resumeCustom.photo && resumeCustom.name === '見本 太郎' && resumeCustom.extra === '趣味・特技 / 読書',
+    `履歴書: ★ 印を外した欄 (性別・写真) は紙から消え、足した欄は箱として出る (性別 ${resumeCustom.gender ? '在る' : '無し'}・写真 ${resumeCustom.photo ? '在る' : '無し'}・足した欄 ${resumeCustom.extra})`,
+  );
+
   ok(errors.length === 0, `kessan: ページエラー 0 (実際 ${errors.length})`);
   if (errors.length > 0) errors.slice(0, 3).forEach((e) => console.log('     ' + e.slice(0, 160)));
   await ctx.close();
@@ -6560,7 +6647,7 @@ function installWaitMarginRecorder(browser) {
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
     ['businessComparison', businessComparisonSuite, 19],
-    ['kessanTax', kessanTaxSuite, 44],
+    ['kessanTax', kessanTaxSuite, 51],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
     ['vaultPassword', vaultPasswordSuite, 6],

@@ -205,6 +205,18 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: '画面に出している週ごとの数字から週次レポートの文を組んで見せるだけで、保管層へは書かない。同じ週が既に在るかの判定 (`onSaveWeek`) は `readCollectionNow` で保管層を読み直す。',
   },
   {
+    file: 'src/renderer/pages/ResumePage.tsx',
+    handler: '<onClick>→onOpen',
+    kind: 'show',
+    why: '保存した履歴書の行を入力の欄へ写すだけで、保管層へは書かない。保存は `editIfUnchanged` —— 写した時の中身と保管層の今の中身を比べてから書くので、写しが古ければ書かずに断る。',
+  },
+  {
+    file: 'src/renderer/pages/ResumePage.tsx',
+    handler: '<onClick>→fireReported',
+    kind: 'apply-shown',
+    why: '「×」は行の id で消す (写しで判定しない)。行の中身は「元に戻す」のための控えに取るだけで、戻すのは利用者が消す直前に見ていた中身そのものである。',
+  },
+  {
     file: 'src/renderer/pages/SalesPage.tsx',
     handler: 'onExport',
     kind: 'export',

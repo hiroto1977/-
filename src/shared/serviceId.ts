@@ -90,6 +90,7 @@ export const SERVICE_IDS = [
   'food',
   'daily-checks',
   'product-cost',
+  'resume',
   // SCAFFOLD:ADD_SERVICE_ID_ABOVE
 ] as const;
 

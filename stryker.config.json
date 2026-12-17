@@ -155,6 +155,7 @@
     "src/renderer/data/businessKit.ts",
     "src/renderer/data/dailyChecks.ts",
     "src/renderer/data/financeMap.ts",
+    "src/renderer/data/resume.ts",
     "src/renderer/data/watchWeekly.ts",
     "src/renderer/data/claimCases.ts",
     "src/renderer/data/browserBundledFetch.ts",
