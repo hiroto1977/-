@@ -21,6 +21,16 @@ import type { ActionData } from '../../shared/actionData';
 import { DESKTOP_PATHS, exportDestinationNote } from '../../shared/buildDestinations';
 import { useBuildKind } from '../hooks/useBuildKind';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
+import { useCollection } from '../data/useCollection';
+import { RESUMES_COLLECTION, resumeFromStored, resumeListName, type Resume } from '../data/resume';
+import {
+  RESUME_HEADER_TEMPLATE_ID,
+  TEMPLATE_AFTER_SAVE,
+  TEMPLATE_STEPS,
+  resumeHeaderFields,
+  resumeHeaderFilledNote,
+  templateUse,
+} from '../data/templateGuide';
 
 /** 欄の形は共有の 1 つを使う (画面で写すと、欄が増えたとき画面だけ古くなる)。 */
 type TemplateParams = TemplateSvgParams;
@@ -66,10 +76,25 @@ export function TemplatesPage() {
     .some((k) => charsOverCeiling(params[k], TEMPLATE_FIELD_LIMITS[k]) > 0);
   useEffect(() => {
     setParams({ ...selected.defaults });
+    setResumeNote(null);
   }, [selected]);
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  /** 保存した履歴書 (履歴書ヘッダーへ氏名などを入れる元)。読むだけで、書かない。 */
+  const resumes = useCollection<Resume>(RESUMES_COLLECTION);
+  const [resumeId, setResumeId] = useState('');
+  const [resumeNote, setResumeNote] = useState<string | null>(null);
+  const chosenResume = resumes.records.find((r) => r.id === resumeId) ?? resumes.records[0];
+
+  /** 選んだ履歴書の氏名・ふりがな・連絡先を、書いてある欄だけ入れる (色とブランド名は触らない)。 */
+  function fillFromResume() {
+    if (chosenResume === undefined) return;
+    const fields = resumeHeaderFields(resumeFromStored(chosenResume.data));
+    setParams((prev) => ({ ...prev, ...fields }));
+    setResumeNote(resumeHeaderFilledNote(resumeListName(chosenResume.data), fields));
+    setMsg(null);
+  }
   const [lastExport, setLastExport] = useState<{ path: string; bytes: number; saved?: string; warning?: string } | null>(null);
 
   /*
@@ -146,7 +171,7 @@ export function TemplatesPage() {
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 20 }}>
       <StatusBar
-        who={'Canva テンプレートギャラリー · ' + data.templates.length + ' 種類'}
+        who={'飾りの画像のテンプレート · ' + data.templates.length + ' 種類'}
         serviceId="templates"
         source={source}
         status={status}
@@ -156,28 +181,38 @@ export function TemplatesPage() {
         onRefresh={refresh}
       />
 
+      {/*
+        **何を作る画面で、作った物をどこで使うかを先に言う** (2026-12-17 · 利用者の声「使い道が分からない」)。
+        以前はここに「Canva 連動: パラメータを編集 → … ベクター画像を出力」と道具の言葉だけが在った。
+      */}
       <div
+        data-template-guide
         style={{
-          border: '1px solid var(--warning)',
-          background: 'rgba(251, 191, 36, 0.08)',
-          color: 'var(--warning)',
-          padding: '10px 14px',
-          borderRadius: 8,
-          fontSize: 12,
-          lineHeight: 1.5,
+          border: '1px solid var(--border)',
+          background: 'var(--bg-elev)',
+          color: 'var(--text)',
+          padding: '12px 14px',
+          borderRadius: 12,
+          fontSize: 13,
+          lineHeight: 1.7,
         }}
       >
+        <strong>この画面でできること:</strong> 資料・名刺・SNS・書類の上に置く<strong>飾りの画像</strong>を作ります。
+        <ol style={{ margin: '6px 0', paddingLeft: 22 }}>
+          {TEMPLATE_STEPS.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {TEMPLATE_AFTER_SAVE}
         {/* 実行形態で書き出し先が違う (パス 161)。文面は shared/buildDestinations.ts。 */}
-        <strong>Canva 連動:</strong> パラメータを編集 → 「キャンバ (Canva) 用の画像 (SVG) を保存」でベクター画像を出力します。
         {buildKind !== null && (
           <span data-export-destination>
             {' '}{exportDestinationNote(buildKind, DESKTOP_PATHS.templateSvg)}
           </span>
-        )}{' '}
-        Canva のキャンバスへドラッグ&ドロップして取り込み、文字や色を追加編集できます。
+        )}
       </div>
 
-      <Section title="テンプレート選択" count={data.templates.length}>
+      <Section title="① 形を選ぶ" count={data.templates.length}>
         <div
           style={{
             display: 'grid',
@@ -216,7 +251,7 @@ export function TemplatesPage() {
       </Section>
 
       <div style={{ display: 'flex', gap: 24, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-        <Section title="プレビュー" count={1}>
+        <Section title="できあがりの見本" count={1}>
           <div
             style={{
               background: 'var(--bg-elev)',
@@ -236,11 +271,70 @@ export function TemplatesPage() {
                 style={{ width: '100%', maxWidth: 560, height: 'auto', borderRadius: 4, display: 'block' }}
               />
             ) : null}
+            {/* この形の使い道 (台帳に無い形では出さない)。 */}
+            {templateUse(selected.id) !== null && (
+              <p data-template-use style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text)', lineHeight: 1.6, maxWidth: 560 }}>
+                <strong>使い道:</strong> {templateUse(selected.id)}
+              </p>
+            )}
           </div>
         </Section>
 
-        <Section title="パラメータ" count={6}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 320 }}>
+        <Section title="② 文字と色を入れる" count={6}>
+          {/*
+            幅の下限は「枠の幅まで」(2026-12-17)。素の 320px だと、幅 392px より狭いスマホでは枠を越えて
+            入力欄の右が切れて見えた (利用者の実機の画面で見つかった —— 実測 360px で +32px)。
+          */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 'min(320px, 100%)' }}>
+            {/*
+              履歴書ヘッダーだけ: 「履歴書」の画面で保存した控えから、氏名・ふりがな・連絡先を入れる (2026-12-17)。
+              それまで 2 つの画面はつながっておらず、見本の名前が出るだけだった。
+            */}
+            {selected.id === RESUME_HEADER_TEMPLATE_ID && (
+              <div
+                data-resume-fill
+                style={{ padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 12, fontSize: 12, lineHeight: 1.6, color: 'var(--text)' }}
+              >
+                {chosenResume === undefined ? (
+                  <span data-resume-fill-empty>
+                    「履歴書」の画面で履歴書を保存すると、その氏名・ふりがな・連絡先をここへ入れられます。
+                  </span>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <select
+                      aria-label="氏名などを入れる履歴書"
+                      value={chosenResume.id}
+                      onChange={(e) => setResumeId(e.target.value)}
+                      style={{
+                        flex: '1 1 160px',
+                        minWidth: 0,
+                        minHeight: 30,
+                        padding: '4px 8px',
+                        background: 'var(--bg-elev)',
+                        border: '1px solid var(--control-border)',
+                        borderRadius: 10,
+                        color: 'var(--text)',
+                        fontSize: 13,
+                      }}
+                    >
+                      {resumes.records.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {resumeListName(r.data)}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="button" className="soft" data-resume-fill-apply onClick={fillFromResume}>
+                      この履歴書から入れる
+                    </button>
+                  </div>
+                )}
+                {resumeNote !== null && (
+                  <div data-resume-fill-note role="status" style={{ marginTop: 6 }}>
+                    {resumeNote}
+                  </div>
+                )}
+              </div>
+            )}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: 11, color: 'var(--text-mute)' }}>テーマプリセット:</span>
               {(
@@ -369,7 +463,7 @@ export function TemplatesPage() {
         </Section>
       </div>
 
-      <Section title="エクスポート" count={0}>
+      <Section title="③ 画像を保存する" count={0}>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {/*
             **天井を超えていたら押せない** (パス 197)。以前は `maxLength` が

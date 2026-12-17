@@ -756,6 +756,8 @@ export function TeamRadarPage() {
                       onChange={(e) => updateName(idx, e.target.value)}
                       style={{
                         flex: 1,
+                        // 欄は縮められる (2026-12-17)。下限が無いと、狭いスマホでは隣の「削除」を枠の外へ押し出す (実測 360px で +33px)。
+                        minWidth: 0,
                         padding: '4px 8px',
                         background: 'var(--bg)',
                         border: '1px solid var(--control-border)',
@@ -780,7 +782,7 @@ export function TeamRadarPage() {
                       削除
                     </button>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '90px 1fr 30px', rowGap: 6, columnGap: 8, fontSize: 11 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '90px minmax(0, 1fr) 30px', rowGap: 6, columnGap: 8, fontSize: 11 }}>
                     {axes.map((axis, ai) => (
                       <>
                         <div key={`l-${ai}`} style={{ color: 'var(--text-mute)', alignSelf: 'center' }}>{axis}</div>
@@ -820,6 +822,7 @@ export function TeamRadarPage() {
                             placeholder={`特徴・課題を ${MAX_MEMBER_NOTE_CHARS} 字以内`}
                             style={{
                               flex: 1,
+                              minWidth: 0,
                               padding: '5px 6px',
                               background: 'var(--bg)',
                               border: '1px solid var(--control-border)',

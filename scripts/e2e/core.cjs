@@ -1917,6 +1917,38 @@ async function kessanTaxSuite(browser) {
     `履歴書: ★ 印を外した欄 (性別・写真) は紙から消え、足した欄は箱として出る (性別 ${resumeCustom.gender ? '在る' : '無し'}・写真 ${resumeCustom.photo ? '在る' : '無し'}・足した欄 ${resumeCustom.extra})`,
   );
 
+  // --- テンプレートの画面: 使い道の説明と、履歴書から「履歴書ヘッダー」へ入れる (2026-12-17) ---
+  // 利用者の声「使い道が分からない」。画面は何を作る物か・どこで使うかを言い、保存した履歴書の氏名を帯の絵へ入れられる。
+  await page.locator('[data-resume-sheet-close]').click();
+  await page.locator('[data-resume-save]').click();
+  await page.waitForSelector('[data-resume-row]', { timeout: 15000 });
+  await openService(page, 'templates');
+  await page.waitForSelector('[data-template-guide]', { timeout: 15000 });
+  const tplGuide = await page.evaluate(() => ({
+    steps: document.querySelectorAll('[data-template-guide] ol li').length,
+    says: (document.querySelector('[data-template-guide]')?.textContent ?? '').includes('飾りの画像'),
+    use: document.querySelector('[data-template-use]')?.textContent ?? '',
+  }));
+  ok(
+    tplGuide.steps === 3 && tplGuide.says && tplGuide.use.startsWith('使い道: ') && tplGuide.use.endsWith('画像です。'),
+    `テンプレート: ★ 何を作る画面かと 3 手の使い方を先に言い、選んだ形の使い道を見本の下に出す (手順 ${tplGuide.steps}・${tplGuide.use})`,
+  );
+  await page.locator('[data-village-hall] button', { hasText: '履歴書ヘッダー' }).first().click();
+  await page.locator('[data-resume-fill-apply]').click();
+  await page.waitForSelector('[data-resume-fill-note]', { timeout: 15000 });
+  const tplFilled = await page.evaluate(() => {
+    const svg = decodeURIComponent(document.querySelector('img[alt="履歴書ヘッダー"]')?.getAttribute('src') ?? '');
+    return {
+      note: document.querySelector('[data-resume-fill-note]')?.textContent ?? '',
+      mine: svg.includes('見本 太郎'),
+      sample: svg.includes('山田 太郎'),
+    };
+  });
+  ok(
+    tplFilled.mine && !tplFilled.sample && tplFilled.note.includes('氏名'),
+    `テンプレート: ★ 「この履歴書から入れる」で、保存した履歴書の氏名が帯の絵に入る (見本の名前は消える · ${tplFilled.note})`,
+  );
+
   ok(errors.length === 0, `kessan: ページエラー 0 (実際 ${errors.length})`);
   if (errors.length > 0) errors.slice(0, 3).forEach((e) => console.log('     ' + e.slice(0, 160)));
   await ctx.close();
@@ -2153,10 +2185,28 @@ async function vaultPasswordSuite(browser) {
     { timeout: 30000 },
   );
   ok(true, 'vault: 旧パスワードでは開かない');
+  // ★ ロック画面は本物の form で、見せない利用者名の欄を持つ (2026-12-17 · PC のブラウザのパスワード管理の手がかり)。
+  //    「覚えさせる」欄は、ファイルを直接開いた頁 (この検査) では出さない。
+  const lockForm = await page.evaluate(() => {
+    const form = document.querySelector('form[data-lock-form]');
+    const user = form === null ? null : form.querySelector('input[autocomplete="username"]');
+    const pass = form === null ? null : form.querySelector('input[type="password"]');
+    return {
+      user: user === null ? null : getComputedStyle(user).display,
+      pass: pass === null ? null : pass.getAttribute('autocomplete'),
+      save: document.querySelector('[data-browser-save]') !== null,
+    };
+  });
+  ok(
+    lockForm.user === 'none' && lockForm.pass === 'current-password',
+    `vault: ★ ロック画面は form で、見せない利用者名の欄と current-password の欄を持つ (実際 ${JSON.stringify(lockForm)})`,
+  );
+  ok(lockForm.save === false, 'vault: ファイルを直接開いた頁では「このブラウザに覚えさせる」欄を出さない');
+  // ★ Enter は form の送信として受ける (欄ごとの keydown をやめたので、実物のブラウザで押して見る)。
   await page.locator('input[type="password"]').first().fill(PW2);
-  await page.getByRole('button', { name: 'ロック解除' }).click();
+  await page.locator('input[type="password"]').first().press('Enter');
   await page.waitForSelector('[data-village-shell]', { timeout: 30000 });
-  ok(true, 'vault: 新パスワードで開く');
+  ok(true, 'vault: ★ 新パスワードを入れて Enter を押すと開く');
 
   // ── ★ 控えた 24 語で復旧できる (変更前に控えたもの) ──
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -6256,6 +6306,51 @@ async function openedSuite(browser) {
     await ctx.close();
   }
 
+  // ---- 2b'. 幅の狭いスマホ 360×800・既定の殻・かわいい × ライト: 右が切れて見えない要素と、横へ動かさないと見えない物 ----
+  // 2b の 412px は広いほうのスマホで、Android には幅 360〜384px の端末が多い。2026-12-17 に利用者の実機の画面
+  // (幅 369px 前後・かわいい) で、テンプレートの入力欄の右が切れているのが見つかった —— 幅の下限 320px が
+  // 枠 (余白を引いて 297px) を越えていた。412px の走査には映らない (実測: 360px でテンプレート +32px・チームレーダー +33px)。
+  {
+    const label = 'スマホ 360px · 既定の殻';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true });
+    const page = await ctx.newPage();
+    page.on('download', (d) => d.cancel().catch(() => {}));
+    await init(page, CONFIGS[2]);
+    await page.goto('file://' + targetAbs, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('text=はじめてのご利用', { timeout: 30000 });
+    const pw = page.locator('input[type="password"]');
+    await pw.nth(0).fill(PASS);
+    await pw.nth(1).fill(PASS);
+    await page.getByRole('button', { name: 'パスワードを設定して開始' }).click();
+    await page.waitForSelector('input[type="checkbox"]', { timeout: 30000 });
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: /記録完了/ }).click();
+    await page.waitForSelector('main.main', { timeout: 30000 });
+    await page.addStyleTag({ content: STILL });
+    const clipped = [];
+    const sideways = [];
+    let screens = 0;
+    for (const id of SERVICE_IDS) {
+      await page.evaluate((h) => { location.hash = h; }, '#' + id);
+      await page.waitForFunction((h) => location.hash === h, '#' + id, { timeout: 5000 });
+      await settled(page);
+      screens += 1;
+      const bad = (await page.evaluate(clippedIn, 'main.main')) ?? ['本文の枠が無い'];
+      clipped.push(...bad.map((what) => ({ page: id, what })));
+      const wide = (await page.evaluate(sidewaysIn, 'main.main')) ?? [];
+      sideways.push(...wide.map((what) => ({ page: id, what })));
+    }
+    ok(
+      screens >= 60 && clipped.length === 0,
+      `opened[${label}]: ★ 右が切れて見えない要素は 0 件 (全 ${screens} 画面)${clipped.length ? ` · ${clipped.length} 件: ${clipSummary(clipped)}` : ''}`,
+    );
+    ok(
+      sideways.length === 0,
+      `opened[${label}]: ★ 横へ動かさないと見えない物 (表を除く) は 0 件 (全画面)${sideways.length ? ` · ${sideways.length} 件: ${clipSummary(sideways)}` : ''}`,
+    );
+    await ctx.close();
+  }
+
   // ---- 2c. 測定器の対照 (about:blank): 切る枠の中は数え、横へ動かせる枠の中は数えない ----
   {
     const cctx = await browser.newContext({ viewport: { width: 412, height: 600 } });
@@ -6647,10 +6742,10 @@ function installWaitMarginRecorder(browser) {
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
     ['businessComparison', businessComparisonSuite, 19],
-    ['kessanTax', kessanTaxSuite, 51],
+    ['kessanTax', kessanTaxSuite, 53],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
-    ['vaultPassword', vaultPasswordSuite, 6],
+    ['vaultPassword', vaultPasswordSuite, 8],
     ['credentialEgress', credentialEgressSuite, 13],
     ['proxyEnvelope', proxyEnvelopeSuite, 15],
     ['cspEnforced', cspEnforcedSuite, 5],
@@ -6688,7 +6783,7 @@ function installWaitMarginRecorder(browser) {
     ['controls', controlsSuite, 61],
     // パス 506: 開いた窓 (details / 手入力 / 浮いた窓 / ドロワー) とスマホ幅の字を実機で 4 配色。実測値は初回の実行で確かめる
     // 2026-11-18: スマホ幅で右が切れて見えない要素 (村の殻の窓 1・既定の殻 4・測定器の対照 1) = +6
-    ['opened', openedSuite, 143],
+    ['opened', openedSuite, 145],
     ['tablet', tabletSuite, 2],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5

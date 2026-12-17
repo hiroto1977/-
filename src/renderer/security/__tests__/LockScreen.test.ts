@@ -22,6 +22,7 @@ import { LOCK_CHANNEL, LOCK_MESSAGE } from '../lockWorkspace';
 // 直下の値まで「その検査が覆った」と変異検査に数えられる (パス 495)。画面は
 // モジュール直下に状態を持たないので、検査ごとに読み直す理由も無い。
 import { LockScreen } from '../LockScreen';
+import { BROWSER_SAVE_ACCOUNT, BROWSER_SAVE_LABEL, BROWSER_SAVE_NOTES } from '../browserPasswordSave';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -115,6 +116,14 @@ const boxes = (): HTMLInputElement[] =>
 const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll('button')];
 const buttonSaying = (text: string): HTMLButtonElement | undefined =>
   buttons().find((b) => (b.textContent ?? '').includes(text));
+/** ロック画面の form を送信する (Enter を押したときにブラウザが起こす出来事)。 */
+const submitForm = async (): Promise<void> => {
+  await act(async () => {
+    container
+      .querySelector('form[data-lock-form]')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+};
 const click = async (el: Element | undefined): Promise<void> => {
   await act(async () => {
     el?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -163,8 +172,38 @@ describe('マスターパスワードの入力欄', () => {
     await mount();
     const inputs = pwInputs();
     expect(inputs).toHaveLength(2);
-    expect(inputs[0]!.getAttribute('autocomplete')).toBe('current-password');
+    // 2026-12-17 まで 1 つ目は 'current-password' で、題名 (両方とも「新しい」) と食い違っていた。
+    expect(inputs[0]!.getAttribute('autocomplete')).toBe('new-password');
     expect(inputs[1]!.getAttribute('autocomplete')).toBe('new-password');
+  });
+
+  it('★ 欄は本物の form の中に在り、見せない利用者名の欄を持つ (ブラウザのパスワード管理の手がかり)', async () => {
+    await mount();
+    const form = container.querySelector('form[data-lock-form]');
+    expect(form).not.toBeNull();
+    expect(form!.contains(pwInputs()[0]!)).toBe(true);
+    const user = form!.querySelector('input[autocomplete="username"]') as HTMLInputElement | null;
+    expect(user).not.toBeNull();
+    expect(user!.type).toBe('text');
+    expect(user!.value).toBe(BROWSER_SAVE_ACCOUNT);
+    expect(user!.readOnly).toBe(true);
+    expect(user!.style.display).toBe('none');
+    expect(user!.getAttribute('aria-hidden')).toBe('true');
+    expect(user!.tabIndex).toBe(-1);
+    // 押す口は form の送信ボタン (Enter もここへ集まる)。
+    expect(buttonSaying('ロック解除')!.type).toBe('submit');
+    expect(form!.contains(buttonSaying('ロック解除')!)).toBe(true);
+    // 忘れた場合の 2 つの口は送信ではない (押しても解錠しに行かない)。
+    expect(buttonSaying('パスワードを忘れた場合')!.type).toBe('button');
+    expect(buttonSaying('リカバリーキーも無い場合')!.type).toBe('button');
+  });
+
+  it('初回設定も同じ form と利用者名の欄を持つ', async () => {
+    vaultStatus = 'uninitialized';
+    await mount();
+    const form = container.querySelector('form[data-lock-form]');
+    expect(form!.querySelector('input[autocomplete="username"]')).not.toBeNull();
+    expect(buttonSaying('パスワードを設定して開始')!.type).toBe('submit');
   });
 
   it('空のままでは解錠ボタンを押せない', async () => {
@@ -213,14 +252,33 @@ describe('解錠', () => {
     for (const t of shown) expect(t).not.toContain('S3cret-Master-Pass');
   });
 
-  it('Enter でも解錠できる', async () => {
+  // Enter は form の送信として受ける (jsdom は Enter から送信を起こさないので、送信そのものを起こす。
+  // 実物のブラウザで Enter が解錠になることは、実機の検査が押して見る)。
+  it('form の送信 (Enter) でも解錠できる', async () => {
     await mount();
-    const input = pwInputs()[0]!;
-    typeInto(input, 'pw-via-enter-key');
-    await act(async () => {
-      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
+    typeInto(pwInputs()[0]!, 'pw-via-enter-key');
+    await submitForm();
+    expect(calls).toEqual([{ name: 'unlock', args: ['pw-via-enter-key'] }]);
+    expect(unlocked).toBe(1);
+  });
+
+  it('★ 空のまま送信しても、保管庫を触らない', async () => {
+    await mount();
+    await submitForm();
+    expect(calls).toEqual([]);
+    expect(unlocked).toBe(0);
+  });
+
+  it('★ 解錠の途中でもう一度送信しても、2 度目は走らせない', async () => {
+    let release: () => void = () => {};
+    unlockImpl = () => new Promise<void>((r) => (release = r));
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-slow-unlock-01');
+    await submitForm();
+    await submitForm();
     expect(calls.map((c) => c.name)).toEqual(['unlock']);
+    await act(async () => release());
+    expect(unlocked).toBe(1);
   });
 });
 
@@ -766,15 +824,12 @@ describe('入力欄の初期状態と行き来', () => {
     }
   });
 
-  it('初回設定は確認欄で Enter を押しても進む', async () => {
+  it('初回設定は form の送信 (Enter) でも進む', async () => {
     vaultStatus = 'uninitialized';
     await mount();
     typeInto(pwInputs()[0]!, 'matching-password-01');
     typeInto(pwInputs()[1]!, 'matching-password-01');
-    const confirm = pwInputs()[1]!;
-    await act(async () => {
-      confirm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    });
+    await submitForm();
     expect(calls.map((c) => c.name)).toEqual(['initialize']);
   });
 
@@ -800,5 +855,178 @@ describe('入力欄の初期状態と行き来', () => {
     // 解錠画面へ戻っている。
     expect(buttonSaying('ロック解除')).toBeDefined();
     expect(pwInputs()[0]!.value).toBe('');
+  });
+});
+
+describe('このブラウザにパスワードを覚えさせる (2026-12-17)', () => {
+  interface Made {
+    readonly id: string;
+    readonly password: string;
+    readonly name: string;
+  }
+  let made: Made[];
+  let storeImpl: () => Promise<unknown>;
+  let stored: number;
+  const win = window as unknown as { PasswordCredential?: unknown };
+
+  /** ブラウザが保存の口を持つ環境にする (Chromium 系の PC のブラウザ)。 */
+  function withBrowserSave(): void {
+    win.PasswordCredential = class {
+      constructor(init: Made) {
+        made.push(init);
+      }
+    };
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        store: () => {
+          stored += 1;
+          return storeImpl();
+        },
+      },
+    });
+  }
+
+  beforeEach(() => {
+    made = [];
+    stored = 0;
+    storeImpl = async () => undefined;
+  });
+
+  afterEach(() => {
+    delete win.PasswordCredential;
+    delete (navigator as unknown as { credentials?: unknown }).credentials;
+  });
+
+  const saveBox = (): Element | null => container.querySelector('[data-browser-save]');
+  const saveCheck = (): HTMLInputElement | null =>
+    container.querySelector('input[data-browser-save-check]') as HTMLInputElement | null;
+
+  it('★ 保存の口が無いブラウザでは、欄を出さない (押しても何も起きない欄を作らない)', async () => {
+    await mount();
+    expect(saveBox()).toBeNull();
+    typeInto(pwInputs()[0]!, 'pw-no-browser-save');
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(1);
+  });
+
+  it('★ 口が在れば欄を出し、選ぶ前に 3 つの注意を述べる。印は付いていない', async () => {
+    withBrowserSave();
+    await mount();
+    expect(saveBox()).not.toBeNull();
+    expect(saveBox()!.textContent).toContain('このブラウザにパスワードを覚えさせる');
+    const notes = [...saveBox()!.querySelectorAll('li')].map((li) => li.textContent);
+    expect(notes).toEqual([...BROWSER_SAVE_NOTES]);
+    expect(saveCheck()!.checked).toBe(false);
+  });
+
+  it('★ 印を付けなければ、解錠してもブラウザへ渡さない', async () => {
+    withBrowserSave();
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-not-remembered-01');
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(1);
+    expect(made).toEqual([]);
+    expect(stored).toBe(0);
+  });
+
+  it('★ 印を付けて解錠できたら、そのパスワードを決めた名前でブラウザへ渡す', async () => {
+    withBrowserSave();
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-remember-me-0001');
+    await click(saveCheck()!);
+    expect(saveCheck()!.checked).toBe(true);
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(1);
+    expect(made).toEqual([{ id: BROWSER_SAVE_ACCOUNT, password: 'pw-remember-me-0001', name: BROWSER_SAVE_LABEL }]);
+    expect(stored).toBe(1);
+  });
+
+  it('★ 解錠に失敗したら、印が付いていても渡さない (間違ったパスワードを覚えさせない)', async () => {
+    withBrowserSave();
+    unlockImpl = async () => {
+      throw new Error('パスワードが違います');
+    };
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-wrong-0000000001');
+    await click(saveCheck()!);
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(0);
+    expect(made).toEqual([]);
+    expect(stored).toBe(0);
+  });
+
+  it('★ ブラウザが断っても・答えを返さなくても、解錠は済む', async () => {
+    withBrowserSave();
+    storeImpl = async () => {
+      throw new Error('NotSupportedError');
+    };
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-store-rejects-01');
+    await click(saveCheck()!);
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(1);
+    expect(container.textContent).not.toContain('NotSupportedError');
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    unlocked = 0;
+    storeImpl = () => new Promise(() => {});
+    await mount();
+    typeInto(pwInputs()[0]!, 'pw-store-pending-01');
+    await click(saveCheck()!);
+    await click(buttonSaying('ロック解除'));
+    expect(unlocked).toBe(1);
+  });
+
+  it('★ 初回設定でも、印を付けていれば初期化できた後に渡す。確認が合わなければ渡さない', async () => {
+    withBrowserSave();
+    vaultStatus = 'uninitialized';
+    await mount();
+    typeInto(pwInputs()[0]!, 'first-run-password-1');
+    typeInto(pwInputs()[1]!, 'first-run-password-2');
+    await click(saveCheck()!);
+    await click(buttonSaying('パスワードを設定して開始'));
+    expect(calls).toEqual([]);
+    expect(made).toEqual([]);
+
+    typeInto(pwInputs()[1]!, 'first-run-password-1');
+    await act(async () => {});
+    await click(buttonSaying('パスワードを設定して開始'));
+    expect(calls.map((c) => c.name)).toEqual(['initialize']);
+    expect(made).toEqual([{ id: BROWSER_SAVE_ACCOUNT, password: 'first-run-password-1', name: BROWSER_SAVE_LABEL }]);
+  });
+
+  it('初回設定で印を付けなければ、初期化しても渡さない', async () => {
+    withBrowserSave();
+    vaultStatus = 'uninitialized';
+    await mount();
+    typeInto(pwInputs()[0]!, 'first-run-password-1');
+    typeInto(pwInputs()[1]!, 'first-run-password-1');
+    await click(buttonSaying('パスワードを設定して開始'));
+    expect(calls.map((c) => c.name)).toEqual(['initialize']);
+    expect(made).toEqual([]);
+  });
+});
+
+describe('ロック画面の言葉 (2026-12-17)', () => {
+  it('★ 「外へ出ません」とは言わない —— アプリが送らないことを述べる (覚えさせたパスワードはブラウザの同期に従う)', async () => {
+    await mount();
+    const t = container.textContent ?? '';
+    expect(t).toContain('このアプリがパスワードを外へ送ることはありません。');
+    const GONE = 'このデバイスから外へ出ません';
+    expect('パスワードはこのデバイスから外へ出ません。').toContain(GONE);
+    expect(t).not.toContain(GONE);
+  });
+
+  it('初回設定の画面は、別の端末の記録の移し方を名指しする。解錠の画面には出さない', async () => {
+    vaultStatus = 'uninitialized';
+    await mount();
+    expect(container.textContent).toContain('「設定」の画面のバックアップの欄から復元できます');
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    vaultStatus = 'locked';
+    await mount();
+    expect(container.textContent).not.toContain('バックアップの欄から復元できます');
   });
 });

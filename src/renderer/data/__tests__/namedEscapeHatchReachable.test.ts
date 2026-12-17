@@ -261,6 +261,22 @@ const LEDGER: readonly Row[] = [
     why: '**記録ではなくモデルについての文** —— AI コンシェルジュに行き先を選ぶ口が無いので、導入済みの一覧が出る「オラマ」の画面を名乗る (パス 449)。',
   },
   {
+    fn: 'TEMPLATE_AFTER_SAVE',
+    file: 'src/renderer/data/templateGuide.ts',
+    kinds: ['other-screen'],
+    why:
+      '**記録ではなく保存した画像についての文** (2026-12-17) —— テンプレートの画面の使い方の箱が、保存した画像を開ける場所として'
+      + '「ライブラリ」の画面を名乗る。標本を持たないのは、保管した行の不備から出る文ではなく、いつも出ている使い方の説明のため。',
+  },
+  {
+    fn: 'TEMPLATE_USES',
+    file: 'src/renderer/data/templateGuide.ts',
+    kinds: ['other-screen'],
+    why:
+      '**記録ではなく形の使い道についての文** (2026-12-17) —— 履歴書ヘッダーの使い道が、様式どおりの紙を作る場所として'
+      + '「履歴書」の画面を名乗る (帯の画像と様式の紙は別の物なので、取り違えないように)。標本を持たないのは、いつも出ている説明のため。',
+  },
+  {
     fn: 'whereAnswer',
     file: 'src/renderer/data/appKnowledge.ts',
     kinds: ['other-screen'],
@@ -458,7 +474,8 @@ describe('名指しした逃げ口は、対象をそこに持っている (パ�
     for (const r of LEDGER) {
       const src = readOriginalSource(r.file);
       expect(
-        src.includes(`export function ${r.fn}(`) || src.includes(`export const ${r.fn} `),
+        // 型を書いた定数 (`export const X: 型 = …`) も宣言として数える (2026-12-17 · 使い道の台帳)。
+        src.includes(`export function ${r.fn}(`) || src.includes(`export const ${r.fn} `) || src.includes(`export const ${r.fn}: `),
         `${r.fn} の宣言が ${r.file} に無い`,
       ).toBe(true);
       expect(r.why.length, `${r.fn} の理由が短すぎる`).toBeGreaterThanOrEqual(15);

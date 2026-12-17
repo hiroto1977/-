@@ -4,10 +4,10 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 602
+- ブロック数: 604
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `cce8caed58cdbd46587eba0d87f6246738c4ae2dab8223fd12921b8e806b8073`
-- 保護対象: 225 ファイル
+- 末尾(tip)ハッシュ: `2e87a0d40c53ae4d8e24c50e3f777d13b90fd546232f10acf8595dfdca87199b`
+- 保護対象: 226 ファイル
 
 ## ブロック
 
@@ -615,6 +615,8 @@
 | 599 | `ecefbf807274c7df` | `e81b0f811755a128` | `d2af0567c185548b` | update 00-project.mdc,manifest.webmanifest |
 | 600 | `02b0541065fece5a` | `d2af0567c185548b` | `ccead9bfd1cb4d67` | update inline-html.cjs,vite.config.ts |
 | 601 | `5ca1381f65120798` | `ccead9bfd1cb4d67` | `cce8caed58cdbd46` | update 00-project.mdc,manifest.webmanifest |
+| 602 | `5c19568fcd7bc4f1` | `cce8caed58cdbd46` | `728141aee6fcc00d` | update integrity-chain.cjs,LockScreen.tsx,browserPasswordSave.ts |
+| 603 | `7971d1d3663a2716` | `728141aee6fcc00d` | `2e87a0d40c53ae4d` | update browserPasswordSave.ts |
 
 ## 保護対象ファイル
 
@@ -745,6 +747,7 @@
 - `src/renderer/security/autoLock.ts`
 - `src/renderer/security/autoLockHost.ts`
 - `src/renderer/security/bip39-wordlist.ts`
+- `src/renderer/security/browserPasswordSave.ts`
 - `src/renderer/security/dataCrypto.mamori`
 - `src/renderer/security/dataCrypto.ts`
 - `src/renderer/security/dataCryptoHost.ts`

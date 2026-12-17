@@ -129,6 +129,7 @@
     "src/renderer/security/autoLock.ts",
     "src/renderer/security/autoLockHost.ts",
     "src/renderer/security/bip39-wordlist.ts",
+    "src/renderer/security/browserPasswordSave.ts",
     "src/renderer/security/dataCrypto.mamori",
     "src/renderer/security/dataCrypto.ts",
     "src/renderer/security/dataCryptoHost.ts",
@@ -5044,6 +5045,22 @@
       "leafCount": 225,
       "note": "update 00-project.mdc,manifest.webmanifest",
       "hash": "cce8caed58cdbd46587eba0d87f6246738c4ae2dab8223fd12921b8e806b8073"
+    },
+    {
+      "index": 602,
+      "prevHash": "cce8caed58cdbd46587eba0d87f6246738c4ae2dab8223fd12921b8e806b8073",
+      "merkleRoot": "5c19568fcd7bc4f1afd931b2d32202cf579c7d61b343b3f101b3c96eb8ec1ecc",
+      "leafCount": 226,
+      "note": "update integrity-chain.cjs,LockScreen.tsx,browserPasswordSave.ts",
+      "hash": "728141aee6fcc00dc0e8736e1198f46bff9eca825ee162a49cdd0d6c06e5f4ec"
+    },
+    {
+      "index": 603,
+      "prevHash": "728141aee6fcc00dc0e8736e1198f46bff9eca825ee162a49cdd0d6c06e5f4ec",
+      "merkleRoot": "7971d1d3663a271630dae8692e30e76512238b8a5146e9cf5bd5bce23c2bb589",
+      "leafCount": 226,
+      "note": "update browserPasswordSave.ts",
+      "hash": "2e87a0d40c53ae4d8e24c50e3f777d13b90fd546232f10acf8595dfdca87199b"
     }
   ],
   "tipManifest": {
@@ -5082,7 +5099,7 @@
     "scripts/checksum-release.cjs": "0888446396e8be4a6f5b153371b8f760f35c7d92fa1936bba54edee9874d5002",
     "scripts/inject-pwa.cjs": "d385ddfc52ec74abf184207bfbb1ac655e730db2b7c6d7e758e35e67e79a5737",
     "scripts/inline-html.cjs": "e3f376cc3151165fbeb1140a011661468a4fb211cd940c3470f3074e79c09909",
-    "scripts/integrity-chain.cjs": "6d53fe6f3a58e9048de33f3be0f881168f382885224c8210fd6b1ef1dbdfb207",
+    "scripts/integrity-chain.cjs": "eac8e529a241f820f4b93a74601db9d3f030b8bbb9017eca6b21fdb848c7c6cc",
     "scripts/knowledge-autopilot.cjs": "ee8f7ae4a4ad29dda6c02f83c113c45fa1648522f807e711aa86b7746f372968",
     "scripts/lib/artifact-freshness.cjs": "add621dfe55e0eab31354f0d6979c9c67b513ed8b8348b9137ca7fa53dd569c1",
     "scripts/lib/json-for-script.cjs": "cb79bf1fb2f3c10c6854ec16d9c12bb0695dee5561751333db4531545702fd70",
@@ -5169,11 +5186,12 @@
     "src/renderer/oauth/pkceSession.mamori": "13bf8ef081c012d3bb20704adf127c2e69a1a26f0f34347d65828e428ab73692",
     "src/renderer/oauth/pkceSession.ts": "fbbf852525057786299ce393498fb49e61aa559b62e6f79728f795ccef21e28c",
     "src/renderer/oauth/pkceSessionHost.ts": "35fbe3aba3010a1e9cc4b3c91d51f0c1ea2353c314c146155330c7922b6f1141",
-    "src/renderer/security/LockScreen.tsx": "6350f61118ebd84a33e704c682a211dbc696072bfae0d52d14571e44995b24cf",
+    "src/renderer/security/LockScreen.tsx": "ec5f749f2542e5ada9d109fba7e921a240596cd1b3433c1d1bc122958aeeba53",
     "src/renderer/security/autoLock.mamori": "61f63d191273e1d5cdba900c5e8163e1bb06f0fdc7d134e8f6c2d76add8a8a8a",
     "src/renderer/security/autoLock.ts": "321856125794b5f66532a184b9db6055af0c047882dcfb1b31e8b05e48dec22a",
     "src/renderer/security/autoLockHost.ts": "39842f7e296ddf2130596db174a11123ee8b9311840e404b69f5dce38d9af79c",
     "src/renderer/security/bip39-wordlist.ts": "158d4c3eed64474223aefe917c6497f4afd0200054efd089d9d0f323332d6761",
+    "src/renderer/security/browserPasswordSave.ts": "7ffeba5c92c1f444bded19e4727956a0fb26619008f4f952a7a34bf5b8ff9abb",
     "src/renderer/security/dataCrypto.mamori": "84131d98f7601593e85a8a863e4a5319dc78adb4e1b2d13cf262e3391f9aa759",
     "src/renderer/security/dataCrypto.ts": "045332e7f5967da5db6821b8cfff161f937894ab01d1169ceef2fbbd33401ac2",
     "src/renderer/security/dataCryptoHost.ts": "a7ed4d4615d7d7e60d4b04730dc6f201ceabc5e853cc264d89a923f3c0b2e9e8",
