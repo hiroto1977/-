@@ -139,6 +139,10 @@ describe('流れ (a が動くと b が動く)', () => {
     for (const [from, to] of FINANCE_MAP_CROSS_FLOWS) expect([from, to, ids.has(from) && ids.has(to)]).toEqual([from, to, true]);
     expect(flowsOf()).toContainEqual(['socialEmployer', 'laborCost']);
     expect(flowsOf()).toContainEqual(['laborCost', 'sga']);
+    // 流れは「項目 → 項目」の対だけ: 木の子 → 親 (子を持つ枝の子の数だけ) + またぐ道。枝の先頭の項目からは親への道を作らない。
+    const children = financeMapNodes().reduce((n, node) => n + (node.children?.length ?? 0), 0);
+    expect(flowsOf()).toHaveLength(children + FINANCE_MAP_CROSS_FLOWS.length);
+    for (const flow of flowsOf()) expect([flow, Array.isArray(flow) && flow.length === 2 && ids.has(flow[0]) && ids.has(flow[1])]).toEqual([flow, true]);
   });
 
   it('★ 社会保険料の会社負担分: 人件費 → 販管費 → 営業利益 → … → 純資産 まで届く', () => {

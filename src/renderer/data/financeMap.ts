@@ -20,6 +20,7 @@ import { RADAR_AXIS_KEYS, type RadarAxisKey } from '../../shared/financialHealth
 import type { FinancialInputs, FinancialRatios } from './financialRatios';
 import { buildBalanceSheet, buildIncomeStatement } from './financialStatements';
 import { lookup } from '../../shared/lookup';
+import { isFiniteNumber } from '../../shared/num';
 
 /** 項目の印 —— 税金か、社会保険料か。 */
 export type FinanceMapMark = 'tax' | 'social';
@@ -207,7 +208,7 @@ export function flowsOf(): readonly (readonly [from: string, to: string])[] {
   return [...tree, ...FINANCE_MAP_CROSS_FLOWS];
 }
 
-/** その項目から流れを辿って届く項目 (自分は含めない)。 */
+/** その項目から流れを辿って届く項目。流れは輪にならない (検査が全項目で見る) ので、自分へは戻らない。 */
 export function downstreamOf(id: string): readonly string[] {
   const flows = flowsOf();
   const seen = new Set<string>();
@@ -215,7 +216,7 @@ export function downstreamOf(id: string): readonly string[] {
   while (queue.length > 0) {
     const at = queue.shift() as string;
     for (const [from, to] of flows) {
-      if (from !== at || seen.has(to) || to === id) continue;
+      if (from !== at || seen.has(to)) continue;
       seen.add(to);
       queue.push(to);
     }
@@ -277,11 +278,19 @@ export const FINANCE_MAP_INDICATORS: readonly FinanceMapIndicator[] = [
 /** レーダーの軸の並びと同じ順で、図の指標の鍵。 */
 export const FINANCE_MAP_INDICATOR_KEYS: readonly FinanceMapIndicatorKey[] = [...RADAR_AXIS_KEYS, 'roic'];
 
+/**
+ * その入力が、指標の計算に入るか。入力を持たない項目 (`undefined`) は、どの指標にも入らない ——
+ * `uses` に `undefined` は無いので、型を広げて引くだけで答えが出る (「在るか」を別に問う枝を持たない)。
+ */
+function usesInput(uses: readonly (keyof FinancialInputs)[], input: keyof FinancialInputs | undefined): boolean {
+  return (uses as readonly (keyof FinancialInputs | undefined)[]).includes(input);
+}
+
 /** その指標の計算に入る項目 (図の木の順)。 */
 export function nodesOfIndicator(key: FinanceMapIndicatorKey): readonly string[] {
   const indicator = FINANCE_MAP_INDICATORS.find((i) => i.key === key);
   if (indicator === undefined) return [];
-  return ENTRIES.flatMap((e) => (e.node.input !== undefined && indicator.uses.includes(e.node.input) ? [e.node.id] : []));
+  return ENTRIES.filter((e) => usesInput(indicator.uses, e.node.input)).map((e) => e.node.id);
 }
 
 export interface TouchedIndicators {
@@ -295,9 +304,10 @@ export interface TouchedIndicators {
 export function indicatorsTouchedBy(id: string): TouchedIndicators {
   const own = ENTRIES.find((e) => e.node.id === id)?.node.input;
   const later = new Set(downstreamOf(id));
-  const laterInputs = new Set(ENTRIES.flatMap((e) => (later.has(e.node.id) && e.node.input !== undefined ? [e.node.input] : [])));
-  const direct = FINANCE_MAP_INDICATORS.filter((i) => own !== undefined && i.uses.includes(own)).map((i) => i.key);
-  const through = FINANCE_MAP_INDICATORS.filter((i) => !direct.includes(i.key) && i.uses.some((u) => laterInputs.has(u))).map((i) => i.key);
+  // 流れの先の項目の入力 (入力を持たない項目のぶんは `undefined` が混ざるが、`uses` に無いので当たらない)。
+  const laterInputs = ENTRIES.filter((e) => later.has(e.node.id)).map((e) => e.node.input);
+  const direct = FINANCE_MAP_INDICATORS.filter((i) => usesInput(i.uses, own)).map((i) => i.key);
+  const through = FINANCE_MAP_INDICATORS.filter((i) => !direct.includes(i.key) && laterInputs.some((u) => usesInput(i.uses, u))).map((i) => i.key);
   return { direct, through };
 }
 
@@ -317,16 +327,14 @@ export const FINANCE_MAP_STATEMENT_LINES: Readonly<Record<string, { readonly fro
  */
 export function financeMapAmounts(f: FinancialInputs): Readonly<Record<string, number>> {
   const out: Record<string, number> = {};
-  const lines = { pl: buildIncomeStatement(f), assets: buildBalanceSheet(f).assets };
+  const byLabel = (lines: readonly { readonly label: string; readonly amount: number | null }[]): Map<string, number | null> =>
+    new Map(lines.map((l) => [l.label, l.amount]));
+  const lines = { pl: byLabel(buildIncomeStatement(f)), assets: byLabel(buildBalanceSheet(f).assets) };
   for (const { node } of ENTRIES) {
     const line = lookup(FINANCE_MAP_STATEMENT_LINES, node.id);
     const value =
-      node.input !== undefined && node.input !== 'effectiveTaxRate'
-        ? f[node.input]
-        : line !== undefined
-          ? lines[line.from].find((l) => l.label === line.label)?.amount
-          : undefined;
-    if (typeof value === 'number' && Number.isFinite(value)) out[node.id] = value;
+      node.input !== undefined && node.input !== 'effectiveTaxRate' ? f[node.input] : line !== undefined ? lines[line.from].get(line.label) : undefined;
+    if (isFiniteNumber(value)) out[node.id] = value;
   }
   return out;
 }
