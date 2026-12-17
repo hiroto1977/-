@@ -27,6 +27,7 @@ import {
   checkItemLabels,
   checkMonthReview,
   checkSheet,
+  sheetColumnGroups,
   hasCheckLogOn,
   missedChecks,
   parseCheckItem,
@@ -71,6 +72,7 @@ function CheckSheetPanel({ month, onClose }: { month: string; onClose: () => voi
   const data = useMemo(() => logsCol.records.map((r) => r.data), [logsCol.records]);
   const sheet = useMemo(() => checkSheet(month, data, labels), [month, data, labels]);
   const review = useMemo(() => checkMonthReview(data).months.find((m) => m.month === month) ?? null, [month, data]);
+  const groups = sheetColumnGroups(sheet === null ? 0 : sheet.columns.length);
   return (
     <div data-daily-check-sheet={month}>
       <div className="bank-toolbar">
@@ -109,28 +111,39 @@ function CheckSheetPanel({ month, onClose }: { month: string; onClose: () => voi
               ? '点検の項目がありません。'
               : `点検の項目: ${sheet.columns.map((label, i) => `${i + 1} ${displayField(label, MAX_CHECK_ITEM_CHARS)}`).join(' / ')}`}
           </p>
-          <table className="bank-table food-sheet-table">
-            <thead>
-              <tr>
-                <th>日</th>
-                {sheet.columns.map((label, i) => (
-                  <th key={label}>{i + 1}</th>
-                ))}
-                <th>気づいたこと</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sheet.rows.map((r, i) => (
-                <tr key={`${r.date}-${i}`} data-daily-check-sheet-row={r.date} data-recorded={r.recorded ? 'yes' : 'no'}>
-                  <td>{Number(r.date.slice(8))}</td>
-                  {r.marks.map((mk, j) => (
-                    <td key={j}>{mk}</td>
+          {/* 列が多い月 (月の途中で項目を入れ替えた月) は、表を分ける —— 1 つの表に並べると紙の幅を超える。
+              「気づいたこと」は最初の表にだけ置く。 */}
+          {groups.map((g, gi) => (
+            <div key={g.start} data-daily-check-sheet-table={gi + 1}>
+              {groups.length > 1 && (
+                <p className="bank-caption" data-daily-check-sheet-part>
+                  項目 {g.start + 1}〜{g.start + g.count} (表 {gi + 1} / {groups.length})
+                </p>
+              )}
+              <table className="bank-table food-sheet-table">
+                <thead>
+                  <tr>
+                    <th>日</th>
+                    {sheet.columns.slice(g.start, g.start + g.count).map((label, i) => (
+                      <th key={label}>{g.start + i + 1}</th>
+                    ))}
+                    {gi === 0 && <th>気づいたこと</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sheet.rows.map((r, i) => (
+                    <tr key={`${r.date}-${i}`} data-daily-check-sheet-row={r.date} data-recorded={r.recorded ? 'yes' : 'no'}>
+                      <td>{Number(r.date.slice(8))}</td>
+                      {r.marks.slice(g.start, g.start + g.count).map((mk, j) => (
+                        <td key={j}>{mk}</td>
+                      ))}
+                      {gi === 0 && <td className="food-sheet-note">{displayField(r.note, MAX_CHECK_NOTE_CHARS)}</td>}
+                    </tr>
                   ))}
-                  <td className="food-sheet-note">{displayField(r.note, MAX_CHECK_NOTE_CHARS)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                </tbody>
+              </table>
+            </div>
+          ))}
           <p className="bank-caption">○ = 確かめた・× = 確かめなかった・空欄 = その日の記録にその項目が無い (記録の無い日は手で書く欄)。</p>
           <h2>毎月の振り返り</h2>
           <p className="bank-caption" data-daily-check-sheet-review>

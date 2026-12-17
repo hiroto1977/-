@@ -1708,6 +1708,33 @@ async function kessanTaxSuite(browser) {
   await page.evaluate(() => document.body.classList.remove('ds-printing'));
   await page.emulateMedia({ media: null });
   ok(breaks.join(',') === 'auto,page,page,page,page', `kessan[all]: ★ 印刷の cascade で 2 枚目以降の紙に break-before: page が届く (実際 ${breaks.join(',')})`);
+  // 紙の外の部品を刷らない (2026-12-17)。殻は開いた画面の下に「事業・数値の手入力」の欄を描く —— 隠す規則が無く、
+  // 契約書・提出用の書面・記録用紙の最後にその 1 行が刷られていた (PDF の字を読んで実測)。
+  // 窓の本文を上から歩き、紙でも紙の祖先でもないのに大きさを持つ要素を数える。
+  const outsidePaper = (printing) => page.evaluate((on) => {
+    document.body.classList.toggle('ds-printing', on);
+    const body = document.querySelector('.village-hall-body');
+    const papers = [...body.querySelectorAll('.ds-paper')];
+    const out = [];
+    const walk = (el) => {
+      for (const c of el.children) {
+        const r = c.getBoundingClientRect();
+        if (r.height === 0 || r.width === 0) continue;
+        if (papers.some((p) => p === c || p.contains(c))) continue;
+        if (papers.some((p) => c.contains(p))) walk(c);
+        else out.push(c.hasAttribute('data-manual-data') ? 'data-manual-data' : c.tagName.toLowerCase() + '.' + c.className);
+      }
+    };
+    walk(body);
+    document.body.classList.remove('ds-printing');
+    return out;
+  }, printing);
+  await page.emulateMedia({ media: 'print' });
+  const leaked = await outsidePaper(true);
+  const leakedWithoutMark = await outsidePaper(false);
+  await page.emulateMedia({ media: null });
+  ok(leaked.length === 0, `kessan[all]: ★ 印刷の形では、紙の外に見える部品が 0 件 (実際 ${leaked.join(' / ') || '0 件'})`);
+  ok(leakedWithoutMark.includes('data-manual-data'), `kessan[all]: 対照 — 印刷の印 (ds-printing) が無ければ手入力の欄は見えている (測り方が生きている・実際 ${leakedWithoutMark.length} 件)`);
   const pdfPageCount = async () => {
     await page.evaluate(() => document.body.classList.add('ds-printing'));
     const buf = await page.pdf({ format: 'A4', preferCSSPageSize: true });
@@ -6373,7 +6400,7 @@ function installWaitMarginRecorder(browser) {
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
     ['businessComparison', businessComparisonSuite, 13],
-    ['kessanTax', kessanTaxSuite, 34],
+    ['kessanTax', kessanTaxSuite, 36],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
     ['vaultPassword', vaultPasswordSuite, 6],

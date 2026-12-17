@@ -199,6 +199,31 @@ export function checkMonthReview(rows: readonly Readonly<Record<string, unknown>
   return { months, unreadable };
 }
 
+/**
+ * 記録用紙の表 1 つに並べる列 (項目) の数。これを超える月 (月の途中で項目を入れ替えた月) は、表を分ける。
+ * 実測 (2026-12-17 · 実 chromium · A4 縦): 30 列は紙の幅に収まり、60 列を 1 つの表に並べると紙の幅 (688px) を
+ * 1,066px に超えて右が切れ、「気づいたこと」の欄は 1 字ずつ折り返した。項目の天井と同じ数なので、
+ * 項目を入れ替えていない月は必ず表 1 つに収まる。
+ */
+export const MAX_SHEET_COLUMNS = MAX_CHECK_ITEMS;
+
+/** 表 1 つぶんの列の範囲 (`start` は 0 始まり)。 */
+export interface SheetColumnGroup {
+  readonly start: number;
+  readonly count: number;
+}
+
+/**
+ * 列を、表 1 つぶん (`MAX_SHEET_COLUMNS` 列) ずつに分ける。列が 1 つも無くても表は 1 つ (日と「気づいたこと」だけの表)。
+ */
+export function sheetColumnGroups(columns: number): readonly SheetColumnGroup[] {
+  const groups: SheetColumnGroup[] = [];
+  for (let start = 0; start < columns; start += MAX_SHEET_COLUMNS) {
+    groups.push({ start, count: Math.min(MAX_SHEET_COLUMNS, columns - start) });
+  }
+  return groups.length === 0 ? [{ start: 0, count: 0 }] : groups;
+}
+
 /** 記録用紙の 1 行 (その日の記録 1 件。記録の無い日は手で書くための空の行)。 */
 export interface CheckSheetRow {
   /** `YYYY-MM-DD`。 */
