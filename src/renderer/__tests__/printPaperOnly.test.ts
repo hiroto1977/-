@@ -11,9 +11,9 @@
  * 両方向に突き合わせ、台帳の selector に印刷の規則が在ることを見る。殻に部品を足したら、ここで落ちて
  * 「刷るときどうするか」を書かせる。描画済みの形は実機の suite `kessanTax` が見る。
  */
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readOriginalSource } from '../../shared/__tests__/originalSource';
 import { declOf, rules } from './themeCss';
 
 const RENDERER = join(__dirname, '..');
@@ -48,7 +48,7 @@ const hides = (css: string | undefined, attr: string): boolean => {
 describe('紙を刷るとき、殻が画面の隣に描く部品は刷らない', () => {
   it('★ 殻が画面の隣に描く部品は、台帳のとおり (両方向 —— 足したら、刷るときどうするかを書く)', () => {
     for (const shell of SHELLS) {
-      const found = siblingsOf(readFileSync(join(RENDERER, shell.file), 'utf8'), shell.page);
+      const found = siblingsOf(readOriginalSource(join(RENDERER, shell.file)), shell.page);
       expect([shell.file, [...new Set(found)].sort()]).toEqual([shell.file, Object.keys(SIBLINGS).sort()]);
     }
   });
@@ -61,7 +61,7 @@ describe('紙を刷るとき、殻が画面の隣に描く部品は刷らない'
 
   it('台帳の印 (属性) は、部品の原文に属性として在る', () => {
     for (const [name, { file, attr }] of Object.entries(SIBLINGS)) {
-      const src = readFileSync(join(RENDERER, file), 'utf8');
+      const src = readOriginalSource(join(RENDERER, file));
       expect([name, new RegExp(`<div\\s+${attr}\\s`).test(src)]).toEqual([name, true]);
     }
   });
