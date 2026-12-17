@@ -240,7 +240,11 @@ export function TemplatesPage() {
         </Section>
 
         <Section title="パラメータ" count={6}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 320 }}>
+          {/*
+            幅の下限は「枠の幅まで」(2026-12-17)。素の 320px だと、幅 392px より狭いスマホでは枠を越えて
+            入力欄の右が切れて見えた (利用者の実機の画面で見つかった —— 実測 360px で +32px)。
+          */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 'min(320px, 100%)' }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               <span style={{ fontSize: 11, color: 'var(--text-mute)' }}>テーマプリセット:</span>
               {(

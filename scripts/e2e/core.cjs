@@ -6274,6 +6274,51 @@ async function openedSuite(browser) {
     await ctx.close();
   }
 
+  // ---- 2b'. 幅の狭いスマホ 360×800・既定の殻・かわいい × ライト: 右が切れて見えない要素と、横へ動かさないと見えない物 ----
+  // 2b の 412px は広いほうのスマホで、Android には幅 360〜384px の端末が多い。2026-12-17 に利用者の実機の画面
+  // (幅 369px 前後・かわいい) で、テンプレートの入力欄の右が切れているのが見つかった —— 幅の下限 320px が
+  // 枠 (余白を引いて 297px) を越えていた。412px の走査には映らない (実測: 360px でテンプレート +32px・チームレーダー +33px)。
+  {
+    const label = 'スマホ 360px · 既定の殻';
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, hasTouch: true });
+    const page = await ctx.newPage();
+    page.on('download', (d) => d.cancel().catch(() => {}));
+    await init(page, CONFIGS[2]);
+    await page.goto('file://' + targetAbs, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('text=はじめてのご利用', { timeout: 30000 });
+    const pw = page.locator('input[type="password"]');
+    await pw.nth(0).fill(PASS);
+    await pw.nth(1).fill(PASS);
+    await page.getByRole('button', { name: 'パスワードを設定して開始' }).click();
+    await page.waitForSelector('input[type="checkbox"]', { timeout: 30000 });
+    await page.locator('input[type="checkbox"]').check();
+    await page.getByRole('button', { name: /記録完了/ }).click();
+    await page.waitForSelector('main.main', { timeout: 30000 });
+    await page.addStyleTag({ content: STILL });
+    const clipped = [];
+    const sideways = [];
+    let screens = 0;
+    for (const id of SERVICE_IDS) {
+      await page.evaluate((h) => { location.hash = h; }, '#' + id);
+      await page.waitForFunction((h) => location.hash === h, '#' + id, { timeout: 5000 });
+      await settled(page);
+      screens += 1;
+      const bad = (await page.evaluate(clippedIn, 'main.main')) ?? ['本文の枠が無い'];
+      clipped.push(...bad.map((what) => ({ page: id, what })));
+      const wide = (await page.evaluate(sidewaysIn, 'main.main')) ?? [];
+      sideways.push(...wide.map((what) => ({ page: id, what })));
+    }
+    ok(
+      screens >= 60 && clipped.length === 0,
+      `opened[${label}]: ★ 右が切れて見えない要素は 0 件 (全 ${screens} 画面)${clipped.length ? ` · ${clipped.length} 件: ${clipSummary(clipped)}` : ''}`,
+    );
+    ok(
+      sideways.length === 0,
+      `opened[${label}]: ★ 横へ動かさないと見えない物 (表を除く) は 0 件 (全画面)${sideways.length ? ` · ${sideways.length} 件: ${clipSummary(sideways)}` : ''}`,
+    );
+    await ctx.close();
+  }
+
   // ---- 2c. 測定器の対照 (about:blank): 切る枠の中は数え、横へ動かせる枠の中は数えない ----
   {
     const cctx = await browser.newContext({ viewport: { width: 412, height: 600 } });
@@ -6706,7 +6751,7 @@ function installWaitMarginRecorder(browser) {
     ['controls', controlsSuite, 61],
     // パス 506: 開いた窓 (details / 手入力 / 浮いた窓 / ドロワー) とスマホ幅の字を実機で 4 配色。実測値は初回の実行で確かめる
     // 2026-11-18: スマホ幅で右が切れて見えない要素 (村の殻の窓 1・既定の殻 4・測定器の対照 1) = +6
-    ['opened', openedSuite, 143],
+    ['opened', openedSuite, 145],
     ['tablet', tabletSuite, 2],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5
