@@ -43,6 +43,7 @@ import { consolidationScope, consolidationLabel } from '../data/consolidation';
 import { buildIncomeStatement, buildBalanceSheet, buildCashflowStatement, buildVariableCostingStatement, buildComprehensiveIncome, buildEquityChangeStatement, buildQuarterlyStatement, buildNotesStatement, buildSupplementarySchedule, buildAccountBreakdown, statementEstimateNotes, sumFinancialInputs, type StatementLine } from '../data/financialStatements';
 import { localIsoDate } from '../../shared/localDate';
 import { CSV_BOM } from '../data/csv';
+import { FinanceMap } from './FinanceMap';
 
 export interface FinancialUnit {
   readonly id: string;
@@ -1043,6 +1044,9 @@ export function FinancialAnalysis({
           <PieChart slices={pieSlices} />
         </div>
       </div>
+
+      {/* 指標が決算書のどの項目から出来ていて、税金と社会保険料がどこに入るかを 1 枚で見る (2026-12-17)。 */}
+      <FinanceMap fin={fin} ratios={selected.ratios} axes={axes} categories={diagnosis.categories} />
 
       {/* 全業務を 1 枚で見る 3 軸 + 構成比。事業を選ばずに全部を並べる。 */}
       <AxonometricCharts units={units} effectiveTaxRate={effectiveTaxRate} />

@@ -3629,6 +3629,61 @@ async function businessComparisonSuite(browser) {
   ok(consolidatedRevenue === '24000000',
     `連結の売上高が実績 1 件ぶんと一致する (期待 24000000) — 実際 ${consolidatedRevenue}`);
 
+  // --- 決算書・税金・社会保険料と財務指標のつながりの図 (2026-12-17) ---
+  // 線で結ぶ代わりに押して結ぶ図。何がどれにつながるかは台帳の検査が持つ —— ここは描いた形を実機で見る
+  // (jsdom は割り付けも色もしない): 押して印が付く・選んだ状態の字の対比・スマホの幅ではみ出さない・押せる大きさ。
+  const map = page.locator('[data-finance-map]');
+  await map.scrollIntoViewIfNeeded();
+  const drawn = await page.evaluate(() => ({
+    nodes: document.querySelectorAll('[data-finance-map-node]').length,
+    chips: document.querySelectorAll('[data-finance-map-indicator]').length,
+    marks: document.querySelectorAll('.fin-map-tree .fin-map-mark').length,
+  }));
+  ok(drawn.nodes >= 30 && drawn.chips === 16 && drawn.marks === 8, `図: 決算書の項目と 16 指標・税金と社会保険料の印を描く (項目 ${drawn.nodes}・指標 ${drawn.chips}・印 ${drawn.marks})`);
+  await page.locator('[data-finance-map-node="socialEmployer"]').click();
+  await page.waitForSelector('[data-finance-map-detail="socialEmployer"]', { timeout: 10000 });
+  const throughHits = await page.locator('[data-finance-map-indicator][data-hit="through"]').count();
+  ok(
+    throughHits >= 5 && (await page.locator('[data-finance-map-indicator="laborShare"][data-hit]').count()) === 1,
+    `図: ★ 社会保険料の会社負担分を押すと、流れの先で動く指標に印が付く (${throughHits} 指標・労働分配率を含む)`,
+  );
+  await page.locator('[data-finance-map-indicator="roe"]').click();
+  await page.waitForSelector('[data-finance-map-formula="roe"]', { timeout: 10000 });
+  const hitNodeIds = await page.locator('[data-finance-map-node][data-hit]').evaluateAll((els) => els.map((e) => e.getAttribute('data-finance-map-node')));
+  ok(
+    JSON.stringify(hitNodeIds) === JSON.stringify(['netProfit', 'equity']),
+    `図: ★ 指標 (自己資本利益率) を押すと式が出て、当期純利益と純資産に印が付く (実際 ${hitNodeIds.join('・')})`,
+  );
+  {
+    const { sweepExpression, violationsOf } = require('../lib/contrast.cjs');
+    const still = await page.addStyleTag({ content: '*{animation:none!important;transition:none!important}' });
+    const rows = (await page.evaluate(sweepExpression())).filter((r) => /fin-map/.test(r.key));
+    await still.evaluate((el) => el.remove());
+    const bad = violationsOf(rows);
+    ok(rows.length >= 60 && bad.length === 0, `図: ★ 選んだ状態・印の付いた状態の字は 4.5:1 (大きい字 3:1) 以上 (図の中 ${rows.length} 行・割った ${bad.length} 行)`);
+  }
+  // スマホの幅 (412px): 図の中の要素が図の右へはみ出さない・押す目標は 24px 以上。
+  const mapFit = () => page.evaluate(() => {
+    const el = document.querySelector('[data-finance-map]');
+    const box = el.getBoundingClientRect();
+    const over = [...el.querySelectorAll('*')].filter((c) => { const r = c.getBoundingClientRect(); return r.width > 0 && r.right > box.right + 1; }).length;
+    const targets = [...el.querySelectorAll('button')].map((b) => b.getBoundingClientRect());
+    return { over, mapRight: Math.round(box.right), view: window.innerWidth, minH: Math.round(Math.min(...targets.map((r) => r.height))), minW: Math.round(Math.min(...targets.map((r) => r.width))) };
+  });
+  await page.setViewportSize({ width: 412, height: 915 });
+  await map.scrollIntoViewIfNeeded();
+  const fit = await mapFit();
+  ok(
+    fit.over === 0 && fit.mapRight <= fit.view && fit.minH >= 24 && fit.minW >= 24,
+    `図[スマホ幅]: ★ 右へはみ出す要素 0 件・押す目標は 24px 以上 (はみ出し ${fit.over} 件・図の右端 ${fit.mapRight}px ≤ ${fit.view}px・最小 ${fit.minW}×${fit.minH}px)`,
+  );
+  // 対照: 金額の札を広げると、同じ測り方ではみ出しを拾う (測り方が生きている)。
+  const wide = await page.addStyleTag({ content: '.fin-map-amount { min-width: 600px; }' });
+  const fitWide = await mapFit();
+  await wide.evaluate((el) => el.remove());
+  ok(fitWide.over > 0, `図[スマホ幅]: 対照 — 金額の札を 600px に広げると、はみ出しを拾う (${fitWide.over} 件)`);
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   ok(errs.length === 0, `事業間比較: ページエラー 0 (実際 ${errs.length})`);
   await ctx.close();
 }
@@ -6504,7 +6559,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-11-19: 「内蔵サンプル」の標本を不動産へ移し、士業 (端末内の記録) が見本を名乗らないことを足した = +2
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
-    ['businessComparison', businessComparisonSuite, 13],
+    ['businessComparison', businessComparisonSuite, 19],
     ['kessanTax', kessanTaxSuite, 44],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],

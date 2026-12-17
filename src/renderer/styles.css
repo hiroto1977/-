@@ -2028,6 +2028,40 @@ button.chip:hover { border-color: var(--accent); background: var(--accent-soft);
 .bank-attest td { padding: 4px 0; min-width: 60mm; }
 .bank-seal { display: inline-block; width: 16mm; height: 16mm; margin-left: 8px; border: 0.5pt solid #111;
              border-radius: 50%; text-align: center; line-height: 16mm; color: #999; font-size: 9pt; vertical-align: middle; }
+/* --- 決算書・税金・社会保険料と財務指標のつながり (FinanceMap · 2026-12-17) ---------------------------
+ * 線で結ぶ図はスマホの幅では読めないので、木 (決算書の並び) と指標の札を縦に並べ、押して結ぶ。
+ * 枝は幅が在れば横に並ぶ (auto-fit)。色は台帳のトークンだけを読む: 選んだ物は主役の色の塗り + その塗りの字、
+ * 印が付いた物は主役の濃い色の枠 (色だけに頼らないよう、字の ●○ も付ける)。 */
+.fin-map { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 10px; padding: 14px; min-width: 0; }
+.fin-map-title { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.fin-map-hint, .fin-map-foot { margin: 0 0 10px; font-size: 12px; line-height: 1.7; color: var(--text-muted); }
+.fin-map-foot { margin: 10px 0 0; }
+.fin-map-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; align-items: start; }
+.fin-map-branch { min-width: 0; }
+.fin-map-branch-title { font-size: 12px; font-weight: 700; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 2px solid var(--border-strong); }
+.fin-map-tree, .fin-map-tree ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.fin-map-tree ul { margin: 4px 0 0 8px; padding-left: 10px; border-left: 2px solid var(--border-strong); }
+.fin-map-tree li { min-width: 0; }
+button.fin-map-node, button.fin-map-chip {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 4px 8px;
+  border-radius: 8px; background: var(--bg); border: 1px solid var(--border-strong); box-shadow: none;
+  color: var(--text); font-size: 12px; font-weight: 400; text-align: left; line-height: 1.5;
+}
+button.fin-map-node[data-hit], button.fin-map-chip[data-hit] { border-color: var(--accent-strong); box-shadow: inset 0 0 0 1px var(--accent-strong); }
+button.fin-map-node[aria-pressed="true"], button.fin-map-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.fin-map-op { flex: none; width: 1em; text-align: center; font-weight: 700; }
+.fin-map-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.fin-map-hit { font-weight: 700; }
+.fin-map-amount { flex: none; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fin-map-mark { display: inline-block; flex: none; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 700; line-height: 1.6; color: var(--on-status); }
+.fin-map-mark[data-mark="tax"] { background: var(--warning); }
+.fin-map-mark[data-mark="social"] { background: var(--info); }
+.fin-map-group { margin-bottom: 8px; }
+.fin-map-group-title { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+.fin-map-chips { display: flex; flex-direction: column; gap: 4px; }
+.fin-map-detail { margin: 4px 0 2px; padding: 6px 8px; border-left: 3px solid var(--accent-strong); background: var(--bg); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
+.fin-map-detail p { margin: 0; }
+
 /* 衛生管理の記録用紙 (食品の画面・2026-12-16) —— 金融機関向けの書面と同じ紙の上に、1 か月分の日 × 項目の表を刷る。
    列が多いので字を小さくし、印は中央に置く。書く欄 (振り返り) は手で書けるだけの高さを取る。 */
 .food-sheet-table th, .food-sheet-table td { font-size: 8pt; text-align: center; padding: 2px 3px; }
