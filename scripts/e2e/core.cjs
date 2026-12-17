@@ -1917,6 +1917,38 @@ async function kessanTaxSuite(browser) {
     `履歴書: ★ 印を外した欄 (性別・写真) は紙から消え、足した欄は箱として出る (性別 ${resumeCustom.gender ? '在る' : '無し'}・写真 ${resumeCustom.photo ? '在る' : '無し'}・足した欄 ${resumeCustom.extra})`,
   );
 
+  // --- テンプレートの画面: 使い道の説明と、履歴書から「履歴書ヘッダー」へ入れる (2026-12-17) ---
+  // 利用者の声「使い道が分からない」。画面は何を作る物か・どこで使うかを言い、保存した履歴書の氏名を帯の絵へ入れられる。
+  await page.locator('[data-resume-sheet-close]').click();
+  await page.locator('[data-resume-save]').click();
+  await page.waitForSelector('[data-resume-row]', { timeout: 15000 });
+  await openService(page, 'templates');
+  await page.waitForSelector('[data-template-guide]', { timeout: 15000 });
+  const tplGuide = await page.evaluate(() => ({
+    steps: document.querySelectorAll('[data-template-guide] ol li').length,
+    says: (document.querySelector('[data-template-guide]')?.textContent ?? '').includes('飾りの画像'),
+    use: document.querySelector('[data-template-use]')?.textContent ?? '',
+  }));
+  ok(
+    tplGuide.steps === 3 && tplGuide.says && tplGuide.use.startsWith('使い道: ') && tplGuide.use.endsWith('画像です。'),
+    `テンプレート: ★ 何を作る画面かと 3 手の使い方を先に言い、選んだ形の使い道を見本の下に出す (手順 ${tplGuide.steps}・${tplGuide.use})`,
+  );
+  await page.locator('[data-village-hall] button', { hasText: '履歴書ヘッダー' }).first().click();
+  await page.locator('[data-resume-fill-apply]').click();
+  await page.waitForSelector('[data-resume-fill-note]', { timeout: 15000 });
+  const tplFilled = await page.evaluate(() => {
+    const svg = decodeURIComponent(document.querySelector('img[alt="履歴書ヘッダー"]')?.getAttribute('src') ?? '');
+    return {
+      note: document.querySelector('[data-resume-fill-note]')?.textContent ?? '',
+      mine: svg.includes('見本 太郎'),
+      sample: svg.includes('山田 太郎'),
+    };
+  });
+  ok(
+    tplFilled.mine && !tplFilled.sample && tplFilled.note.includes('氏名'),
+    `テンプレート: ★ 「この履歴書から入れる」で、保存した履歴書の氏名が帯の絵に入る (見本の名前は消える · ${tplFilled.note})`,
+  );
+
   ok(errors.length === 0, `kessan: ページエラー 0 (実際 ${errors.length})`);
   if (errors.length > 0) errors.slice(0, 3).forEach((e) => console.log('     ' + e.slice(0, 160)));
   await ctx.close();
@@ -6710,7 +6742,7 @@ function installWaitMarginRecorder(browser) {
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
     ['businessComparison', businessComparisonSuite, 19],
-    ['kessanTax', kessanTaxSuite, 51],
+    ['kessanTax', kessanTaxSuite, 53],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
     ['vaultPassword', vaultPasswordSuite, 8],

@@ -66,6 +66,10 @@ const OWN_GUARD: Readonly<Record<string, string>> = {
     '**ここは「同じ意図の二重送信」ではなく「もう 1 回実行する」なので、押すたびに 1 件増えるのが仕様である** ' +
     '(2026-09-24 · パス 448 で行が画面に出て「削除」で消せるようになったので、取り消せる)。' +
     'このファイルが母集団に入ったのは同じパスで `connector-output` を購読し始めたためで、ボタン自身は前から在った。',
+  'src/renderer/pages/TemplatesPage.tsx':
+    '`busy` state が保存のボタンを disabled にしている (exportSvg の冒頭で setBusy(true)・finally で false)。' +
+    '**この画面は record store へ書かない** —— 保存した履歴書を読むだけで (2026-12-17 · 履歴書ヘッダーへ氏名などを入れるため)、' +
+    'ボタンが作るのは画像のファイルである。母集団に入ったのは `resumes` を購読し始めたためで、ボタン自身は前から在った。',
 };
 
 /** コメントを落とす (説明文の中の `onClick={onAdd}` を数えない)。 */

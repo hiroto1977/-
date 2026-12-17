@@ -216,7 +216,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2026-12-17: 履歴書の紙を印刷の形で測る・欄を外す / 足すで kessanTax suite +7 = 803
     // 2026-12-17: ロック画面を form にして、形と Enter での解除を押して vaultPassword suite +2 = 805
     // 2026-12-17 (続き): 幅 360px のスマホで、右が切れて見えない要素・横へ動かさないと見えない物を全画面で数えて opened suite +2 = 807
-    expect(sumMeasured).toBe(807);
+    // 2026-12-17 (続き 2): テンプレートの画面の使い道の説明と、履歴書から履歴書ヘッダーへ入れるを押して kessanTax suite +2 = 809
+    expect(sumMeasured).toBe(809);
   });
 });
 
