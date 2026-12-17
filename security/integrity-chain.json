@@ -5053,6 +5053,14 @@
       "leafCount": 226,
       "note": "update integrity-chain.cjs,LockScreen.tsx,browserPasswordSave.ts",
       "hash": "728141aee6fcc00dc0e8736e1198f46bff9eca825ee162a49cdd0d6c06e5f4ec"
+    },
+    {
+      "index": 603,
+      "prevHash": "728141aee6fcc00dc0e8736e1198f46bff9eca825ee162a49cdd0d6c06e5f4ec",
+      "merkleRoot": "7971d1d3663a271630dae8692e30e76512238b8a5146e9cf5bd5bce23c2bb589",
+      "leafCount": 226,
+      "note": "update browserPasswordSave.ts",
+      "hash": "2e87a0d40c53ae4d8e24c50e3f777d13b90fd546232f10acf8595dfdca87199b"
     }
   ],
   "tipManifest": {
@@ -5183,7 +5191,7 @@
     "src/renderer/security/autoLock.ts": "321856125794b5f66532a184b9db6055af0c047882dcfb1b31e8b05e48dec22a",
     "src/renderer/security/autoLockHost.ts": "39842f7e296ddf2130596db174a11123ee8b9311840e404b69f5dce38d9af79c",
     "src/renderer/security/bip39-wordlist.ts": "158d4c3eed64474223aefe917c6497f4afd0200054efd089d9d0f323332d6761",
-    "src/renderer/security/browserPasswordSave.ts": "d2cbed18fc89b17e48697bf566e7303ddee173dd024679c0adb89729a9dc46dc",
+    "src/renderer/security/browserPasswordSave.ts": "7ffeba5c92c1f444bded19e4727956a0fb26619008f4f952a7a34bf5b8ff9abb",
     "src/renderer/security/dataCrypto.mamori": "84131d98f7601593e85a8a863e4a5319dc78adb4e1b2d13cf262e3391f9aa759",
     "src/renderer/security/dataCrypto.ts": "045332e7f5967da5db6821b8cfff161f937894ab01d1169ceef2fbbd33401ac2",
     "src/renderer/security/dataCryptoHost.ts": "a7ed4d4615d7d7e60d4b04730dc6f201ceabc5e853cc264d89a923f3c0b2e9e8",

@@ -58,7 +58,8 @@ function saveDoor(host: BrowserSaveHost): ((init: PasswordCredentialInit) => Pro
   const store = door?.store;
   if (typeof Ctor !== 'function') return null;
   if (typeof store !== 'function') return null;
-  if (!SAVABLE_PROTOCOLS.includes(host.location?.protocol ?? '')) return null;
+  const protocol = host.location?.protocol;
+  if (!SAVABLE_PROTOCOLS.some((p) => p === protocol)) return null;
   // 置き場を this にして呼ぶ (取り出した関数を素で呼ぶと、実物のブラウザは Illegal invocation で断る)。
   return (init) => store.call(door, new Ctor(init));
 }
