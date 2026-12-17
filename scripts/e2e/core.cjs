@@ -1761,9 +1761,114 @@ async function kessanTaxSuite(browser) {
   ok(shrunkWithRule === 5, `kessan[all]: ★ 中身を縮めても 1 点 1 枚 (PDF ${shrunkWithRule} ページ = 法定 4 + 参考 1)`);
   ok(shrunkWithoutRule < 5, `kessan[all]: 対照 — 改ページの規則を外すと縮めた 5 枚は流れて減る (${shrunkWithoutRule} < 5)`);
 
+  // --- 記録用紙 (食品の画面の衛生管理) を印刷の形で測る (2026-12-17) ---
+  // 紙は書類スタジオだけではない。日 × 点検の項目の表を A4 縦 (本文の幅 182mm = 688px) に刷る記録用紙は、
+  // 長い「気づいたこと」が 1 件在ると点検の列が 18px まで縮み、見出しが 1 字ずつ縦に折れていた (実機で刷って測った)。
+  // 振り返りの書く欄も、見出しと半々に割れていた。描いた幅は jsdom では測れないので、ここで測る。
+  const A4_BODY = { width: 688, height: 1000 };
+  const recordHygiene = async (p) => {
+    await p.locator('[data-food-view="hygiene"]').click();
+    await p.waitForSelector('[data-food-add-hygiene]', { timeout: 15000 });
+    await p.getByLabel('冷蔵庫の温度').fill('4.5');
+    await p.getByLabel('気づいたこと').fill('気づいたことの欄をいっぱいまで書いた場合の折り返しを見るための長い文です。'.repeat(8).slice(0, 200));
+    await p.locator('[data-food-add-hygiene]').click();
+    await p.waitForSelector('[data-food-hygiene-saved]', { timeout: 15000 });
+    await p.locator('[data-food-hygiene-open-sheet]').first().click();
+    await p.waitForSelector('[data-food-hygiene-sheet] [data-food-hygiene-sheet-row][data-recorded="yes"]', { timeout: 15000 });
+  };
+  /** 紙 (`.bank-sheet`) でも紙の祖先でもないのに、目に見える要素 (大きさが在り、透明でも隠れてもいない)。 */
+  const outsideSheet = (p, printing) => p.evaluate((on) => {
+    document.body.classList.toggle('ds-printing', on);
+    const papers = [...document.querySelectorAll('.bank-sheet')];
+    const out = [];
+    const walk = (el) => {
+      for (const c of el.children) {
+        if (c.tagName === 'SCRIPT' || c.tagName === 'STYLE') continue;
+        const r = c.getBoundingClientRect();
+        if (r.height === 0 || r.width === 0) continue;
+        if (!c.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        if (papers.some((x) => x === c || x.contains(c))) continue;
+        if (papers.some((x) => c.contains(x))) walk(c);
+        else out.push(c.tagName.toLowerCase() + '.' + String(c.className).split(' ').slice(0, 2).join('.'));
+      }
+    };
+    walk(document.body);
+    document.body.classList.remove('ds-printing');
+    return out;
+  }, printing);
+  await openService(page, 'food');
+  await recordHygiene(page);
+  await page.setViewportSize(A4_BODY);
+  await page.emulateMedia({ media: 'print' });
+  const sheetWidths = () => page.evaluate(() => {
+    document.body.classList.add('ds-printing');
+    const sheet = document.querySelector('.bank-sheet');
+    const heads = [...sheet.querySelectorAll('.food-sheet-table thead th[data-food-hygiene-sheet-check]')];
+    const font = parseFloat(getComputedStyle(heads[0]).fontSize);
+    const review = sheet.querySelector('.food-sheet-review');
+    const out = {
+      heads: heads.length,
+      narrowest: Math.round(Math.min(...heads.map((h) => h.getBoundingClientRect().width))),
+      fourChars: Math.round(font * 4),
+      writeShare: Math.round((review.querySelector('td').getBoundingClientRect().width / review.getBoundingClientRect().width) * 100),
+      sheetW: Math.round(sheet.getBoundingClientRect().width),
+      widest: Math.round(Math.max(...[...sheet.querySelectorAll('table')].map((t) => t.getBoundingClientRect().width))),
+    };
+    document.body.classList.remove('ds-printing');
+    return out;
+  });
+  const widths = await sheetWidths();
+  ok(widths.heads === 6 && widths.narrowest >= widths.fourChars, `記録用紙: ★ 点検の見出しの列は 4 字ぶん以上の幅 (1 字ずつ縦に折れない · ${widths.heads} 列・最も狭い列 ${widths.narrowest}px ≥ ${widths.fourChars}px)`);
+  ok(widths.writeShare >= 60, `記録用紙: ★ 振り返りの書く欄は表の 6 割以上 (実際 ${widths.writeShare}%)`);
+  ok(widths.widest <= widths.sheetW + 1, `記録用紙: ★ どの表も紙の幅に収まる (最も広い表 ${widths.widest}px ≤ 紙 ${widths.sheetW}px)`);
+  const sheetLeaked = await outsideSheet(page, true);
+  ok(sheetLeaked.length === 0, `記録用紙: ★ 印刷の形では、紙の外に見える部品が 0 件 (実際 ${sheetLeaked.join(' / ') || '0 件'})`);
+  // 対照: 最小の幅の規則を消すと、同じ紙で列が縮む (測り方が生きている・長い「気づいたこと」が幅を取る)。
+  const noMin = await page.addStyleTag({ content: '.food-sheet-table th { min-width: 0 !important; }' });
+  const squeezed = await sheetWidths();
+  await noMin.evaluate((el) => el.remove());
+  ok(squeezed.narrowest < squeezed.fourChars, `記録用紙: 対照 — 最小の幅の規則を消すと列が縮む (${squeezed.narrowest}px < ${squeezed.fourChars}px)`);
+  await page.emulateMedia({ media: null });
+
   ok(errors.length === 0, `kessan: ページエラー 0 (実際 ${errors.length})`);
   if (errors.length > 0) errors.slice(0, 3).forEach((e) => console.log('     ' + e.slice(0, 160)));
   await ctx.close();
+
+  // --- 既定の殻 (サイドバーの画面) で同じ紙を刷る ---
+  // 公開している HTML を素で開くと出るのはこの殻である (`?ui=village` を付けない)。「先頭へ戻る」の丸いボタンは
+  // 位置が固定で、下へ送った状態で刷ると紙の右下に重なって刷られていた (2026-12-17 · PDF の絵で確認)。
+  const legacyCtx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const legacy = await legacyCtx.newPage();
+  const legacyErrors = [];
+  collectErrors(legacy, legacyErrors);
+  await legacy.goto('file://' + targetAbs + '#food', { waitUntil: 'domcontentloaded' });
+  await legacy.waitForSelector('text=はじめてのご利用', { timeout: 30000 });
+  const legacyPw = legacy.locator('input[type="password"]');
+  await legacyPw.nth(0).fill(PASS);
+  await legacyPw.nth(1).fill(PASS);
+  await legacy.getByRole('button', { name: 'パスワードを設定して開始' }).click();
+  await legacy.waitForSelector('input[type="checkbox"]', { timeout: 30000 });
+  await legacy.locator('input[type="checkbox"]').check();
+  await legacy.getByRole('button', { name: /記録完了/ }).click();
+  await legacy.waitForSelector('main.main [data-food-view="hygiene"]', { timeout: 30000 });
+  await recordHygiene(legacy);
+  // 紙を下へ送る —— 「先頭へ戻る」のボタンが現れた状態で刷る (現れていなければ、隠す規則を測っていない)。
+  await legacy.evaluate(() => { const c = document.querySelector('main.main .content'); c.scrollTop = c.scrollHeight; });
+  await legacy.waitForSelector('.scroll-top.show', { timeout: 10000 });
+  // ボタンは 0.2 秒かけて現れる。現れ切る前に測ると「透明 = 見えていない」と数えてしまい、隠す規則が無くても通る
+  // (対照が鳴らなかったことで分かった)。不透明になるまで待つ。
+  await legacy.waitForFunction(() => getComputedStyle(document.querySelector('.scroll-top')).opacity === '1', null, { timeout: 10000 });
+  await legacy.emulateMedia({ media: 'print' });
+  const legacyLeaked = await outsideSheet(legacy, true);
+  const legacyWithoutMark = await outsideSheet(legacy, false);
+  await legacy.emulateMedia({ media: null });
+  ok(legacyLeaked.length === 0, `記録用紙[既定の殻]: ★ 印刷の形では、紙の外に見える部品が 0 件 (実際 ${legacyLeaked.join(' / ') || '0 件'})`);
+  ok(
+    legacyWithoutMark.some((x) => x.startsWith('button.scroll-top')),
+    `記録用紙[既定の殻]: 対照 — 印刷の印 (ds-printing) が無ければ「先頭へ戻る」のボタンは見えている (測り方が生きている・実際 ${legacyWithoutMark.length} 件)`,
+  );
+  ok(legacyErrors.length === 0, `記録用紙[既定の殻]: ページエラー 0 (実際 ${legacyErrors.length})`);
+  await legacyCtx.close();
 }
 
 /**
@@ -6400,7 +6505,7 @@ function installWaitMarginRecorder(browser) {
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
     ['businessComparison', businessComparisonSuite, 13],
-    ['kessanTax', kessanTaxSuite, 36],
+    ['kessanTax', kessanTaxSuite, 44],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
     ['vaultPassword', vaultPasswordSuite, 6],

@@ -958,10 +958,14 @@ function HygieneSheetPanel({ month, onClose }: { month: string; onClose: () => v
             <thead>
               <tr>
                 <th>日</th>
-                <th>冷蔵 (℃)</th>
-                <th>冷凍 (℃)</th>
+                <th className="food-sheet-temp">冷蔵 (℃)</th>
+                <th className="food-sheet-temp">冷凍 (℃)</th>
+                {/* 見出しの列には最小の幅を持たせる (styles.css) —— 無いと「気づいたこと」の列が幅を取り、
+                    見出しが 1 字ずつ縦に折れる (2026-12-17 · 実機で刷って測った: 列 18px)。 */}
                 {HYGIENE_CHECKS.map((c) => (
-                  <th key={c.key}>{c.label}</th>
+                  <th key={c.key} className="food-sheet-check" data-food-hygiene-sheet-check={c.key}>
+                    {c.label}
+                  </th>
                 ))}
                 <th>気づいたこと</th>
               </tr>

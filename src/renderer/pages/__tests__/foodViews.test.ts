@@ -15,7 +15,7 @@ import { FOOD_VIEWS } from '../../data/screenViews';
 import { navigateTo, _resetNavigationIntentForTests } from '../../navigate';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
-import { FOOD_HYGIENE_COLLECTION, FOOD_PERMITS_COLLECTION, FOOD_PURCHASES_COLLECTION, FOOD_RECIPES_COLLECTION } from '../../data/foodBusiness';
+import { FOOD_HYGIENE_COLLECTION, FOOD_PERMITS_COLLECTION, FOOD_PURCHASES_COLLECTION, FOOD_RECIPES_COLLECTION, HYGIENE_CHECKS } from '../../data/foodBusiness';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
 import { addIsoDays } from '../../../shared/isoDate';
@@ -198,6 +198,10 @@ describe('衛生管理の記録', () => {
     expect(mine.getAttribute('data-recorded')).toBe('yes');
     expect([...mine.querySelectorAll('td')].map((td) => td.textContent)).toEqual([String(Number(today.slice(8))), '3', '', '○', '○', '', '', '', '×', '']);
     expect(q('[data-food-hygiene-sheet-review]')!.textContent).toContain('確かめなかった日: トイレの洗浄・消毒 1 日');
+    // 見出しの列は最小の幅の印を持つ (温度 2 列・点検は項目の数だけ) —— 無いと見出しが 1 字ずつ縦に折れる。
+    const heads = [...sheet.querySelectorAll('.food-sheet-table thead th')];
+    expect(heads.map((h) => h.className)).toEqual(['', 'food-sheet-temp', 'food-sheet-temp', ...HYGIENE_CHECKS.map(() => 'food-sheet-check'), '']);
+    expect(heads.flatMap((h) => h.getAttribute('data-food-hygiene-sheet-check') ?? [])).toEqual(HYGIENE_CHECKS.map((c) => c.key));
     // 画面の残りは描いたまま隠す (印刷にも出ない)。
     expect(q('[data-food-views]')!.closest('[hidden]')).not.toBeNull();
     let printed = 0;
