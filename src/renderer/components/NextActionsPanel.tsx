@@ -13,6 +13,7 @@ import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
 import { grossProfitGoalParams, hydroponicsProductionParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
 import { assignmentLoad, WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
+import { dailyCheckGap, DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION, type CheckItem, type CheckLog } from '../data/dailyChecks';
 import { currentDbSecurityInputs } from '../data/dbPosture';
 import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
 import { goalPlanRatios, hydroponicsCapacityFrom } from '../data/goalPlan';
@@ -70,6 +71,8 @@ export function NextActionsPanel({ today }: { today: string }) {
   const hydroSetup = useCollection<HydroponicsSetup>(HYDROPONICS_COLLECTION);
   const hydroCrops = useCollection<HydroponicCropListRecord>(HYDROPONIC_CROPS_COLLECTION);
   const foodPermits = useCollection<FoodPermit>(FOOD_PERMITS_COLLECTION);
+  const checkItems = useCollection<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION);
+  const checkLogs = useCollection<CheckLog>(DAILY_CHECK_LOGS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -96,11 +99,12 @@ export function NextActionsPanel({ today }: { today: string }) {
       assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
       hydroponics: hydroponicsCapacityFrom(setup, economics),
       foodPermit: foodPermitAlert(foodPermits.records.map((r) => r.data), today),
+      dailyCheck: dailyCheckGap(checkItems.records.map((r) => r.data), checkLogs.records.map((r) => r.data), today),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, values, today, autoLockActive]);
+  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive]);
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading || checkItems.loading || checkLogs.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
   const summary = nextActionsSummary(result);
