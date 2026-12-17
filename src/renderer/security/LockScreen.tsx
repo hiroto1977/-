@@ -3,6 +3,12 @@ import { describeWipeOutcome, getVault, type VaultStatus, MIN_PASSWORD_LENGTH, V
 import { announceLockToOtherTabs } from './lockWorkspace';
 import { looksLikeValidMnemonic } from './mnemonic';
 import { isSubmitEnter } from '../keyIntent';
+import {
+  BROWSER_SAVE_ACCOUNT,
+  BROWSER_SAVE_NOTES,
+  browserCanSavePassword,
+  offerBrowserPasswordSave,
+} from './browserPasswordSave';
 
 /**
  * 復元フレーズをクリップボードから消すまでの時間。
@@ -42,6 +48,9 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const [resetAcknowledged, setResetAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // ブラウザのパスワード管理に覚えさせるか (利用者が選ぶ・保存しない —— 1 度覚えさせれば、次からはブラウザが入れる)。
+  const [canRemember] = useState(() => browserCanSavePassword());
+  const [remember, setRemember] = useState(false);
   // Ephemeral feedback for clipboard / download actions in the mnemonic view.
   // Tuple of (message, kind). `kind` controls the color.
   const [feedback, setFeedback] = useState<{ msg: string; kind: 'info' | 'warn' | 'error' } | null>(
@@ -111,12 +120,15 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
           return;
         }
         const { mnemonic: m } = await v.initialize(password);
+        if (remember) void offerBrowserPasswordSave(password);
         setMnemonic(m);
         setPassword('');
         setConfirm('');
         setView('mnemonic');
       } else {
         await v.unlock(password);
+        // 解錠できた後にだけ、選んだ人のぶんだけ訊かせる。答えは待たない (保存は解錠と別の用事)。
+        if (remember) void offerBrowserPasswordSave(password);
         setPassword('');
         setConfirm('');
         onUnlocked();
@@ -554,7 +566,20 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
   const initial = status === 'uninitialized';
   return (
     <div style={overlayStyle}>
-      <div style={cardStyle}>
+      {/*
+        **本物の form にする** (2026-12-17)。ブラウザのパスワード管理は「利用者名の欄 + パスワードの欄を持つ form が
+        送られた」ことを手がかりに保存と自動入力をする。以前は form の外の欄と type="button" だったので、
+        `autoComplete` で態度を宣言していても、PC のブラウザが覚える手がかりが足りなかった。
+        Enter は form の送信として受ける (欄ごとの keydown は置かない —— 二重に走らせない)。
+      */}
+      <form
+        style={cardStyle}
+        data-lock-form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy && password.length > 0) void submitPassword();
+        }}
+      >
         <div style={{ fontSize: 22, fontWeight: 700, marginBottom: 6 }}>
           {initial ? 'ようこそ — はじめてのご利用' : 'ロック解除'}
         </div>
@@ -564,20 +589,43 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             : '保存済みのトークンを使うには、設定したマスターパスワードを入力してください。'}
         </div>
 
+        {/* 利用者名の欄 (見せない)。ブラウザのパスワード管理が、覚えたパスワードに付ける名前として読む。秘密ではない。 */}
+        <input
+          type="text"
+          name="username"
+          autoComplete="username"
+          value={BROWSER_SAVE_ACCOUNT}
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+          style={{ display: 'none' }}
+        />
+
         <label style={labelStyle}>
           マスターパスワード
-          <input
-            type="password"
-            value={password}
-            autoFocus
-            autoComplete="current-password"
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => {
-              if (isSubmitEnter(e) && !busy) submitPassword();
-            }}
-            style={inputStyle}
-            placeholder={`${MIN_PASSWORD_LENGTH} 文字以上`}
-          />
+          {initial ? (
+            <input
+              type="password"
+              name="new-password"
+              value={password}
+              autoFocus
+              autoComplete="new-password"
+              onChange={(e) => setPassword(e.target.value)}
+              style={inputStyle}
+              placeholder={`${MIN_PASSWORD_LENGTH} 文字以上`}
+            />
+          ) : (
+            <input
+              type="password"
+              name="password"
+              value={password}
+              autoFocus
+              autoComplete="current-password"
+              onChange={(e) => setPassword(e.target.value)}
+              style={inputStyle}
+              placeholder={`${MIN_PASSWORD_LENGTH} 文字以上`}
+            />
+          )}
         </label>
 
         {initial && (
@@ -585,22 +633,43 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
             もう一度入力 (確認)
             <input
               type="password"
+              name="new-password-confirm"
               value={confirm}
               autoComplete="new-password"
               onChange={(e) => setConfirm(e.target.value)}
-              onKeyDown={(e) => {
-                if (isSubmitEnter(e) && !busy) submitPassword();
-              }}
               style={inputStyle}
             />
           </label>
         )}
 
+        {canRemember && (
+          <div
+            data-browser-save
+            style={{ marginBottom: 14, padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 12 }}
+          >
+            <label
+              style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 24, fontSize: 13, color: 'var(--text)', cursor: 'pointer' }}
+            >
+              <input
+                type="checkbox"
+                data-browser-save-check
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+              />
+              このブラウザにパスワードを覚えさせる
+            </label>
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.6 }}>
+              {BROWSER_SAVE_NOTES.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {err && <div style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 12 }}>{err}</div>}
 
         <button
-          type="button"
-          onClick={submitPassword}
+          type="submit"
           disabled={busy || password.length === 0}
           style={{
             ...buttonStyle,
@@ -656,16 +725,20 @@ export function LockScreen({ onUnlocked }: { onUnlocked: () => void }) {
         <div style={{ marginTop: 16, padding: '10px 12px', background: 'var(--bg-elev)', borderRadius: 6, fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.6 }}>
           <strong style={{ color: 'var(--text)' }}>セキュリティ:</strong>
           {' '}
-          パスワードはこのデバイスから外へ出ません。トークンは AES-GCM-256 で暗号化されて保管されます。
+          このアプリがパスワードを外へ送ることはありません。トークンは AES-GCM-256 で暗号化されて保管されます。
           {initial && (
             <>
               <br />
               <strong style={{ color: 'var(--success)' }}>✓ 復旧可能:</strong>{' '}
               次画面で表示される 24 語のリカバリーキーを保管しておけば、パスワードを忘れても復元できます。
+              <br />
+              <strong style={{ color: 'var(--text)' }}>別の端末から移す:</strong>{' '}
+              ほかの端末で使っていた業務の記録は、開始したあと「設定」の画面のバックアップの欄から復元できます
+              (連携の鍵は端末ごとに入れ直します)。
             </>
           )}
         </div>
-      </div>
+      </form>
     </div>
   );
 }

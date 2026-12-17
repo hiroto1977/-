@@ -214,7 +214,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2026-12-17 (続き 2): 決算書・税金・社会保険料と財務指標のつながりの図 (押して印が付く・字の対比・スマホ幅) で
     // businessComparison suite +6 = 796
     // 2026-12-17: 履歴書の紙を印刷の形で測る・欄を外す / 足すで kessanTax suite +7 = 803
-    expect(sumMeasured).toBe(803);
+    // 2026-12-17: ロック画面を form にして、形と Enter での解除を押して vaultPassword suite +2 = 805
+    expect(sumMeasured).toBe(805);
   });
 });
 

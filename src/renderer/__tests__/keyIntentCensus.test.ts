@@ -79,7 +79,7 @@ describe('Enter / Escape を読む口は 1 つ (母集団は実装から)', () =
     expect(rawKeyLines(readOriginalSource(path.join(REPO, HOME))).length).toBeGreaterThanOrEqual(2);
   });
 
-  it('keydown を読む画面が判定を通っている (15 か所の読み手)', () => {
+  it('keydown を読む画面が判定を通っている (13 か所の読み手)', () => {
     const readers = files.filter((f) =>
       /import \{[^}]*\b(?:isSubmitEnter|isCancelEscape)\b[^}]*\} from '[^']*keyIntent';/.test(
         stripComments(readOriginalSource(path.join(REPO, f))),
@@ -100,7 +100,9 @@ describe('Enter / Escape を読む口は 1 つ (母集団は実装から)', () =
     const calls = readers
       .map((f) => stripComments(readOriginalSource(path.join(REPO, f))))
       .reduce((n, src) => n + (src.match(/\b(?:isSubmitEnter|isCancelEscape)\(e\)/g) ?? []).length, 0);
-    expect(calls).toBe(15);
+    // 2026-12-17: ロック画面の解除・初回設定を form にしたので、その 2 欄の Enter は form の送信が受ける (15 → 13)。
+    // 復旧の画面の確認欄は今も keydown で読む。
+    expect(calls).toBe(13);
   });
 
   it('免除の台帳は両方向 (今日 0 件 —— 行を足すなら、そのファイルが実際に素で比べていること)', () => {

@@ -233,6 +233,7 @@
     "src/renderer/plan/internalLicense.ts",
     "src/renderer/recents.ts",
     "src/renderer/security/autoLock.ts",
+    "src/renderer/security/browserPasswordSave.ts",
     "src/renderer/security/dataCrypto.ts",
     "src/renderer/security/dataCryptoHost.ts",
     "src/renderer/security/eraseAll.ts",

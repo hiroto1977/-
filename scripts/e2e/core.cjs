@@ -2153,10 +2153,28 @@ async function vaultPasswordSuite(browser) {
     { timeout: 30000 },
   );
   ok(true, 'vault: 旧パスワードでは開かない');
+  // ★ ロック画面は本物の form で、見せない利用者名の欄を持つ (2026-12-17 · PC のブラウザのパスワード管理の手がかり)。
+  //    「覚えさせる」欄は、ファイルを直接開いた頁 (この検査) では出さない。
+  const lockForm = await page.evaluate(() => {
+    const form = document.querySelector('form[data-lock-form]');
+    const user = form === null ? null : form.querySelector('input[autocomplete="username"]');
+    const pass = form === null ? null : form.querySelector('input[type="password"]');
+    return {
+      user: user === null ? null : getComputedStyle(user).display,
+      pass: pass === null ? null : pass.getAttribute('autocomplete'),
+      save: document.querySelector('[data-browser-save]') !== null,
+    };
+  });
+  ok(
+    lockForm.user === 'none' && lockForm.pass === 'current-password',
+    `vault: ★ ロック画面は form で、見せない利用者名の欄と current-password の欄を持つ (実際 ${JSON.stringify(lockForm)})`,
+  );
+  ok(lockForm.save === false, 'vault: ファイルを直接開いた頁では「このブラウザに覚えさせる」欄を出さない');
+  // ★ Enter は form の送信として受ける (欄ごとの keydown をやめたので、実物のブラウザで押して見る)。
   await page.locator('input[type="password"]').first().fill(PW2);
-  await page.getByRole('button', { name: 'ロック解除' }).click();
+  await page.locator('input[type="password"]').first().press('Enter');
   await page.waitForSelector('[data-village-shell]', { timeout: 30000 });
-  ok(true, 'vault: 新パスワードで開く');
+  ok(true, 'vault: ★ 新パスワードを入れて Enter を押すと開く');
 
   // ── ★ 控えた 24 語で復旧できる (変更前に控えたもの) ──
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -6650,7 +6668,7 @@ function installWaitMarginRecorder(browser) {
     ['kessanTax', kessanTaxSuite, 51],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],
-    ['vaultPassword', vaultPasswordSuite, 6],
+    ['vaultPassword', vaultPasswordSuite, 8],
     ['credentialEgress', credentialEgressSuite, 13],
     ['proxyEnvelope', proxyEnvelopeSuite, 15],
     ['cspEnforced', cspEnforcedSuite, 5],

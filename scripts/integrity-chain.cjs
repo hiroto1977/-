@@ -55,6 +55,7 @@ const PROTECTED = [
   'src/renderer/security/mnemonic.ts',
   'src/renderer/security/webauthn.ts',
   'src/renderer/security/LockScreen.tsx',
+  'src/renderer/security/browserPasswordSave.ts', // ロック画面が読む: 解錠できたパスワードをブラウザのパスワード管理へ渡す口 (利用者が選んだときだけ · 2026-12-17)
   // 2026-09-27 (パス 493i) に足した。**閉包が教えてくれた** —— `LockScreen.tsx` の
   // パスワード欄の Enter を、IME の変換の確定と区別する判定 (`isSubmitEnter`) へ通したので、
   // 保護対象がこのファイルを読むようになった。中身は「その keydown は送信の Enter か」の
