@@ -7,6 +7,7 @@ import {
   MAX_CHECK_ITEMS,
   MAX_CHECK_ITEM_CHARS,
   MAX_CHECK_NOTE_CHARS,
+  MAX_SHEET_COLUMNS,
   checkItemLabels,
   checkMonthReview,
   checkSheet,
@@ -15,6 +16,7 @@ import {
   missedChecks,
   parseCheckItem,
   parseCheckLog,
+  sheetColumnGroups,
   storedChecks,
 } from '../dailyChecks';
 
@@ -244,6 +246,46 @@ describe('記録用紙 (1 か月分)', () => {
   it('★ 読めない月は null (用紙を作らない)', () => {
     for (const month of ['2026-13', '2026-1', '2026/12', '', undefined, 202612, '2026-12-01']) {
       expect(checkSheet(month, [], ['火の元']), String(month)).toBeNull();
+    }
+  });
+});
+
+describe('記録用紙の列を、表 1 つぶんずつに分ける', () => {
+  it('表 1 つの列の数は、項目の天井と同じ (項目を入れ替えていない月は必ず表 1 つ)', () => {
+    expect(MAX_SHEET_COLUMNS).toBe(MAX_CHECK_ITEMS);
+    expect(MAX_SHEET_COLUMNS).toBe(30);
+  });
+
+  it('列が無くても表は 1 つ (日と「気づいたこと」だけ)', () => {
+    expect(sheetColumnGroups(0)).toEqual([{ start: 0, count: 0 }]);
+  });
+
+  it('★ 境目: 30 列までは表 1 つ・31 列から 2 つ', () => {
+    expect(sheetColumnGroups(1)).toEqual([{ start: 0, count: 1 }]);
+    expect(sheetColumnGroups(30)).toEqual([{ start: 0, count: 30 }]);
+    expect(sheetColumnGroups(31)).toEqual([
+      { start: 0, count: 30 },
+      { start: 30, count: 1 },
+    ]);
+  });
+
+  it('60 列は 30 列ずつ 2 つ・61 列は 3 つ (最後の表は余りだけ)', () => {
+    expect(sheetColumnGroups(60)).toEqual([
+      { start: 0, count: 30 },
+      { start: 30, count: 30 },
+    ]);
+    expect(sheetColumnGroups(61)).toEqual([
+      { start: 0, count: 30 },
+      { start: 30, count: 30 },
+      { start: 60, count: 1 },
+    ]);
+  });
+
+  it('分けた範囲は、列を漏れなく・重なりなく覆う', () => {
+    for (const n of [0, 1, 29, 30, 31, 59, 60, 61, 95]) {
+      const groups = sheetColumnGroups(n);
+      expect([n, groups.reduce((sum, g) => sum + g.count, 0)]).toEqual([n, n]);
+      expect([n, groups.every((g, i) => g.start === i * MAX_SHEET_COLUMNS && g.count <= MAX_SHEET_COLUMNS)]).toEqual([n, true]);
     }
   });
 });

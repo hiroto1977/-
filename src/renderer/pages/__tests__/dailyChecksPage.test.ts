@@ -266,6 +266,9 @@ describe('毎日の点検 —— 記録用紙 (1 か月分を印刷)', () => {
     await waitForElement(() => q('[data-daily-check-sheet-row][data-recorded="yes"]'), '記録のある行');
     expect(q('[data-daily-check-sheet-legend]')!.textContent).toBe('点検の項目: 1 火の元を確かめた / 2 戸締まりをした');
     expect(all('[data-daily-check-sheet] thead th').map((th) => th.textContent)).toEqual(['日', '1', '2', '気づいたこと']);
+    // 列が少ない月は表 1 つ (分けた印は出さない)。
+    expect(all('[data-daily-check-sheet-table]')).toHaveLength(1);
+    expect(q('[data-daily-check-sheet-part]')).toBeNull();
     const rows = all('[data-daily-check-sheet-row]');
     const days = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
     expect(rows).toHaveLength(days);
@@ -302,6 +305,34 @@ describe('毎日の点検 —— 記録用紙 (1 か月分を印刷)', () => {
     await settleUntil(() => q('[data-daily-check-sheet-legend]')?.textContent === '点検の項目: 1 火の元を確かめた', '項目の番号');
     expect(all('[data-daily-check-sheet-row]').every((r) => r.getAttribute('data-recorded') === 'no')).toBe(true);
     expect(q('[data-daily-check-sheet-review]')!.textContent).toBe('この月の記録はありません。');
+  });
+
+  it('★ 月の途中で項目を入れ替えて列が 60 になった月は、表を 2 つに分ける (1 つの表に並べると紙の幅を超える)', async () => {
+    const set = (prefix: string) => Array.from({ length: 30 }, (_, i) => ({ label: `${prefix}${i + 1}`, ok: i % 2 === 0 }));
+    // 1 日は入れ替える前の 30 項目・2 日は入れ替えた後の 30 項目 (列は日付の古い順に決まる)。
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, { date: `${month}-01`, checks: set('甲'), note: '入れ替える前' });
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, { date: `${month}-02`, checks: set('乙') });
+    await mount();
+    await click(await waitForElement(() => q(`[data-daily-check-open-sheet="${month}"]`), '記録用紙を開くボタン'), '記録用紙を開くボタン');
+    await waitForElement(() => q('[data-daily-check-sheet-row][data-recorded="yes"]'), '記録のある行');
+    const tables = all('[data-daily-check-sheet-table]');
+    expect(tables.map((t) => t.getAttribute('data-daily-check-sheet-table'))).toEqual(['1', '2']);
+    expect(all('[data-daily-check-sheet-part]').map((p) => p.textContent)).toEqual(['項目 1〜30 (表 1 / 2)', '項目 31〜60 (表 2 / 2)']);
+    const heads = tables.map((t) => Array.from(t.querySelectorAll('thead th')).map((th) => th.textContent));
+    const nums = (from: number): string[] => Array.from({ length: 30 }, (_, i) => String(from + i));
+    // 「気づいたこと」は最初の表にだけ置く。
+    expect(heads).toEqual([['日', ...nums(1), '気づいたこと'], ['日', ...nums(31)]]);
+    // どちらの表も、同じ日の並び (1 か月分の行)。
+    const days = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate();
+    expect(tables.map((t) => t.querySelectorAll('[data-daily-check-sheet-row]').length)).toEqual([days, days]);
+    const cells = (t: HTMLElement, day: string): string[] =>
+      Array.from(t.querySelector(`[data-daily-check-sheet-row="${month}-${day}"]`)!.querySelectorAll('td')).map((td) => td.textContent ?? '');
+    const marks = Array.from({ length: 30 }, (_, i) => (i % 2 === 0 ? '○' : '×'));
+    const blank = Array.from({ length: 30 }, () => '');
+    expect(cells(tables[0]!, '01')).toEqual(['1', ...marks, '入れ替える前']);
+    expect(cells(tables[0]!, '02')).toEqual(['2', ...blank, '']);
+    expect(cells(tables[1]!, '01')).toEqual(['1', ...blank]);
+    expect(cells(tables[1]!, '02')).toEqual(['2', ...marks]);
   });
 
   it('項目が 1 つも無ければ、今月の用紙を開くボタンを出さない', async () => {
