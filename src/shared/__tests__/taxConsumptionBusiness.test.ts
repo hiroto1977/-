@@ -841,6 +841,50 @@ describe('calcStandardTaxDetailed: インボイスの無い仕入れ', () => {
   });
 });
 
+describe('compareInputCreditMethods: インボイスの無い仕入も数えて比べる (2026-12-18 · 税務ページ ⑩-3)', () => {
+  const byUse = (taxableOnly: number, exemptOnly = 0, common = 0): PurchaseByUse => ({
+    taxableOnly: { standard: taxableOnly, reduced: 0 },
+    exemptOnly: { standard: exemptOnly, reduced: 0 },
+    common: { standard: common, reduced: 0 },
+  });
+  const purchases = byUse(2_000_000, 1_000_000, 1_000_000);
+  // 課税売上 600 万・非課税売上 400 万 → 60%。
+  const cmp = (uninvoiced?: { purchases: PurchaseByUse; creditRate: number }) =>
+    compareInputCreditMethods(purchases, 6_000_000, 4_000_000, DEFAULT_BUSINESS_CONSUMPTION_PARAMS, uninvoiced);
+
+  it('省けば今までどおり (全部インボイスが在る)', () => {
+    expect(cmp()).toEqual(compareInputCreditMethods(purchases, 6_000_000, 4_000_000));
+    expect(cmp()).toMatchObject({ itemized: 260_000, proportional: 240_000, better: 'itemized' });
+  });
+
+  it('2 方式とも calcStandardTaxDetailed と同じ控除額になる (同じ式で引く)', () => {
+    for (const u of [byUse(1_000_000), byUse(0, 1_000_000), byUse(0, 0, 1_000_000), byUse(300_000, 200_000, 500_000)]) {
+      const uninvoiced = { purchases: u, creditRate: 0.7 };
+      const c = cmp(uninvoiced);
+      const base = { taxableSales: { standard: 6_000_000, reduced: 0 }, exemptSales: 4_000_000, purchases, uninvoiced };
+      expect(c.itemized).toBe(calcStandardTaxDetailed({ ...base, method: 'itemized' }).inputCredit);
+      expect(c.proportional).toBe(calcStandardTaxDetailed({ ...base, method: 'proportional' }).inputCredit);
+    }
+  });
+
+  it('無い分が有利な方式を入れ替えうる (課税売上用の仕入が無いと個別対応が不利になる)', () => {
+    // 無い分 = 課税売上用 200 万すべて・引ける割合 0 → 個別対応 260,000 − 200,000 = 60,000 / 一括 240,000 − 120,000 = 120,000。
+    const c = cmp({ purchases: byUse(2_000_000), creditRate: 0 });
+    expect(c).toMatchObject({ itemized: 60_000, proportional: 120_000, better: 'proportional' });
+  });
+
+  it('引けない額は全体の控除額を超えない (控除額が負にならない)', () => {
+    const c = cmp({ purchases: byUse(9_000_000, 9_000_000, 9_000_000), creditRate: 0 });
+    expect(c.itemized).toBe(0);
+    expect(c.proportional).toBe(0);
+  });
+
+  it('引ける割合は 0..1 に収める', () => {
+    expect(cmp({ purchases: byUse(1_000_000), creditRate: 1.5 })).toEqual(cmp());
+    expect(cmp({ purchases: byUse(1_000_000), creditRate: -1 })).toEqual(cmp({ purchases: byUse(1_000_000), creditRate: 0 }));
+  });
+});
+
 describe('compareBusinessTaxMethodsWithStandard: 本則課税の額を呼ぶ側が渡す', () => {
   const segments: BusinessSegment[] = [{ type: 'service', sales: { standard: 20_000_000, reduced: 0 } }];
 

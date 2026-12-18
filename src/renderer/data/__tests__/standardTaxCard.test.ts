@@ -11,6 +11,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CREDIT_METHOD_LABEL,
   NO_INVOICE_CREDIT_KEY,
+  creditablePurchases,
+  rescaleShare,
   defaultInvoiceRateKey,
   invoiceRateOf,
   invoiceRateOptions,
@@ -331,5 +333,37 @@ describe('インボイスの無い仕入で引ける割合の選択肢', () => {
     expect(invoiceRateOf('none')).toBe(0);
     expect(invoiceRateOf('知らない値')).toBe(0);
     expect(invoiceRateOf('2040-01-01', [{ from: '2040-01-01', to: '2040-12-31', rate: 0.25 }])).toBe(0.25);
+  });
+});
+
+describe('税務ページの消費税: ⑩ の「うち」の額を移す・⑩-2 の引ける仕入高', () => {
+  it('rescaleShare: ⑩ の課税仕入に対する割合を、⑩-3 の合計へ当てる', () => {
+    expect(rescaleShare(300_000, 3_000_000, 2_000_000)).toBeCloseTo(200_000, 6);
+    expect(rescaleShare(0, 3_000_000, 2_000_000)).toBe(0);
+    // 割合は 1 で止める (「うち」の額は合計を超えない)。
+    expect(rescaleShare(9_000_000, 3_000_000, 2_000_000)).toBe(2_000_000);
+    // ⑩ の課税仕入が 0 なら割合は出せない —— 0。⑩-3 の合計が負や NaN でも 0。
+    expect(rescaleShare(300_000, 0, 2_000_000)).toBe(0);
+    expect(rescaleShare(300_000, 3_000_000, -5)).toBe(0);
+    expect(rescaleShare(300_000, 3_000_000, Number.NaN)).toBe(0);
+  });
+
+  it('creditablePurchases: 無い分のうち引けない割合だけ仕入高を減らす', () => {
+    expect(creditablePurchases(3_000_000, 0, 0.7)).toBe(3_000_000);
+    expect(creditablePurchases(3_000_000, 1_000_000, 0.7)).toBeCloseTo(2_700_000, 6);
+    expect(creditablePurchases(3_000_000, 1_000_000, 1)).toBe(3_000_000);
+    expect(creditablePurchases(3_000_000, 1_000_000, 0)).toBe(2_000_000);
+    // 無い分は合計で止める。割合は 0..1 に収める。
+    expect(creditablePurchases(3_000_000, 9_000_000, 0)).toBe(0);
+    expect(creditablePurchases(3_000_000, 1_000_000, 1.5)).toBe(3_000_000);
+    expect(creditablePurchases(3_000_000, 1_000_000, -1)).toBe(2_000_000);
+    expect(creditablePurchases(-5, 1_000_000, 0)).toBe(0);
+  });
+
+  it('★ ⑩-2 の式は、全額控除の calcStandardTaxDetailed と同じ控除額を出す (税率に依らない)', () => {
+    const f: StandardCardFields = { ...BASE, purchases: 3_000_000, uninvoicedPurchases: 1_000_000, uninvoicedCreditRate: 0.7 };
+    const b = calcStandardTaxDetailed(standardCardInput(f));
+    expect(b.method).toBe('full');
+    expect(creditablePurchases(f.purchases, f.uninvoicedPurchases, f.uninvoicedCreditRate) * 0.1).toBeCloseTo(b.inputCredit, 6);
   });
 });

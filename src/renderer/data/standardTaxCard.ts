@@ -254,3 +254,30 @@ export function invoiceRateOf(
 ): number {
   return invoiceRateOptions(stages).find((o) => o.key === key)?.rate ?? 0;
 }
+
+// --- 税務ページの消費税 (⑩ / ⑩-2 / ⑩-3) -------------------------------------
+//
+// 税務ページは ⑩ で課税仕入高の合計と「うち軽減 8%」「うちインボイスの無い分」を訊き、
+// ⑩-3 は用途の 3 区分を別の欄で訊く (2 つの合計は別の欄なので一致しないことがある)。
+// ⑩-3 へは「うち」の額を**同じ割合で**移す —— このカードと同じ前提 (重なりは同じ割合で含まれる)。
+
+/**
+ * `part / whole` の割合を `target` へ当てる (⑩ の「うち」の額を ⑩-3 の合計へ移す)。
+ * 割合は `shareOf` と同じく 0..1 で止める。
+ */
+export function rescaleShare(part: number, whole: number, target: number): number {
+  return shareOf(part, whole) * nonNeg(target);
+}
+
+/**
+ * ⑩-2 (納付/還付の金額と時期) が使う「引ける課税仕入高」。
+ *
+ * ⑩-2 は税率を 0%〜50% で動かすので、仕入の税を「仕入高 × 税率」で出す。全額控除のもとでは
+ * 控除額が仕入高について線形なので、インボイスの無い分のうち引けない割合だけ仕入高を減らせば、
+ * どの税率でも `calcStandardTaxDetailed` と同じ答えになる。無い分は合計で止める。
+ */
+export function creditablePurchases(purchases: number, uninvoiced: number, creditRate: number): number {
+  const total = nonNeg(purchases);
+  const rate = Math.min(1, nonNeg(creditRate));
+  return total - Math.min(total, nonNeg(uninvoiced)) * (1 - rate);
+}

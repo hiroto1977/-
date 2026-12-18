@@ -108,11 +108,21 @@ import {
 import { formatDate } from '../../shared/bankFormat';
 import {
   canUseSimplified,
-  compareBusinessTaxMethods,
+  compareBusinessTaxMethodsWithStandard,
   isTaxExempt,
   calcStandardTaxDetailed,
   compareInputCreditMethods,
 } from '../../shared/taxConsumptionBusiness';
+import {
+  creditablePurchases,
+  defaultInvoiceRateKey,
+  invoiceRateOf,
+  invoiceRateOptions,
+  rescaleShare,
+  standardCardInput,
+  standardCardIssues,
+  type StandardCardFields,
+} from '../data/standardTaxCard';
 import { calcSocialInsurance, calcSocialInsuranceWithBonus, maxEmployeeSocialInsurance } from '../../shared/taxSocialInsurance';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
@@ -565,6 +575,10 @@ export function TaxPage() {
   const [ctSalesStr, setCtSalesStr] = useState('8000000');
   const [ctReducedSalesStr, setCtReducedSalesStr] = useState('0');
   const [ctPurchaseStr, setCtPurchaseStr] = useState('3000000');
+  // 2026-12-18: 本則課税をくわしく —— 課税仕入のうち軽減 8% の分と、インボイスの無い分 (経営サマリーのカードと同じ欄)。
+  const [ctReducedPurchaseStr, setCtReducedPurchaseStr] = useState('0');
+  const [ctUninvoicedStr, setCtUninvoicedStr] = useState('0');
+  const [ctUninvoicedRateKey, setCtUninvoicedRateKey] = useState(() => defaultInvoiceRateKey());
   const [ctBizType, setCtBizType] = useState<SimplifiedBusinessType>('service');
   // ⑩-3 本則課税の仕入控除税額: 非課税売上・免税売上と、課税仕入れの用途区分。
   const [ctExemptSalesStr, setCtExemptSalesStr] = useState('2000000');
@@ -607,15 +621,38 @@ export function TaxPage() {
   else if (ctThirty === 'upcoming') ctUnavailable.push(`3割特例（${thirtyYears}から）`);
   else if (ctThirty === 'ended') ctUnavailable.push(`3割特例（${thirtyYears}で終了）`);
 
+  const ctUninvoicedRate = invoiceRateOf(ctUninvoicedRateKey);
+  /**
+   * ⑩ の本則課税の欄。⑩ は**全額を引ける**前提の比較なので、非課税売上・免税売上・用途の内訳は入れない
+   * (按分は ⑩-3)。軽減 8% の仕入とインボイスの無い仕入は全額控除でも納付を動かすので、ここで数える。
+   */
+  const ctTenFields = useMemo<StandardCardFields>(
+    () => ({
+      sales: num(ctSalesStr) + num(ctReducedSalesStr),
+      reducedSales: num(ctReducedSalesStr),
+      purchases: num(ctPurchaseStr),
+      reducedPurchases: num(ctReducedPurchaseStr),
+      exemptSales: 0,
+      exportSales: 0,
+      uninvoicedPurchases: num(ctUninvoicedStr),
+      uninvoicedCreditRate: ctUninvoicedRate,
+      method: 'proportional',
+      exemptOnlyPurchases: 0,
+      commonPurchases: 0,
+    }),
+    [ctSalesStr, ctReducedSalesStr, ctPurchaseStr, ctReducedPurchaseStr, ctUninvoicedStr, ctUninvoicedRate],
+  );
+  const ctTenStandard = useMemo(() => calcStandardTaxDetailed(standardCardInput(ctTenFields), bizParams), [ctTenFields, bizParams]);
+  const ctTenIssues = standardCardIssues(ctTenFields);
   const consumptionMethods = useMemo(
     () =>
-      compareBusinessTaxMethods(
+      compareBusinessTaxMethodsWithStandard(
         [{ type: ctBizType, sales: { standard: num(ctSalesStr), reduced: num(ctReducedSalesStr) } }],
-        { standard: num(ctPurchaseStr), reduced: 0 },
+        ctTenStandard.payable,
         bizParams,
         { simplified: ctSimplifiedOk, twentyPercent: ctTwentyPercentOk, thirtyPercent: ctThirtyPercentOk },
       ),
-    [ctSalesStr, ctReducedSalesStr, ctPurchaseStr, ctBizType, bizParams, ctSimplifiedOk, ctTwentyPercentOk, ctThirtyPercentOk],
+    [ctSalesStr, ctReducedSalesStr, ctTenStandard, ctBizType, bizParams, ctSimplifiedOk, ctTwentyPercentOk, ctThirtyPercentOk],
   );
   // ⑩-2 納付/還付スケジュール — 税率 0%〜50% を範囲に、金額と時期を出す。
   const [csRateStr, setCsRateStr] = useState('10');
@@ -645,12 +682,13 @@ export function TaxPage() {
       extendedDeadline: csFiler === 'corporate' && csExtended,
       method: csMethod,
       taxableSales: num(ctSalesStr) + num(ctReducedSalesStr),
-      taxablePurchases: num(ctPurchaseStr),
+      // インボイスの無い仕入のうち引けない分は数えない (⑩ の割合。全額控除の前提で、どの税率でも同じ答えになる)。
+      taxablePurchases: creditablePurchases(num(ctPurchaseStr), num(ctUninvoicedStr), ctUninvoicedRate),
       deemedPurchaseRate: DEEMED_PURCHASE_RATES[ctBizType],
       priorNationalTax: num(csPriorStr),
       eTax: csETax,
     }),
-    [csFiler, csEndMonth, csEndYear, csExtended, csMethod, ctSalesStr, ctReducedSalesStr, ctPurchaseStr, ctBizType, csPriorStr, csETax],
+    [csFiler, csEndMonth, csEndYear, csExtended, csMethod, ctSalesStr, ctReducedSalesStr, ctPurchaseStr, ctUninvoicedStr, ctUninvoicedRate, ctBizType, csPriorStr, csETax],
   );
   const csRate = useMemo(() => Math.min(MAX_RATE, Math.max(0, num(csRateStr) / 100)), [csRateStr]);
   const schedule = useMemo(() => buildSchedule(csInput, csRate, scheduleP), [csInput, csRate, scheduleP]);
@@ -733,24 +771,36 @@ export function TaxPage() {
   }
 
   // ⑩-3 本則課税の仕入控除税額。売上は ⑩ の入力を使い、非課税・免税売上と
-  // 用途区分をここで足す。用途区分はすべて標準税率とみなす (概算)。
+  // 用途区分をここで足す。⑩ の「うち軽減 8%」「うちインボイスの無い仕入」は、⑩ の課税仕入に対する割合で
+  // 3 区分の合計へ移す (2026-12-18 · 経営サマリーのカードと同じ前提 —— 重なりは同じ割合で含まれる)。
   const inputCredit = useMemo(() => {
-    const purchases = {
-      taxableOnly: { standard: num(icTaxableOnlyStr), reduced: 0 },
-      exemptOnly: { standard: num(icExemptOnlyStr), reduced: 0 },
-      common: { standard: num(icCommonStr), reduced: 0 },
-    } as const;
-    const taxableSales = { standard: num(ctSalesStr), reduced: num(ctReducedSalesStr) } as const;
-    const exportSales = num(ctExportSalesStr);
-    const exemptSales = num(ctExemptSalesStr);
-    const taxableAndExport = taxableSales.standard + taxableSales.reduced + exportSales;
+    const useTotal = num(icTaxableOnlyStr) + num(icExemptOnlyStr) + num(icCommonStr);
+    const tenPurchases = num(ctPurchaseStr);
+    const fields: StandardCardFields = {
+      sales: num(ctSalesStr) + num(ctReducedSalesStr),
+      reducedSales: num(ctReducedSalesStr),
+      purchases: useTotal,
+      reducedPurchases: rescaleShare(num(ctReducedPurchaseStr), tenPurchases, useTotal),
+      exemptSales: num(ctExemptSalesStr),
+      exportSales: num(ctExportSalesStr),
+      uninvoicedPurchases: rescaleShare(num(ctUninvoicedStr), tenPurchases, useTotal),
+      uninvoicedCreditRate: ctUninvoicedRate,
+      method: 'itemized',
+      exemptOnlyPurchases: num(icExemptOnlyStr),
+      commonPurchases: num(icCommonStr),
+    };
+    const input = standardCardInput(fields);
+    const taxableAndExport = fields.sales + fields.exportSales;
     return {
-      compare: compareInputCreditMethods(purchases, taxableAndExport, exemptSales, bizParams),
-      itemized: calcStandardTaxDetailed({ taxableSales, exportSales, exemptSales, purchases, method: 'itemized' }, bizParams),
-      proportional: calcStandardTaxDetailed({ taxableSales, exportSales, exemptSales, purchases, method: 'proportional' }, bizParams),
+      compare: compareInputCreditMethods(input.purchases, taxableAndExport, fields.exemptSales, bizParams, input.uninvoiced),
+      itemized: calcStandardTaxDetailed(input, bizParams),
+      proportional: calcStandardTaxDetailed({ ...input, method: 'proportional' }, bizParams),
       taxableAndExport,
     };
-  }, [ctSalesStr, ctReducedSalesStr, ctExportSalesStr, ctExemptSalesStr, icTaxableOnlyStr, icExemptOnlyStr, icCommonStr, bizParams]);
+  }, [
+    ctSalesStr, ctReducedSalesStr, ctPurchaseStr, ctReducedPurchaseStr, ctUninvoicedStr, ctUninvoicedRate,
+    ctExportSalesStr, ctExemptSalesStr, icTaxableOnlyStr, icExemptOnlyStr, icCommonStr, bizParams,
+  ]);
   const ctMethodLabel: Record<ConsumptionTaxMethod, string> = {
     standard: '本則課税',
     simplified: '簡易課税',
@@ -929,6 +979,8 @@ export function TaxPage() {
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctReducedPurchaseStr, { label: '⑩ うち 軽減8% の仕入 (税抜・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['consumption', ctUninvoicedStr, { label: '⑩ うち インボイスの無い仕入 (税抜・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctExemptSalesStr, { label: '⑩-3 非課税売上 (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctExportSalesStr, { label: '⑩-3 免税売上・輸出等 (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', icTaxableOnlyStr, { label: '⑩-3 課税売上にのみ要する仕入 (円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -980,6 +1032,8 @@ export function TaxPage() {
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
+    ctReducedPurchaseStr,
+    ctUninvoicedStr,
     ctExemptSalesStr,
     ctExportSalesStr,
     icTaxableOnlyStr,
@@ -1649,6 +1703,22 @@ export function TaxPage() {
               <input type="text" inputMode="decimal" value={ctPurchaseStr} onChange={(e) => setCtPurchaseStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              うち 軽減8% の仕入 (税抜・円)
+              <input id="tax-ct-reduced-purchases" type="text" inputMode="decimal" value={ctReducedPurchaseStr} onChange={(e) => setCtReducedPurchaseStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              うち インボイスの無い仕入 (税抜・円)
+              <input id="tax-ct-uninvoiced" type="text" inputMode="decimal" value={ctUninvoicedStr} onChange={(e) => setCtUninvoicedStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              インボイスの無い仕入で引ける割合
+              <select id="tax-ct-uninvoiced-rate" value={ctUninvoicedRateKey} onChange={(e) => setCtUninvoicedRateKey(e.target.value)} style={{ ...inputStyle, width: 200 }}>
+                {invoiceRateOptions().map((o) => (
+                  <option key={o.key} value={o.key}>{o.label}</option>
+                ))}
+              </select>
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               事業区分 (簡易課税)
               <select value={ctBizType} onChange={(e) => setCtBizType(e.target.value as SimplifiedBusinessType)} style={{ ...inputStyle, width: 200 }}>
                 <option value="wholesale">第1種 卸売業 (90%)</option>
@@ -1659,6 +1729,21 @@ export function TaxPage() {
                 <option value="real-estate">第6種 不動産業 (40%)</option>
               </select>
             </label>
+          </div>
+          {ctTenIssues.length > 0 && (
+            <div data-tax-ct-issues role="alert" style={{ fontSize: 12, color: 'var(--danger)', marginBottom: 12, lineHeight: 1.6 }}>
+              {ctTenIssues.map((t) => (
+                <div key={t}>⚠️ {t}</div>
+              ))}
+            </div>
+          )}
+          <div data-tax-ct-standard-breakdown style={{ fontSize: 12, color: 'var(--text)', marginBottom: 12, lineHeight: 1.7 }}>
+            本則課税: 売上の消費税 {jpy(ctTenStandard.salesTax)} − 引ける仕入の消費税 {jpy(ctTenStandard.inputCredit)}
+            {ctTenStandard.uninvoicedLostCredit > 0 && (
+              <div data-tax-ct-uninvoiced-lost style={{ fontSize: 11, color: 'var(--text-mute)' }}>
+                ※ インボイスの無い仕入のため引けない消費税 {jpy(ctTenStandard.uninvoicedLostCredit)}（引ける割合 {Math.round(ctUninvoicedRate * 100)}%）を除いています。
+              </div>
+            )}
           </div>
           <div
             style={{
@@ -1691,7 +1776,7 @@ export function TaxPage() {
             <Stat label="3割特例" value={jpy(consumptionMethods.thirtyPercent)} positive={consumptionMethods.best === 'thirty-percent'} />
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 12, lineHeight: 1.6 }}>
-            ※ ここの<strong>本則課税</strong>は課税仕入れの消費税を<strong>全額引ける</strong>前提の額です。
+            ※ ここの<strong>本則課税</strong>は課税仕入れの消費税を<strong>全額引ける</strong>前提の額です（軽減8%の仕入とインボイスの無い仕入は数えています）。
             住宅家賃・利子・保険料などの<strong>非課税売上</strong>があると全額は引けず、実際の納付はこれより多くなります。
             按分した額は <strong>⑩-3</strong> で確認してください。
           </div>
@@ -1708,7 +1793,8 @@ export function TaxPage() {
             <br />
             ※ <strong>免税事業者等（インボイス登録の無い相手）からの課税仕入れ</strong>は、経過措置で
             <strong>{invoiceTransitionCurrentLabel()}</strong>しか控除できません（{invoiceTransitionScheduleLabel()}と段階縮小・同一先からの仕入れは年1億円まで）。
-            <strong>この試算はその区別をしていません</strong>ので、登録の無い相手からの仕入れが多いほど実際の納付は多くなります。
+            ここでは <strong>⑩ の「うち インボイスの無い仕入」と引ける割合</strong>を使い、⑩ の課税仕入に対する割合で下の 3 区分へ同じように割り振ります（軽減8%の仕入も同じ）。
+            課税期間が経過措置の段をまたぐときは、1 つの割合で概算しています。
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1790,7 +1876,7 @@ export function TaxPage() {
             消費税率を <strong>0%〜50%</strong> の範囲で動かし、年税額（国税＋地方消費税）、中間申告の回数と各回の納付額・期限、
             確定申告のときに実際に動く金額（納付か還付か）と、その期限・還付の入金目安を出します。
             金額は <strong>国税は100円未満切捨て</strong>（国税通則法119条1項）、<strong>地方消費税は「切捨て後の国税額」× 22/78</strong> で計算します。
-            売上・仕入・事業区分は「消費税」の面の ⑩ の入力を使います。
+            売上・仕入・事業区分は「消費税」の面の ⑩ の入力を使います（インボイスの無い仕入は、⑩ の割合で引けない分を除いた額で数えます）。
           </div>
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
