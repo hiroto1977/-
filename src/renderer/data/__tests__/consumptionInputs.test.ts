@@ -8,6 +8,7 @@
  *   - 空の値で書くと、その節が消える (「入力を消す」)
  *   - 保存領域そのものが読めないときは、理由を返す (「値が無い」と混ぜない)
  */
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CONSUMPTION_INPUTS_KEY,
@@ -123,5 +124,18 @@ describe('loadConsumptionInputs / saveConsumptionSection', () => {
     });
     const r = saveConsumptionSection('taxPage', { sales: '1' });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe('検査の共通の後片付け', () => {
+  it('★ 全検査の setup は 2 つの鍵を消す —— 綴りは実物の定数と一致し、製品のモジュールを import しない', async () => {
+    const { readOriginalSource } = await import('../../../shared/__tests__/originalSource');
+    const { DAILY_CHECK_REST_KEY } = await import('../dailyCheckRestStore');
+    const src = readOriginalSource(path.resolve(__dirname, '../../../__tests__/legacyShellSetup.ts'));
+    expect(src).toContain(`'${CONSUMPTION_INPUTS_KEY}'`);
+    expect(src).toContain(`'${DAILY_CHECK_REST_KEY}'`);
+    // import すると全検査の依存になり、変異検査がそのファイルに当てるとき全件を走らせる (2026-12-18)。
+    const imports = src.split('\n').filter((l) => /^import\b/.test(l));
+    expect(imports).toEqual(["import { afterEach } from 'vitest';"]);
   });
 });

@@ -16,17 +16,19 @@ if (typeof window !== 'undefined' && typeof window.history !== 'undefined') {
  * 経営サマリーの消費税の概算と税務ページ ⑩ は、欄の入力をこの端末に残す (2026-12-18 · `consumptionInputs.ts`)。
  * 毎日の点検の定休日も同じ (`dailyCheckRestStore.ts`)。
  * 同じファイルの検査は同じ jsdom の localStorage を共有するので、前の `it` が打った値が次の `it` の初めの値になる。
- * 各 `it` の後でその 2 キーだけを消す (鍵は書き写さず、実物の定数を読む)。保存そのものの検査は 1 つの `it` の中で
- * 描き直して確かめる。
+ * 各 `it` の後でその 2 キーだけを消す。
+ * ★ 鍵は**ここでは import しない** (2026-12-18): この setup は全部の検査が読むので、ここで製品のモジュールを
+ * import すると、そのモジュールが**全検査の依存**になる —— 変異検査はそのファイルに当てるとき 1,491 本すべてを
+ * 走らせ、sandbox の中では動かない検査 45 本で dry run が落ちた。綴りの一致は
+ * `src/renderer/data/__tests__/consumptionInputs.test.ts` が実物の定数と突き合わせて見る。
  */
 import { afterEach } from 'vitest';
-import { CONSUMPTION_INPUTS_KEY } from '../renderer/data/consumptionInputs';
-import { DAILY_CHECK_REST_KEY } from '../renderer/data/dailyCheckRestStore';
+
+const SETUP_CLEARED_KEYS = ['servicehub.consumptionInputs.v1', 'servicehub.dailyCheckRest.v1'] as const;
 
 afterEach(() => {
   try {
-    globalThis.localStorage?.removeItem(CONSUMPTION_INPUTS_KEY);
-    globalThis.localStorage?.removeItem(DAILY_CHECK_REST_KEY);
+    for (const key of SETUP_CLEARED_KEYS) globalThis.localStorage?.removeItem(key);
   } catch {
     /* 保存領域を持たない環境 */
   }
