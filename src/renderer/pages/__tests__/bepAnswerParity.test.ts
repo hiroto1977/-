@@ -49,7 +49,7 @@ import {
   noBepReason,
   type KpiActual,
 } from '../../data/kpiActuals';
-import { waitForText } from '../../__tests__/jsdomWait';
+import { settleUntil, waitForText } from '../../__tests__/jsdomWait';
 
 const REPO = join(__dirname, '..', '..', '..', '..');
 
@@ -134,6 +134,9 @@ let container: HTMLDivElement;
 let root: Root | null = null;
 
 const text = (): string => (container.textContent ?? '').replace(/\s+/g, ' ');
+
+/** 損益分岐点の額そのもの —— `￥500,000,000` のような、もっと大きい額の頭には当たらない。 */
+const EXACT_BEP = /￥500,000(?!,)/;
 
 async function mount(page: ComponentType, waitFor: string): Promise<void> {
   root = createRoot(container);
@@ -367,7 +370,14 @@ describe('損益分岐点が存在しない期 — 2 画面が同じ形で答え
     container.remove();
     container = document.createElement('div');
     document.body.appendChild(container);
-    await mount(OverviewPage, '￥500,000');
+    // ★ **額の綴りだけでは待たない** (2026-12-18)。経営サマリーは消費税の概算の内訳で全額控除の要件を
+    //   「課税売上高が ￥500,000,000 以下」と刷るので、`'￥500,000'` は実績が届く前から在る
+    //   (実測: 主張の時点で当たっていたのはその 1 か所だけだった)。**もっと大きい額の頭ではない** ￥500,000 を待つ。
+    await mount(OverviewPage, '損益分岐点');
+    await settleUntil(() => EXACT_BEP.test(text()), '経営サマリーに損益分岐点の額 (￥500,000) が出る');
+    // 針の標本: 大きい額の頭には当たらず、額そのものには当たる。
+    expect(EXACT_BEP.test('課税売上高が ￥500,000,000 以下')).toBe(false);
+    expect(EXACT_BEP.test('損益分岐点 (BEP)￥500,000比率 50%')).toBe(true);
     expect(text()).not.toContain(NO_BEP_REASON);
   });
 });

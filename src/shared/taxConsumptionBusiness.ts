@@ -238,10 +238,30 @@ export interface StandardTaxBreakdown {
   readonly fullyDeductible: boolean;
   /** 実際に適用した方式。 */
   readonly method: InputCreditMethod;
-  /** 仕入控除税額 (按分後)。 */
+  /** 仕入控除税額 (按分後・インボイスの無い仕入れで引けない分を除いた後)。 */
   readonly inputCredit: number;
+  /**
+   * インボイス (適格請求書) の無い仕入れのために**控除できなかった額**。
+   * `uninvoiced` を渡さなければ 0。`inputCredit` からは既に引いてある。
+   */
+  readonly uninvoicedLostCredit: number;
   /** 納付税額。仕入が売上を上回れば負値 (還付見込み)。 */
   readonly payable: number;
+}
+
+/**
+ * 課税仕入れのうち、適格請求書 (インボイス) の無い分 —— 免税事業者などからの仕入れ。
+ *
+ * インボイス制度では原則として仕入税額控除ができないが、経過措置として消費税額相当額の
+ * 一定割合を控除できる (段階の表は `shared/invoiceTransition.ts`。終了後は 0)。
+ * 割合は**仕入れた日**で決まるので、課税期間が段をまたぐときは呼ぶ側が分けて渡すか、
+ * 1 つの割合で概算したことを画面で述べること。
+ */
+export interface UninvoicedPurchases {
+  /** インボイスの無い課税仕入れ (用途区分・税率別・税抜)。`StandardTaxInput.purchases` の**内数**。 */
+  readonly purchases: PurchaseByUse;
+  /** その消費税額のうち控除できる割合 (0..1)。 */
+  readonly creditRate: number;
 }
 
 /** `calcStandardTaxDetailed` の入力。 */
@@ -256,6 +276,8 @@ export interface StandardTaxInput {
   readonly purchases: PurchaseByUse;
   /** 全額控除できないときに使う方式。既定は個別対応方式。 */
   readonly method?: Exclude<InputCreditMethod, 'full'>;
+  /** 課税仕入れのうちインボイスの無い分。省略すると「全部インボイスが在る」として計算する。 */
+  readonly uninvoiced?: UninvoicedPurchases;
 }
 
 /**
@@ -286,12 +308,22 @@ export function calcStandardTaxDetailed(
   const fullyDeductible = canDeductFully(taxableAndExport, exemptSales, p);
 
   const method: InputCreditMethod = fullyDeductible ? 'full' : (input.method ?? 'itemized');
-  const inputCredit =
+  // 方式ごとの控除税額。**同じ式をインボイスの無い分にも当てる** —— 3 方式とも仕入れの額について
+  // 線形なので、「全体の控除額 − 無い分の控除額 × 引けない割合」がそのまま答えになる。
+  const creditOf = (purchases: PurchaseByUse): number =>
     method === 'full'
-      ? inputTaxTotal
+      ? totalPurchaseTax(purchases, p.rates)
       : method === 'itemized'
-        ? itemizedInputCredit(input.purchases, ratio, p.rates)
-        : proportionalInputCredit(input.purchases, ratio, p.rates);
+        ? itemizedInputCredit(purchases, ratio, p.rates)
+        : proportionalInputCredit(purchases, ratio, p.rates);
+  const grossCredit = creditOf(input.purchases);
+  // 引けない額は全体の控除額を超えない (無い分は仕入れの内数 —— 呼ぶ側が超える額を渡しても、
+  // 控除額が負になって「売上の税より多く納める」答えを出さない)。
+  const lostCredit =
+    input.uninvoiced === undefined
+      ? 0
+      : Math.min(grossCredit, creditOf(input.uninvoiced.purchases) * (1 - clampRatio(input.uninvoiced.creditRate)));
+  const inputCredit = grossCredit - lostCredit;
 
   return {
     salesTax: yenOr0(salesTax),
@@ -300,6 +332,7 @@ export function calcStandardTaxDetailed(
     fullyDeductible,
     method,
     inputCredit: yenOr0(inputCredit),
+    uninvoicedLostCredit: yenOr0(lostCredit),
     payable: yenOr0(salesTax - inputCredit),
   };
 }
@@ -486,15 +519,42 @@ export function compareBusinessTaxMethods(
   p: BusinessConsumptionParams = DEFAULT_BUSINESS_CONSUMPTION_PARAMS,
   available: MethodAvailability = {},
 ): BusinessTaxComparison {
-  const totalSales: AmountByRate = segments.reduce<AmountByRate>(
+  return compareBusinessTaxMethodsWithStandard(
+    segments,
+    calcStandardTax(totalSalesOf(segments), purchases, p.rates),
+    p,
+    available,
+  );
+}
+
+/** 事業区分ごとの課税売上を税率別に合計する。 */
+function totalSalesOf(segments: readonly BusinessSegment[]): AmountByRate {
+  return segments.reduce<AmountByRate>(
     (acc, seg) => ({
       standard: acc.standard + nonNeg(seg.sales.standard),
       reduced: acc.reduced + nonNeg(seg.sales.reduced),
     }),
     { standard: 0, reduced: 0 },
   );
+}
 
-  const standard = calcStandardTax(totalSales, purchases, p.rates);
+/**
+ * `compareBusinessTaxMethods` と同じ比較を、**本則課税の納付税額を呼ぶ側が渡す**形で行う。
+ *
+ * 上の関数の本則課税は「課税仕入れの消費税を全額引ける」前提の式 (`calcStandardTax`) で、
+ * 非課税売上の按分もインボイスの無い仕入れも見ない。`calcStandardTaxDetailed` で求めた
+ * 納付税額 (`payable`) をここへ渡すと、**くわしく計算した本則課税**で最有利を決められる。
+ * 簡易課税・2割特例・3割特例の式と、同値のときの順序は上の関数と同じ。
+ *
+ * @param standard 本則課税の納付税額 (円・還付見込みなら負)
+ */
+export function compareBusinessTaxMethodsWithStandard(
+  segments: readonly BusinessSegment[],
+  standard: number,
+  p: BusinessConsumptionParams = DEFAULT_BUSINESS_CONSUMPTION_PARAMS,
+  available: MethodAvailability = {},
+): BusinessTaxComparison {
+  const totalSales = totalSalesOf(segments);
   const simplified = calcSimplifiedTax(segments, p.rates);
   const twentyPercent = calcTwentyPercentTax(totalSales, p);
   const thirtyPercent = calcThirtyPercentTax(totalSales, p);
