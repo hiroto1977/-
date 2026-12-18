@@ -90,7 +90,9 @@ describe('readOriginalSource / readOriginalDir', () => {
 
   it('★ sandbox の道を渡しても repo の本物を読む', () => {
     // 実際に走らせている場所が sandbox でなくても、道の形を作って同じ結果になることを見る。
-    const faked = TARGET.replace('/src/', '/.stryker-tmp/sandbox-XYZ/src/');
+    // 元の道から作る —— 変異検査の sandbox の中で走ると TARGET 自身が sandbox を含むので、
+    // そのまま足すと sandbox が 2 段になり、外す規則 (1 段) の外へ出る (2026-12-18 の dry run で鳴った)。
+    const faked = originalSourcePath(TARGET).replace('/src/', '/.stryker-tmp/sandbox-XYZ/src/');
     expect(readOriginalSource(faked)).toBe(readOriginalSource(TARGET));
   });
 
