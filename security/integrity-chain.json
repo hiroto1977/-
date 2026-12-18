@@ -5061,6 +5061,14 @@
       "leafCount": 226,
       "note": "update browserPasswordSave.ts",
       "hash": "2e87a0d40c53ae4d8e24c50e3f777d13b90fd546232f10acf8595dfdca87199b"
+    },
+    {
+      "index": 604,
+      "prevHash": "2e87a0d40c53ae4d8e24c50e3f777d13b90fd546232f10acf8595dfdca87199b",
+      "merkleRoot": "47ec19f3f6623950fa7db149b75e20d94e8209db6d731eaaf4478bbd8e6f73bc",
+      "leafCount": 226,
+      "note": "update build-landing.cjs",
+      "hash": "57ff2907cf68214de15358999cfb0b7610e5433dba178bde6d76cd190d725e9f"
     }
   ],
   "tipManifest": {
@@ -5094,7 +5102,7 @@
     "orchestration/knowledge-context.cjs": "2e31acac95ced213b569fe3e467e66f4aff3106c93188ee79d056d1481a022c3",
     "orchestration/knowledge-graph.cjs": "80ae371234e84801b392f27b10d8a5f84d86be41ad97b334892dfce746185242",
     "scripts/build-integrity-manifest.cjs": "fe222161e6b4e1357d1e6bc0b3b49e813260fc199ea2b0faca9683a66ef7f506",
-    "scripts/build-landing.cjs": "bbe17ab4f3fe9b57e857b2a4a9fb7399469e4f388da27a646afb073b13a21cb2",
+    "scripts/build-landing.cjs": "dbc7692949f8240264de5d4dc04962ea2e95efc8fb89ba56a11ffa2431fef0cd",
     "scripts/build-mamori-verify.cjs": "dda6a0576faa0c42e1bde3c1779b0f0146956de2624875a119af10c1e8c6a3b6",
     "scripts/checksum-release.cjs": "0888446396e8be4a6f5b153371b8f760f35c7d92fa1936bba54edee9874d5002",
     "scripts/inject-pwa.cjs": "d385ddfc52ec74abf184207bfbb1ac655e730db2b7c6d7e758e35e67e79a5737",
