@@ -23,6 +23,7 @@
  * - 書く: `localWrite` の入口を通す (容量超過・書き込み禁止を成否で返す。**投げない**)。
  * - 読む: `sanitizeConsumptionInputs` を通った物だけ。保存領域そのものが読めないときは理由を返す (画面が言う)。
  */
+import { moreThanChars } from '../../shared/inputCeiling';
 import { invoiceRateOptions } from './standardTaxCard';
 import { readLocalJson, writeLocalJson, type LocalWriteResult } from './localWrite';
 
@@ -96,7 +97,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 /** 1 つの欄を受けるか。金額は長さだけを見る (中身の読みは画面の欄の関門が持つ)。 */
 function acceptField(spec: FieldSpec | 'rate', v: unknown): v is string {
   if (typeof v !== 'string') return false;
-  if (spec === 'amount') return v.length <= MAX_SAVED_FIELD_CHARS;
+  if (spec === 'amount') return !moreThanChars(v, MAX_SAVED_FIELD_CHARS);
   const allowed = spec === 'rate' ? rateKeys() : spec;
   return allowed.includes(v);
 }

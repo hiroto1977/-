@@ -57,6 +57,21 @@ const LEDGER: ReadonlyArray<{ file: string; needle: string; why: string }> = [
     needle: 'grokRefusalNote(res.message)',
     why: 'grokRefusalNote が中で externalTextOnOneLine(redactForMessage(…)) を掛ける (chatbotGrok.ts)。畳みは向こうが持つ。',
   },
+  {
+    file: 'pages/TaxPage.tsx',
+    needle: 'setCtSaveNote(r.ok ? null : r.message)',
+    why: '`r` は saveConsumptionSection (消費税の欄を端末へ書いた結果 = LocalWriteResult) で invoke の結果ではない。message は describeStorageError が組むアプリ自身の文 (2026-12-18)。',
+  },
+  {
+    file: 'components/FinancialAnalysis.tsx',
+    needle: 'setCtSaveNote(r.ok ? null : r.message)',
+    why: '上と同じ —— 経営サマリーの消費税の欄を端末へ書いた結果 (LocalWriteResult)。文はアプリ自身の物。',
+  },
+  {
+    file: 'pages/DailyChecksPage.tsx',
+    needle: 'setRestNote(r.ok ? null : r.message)',
+    why: '`r` は saveDailyCheckRest (定休日を端末へ書いた結果 = LocalWriteResult) で invoke の結果ではない。文はアプリ自身の物 (2026-12-18)。',
+  },
 ];
 
 const NEEDLE = /\b(?:r|res|classified)\.message\b/g;
