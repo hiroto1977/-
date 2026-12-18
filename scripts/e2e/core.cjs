@@ -3766,6 +3766,50 @@ async function businessComparisonSuite(browser) {
   ok(consolidatedRevenue === '24000000',
     `連結の売上高が実績 1 件ぶんと一致する (期待 24000000) — 実際 ${consolidatedRevenue}`);
 
+  // --- 消費税の概算: 本則課税をくわしく計算する (2026-12-18) ---
+  // 簡易課税には事業区分の欄が在るのに、本則課税には入れる欄が無かった。実機で開いて打ち、額と内訳が動くことを見る
+  // (計算は単体の検査が持つ —— ここは畳んだ欄が開けること・打てること・スマホの幅に収まること)。
+  const ctBox = page.locator('[data-ct-standard-inputs]');
+  await ctBox.scrollIntoViewIfNeeded();
+  await page.fill('#ct-sales', '10000000');
+  await page.fill('#ct-purchases', '4000000');
+  const ctPlain = (await page.textContent('[data-ct-standard-breakdown]')) ?? '';
+  ok(
+    ctPlain.includes('全額控除') && ctPlain.includes('納める額（本則課税）: ￥600,000'),
+    `本則課税: 空欄のままなら全額控除で「売上の税 − 仕入の税」(実際 "${ctPlain.replace(/\s+/g, ' ').slice(0, 120)}")`,
+  );
+  await ctBox.locator('summary').click();
+  await page.waitForSelector('#ct-exempt-sales', { state: 'visible', timeout: 10000 });
+  await page.fill('#ct-exempt-sales', '10000000');
+  await page.fill('#ct-uninvoiced', '1000000');
+  await page.selectOption('#ct-uninvoiced-rate', 'none');
+  // 課税売上割合 50% → 引ける額 400,000 × 50% = 200,000。インボイスの無い分 (仕入の 25%) は 1 円も引けない → −50,000。
+  const ctDetailed = (await page.textContent('[data-ct-standard-breakdown]')) ?? '';
+  const ctTile = (await page.textContent('[data-ct-method="standard"]')) ?? '';
+  ok(
+    ctDetailed.includes('課税売上割合: 50.0%') &&
+      ctDetailed.includes('インボイスの無い仕入のために引けない額: ￥50,000') &&
+      ctDetailed.includes('納める額（本則課税）: ￥850,000') &&
+      ctTile.includes('￥850,000'),
+    `本則課税: ★ 非課税売上とインボイスの無い仕入を入れると、内訳と本則課税の額に出る (実際 "${ctDetailed.replace(/\s+/g, ' ').slice(0, 160)}")`,
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  const ctNarrow = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const els = Array.from(document.querySelectorAll('[data-ct-standard-inputs] *, [data-ct-standard-breakdown] *'));
+    const over = els.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && (r.right > vw + 1 || r.left < -1);
+    }).length;
+    const fields = Array.from(document.querySelectorAll('[data-ct-standard-inputs] input, [data-ct-standard-inputs] select')).length;
+    return { vw, over, fields, sideways: document.documentElement.scrollWidth - vw };
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  ok(
+    ctNarrow.fields >= 7 && ctNarrow.over === 0 && ctNarrow.sideways <= 1,
+    `本則課税: 幅 360px のスマホでも入れる欄と内訳が右へはみ出さない (欄 ${ctNarrow.fields}・はみ出し ${ctNarrow.over}・横の余り ${ctNarrow.sideways}px)`,
+  );
+
   // --- 決算書・税金・社会保険料と財務指標のつながりの図 (2026-12-17) ---
   // 線で結ぶ代わりに押して結ぶ図。何がどれにつながるかは台帳の検査が持つ —— ここは描いた形を実機で見る
   // (jsdom は割り付けも色もしない): 押して印が付く・選んだ状態の字の対比・スマホの幅ではみ出さない・押せる大きさ。
@@ -6741,7 +6785,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-11-19: 「内蔵サンプル」の標本を不動産へ移し、士業 (端末内の記録) が見本を名乗らないことを足した = +2
     ['dataOrigin', dataOriginSuite, 21],
     ['credential', credentialSuite, 8],
-    ['businessComparison', businessComparisonSuite, 19],
+    ['businessComparison', businessComparisonSuite, 22],
     ['kessanTax', kessanTaxSuite, 53],
     ['frameGuard', frameGuardSuite, 7],
     ['noBeacon', noBeaconSuite, 11],

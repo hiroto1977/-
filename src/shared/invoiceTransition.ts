@@ -26,9 +26,11 @@
  * 国税庁の改正特集を出典に持つ) を正とした。一次情報での照合は `docs/REMAINING_WORK.md`
  * のパス 142 に宿題として残してある。
  *
- * **この割合は計算に入っていない。** 本アプリの本則課税の概算 (`taxConsumptionBusiness.ts` /
- * `taxConsumptionSchedule.ts`) は課税仕入れの消費税を全額控除できる前提で、免税事業者等からの
- * 仕入れを区別しない。画面はその旨を書く (税務ページ ⑩-3)。
+ * **この割合が計算に入るのは 1 か所だけ** (2026-12-18)。経営サマリーの消費税の概算は、
+ * 「インボイスの無い仕入」の額と段を入れると `calcStandardTaxDetailed` の `uninvoiced` として
+ * 本則課税の控除額から引く (組み立ては `renderer/data/standardTaxCard.ts` —— 選択肢もこの表から組む)。
+ * 税務ページ (⑩ / ⑩-3) と納付スケジュール (`taxConsumptionSchedule.ts`) は今も免税事業者等からの
+ * 仕入れを区別せず、画面はその旨を書く (税務ページ ⑩-3)。
  */
 import { isCalendarDate } from './isoDate';
 import { localIsoDate } from './localDate';

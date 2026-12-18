@@ -178,6 +178,8 @@ export function numericInputFiles(): NumericInputFile[] {
  * 走査から消えても落ちる (消えた行は、次に足された 1 つを隠す)。
  */
 const READER_LEDGER: Readonly<Record<string, string>> = {
+  ctAmount:
+    'FinancialAnalysis の別名 = readNumberOrNull → readNumeric (本則課税をくわしく計算する任意の欄 · 空欄と読めない値は 0 円 —— 読めないことは欄の下の指摘が言う)',
   guardNumber: 'inputGuards.guardNumber → readNumeric (関門そのもの)',
   gaPropertyIdOrNull:
     'shared/api/googleAnalytics.ts (2026-11-22)。**数量ではなく識別子**なので readNumeric を通さない —— 全角・桁区切り・単位を数に読み替えると別のプロパティを指すため、`^[0-9]{1,15}$` だけを受けて読めない形は断る (画面は断りの文を出す)',

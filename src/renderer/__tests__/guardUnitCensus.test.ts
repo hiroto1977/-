@@ -128,6 +128,14 @@ const UNIT_OF_UNLABELLED: Readonly<Record<string, string>> = {
   繰越欠損金: '円',
   課税売上: '円',
   課税仕入: '円',
+  // 本則課税をくわしく計算する欄 (FinancialAnalysis · 2026-12-18) —— どれも税抜の金額
+  '軽減 8% の売上': '円',
+  '軽減 8% の仕入': '円',
+  非課税売上: '円',
+  免税売上: '円',
+  インボイスの無い仕入: '円',
+  非課税売上にだけ使う仕入: '円',
+  共通の仕入: '円',
   // 業務の割当 (WorkAssignmentsPanel · パス 556)
   週の時間: 'h',
   // 物件 (data/investments)

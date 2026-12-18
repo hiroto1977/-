@@ -19,6 +19,7 @@ import {
   isTaxExempt,
   canUseSimplified,
   compareBusinessTaxMethods,
+  compareBusinessTaxMethodsWithStandard,
   EXEMPTION_THRESHOLD,
   SIMPLIFIED_ELIGIBILITY_THRESHOLD,
   type BusinessSegment,
@@ -735,5 +736,141 @@ describe('既定の束 (読み直して測る)', () => {
     // 読み直した束で組んでも、省略時と同じ額になる (束が空だと NaN になって落ちる)。
     expect(fresh.calcThirtyPercentTax({ standard: 10_000_000, reduced: 0 }, fresh.DEFAULT_BUSINESS_CONSUMPTION_PARAMS)).toBe(300_000);
     expect(fresh.calcStandardTax({ standard: 10_000_000, reduced: 0 }, { standard: 0, reduced: 0 }, fresh.DEFAULT_CONSUMPTION_RATES)).toBe(1_000_000);
+  });
+});
+
+// --- インボイスの無い仕入れ (2026-12-18) -----------------------------------
+//
+// 経営サマリーの消費税の概算が本則課税をくわしく計算できるように足した入力。
+// 3 方式とも「全体の控除額 − 無い分の控除額 × 引けない割合」になる。
+describe('calcStandardTaxDetailed: インボイスの無い仕入れ', () => {
+  const ZERO = { standard: 0, reduced: 0 };
+  const use = (taxableOnly: number, exemptOnly = 0, common = 0): PurchaseByUse => ({
+    taxableOnly: { standard: taxableOnly, reduced: 0 },
+    exemptOnly: { standard: exemptOnly, reduced: 0 },
+    common: { standard: common, reduced: 0 },
+  });
+  /** 全額控除できる場面: 課税売上 1,000 万円 (標準)・仕入 400 万円。 */
+  const full = (uninvoiced?: { purchases: PurchaseByUse; creditRate: number }) =>
+    calcStandardTaxDetailed({
+      taxableSales: { standard: 10_000_000, reduced: 0 },
+      purchases: use(4_000_000),
+      ...(uninvoiced === undefined ? {} : { uninvoiced }),
+    });
+
+  it('渡さなければ今までどおり (引けない額は 0)', () => {
+    const r = full();
+    expect(r.method).toBe('full');
+    expect(r.inputCredit).toBe(400_000);
+    expect(r.uninvoicedLostCredit).toBe(0);
+    expect(r.payable).toBe(600_000);
+  });
+
+  it('全額控除: 無い分の税額 × (1 − 引ける割合) だけ控除が減り、納付が増える', () => {
+    const r = full({ purchases: use(1_000_000), creditRate: 0.8 });
+    expect(r.uninvoicedLostCredit).toBe(20_000);
+    expect(r.inputCredit).toBe(380_000);
+    expect(r.payable).toBe(620_000);
+    // 按分前の仕入税額は変わらない (引けない分は控除の側で引く)。
+    expect(r.inputTaxTotal).toBe(400_000);
+  });
+
+  it('引ける割合は 0..1 に収める (0 = 全部引けない / 1 = 全部引ける / 範囲外・非数は端へ)', () => {
+    const lost = (creditRate: number) => full({ purchases: use(1_000_000), creditRate }).uninvoicedLostCredit;
+    expect(lost(0)).toBe(100_000);
+    expect(lost(1)).toBe(0);
+    expect(lost(0.5)).toBe(50_000);
+    expect(lost(1.5)).toBe(0);
+    expect(lost(-1)).toBe(100_000);
+    expect(lost(Number.NaN)).toBe(100_000);
+  });
+
+  it('軽減 8% の無い分は 8% の税額で数える', () => {
+    const r = full({ purchases: { taxableOnly: { standard: 0, reduced: 1_000_000 }, exemptOnly: ZERO, common: ZERO }, creditRate: 0 });
+    expect(r.uninvoicedLostCredit).toBe(80_000);
+  });
+
+  it('無い分が仕入れを超えていても、控除額は負にならない (納付は売上の税まで)', () => {
+    const r = calcStandardTaxDetailed({
+      taxableSales: { standard: 10_000_000, reduced: 0 },
+      purchases: use(1_000_000),
+      uninvoiced: { purchases: use(5_000_000), creditRate: 0 },
+    });
+    expect(r.uninvoicedLostCredit).toBe(100_000);
+    expect(r.inputCredit).toBe(0);
+    expect(r.payable).toBe(1_000_000);
+  });
+
+  // 按分が要る場面: 課税売上 600 万円・非課税売上 400 万円 → 課税売上割合 60%。
+  // 仕入 400 万円 (課税売上用 200 万・非課税売上用 100 万・共通 100 万)。
+  const split = (method: 'itemized' | 'proportional', uninvoiced: PurchaseByUse) =>
+    calcStandardTaxDetailed({
+      taxableSales: { standard: 6_000_000, reduced: 0 },
+      exemptSales: 4_000_000,
+      purchases: use(2_000_000, 1_000_000, 1_000_000),
+      method,
+      uninvoiced: { purchases: uninvoiced, creditRate: 0.7 },
+    });
+
+  it('一括比例配分方式: 無い分も課税売上割合で按分してから、引けない割合を掛ける', () => {
+    const r = split('proportional', use(1_000_000));
+    // 全体 400,000 × 60% = 240,000。無い分 100,000 × 60% × 30% = 18,000。
+    expect(r.method).toBe('proportional');
+    expect(r.uninvoicedLostCredit).toBe(18_000);
+    expect(r.inputCredit).toBe(222_000);
+    expect(r.payable).toBe(378_000);
+    // 用途に依らない (合計だけが効く)。
+    expect(split('proportional', use(0, 1_000_000)).uninvoicedLostCredit).toBe(18_000);
+    expect(split('proportional', use(0, 0, 1_000_000)).uninvoicedLostCredit).toBe(18_000);
+  });
+
+  it('個別対応方式: 無い分がどの用途かで、引けない額が変わる', () => {
+    // 全体 = 200,000 + 100,000 × 60% = 260,000。
+    const taxableOnly = split('itemized', use(1_000_000));
+    expect(taxableOnly.method).toBe('itemized');
+    expect(taxableOnly.uninvoicedLostCredit).toBe(30_000); // 100,000 × 30%
+    expect(taxableOnly.inputCredit).toBe(230_000);
+    // 非課税売上にだけ使う仕入は元から 1 円も引けないので、インボイスが無くても何も減らない。
+    const exemptOnly = split('itemized', use(0, 1_000_000));
+    expect(exemptOnly.uninvoicedLostCredit).toBe(0);
+    expect(exemptOnly.inputCredit).toBe(260_000);
+    // 共通の仕入は課税売上割合を掛けてから。
+    const common = split('itemized', use(0, 0, 1_000_000));
+    expect(common.uninvoicedLostCredit).toBe(18_000); // 100,000 × 60% × 30%
+    expect(common.inputCredit).toBe(242_000);
+  });
+});
+
+describe('compareBusinessTaxMethodsWithStandard: 本則課税の額を呼ぶ側が渡す', () => {
+  const segments: BusinessSegment[] = [{ type: 'service', sales: { standard: 20_000_000, reduced: 0 } }];
+
+  it('全額控除の式で求めた額を渡せば、compareBusinessTaxMethods と同じ答え', () => {
+    const purchases = { standard: 12_000_000, reduced: 0 };
+    const standard = calcStandardTax({ standard: 20_000_000, reduced: 0 }, purchases);
+    expect(compareBusinessTaxMethodsWithStandard(segments, standard)).toEqual(compareBusinessTaxMethods(segments, purchases));
+    const avail = { simplified: false, twentyPercent: false, thirtyPercent: true };
+    expect(compareBusinessTaxMethodsWithStandard(segments, standard, DEFAULT_BUSINESS_CONSUMPTION_PARAMS, avail)).toEqual(
+      compareBusinessTaxMethods(segments, purchases, DEFAULT_BUSINESS_CONSUMPTION_PARAMS, avail),
+    );
+  });
+
+  it('渡した額がそのまま本則課税の額になり、最有利はその額で決まる', () => {
+    // 簡易 (サービス業 50%) = 1,000,000 / 2割特例 = 400,000。
+    const cheap = compareBusinessTaxMethodsWithStandard(segments, 100_000);
+    expect(cheap.standard).toBe(100_000);
+    expect(cheap.best).toBe('standard');
+    expect(cheap.bestAmount).toBe(100_000);
+    const dear = compareBusinessTaxMethodsWithStandard(segments, 1_900_000, DEFAULT_BUSINESS_CONSUMPTION_PARAMS, { twentyPercent: false });
+    expect(dear.standard).toBe(1_900_000);
+    expect(dear.simplified).toBe(1_000_000);
+    expect(dear.twentyPercent).toBe(400_000);
+    expect(dear.best).toBe('simplified');
+    expect(dear.bestAmount).toBe(1_000_000);
+  });
+
+  it('還付見込み (負の額) も渡せる', () => {
+    const r = compareBusinessTaxMethodsWithStandard(segments, -50_000);
+    expect(r.best).toBe('standard');
+    expect(r.bestAmount).toBe(-50_000);
   });
 });
