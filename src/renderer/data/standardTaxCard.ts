@@ -24,7 +24,7 @@
  * 全額控除と一括比例配分方式では合計しか効かないので答えは変わらない
  * (`standardTaxCard.test.ts` の「割り振りに依らない」が留める)。
  */
-import { nonNeg } from '../../shared/num';
+import { finiteOr0, nonNeg } from '../../shared/num';
 import type { AmountByRate } from '../../shared/taxConsumption';
 import {
   DEFAULT_BUSINESS_CONSUMPTION_PARAMS,
@@ -202,7 +202,9 @@ export function standardCreditNote(
  * 額は正の数で出す (「納める額: −50,000 円」とは言わない)。
  */
 export function standardPayableLine(payable: number, yen: (n: number) => string): string {
-  return payable < 0 ? `還付の見込み（本則課税）: ${yen(-payable)}` : `納める額（本則課税）: ${yen(payable)}`;
+  // 非有限は 0 —— 計算の側 (`calcStandardTaxDetailed` の円への丸め) と同じ約束。「納める額: ￥NaN」と刷らない。
+  const p = finiteOr0(payable);
+  return p < 0 ? `還付の見込み（本則課税）: ${yen(-p)}` : `納める額（本則課税）: ${yen(p)}`;
 }
 
 // --- インボイスの無い仕入で引ける割合 (経過措置の段) -------------------------

@@ -7,7 +7,7 @@
  *
  * **概算であり財務助言ではありません。**
  */
-import { guardNumber, readNumberOrNull, type NumSpec } from '../data/inputGuards';
+import { guardNumber, readNumberOr0, readNumberOrNull, type NumSpec } from '../data/inputGuards';
 import { nonNeg } from '../../shared/num';
 import { useMemo, useState, type CSSProperties } from 'react';
 import { calcCorporateTax, type CorporateTaxRates } from '../../shared/taxCorporate';
@@ -526,7 +526,7 @@ function CorporateTaxCard({
             : ` · ${thirtyYears}で終了しました`;
   // 選べないと宣言した方式で「最有利」を決めない (それが 2026-09-06 の実測の穴)。
   /** 任意の金額の欄を読む。空欄・読めない値は 0 (読めないことは欄の下の指摘が言う)。 */
-  const ctAmount = (raw: string): number => nonNeg(readNumberOrNull(raw) ?? 0);
+  const ctAmount = (raw: string): number => nonNeg(readNumberOr0(raw));
   const ctFields: StandardCardFields = {
     sales: ctSales,
     reducedSales: ctAmount(ctReducedSalesStr),

@@ -289,6 +289,12 @@ describe('standardPayableLine: 内訳の最後の 1 行', () => {
   it('仕入の税が上回れば「還付の見込み」と言い、額は正の数で出す', () => {
     expect(standardPayableLine(-50_000, yen)).toBe('還付の見込み（本則課税）: ¥50000');
   });
+
+  it('非有限は 0 円として言う (計算の側と同じ約束 ——「￥NaN」と刷らない)', () => {
+    expect(standardPayableLine(Number.NaN, yen)).toBe('納める額（本則課税）: ¥0');
+    expect(standardPayableLine(Number.NEGATIVE_INFINITY, yen)).toBe('納める額（本則課税）: ¥0');
+    expect(standardPayableLine(Number.POSITIVE_INFINITY, yen)).toBe('納める額（本則課税）: ¥0');
+  });
 });
 
 describe('インボイスの無い仕入で引ける割合の選択肢', () => {
