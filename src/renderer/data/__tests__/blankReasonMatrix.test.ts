@@ -68,7 +68,7 @@ import {
   noSalesRecordsSheetNote,
   type SalesEntry,
 } from '../sales';
-import { waitForText } from '../../__tests__/jsdomWait';
+import { settleUntil, waitForText } from '../../__tests__/jsdomWait';
 
 // --- 状態を作る見本 -----------------------------------------------------------
 
@@ -661,7 +661,13 @@ describe('★ 経営サマリーの販売タイル', () => {
 
   it('★ 対照: 記録が在れば値を刷り、理由は出さない', async () => {
     await seedFor({ state: 'x', rows: [KPI_ONLY], salesRows: [ONE_SALE], members: 1, cells: [], why: '' });
-    const t = await renderScreen('screen-overview', '￥500,000');
+    // ★ **額の綴りでは待たない** (2026-12-18)。この画面は別の所でも「￥500,000」で始まる額を刷る ——
+    //   消費税の概算の内訳が全額控除の要件を「課税売上高が ￥500,000,000 以下」と言うので、
+    //   `'￥500,000'` を待つと記録が届く前に通り、断りが残った姿を測って落ちた。
+    //   待つのは**総売上のタイルの値そのもの** (`Tile` の構造で引く —— 上の検査と同じ道具)。
+    await renderScreen('screen-overview', '総売上');
+    await settleUntil(() => tileValue('総売上') === '￥500,000', '総売上のタイルに、置いた記録の額 (￥500,000) が出る');
+    const t = screenText();
     expect(container.querySelector('[data-no-sales-records]')).toBeNull();
     expect(t).not.toContain('販売記録が 1 件も入力されていないため');
   });

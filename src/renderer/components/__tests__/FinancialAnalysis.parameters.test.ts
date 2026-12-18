@@ -51,6 +51,31 @@ describe('FinancialAnalysis — 法人税等の率と事業者の消費税 (台�
   });
 });
 
+describe('FinancialAnalysis — 本則課税の全額控除の要件 (台帳の値 · 2026-12-18)', () => {
+  // 既定の課税売上高は決算書の売上高。境目をその上と下に置いて、内訳の文と引き方の両方が動くことを見る。
+  const sales = Math.max(0, deriveBusinessFinancials(UNIT.current).revenue);
+  const render = (fullCreditSalesThreshold: number, fullCreditRatioThreshold = DEFAULT_BUSINESS_CONSUMPTION_PARAMS.fullCreditRatioThreshold) =>
+    renderToStaticMarkup(
+      createElement(FinancialAnalysis, {
+        units: [UNIT],
+        businessConsumption: { ...DEFAULT_BUSINESS_CONSUMPTION_PARAMS, fullCreditSalesThreshold, fullCreditRatioThreshold },
+      }),
+    );
+
+  it('上限を課税売上高より上に置くと全額控除になり、文は渡した境目を刷る', () => {
+    const html = render(sales + 1, 0.995);
+    expect(html).toContain(`課税売上割合が 99.5% 以上で、課税売上高が ${yen.format(sales + 1)} 以下のため、仕入の消費税を全額引けます。`);
+    expect(html).toContain('（全額控除）');
+  });
+
+  it('上限を課税売上高より下に置くと全額は引けず、文は渡した境目を名指しする', () => {
+    const html = render(sales - 1);
+    expect(html).toContain(`課税売上高が ${yen.format(sales - 1)} を超えるため、仕入の消費税は全額を引けません。`);
+    expect(html).toContain('（一括比例配分方式）');
+    expect(html).not.toContain('仕入の消費税を全額引けます');
+  });
+});
+
 describe('FinancialAnalysis — 財務診断の下限とレーダーの水準 (台帳の値)', () => {
   const overall = (html: string) => Number(/総合 (\d+)<span/.exec(html)?.[1]);
   const bars = (html: string, color: string) => html.split(`height:100%;background:${color}`).length - 1;
