@@ -13,7 +13,7 @@
  * ここは純関数だけで、読み書きと描画は `pages/DailyChecksPage.tsx`。
  */
 import { moreThanChars } from '../../shared/inputCeiling';
-import { isCalendarDate, isCalendarMonth, isoDaysBetween } from '../../shared/isoDate';
+import { isCalendarDate, isCalendarMonth, isoDaysBetween, parseIsoDate, utcMsFromParts } from '../../shared/isoDate';
 
 export const DAILY_CHECK_ITEMS_COLLECTION = 'daily-check-items';
 export const DAILY_CHECK_LOGS_COLLECTION = 'daily-check-logs';
@@ -130,8 +130,19 @@ export interface DailyCheckGap {
   readonly days: number;
 }
 
+/** 曜日の呼び名 (0 = 日曜 … 6 = 土曜。`Date#getUTCDay` と同じ並び)。 */
+export const WEEKDAY_LABELS = ['日', '月', '火', '水', '木', '金', '土'] as const;
+
+/** `YYYY-MM-DD` の曜日 (0 = 日曜 … 6 = 土曜)。暦に無い日・読めない値は null。 */
+export function isoWeekday(day: unknown): number | null {
+  const p = parseIsoDate(day);
+  if (p === null || p.day === null) return null;
+  return new Date(utcMsFromParts(p.year, p.month, p.day)).getUTCDay();
+}
+
 /**
  * 今日の点検がまだか。まだなら、項目の数・最後に記録した日・そこからの日数を返す。
+ * - 今日が定休日 (`closedWeekdays` の曜日) → null (休みの日に「まだです」と言わない · 2026-12-18)。
  * - 項目を 1 つも決めていない → null (点検する物が無い)。
  * - 記録が 1 件も無い (始めていない) → null。日付が読めない行は数えない (読める行だけで決める)。
  * - 今日の記録が在る → null。今日より先の日付の記録が在っても null (日数が 0 以下になる)。
@@ -141,7 +152,10 @@ export function dailyCheckGap(
   itemRows: readonly Readonly<Record<string, unknown>>[],
   logRows: readonly Readonly<Record<string, unknown>>[],
   today: string,
+  closedWeekdays: readonly number[] = [],
 ): DailyCheckGap | null {
+  const weekday = isoWeekday(today);
+  if (weekday !== null && closedWeekdays.includes(weekday)) return null;
   const items = checkItemLabels(itemRows).length;
   if (items === 0) return null;
   const last = logRows

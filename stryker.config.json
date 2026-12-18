@@ -152,6 +152,8 @@
     "src/renderer/data/investments.ts",
     "src/renderer/data/a8netRewards.ts",
     "src/renderer/data/standardTaxCard.ts",
+    "src/renderer/data/consumptionInputs.ts",
+    "src/renderer/data/dailyCheckRestStore.ts",
     "src/renderer/data/vendingBusiness.ts",
     "src/renderer/data/businessKit.ts",
     "src/renderer/data/dailyChecks.ts",

@@ -25,6 +25,7 @@ import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { NEXT_ACTIONS_SCOPE_NOTE } from '../../data/nextActions';
 import { saveDeadlineSettings } from '../../data/deadlineStore';
 import { saveGoalPlan } from '../../data/goalPlanStore';
+import { saveDailyCheckRest } from '../../data/dailyCheckRestStore';
 import { economicsFromSetup, HYDROPONICS_COLLECTION, HYDROPONICS_DEFAULTS } from '../../data/hydroponicsSetup';
 import { WATCH_WEEKLY_COLLECTION } from '../../data/watchWeekly';
 import { DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION } from '../../data/dailyChecks';
@@ -494,6 +495,19 @@ describe('★ 毎日の点検 —— 項目と記録から、今日の記録が�
     await act(async () => open.click());
     off();
     expect(seen).toEqual(['daily-checks']);
+  });
+
+  it('★ 今日が定休日なら出さない (2026-12-09 は水曜)。休みが他の曜日なら出す', async () => {
+    await getRecordStore().insert(DAILY_CHECK_ITEMS_COLLECTION, { label: '火の元' });
+    await getRecordStore().insert(DAILY_CHECK_LOGS_COLLECTION, log('2026-12-08'));
+    saveDailyCheckRest({ closedWeekdays: [3] });
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+    await act(async () => root!.unmount());
+    root = null;
+    saveDailyCheckRest({ closedWeekdays: [0] });
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'daily-check', 'goal-before']);
   });
 
   it('今日ぶんを記録すると、一覧から消える (開いたままの一覧に届く)', async () => {
