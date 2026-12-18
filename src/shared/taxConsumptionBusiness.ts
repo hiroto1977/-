@@ -361,10 +361,18 @@ export function compareInputCreditMethods(
   taxableAndExportSales: number,
   exemptSales: number,
   p: BusinessConsumptionParams = DEFAULT_BUSINESS_CONSUMPTION_PARAMS,
+  uninvoiced?: UninvoicedPurchases,
 ): InputCreditComparison {
   const ratio = taxableSalesRatio(taxableAndExportSales, exemptSales);
-  const itemized = yenOr0(itemizedInputCredit(purchases, ratio, p.rates));
-  const proportional = yenOr0(proportionalInputCredit(purchases, ratio, p.rates));
+  // インボイスの無い分は `calcStandardTaxDetailed` と同じ式で引く (方式ごとに同じ按分を当てる・
+  // 引けない額は全体の控除額を超えない)。省くと「全部インボイスが在る」として比べる。
+  const net = (credit: (x: PurchaseByUse) => number): number => {
+    const gross = credit(purchases);
+    if (uninvoiced === undefined) return gross;
+    return gross - Math.min(gross, credit(uninvoiced.purchases) * (1 - clampRatio(uninvoiced.creditRate)));
+  };
+  const itemized = yenOr0(net((x) => itemizedInputCredit(x, ratio, p.rates)));
+  const proportional = yenOr0(net((x) => proportionalInputCredit(x, ratio, p.rates)));
   return {
     ratio,
     fullyDeductible: canDeductFully(taxableAndExportSales, exemptSales, p),
