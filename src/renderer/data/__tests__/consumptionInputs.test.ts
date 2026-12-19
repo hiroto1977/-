@@ -20,6 +20,8 @@ import {
   saveConsumptionSection,
 } from '../consumptionInputs';
 import { NO_INVOICE_CREDIT_KEY, invoiceRateOptions } from '../standardTaxCard';
+import { DAILY_CHECK_REST_KEY } from '../dailyCheckRestStore';
+import { readOriginalSource } from '../../../shared/__tests__/originalSource';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -128,9 +130,7 @@ describe('loadConsumptionInputs / saveConsumptionSection', () => {
 });
 
 describe('検査の共通の後片付け', () => {
-  it('★ 全検査の setup は 2 つの鍵を消す —— 綴りは実物の定数と一致し、製品のモジュールを import しない', async () => {
-    const { readOriginalSource } = await import('../../../shared/__tests__/originalSource');
-    const { DAILY_CHECK_REST_KEY } = await import('../dailyCheckRestStore');
+  it('★ 全検査の setup は 2 つの鍵を消す —— 綴りは実物の定数と一致し、製品のモジュールを import しない', () => {
     const src = readOriginalSource(path.resolve(__dirname, '../../../__tests__/legacyShellSetup.ts'));
     expect(src).toContain(`'${CONSUMPTION_INPUTS_KEY}'`);
     expect(src).toContain(`'${DAILY_CHECK_REST_KEY}'`);
