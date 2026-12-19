@@ -150,8 +150,8 @@ export function nhiReductionRatio(input: NhiReductionInput): NhiReduction {
 
 /** 軽減の割合に応じて、均等割と平等割だけを減らした料率を返す (所得割はそのまま)。 */
 function reducedRate(rate: NhiComponentRate, reduction: NhiReduction): NhiComponentRate {
-  if (reduction === 0) return rate;
   // 10 分の 1 単位の整数で掛ける (0.3 などの小数を経由すると 14,279.99… になる)。
+  // 軽減なし (keep = 10) も同じ式を通す (分岐を置くと答えの変わらない変異が残る)。
   const keep = 10 - reduction;
   return {
     incomeRate: rate.incomeRate,
@@ -385,15 +385,8 @@ export function nationalHealthInsurance(
   } = input;
   // assessmentBase が totalIncome・basicDeduction の負/非有限を throw する。
   const base = assessmentBase(totalIncome, basicDeduction);
-  if (!Number.isInteger(members) || members < 1) {
-    throw new Error(`nationalHealthInsurance: members must be an integer >= 1, got ${members}`);
-  }
-  if (!Number.isInteger(childrenUnder18) || childrenUnder18 < 0 || childrenUnder18 > members) {
-    throw new Error(
-      `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
-    );
-  }
   // 判定は常に行い (入力の検査を省かない)、当てるかどうかだけを切り替える。
+  // 加入者数 (1 以上の整数) は判定の側が検める —— 同じ検査を 2 度書かない。
   const judged = nhiReductionRatio({
     judgmentIncome: totalIncome,
     members,
@@ -401,6 +394,11 @@ export function nationalHealthInsurance(
     earners,
     thresholds: reductionThresholds,
   });
+  if (!Number.isInteger(childrenUnder18) || childrenUnder18 < 0 || childrenUnder18 > members) {
+    throw new Error(
+      `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
+    );
+  }
   const reduction: NhiReduction = lowIncomeReduction ? judged : 0;
   const medical = componentPremium({ base, members, rate: reducedRate(rates.medical, reduction), cap: caps.medical });
   const support = componentPremium({ base, members, rate: reducedRate(rates.support, reduction), cap: caps.support });
