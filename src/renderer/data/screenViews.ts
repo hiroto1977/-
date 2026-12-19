@@ -53,7 +53,7 @@ export type TaxViewKey = 'income' | 'other-income' | 'consumption' | 'consumptio
 
 export const TAX_VIEWS: readonly (ScreenView & { readonly key: TaxViewKey })[] = Object.freeze([
   { key: 'income', label: '所得税・住民税', keywords: ['手取り', '年収', '住宅ローン控除', '医療費', '扶養'] },
-  { key: 'other-income', label: '退職金・譲渡・年金ほか', keywords: ['退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金', '国民健康保険', '国保', '国民年金', '社会保険料', '厚生年金', '健康保険', '労災保険', '傷病手当金'] },
+  { key: 'other-income', label: '退職金・譲渡・年金ほか', keywords: ['退職金', '一時所得', '譲渡', 'ふるさと納税', '配当', '年金', '国民健康保険', '国保', '国民年金', '社会保険料', '厚生年金', '健康保険', '労災保険', '傷病手当金', '会社負担', '個人事業者'] },
   { key: 'consumption', label: '消費税', keywords: ['インボイス', '簡易課税', '2割特例', '仕入控除'] },
   // 納付・還付の金額と時期は 2026-12-15 に消費税の面から分けた (面がスマホで約 3.7 画面分あり、
   // その 4 割 (約 1.5 画面) がこの欄だった)。
