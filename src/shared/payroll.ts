@@ -12,7 +12,7 @@
  * 国税庁・日本年金機構でご確認ください。
  */
 
-import { nonNeg } from './num';
+import { nonNeg, yen } from './num';
 import {
   resolvePensionStandardMonthly,
   resolveHealthStandardMonthly,
@@ -24,6 +24,10 @@ import {
   EMPLOYMENT_INSURANCE_RATE,
   PENSION_BONUS_CAP_PER_PAYMENT,
   HEALTH_BONUS_CAP_ANNUAL,
+  DEFAULT_SOCIAL_INSURANCE_RATES,
+  calcSocialInsuranceWithBonus,
+  type SocialInsuranceBreakdown,
+  type SocialInsuranceRates,
 } from './taxSocialInsurance';
 import {
   calcIncomeTax,
@@ -496,4 +500,105 @@ export function calcEmployerCost(
     employerContributions,
     totalCost,
   };
+}
+
+// --- 社会保険料の本人負担と会社負担 (年額) ---------------------------------
+//
+// 税務ページ ⑮ が読む (2026-12-19 · 利用者の依頼「社会保険料と厚生年金も入れて」)。
+// 本人負担は `calcSocialInsuranceWithBonus` と同じ物 (料率は設定の数値パラメータ)。会社負担は:
+// - 厚生年金・健康保険 (介護を含む)・子ども・子育て支援金: 労使折半なので本人負担と同じ額
+//   (実際は会社が全体の額から本人負担を引いた残りを納めるので、1 円の端数が違うことがある)。
+// - 雇用保険: 賃金総額 × 事業主の率 (二事業の分だけ本人より高い)。
+// - 労災保険: 賃金総額 × 労災率 (全額事業主。業種で大きく違う —— 既定は事務・サービスの概算)。
+// - 子ども・子育て拠出金: 厚生年金の標準報酬月額と標準賞与額 × 0.36% (全額事業主)。
+// - 一般拠出金: 賃金総額 × 1000分の0.02 (全額事業主・年度更新で年 1 回)。
+// 役員は雇用保険と労災保険に入らない (労働者ではない) ので、`officer` でその 2 つと一般拠出金を 0 にする。
+
+/** 会社負担の社会保険料 (年額, 円)。 */
+export interface EmployerSocialInsurance {
+  /** 厚生年金保険料 (折半分)。 */
+  readonly pension: number;
+  /** 健康保険料 (折半分・介護を含む)。 */
+  readonly health: number;
+  /** 子ども・子育て支援金 (折半分・令和8年4月分から)。 */
+  readonly childSupport: number;
+  /** 雇用保険料 (事業主分)。役員は 0。 */
+  readonly employment: number;
+  /** 労災保険料 (全額事業主)。役員は 0。 */
+  readonly workersAccident: number;
+  /** 子ども・子育て拠出金 (全額事業主)。 */
+  readonly childCare: number;
+  /** 一般拠出金 (石綿健康被害救済・全額事業主)。役員だけなら 0。 */
+  readonly asbestosLevy: number;
+  /** 会社負担の合計。 */
+  readonly total: number;
+}
+
+/** `annualSocialInsuranceSplit` の入力。 */
+export interface SocialInsuranceSplitInput {
+  /** 月給 (報酬月額, 円/月)。 */
+  readonly monthly: number;
+  /** 1 回あたりの賞与 (円)。省略時 0。 */
+  readonly bonusPerPayment?: number;
+  /** 年間の賞与の回数。省略時 0。 */
+  readonly bonusPaymentsPerYear?: number;
+  /** 40〜64 歳 (介護保険料を健康保険に上乗せ) か。省略時 false。 */
+  readonly withCare?: boolean;
+  /** 役員 (雇用保険・労災保険に入らない) か。省略時 false。 */
+  readonly officer?: boolean;
+  /** 本人負担の料率と賞与の上限。省略時 令和8年度・協会けんぽ全国平均。 */
+  readonly rates?: SocialInsuranceRates;
+}
+
+/** 社会保険料の本人負担と会社負担 (年額)。 */
+export interface SocialInsuranceSplit {
+  readonly employee: SocialInsuranceBreakdown;
+  readonly employer: EmployerSocialInsurance;
+  /** 本人負担 + 会社負担。 */
+  readonly total: number;
+}
+
+/**
+ * 月給と賞与から、社会保険料の本人負担と会社負担を年額で概算する。
+ *
+ * **概算であり、正確な保険料額・助言ではありません。** 健康保険の料率は都道府県で、
+ * 労災保険の料率は業種で違います。実額は給与明細・日本年金機構・協会けんぽで確認してください。
+ */
+export function annualSocialInsuranceSplit(input: SocialInsuranceSplitInput): SocialInsuranceSplit {
+  const {
+    monthly,
+    bonusPerPayment = 0,
+    bonusPaymentsPerYear = 0,
+    withCare = false,
+    officer = false,
+    rates = DEFAULT_SOCIAL_INSURANCE_RATES,
+  } = input;
+  const base = calcSocialInsuranceWithBonus(monthly, bonusPerPayment, bonusPaymentsPerYear, withCare, rates);
+  const employee: SocialInsuranceBreakdown = officer
+    ? { ...base, employment: 0, total: base.total - base.employment }
+    : base;
+  const m = nonNeg(monthly);
+  const bonus = nonNeg(bonusPerPayment);
+  const count = Math.max(0, Math.floor(bonusPaymentsPerYear));
+  const wages = m * 12 + bonus * count;
+  // 拠出金は厚生年金の標準報酬月額と標準賞与額 (1 回 150 万円まで) が算定基礎。
+  const pensionMonthlyBase = m > 0 ? resolvePensionStandardMonthly(m) : 0;
+  const pensionBonusBase = Math.min(resolveStandardBonus(bonus), rates.pensionBonusCapPerPayment) * count;
+  const childCare = yen((pensionMonthlyBase * 12 + pensionBonusBase) * CHILD_CARE_CONTRIBUTION_RATE);
+  const employment = officer ? 0 : yen(wages * EMPLOYMENT_INSURANCE_RATE_EMPLOYER);
+  const workersAccident = officer ? 0 : yen(wages * WORKERS_ACCIDENT_RATE);
+  const asbestosLevy = officer ? 0 : yen(wages * ASBESTOS_LEVY_RATE);
+  const employerTotal =
+    employee.pension + employee.health + employee.childSupport + employment + workersAccident + childCare + asbestosLevy;
+  const employer: EmployerSocialInsurance = {
+    pension: employee.pension,
+    health: employee.health,
+    childSupport: employee.childSupport,
+    employment,
+    workersAccident,
+    childCare,
+    asbestosLevy,
+    total: employerTotal,
+  };
+  return { employee, employer, total: employee.total + employerTotal };
 }

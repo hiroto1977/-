@@ -129,7 +129,20 @@ import {
   type StandardCardFields,
 } from '../data/standardTaxCard';
 import { loadConsumptionInputs, saveConsumptionSection, type TaxPageInputs } from '../data/consumptionInputs';
-import { calcSocialInsurance, calcSocialInsuranceWithBonus, maxEmployeeSocialInsurance } from '../../shared/taxSocialInsurance';
+import {
+  calcSocialInsurance,
+  calcSocialInsuranceWithBonus,
+  HEALTH_MONTHLY_CAP,
+  maxEmployeeSocialInsurance,
+  PENSION_MONTHLY_CAP,
+} from '../../shared/taxSocialInsurance';
+import {
+  annualSocialInsuranceSplit,
+  ASBESTOS_LEVY_RATE,
+  CHILD_CARE_CONTRIBUTION_RATE,
+  EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
+  WORKERS_ACCIDENT_RATE,
+} from '../../shared/payroll';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
 import {
@@ -636,6 +649,30 @@ export function TaxPage() {
     } as const;
   }, [npMonthsStr, npExemption, npAdditional, params]);
 
+  // --- ⑮ 社会保険料・厚生年金 (会社員・役員) ---
+  // 本人負担の料率と賞与の上限は台帳 (設定の数値パラメータ「社会保険」) から読む (② と同じ siRates)。
+  const [siMonthlyStr, setSiMonthlyStr] = useState('300000');
+  const [siBonusStr, setSiBonusStr] = useState('0');
+  const [siBonusCountStr, setSiBonusCountStr] = useState('0');
+  const [siCare, setSiCare] = useState(false);
+  const [siOfficer, setSiOfficer] = useState(false);
+  const siSplit = useMemo(() => {
+    const count = readNumber(siBonusCountStr) ?? 0;
+    if (!Number.isInteger(count) || count < 0 || count > 12) {
+      return { error: '賞与の回数は 0 から 12 の整数で入力してください。' } as const;
+    }
+    return {
+      result: annualSocialInsuranceSplit({
+        monthly: num(siMonthlyStr),
+        bonusPerPayment: num(siBonusStr),
+        bonusPaymentsPerYear: count,
+        withCare: siCare,
+        officer: siOfficer,
+        rates: siRates,
+      }),
+    } as const;
+  }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siRates]);
+
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
   const ctDefaults = useMemo<Required<TaxPageInputs>>(
@@ -1090,6 +1127,9 @@ export function TaxPage() {
       ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
       ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', nhiEarnersStr, { label: '⑬ 給与・年金をもらう人の数 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
+      ['other-income', siMonthlyStr, { label: '⑮ 月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', siBonusStr, { label: '⑮ 賞与 (1 回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', siBonusCountStr, { label: '⑮ 賞与の回数 (年・回)', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
       ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1149,6 +1189,9 @@ export function TaxPage() {
     nhiKidsStr,
     nhiEarnersStr,
     npMonthsStr,
+    siMonthlyStr,
+    siBonusStr,
+    siBonusCountStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -1852,6 +1895,89 @@ export function TaxPage() {
                 1 か月 {jpy(np.result.basePremium / np.result.months)} × {np.result.months} か月。
                 全額免除・学生納付特例・納付猶予の期間は、後から 10 年以内なら追納できます (追納すると年金額に反映)。
                 国民年金基金に入っている人は付加保険料を納められません。※ 前納 (まとめ払い) の割引は入っていません。正確な額は日本年金機構に確認してください。
+              </div>
+            </div>
+          )}
+        </Section>
+
+        <Section title="⑮ 社会保険料・厚生年金の試算 (会社員・役員)" count={5}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            会社に勤める人・会社の役員の社会保険料 (年額) を、<strong>本人負担</strong>と<strong>会社負担</strong>に分けて出します。
+            厚生年金・健康保険 (40〜64 歳は介護保険を上乗せ)・子ども・子育て支援金は、月給を等級表に当てた「標準報酬月額」と、賞与の「標準賞与額」に料率を掛け、本人と会社が半分ずつ負担します。
+            雇用保険は本人と会社で率が違い、労災保険・子ども・子育て拠出金・一般拠出金は会社だけが負担します。
+            役員は雇用保険と労災保険に入りません。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              月給 (報酬月額・円)
+              <input type="text" inputMode="decimal" value={siMonthlyStr} onChange={(e) => setSiMonthlyStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              賞与 (1 回・円)
+              <input type="text" inputMode="decimal" value={siBonusStr} onChange={(e) => setSiBonusStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              賞与の回数 (年・回)
+              <input type="text" inputMode="numeric" value={siBonusCountStr} onChange={(e) => setSiBonusCountStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={siCare} onChange={(e) => setSiCare(e.target.checked)} />
+              40〜64 歳 (介護保険)
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={siOfficer} onChange={(e) => setSiOfficer(e.target.checked)} />
+              役員 (雇用保険・労災保険なし)
+            </label>
+          </div>
+          {'error' in siSplit ? (
+            <div data-tax-si-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+              {siSplit.error} 保険料は計算していません。
+            </div>
+          ) : (
+            <div data-tax-si>
+              <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                <Stat label="厚生年金保険料 (本人+会社)" value={jpy(siSplit.result.employee.pension + siSplit.result.employer.pension)} />
+                <Stat label="本人負担 (年額)" value={jpy(siSplit.result.employee.total)} />
+                <Stat label="会社負担 (年額)" value={jpy(siSplit.result.employer.total)} />
+                <Stat label="社会保険料の合計 (年額)" value={jpy(siSplit.result.total)} positive />
+              </div>
+              <table data-tax-si-table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginTop: 12 }}>
+                <thead>
+                  <tr>
+                    <th style={{ textAlign: 'left', padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>項目</th>
+                    <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>本人負担</th>
+                    <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>会社負担</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(
+                    [
+                      ['厚生年金', siSplit.result.employee.pension, siSplit.result.employer.pension],
+                      [siCare ? '健康保険 (介護を含む)' : '健康保険', siSplit.result.employee.health, siSplit.result.employer.health],
+                      ['子ども・子育て支援金', siSplit.result.employee.childSupport, siSplit.result.employer.childSupport],
+                      ['雇用保険', siSplit.result.employee.employment, siSplit.result.employer.employment],
+                      ['労災保険', 0, siSplit.result.employer.workersAccident],
+                      ['子ども・子育て拠出金', 0, siSplit.result.employer.childCare],
+                      ['一般拠出金 (石綿)', 0, siSplit.result.employer.asbestosLevy],
+                      ['合計', siSplit.result.employee.total, siSplit.result.employer.total],
+                    ] as const
+                  ).map(([label, mine, company]) => (
+                    <tr key={label} data-tax-si-row={label}>
+                      <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>{label}</td>
+                      <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border)', textAlign: 'right' }}>{jpy(mine)}</td>
+                      <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border)', textAlign: 'right' }}>{jpy(company)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                本人負担の料率は 厚生年金 {displayValue('socialInsurance.pensionRate', siRates.pensionRate)}%・健康保険 {displayValue('socialInsurance.healthRate', siRates.healthRate)}%
+                (介護 +{displayValue('socialInsurance.careRate', siRates.careRate)}%)・子ども・子育て支援金 {displayValue('socialInsurance.childSupportRate', siRates.childSupportRate)}%・雇用保険 {displayValue('socialInsurance.employmentRate', siRates.employmentRate)}%
+                (設定の「数値パラメータ」の「社会保険」で変えられます。既定は令和8年度・協会けんぽ全国平均)。
+                会社だけの率は 雇用保険 {Math.round(EMPLOYMENT_INSURANCE_RATE_EMPLOYER * 10000) / 100}%・労災保険 {Math.round(WORKERS_ACCIDENT_RATE * 10000) / 100}% (事務・サービスの概算。業種で大きく違います)・
+                子ども・子育て拠出金 {Math.round(CHILD_CARE_CONTRIBUTION_RATE * 10000) / 100}%・一般拠出金 {Math.round(ASBESTOS_LEVY_RATE * 100000) / 1000}%。
+                厚生年金は標準報酬月額 {jpy(PENSION_MONTHLY_CAP)}・賞与 1 回 {jpy(siRates.pensionBonusCapPerPayment)}、健康保険は標準報酬月額 {jpy(HEALTH_MONTHLY_CAP)}・賞与 年 {jpy(siRates.healthBonusCapAnnual)} で頭打ちします。
+                ※ 健康保険の料率は都道府県で違います。正確な額は給与明細・日本年金機構・協会けんぽに確認してください。
               </div>
             </div>
           )}

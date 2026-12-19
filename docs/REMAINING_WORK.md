@@ -38,6 +38,12 @@
   画面 ⑬ に「給与・年金をもらう人の数」と「低所得の世帯の軽減」の札を足した。
   判定所得は総所得金額等をそのまま使う (65 歳以上の公的年金の特別控除 15 万円・国保に入っていない世帯主の所得は扱わない)。
   残した物: 未就学児の均等割 5 割軽減・平等割の欄・65 歳以上の年金の特別控除。
+- 2026-12-19 · 税務ページに **⑮ 社会保険料・厚生年金の試算 (会社員・役員)** を足した (利用者の依頼「社会保険料と厚生年金も入れて」)。
+  ⑬ 国保・⑭ 国民年金 (自営業) の隣に置き、月給・賞与 (1 回・回数)・40〜64 歳・役員の印から、本人負担と会社負担を年額で出す
+  (`payroll.ts` の `annualSocialInsuranceSplit`)。本人負担は ② の精密概算と同じ `calcSocialInsuranceWithBonus` (料率は台帳)。
+  会社負担は厚生年金・健康保険・子ども・子育て支援金を折半、雇用保険は事業主の率、労災・子ども・子育て拠出金・一般拠出金は全額。
+  役員は雇用保険・労災保険・一般拠出金を 0 にする。残した物: 会社だけの率 (雇用 0.85%・労災 0.3%・拠出金 0.36%) は台帳に無く、
+  労災の業種別の率も選べない (人材の画面の `calcEmployerCost` と同じ定数を読む)。
 - ~~国民年金 (`taxNationalPension.ts` は令和7年度のまま・画面なし)~~ → 2026-12-19 に直した (利用者の依頼「終わったらマージして進めて」)。
   月額を令和8年度の **17,920 円** へ (日本年金機構の FAQ・納付書の案内で確認)。**一部免除の 1 か月の額を 10 円単位に丸める**ようにした ——
   2026-12-18 まで 1 円単位で丸めており、令和7年度の 4分の1免除を 13,133 円と出していた (公表額は 13,130 円。半額 8,755 → 8,760・4分の3 4,378 → 4,380)。
@@ -22344,7 +22350,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 305 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 307 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -22356,12 +22362,12 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/pages/DocstudioPage.tsx` | 7 |
 | `src/shared/mutualFundsMetrics.ts` | 7 |
 | `src/renderer/pages/RealEstatePage.tsx` | 6 |
+| `src/renderer/pages/TaxPage.tsx` | 6 |
 | `src/shared/taxCredits.ts` | 6 |
 | `src/main/clients/business.ts` | 5 |
 | `src/main/clients/linux.ts` | 5 |
 | `src/renderer/data/cashflowDebtService.ts` | 5 |
 | `src/renderer/library/library.ts` | 5 |
-| `src/renderer/pages/TaxPage.tsx` | 5 |
 | `src/renderer/pages/VillagePage.tsx` | 5 |
 | `src/shared/buildingIso.ts` | 5 |
 | `src/shared/savingsPlanning.ts` | 5 |
@@ -22374,6 +22380,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/overview.ts` | 4 |
 | `src/shared/depreciation.ts` | 4 |
 | `src/shared/hydroponics.ts` | 4 |
+| `src/shared/payroll.ts` | 4 |
 | `src/shared/taxSocialInsurance.ts` | 4 |
 | `src/shared/tradeTax.ts` | 4 |
 | `src/shared/waterCyclePlanner.ts` | 4 |
@@ -22385,7 +22392,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/pages/StocksPage.tsx` | 3 |
 | `src/shared/craftChocolate.ts` | 3 |
 | `src/shared/invoiceTax.ts` | 3 |
-| `src/shared/payroll.ts` | 3 |
 | `src/shared/securityRange.ts` | 3 |
 | `src/shared/taxConsumptionBusiness.ts` | 3 |
 | `src/shared/taxNationalHealthInsurance.ts` | 3 |

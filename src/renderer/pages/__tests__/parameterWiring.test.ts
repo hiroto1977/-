@@ -14,6 +14,7 @@ import { SERVICES } from '../../services';
 import { navigateTo } from '../../navigate';
 import { TeamPage } from '../TeamPage';
 import { RealEstatePage } from '../RealEstatePage';
+import { annualSocialInsuranceSplit } from '../../../shared/payroll';
 import { TaxPage } from '../TaxPage';
 import { EmotionsPage } from '../EmotionsPage';
 import { DocstudioPage } from '../DocstudioPage';
@@ -518,6 +519,28 @@ describe('税 — 消費税率', () => {
     const si = calcSocialInsurance(6_000_000, false, { ...DEFAULT_SOCIAL_INSURANCE_RATES, childSupportRate: 0.002 });
     expect(si.childSupport).not.toBe(calcSocialInsurance(6_000_000).childSupport);
     await waitForText(text, `子ども・子育て支援金 ${jpy(si.childSupport)}`);
+  });
+
+  it('社会保険: 台帳の料率が ⑮ の本人負担と会社負担に効く (2026-12-19)', async () => {
+    await mount(TaxPage);
+    await waitForText(text, '⑮ 社会保険料・厚生年金の試算');
+    expect(statValue('本人負担 (年額)')).toBe(jpy(annualSocialInsuranceSplit({ monthly: 300_000 }).employee.total));
+    await unmount();
+    const overrides = {
+      'socialInsurance.pensionRate': 0.1, 'socialInsurance.healthRate': 0.06, 'socialInsurance.careRate': 0.01,
+      'socialInsurance.employmentRate': 0.007, 'socialInsurance.childSupportRate': 0.002,
+    } as const;
+    await seed(overrides);
+    await mount(TaxPage);
+    await clickLabeledBox('40〜64 歳 (介護保険)');
+    const rates = {
+      ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1, healthRate: 0.06, careRate: 0.01, employmentRate: 0.007, childSupportRate: 0.002,
+    };
+    const want = annualSocialInsuranceSplit({ monthly: 300_000, withCare: true, rates });
+    expect(want.employee.total).not.toBe(annualSocialInsuranceSplit({ monthly: 300_000, withCare: true }).employee.total);
+    await waitForText(text, `本人負担 (年額)${jpy(want.employee.total)}`);
+    expect(statValue('会社負担 (年額)')).toBe(jpy(want.employer.total));
+    expect(statValue('厚生年金保険料 (本人+会社)')).toBe(jpy(want.employee.pension * 2));
   });
 
   it('国民年金: 台帳の月額と付加の月額が ⑭ の保険料に効く', async () => {
