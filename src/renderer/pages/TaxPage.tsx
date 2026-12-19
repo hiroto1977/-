@@ -47,6 +47,8 @@ import {
   stampDutyParams,
   mortgageCreditParams,
   netSalaryParams,
+  nhiCaps,
+  nhiRates,
   residentTaxOverride,
   salaryTaxParams,
   scheduleParams,
@@ -96,6 +98,7 @@ import { calcRetirementTax } from '../../shared/taxRetirement';
 import { calcCasualIncome } from '../../shared/taxCasual';
 import { calcCapitalGainsTax, resolveAcquisitionCost, type CapitalAssetKind } from '../../shared/taxCapitalGains';
 import { calcPublicPensionIncome } from '../../shared/taxPublicPension';
+import { assessmentBase, nationalHealthInsurance } from '../../shared/taxNationalHealthInsurance';
 import {
   DEEMED_PURCHASE_RATES,
   TWENTY_PERCENT_MEASURE_END,
@@ -572,6 +575,37 @@ export function TaxPage() {
     [pensionIncomeStr, pensionOver65, pensionP],
   );
 
+  // --- ⑬ 国民健康保険料 (自営業・フリーランス・無職など) ---
+  // 料率と限度額は台帳 (設定の数値パラメータ「国民健康保険」) から読む。既定は令和8年度 特別区の基準。
+  const [nhiIncomeStr, setNhiIncomeStr] = useState('4000000');
+  const [nhiMembersStr, setNhiMembersStr] = useState('1');
+  const [nhiKidsStr, setNhiKidsStr] = useState('0');
+  const [nhiAge40, setNhiAge40] = useState(false);
+  const nhi = useMemo(() => {
+    const members = readNumber(nhiMembersStr);
+    if (members === null || !Number.isInteger(members) || members < 1) {
+      return { error: '加入者数は 1 以上の整数で入力してください。' } as const;
+    }
+    const kids = readNumber(nhiKidsStr) ?? 0;
+    if (!Number.isInteger(kids) || kids < 0 || kids > members) {
+      return { error: 'うち 18 歳未満の人数は、0 から加入者数までの整数で入力してください。' } as const;
+    }
+    const basicDeduction = params['nhi.basicDeduction'];
+    const totalIncome = num(nhiIncomeStr);
+    return {
+      base: assessmentBase(totalIncome, basicDeduction),
+      result: nationalHealthInsurance({
+        totalIncome,
+        members,
+        childrenUnder18: kids,
+        age40to64: nhiAge40,
+        rates: nhiRates(params),
+        caps: nhiCaps(params),
+        basicDeduction,
+      }),
+    } as const;
+  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiAge40, params]);
+
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
   const ctDefaults = useMemo<Required<TaxPageInputs>>(
@@ -1022,6 +1056,9 @@ export function TaxPage() {
       ['other-income', fsMunicipalitiesStr, { label: '⑦ 寄附先の自治体数 (団体)', kind: 'municipalities', allowEmpty: true, allowZero: true, max: 100 }],
       ['other-income', divIncomeStr, { label: '⑧ 上場株式の配当所得 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', pensionIncomeStr, { label: '⑨ 公的年金等の収入 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', nhiIncomeStr, { label: '⑬ 総所得金額等 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
+      ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1075,6 +1112,9 @@ export function TaxPage() {
     fsMunicipalitiesStr,
     divIncomeStr,
     pensionIncomeStr,
+    nhiIncomeStr,
+    nhiMembersStr,
+    nhiKidsStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -1678,6 +1718,53 @@ export function TaxPage() {
             雑所得 {jpy(pension.taxableIncome)} を ① の課税所得に足して総合課税で試算してください。
             ※ 公的年金等以外の合計所得1,000万円超での控除引下げ等は未反映です。
           </div>
+        </Section>
+        <Section title="⑬ 国民健康保険料の試算 (自営業・フリーランスなど)" count={4}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            会社の健康保険に入らない人 (自営業・フリーランス・退職した人など) の国民健康保険料 (年額) の目安です。
+            <strong>医療分・後期高齢者支援金分・子ども・子育て支援金分</strong> (令和8年度から) と、40〜64 歳の人は<strong>介護分</strong>を足します。
+            それぞれ「(総所得金額等 − 基礎控除) × 所得割率 + 均等割 × 人数」で、上限 (賦課限度額) で頭打ちします。
+            18 歳以下 (高校生まで) の人は子ども・子育て支援金分の均等割が 0 円です。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              総所得金額等 (年・円)
+              <input type="text" inputMode="decimal" value={nhiIncomeStr} onChange={(e) => setNhiIncomeStr(e.target.value)} style={{ ...inputStyle, width: 180 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              国保の加入者数 (人)
+              <input type="text" inputMode="numeric" value={nhiMembersStr} onChange={(e) => setNhiMembersStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              うち 18 歳未満 (人)
+              <input type="text" inputMode="numeric" value={nhiKidsStr} onChange={(e) => setNhiKidsStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={nhiAge40} onChange={(e) => setNhiAge40(e.target.checked)} />
+              40〜64 歳の人がいる (介護分)
+            </label>
+          </div>
+          {'error' in nhi ? (
+            <div data-tax-nhi-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+              {nhi.error} 保険料は計算していません。
+            </div>
+          ) : (
+            <div data-tax-nhi>
+              <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                <Stat label="医療分" value={jpy(nhi.result.medical)} />
+                <Stat label="後期高齢者支援金分" value={jpy(nhi.result.support)} />
+                <Stat label="介護分 (40〜64 歳)" value={jpy(nhi.result.care)} />
+                <Stat label="子ども・子育て支援金分" value={jpy(nhi.result.childSupport)} />
+                <Stat label="国民健康保険料 (年額)" value={jpy(nhi.result.total)} positive />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                賦課基準額 {jpy(nhi.base)} (総所得金額等 − 基礎控除 {jpy(params['nhi.basicDeduction'])})。
+                料率は<strong>令和8年度 特別区 (東京 23 区) の基準</strong>で、市区町村ごとに違います。
+                設定の「数値パラメータ」の「国民健康保険」で自分の市区町村の料率に変えられます。
+                ※ 低所得の世帯の軽減 (7割・5割・2割)・未就学児の均等割の軽減・平等割は入っていません。正確な額は市区町村に確認してください。
+              </div>
+            </div>
+          )}
         </Section>
       </div>
 

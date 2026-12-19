@@ -6,6 +6,7 @@ import {
   CHILD_SUPPORT_CAP,
   NHI_BASIC_DEDUCTION,
   DEFAULT_NHI_RATES,
+  DEFAULT_NHI_CAPS,
   assessmentBase,
   componentPremium,
   nationalHealthInsurance,
@@ -71,6 +72,16 @@ describe('assessmentBase — 賦課基準額 = max(総所得 − 43万, 0)', () 
 
   it('NaN の総所得は throw', () => {
     expect(() => assessmentBase(Number.NaN)).toThrow(/finite/);
+  });
+
+  it('基礎控除を渡すとその額を引く', () => {
+    expect(assessmentBase(1_000_000, 100_000)).toBe(900_000);
+    expect(assessmentBase(1_000_000, 0)).toBe(1_000_000);
+  });
+
+  it('基礎控除が負・非有限だと throw', () => {
+    expect(() => assessmentBase(1_000_000, -1)).toThrow(/basicDeduction must be a finite number >= 0/);
+    expect(() => assessmentBase(1_000_000, Number.NaN)).toThrow(/basicDeduction/);
   });
 
   it('Infinity の総所得は throw', () => {
@@ -266,6 +277,19 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     // medical 57,000 / support 28,500 / care 11,400 / childSupport 5,700
     const r = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1, age40to64: true, rates });
     expect(r).toEqual({ medical: 57_000, support: 28_500, care: 11_400, childSupport: 5_700, total: 102_600 });
+  });
+
+  it('既定の限度額は 4 つの定数そのもの', () => {
+    expect(DEFAULT_NHI_CAPS).toEqual({ medical: MEDICAL_CAP, support: SUPPORT_CAP, care: CARE_CAP, childSupport: CHILD_SUPPORT_CAP });
+  });
+
+  it('限度額と基礎控除を渡すと、それで頭打ち・控除する (区分ごとに取り違えない)', () => {
+    const caps = { medical: 1_000, support: 2_000, care: 3_000, childSupport: 4_000 };
+    const r = nationalHealthInsurance({ totalIncome: 50_000_000, members: 1, age40to64: true, caps });
+    expect(r).toEqual({ medical: 1_000, support: 2_000, care: 3_000, childSupport: 4_000, total: 10_000 });
+    // 基礎控除 0: 子ども分 1,000,000 × 0.27% = 2,700 + 1,873 = 4,573 → 4,500
+    const d = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1, basicDeduction: 0 });
+    expect(d.childSupport).toBe(4_500);
   });
 
   it('childrenUnder18 が加入者数を超えると throw', () => {

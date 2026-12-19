@@ -141,6 +141,13 @@ import {
   type SocialInsuranceRates,
 } from './taxSocialInsurance';
 import { DEFAULT_EFFECTIVE_TAX_RATE } from './funding';
+import {
+  DEFAULT_NHI_CAPS,
+  DEFAULT_NHI_RATES,
+  NHI_BASIC_DEDUCTION,
+  type NhiCaps,
+  type NhiRates,
+} from './taxNationalHealthInsurance';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from './savingsPlanning';
 import {
   CORNER_LOT_COVERAGE_BONUS_PCT,
@@ -653,6 +660,73 @@ export function parameterDefinitions() {
     id: 'socialInsurance.healthBonusCapAnnual', feature: '社会保険', label: '健康保険の標準賞与額の上限 (年度累計)', unit: '円',
     defaultValue: HEALTH_BONUS_CAP_ANNUAL, min: 0, max: 100_000_000, integer: true, kind: 'law',
     source: '健康保険法 (573 万円)',
+  },
+  // 国民健康保険 (自営業・フリーランス)。限度額と基礎控除は法定値、料率は令和8年度 特別区 (23 区) の基準
+  // (区市町村ごとに違うので、自分の市区町村の値に置き換える)。
+  {
+    id: 'nhi.medicalIncomeRate', feature: '国民健康保険', label: '医療分の所得割率', unit: '%', scale: 100,
+    defaultValue: DEFAULT_NHI_RATES.medical.incomeRate, min: 0, max: 0.5, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の料率に置き換える',
+  },
+  {
+    id: 'nhi.medicalPerCapita', feature: '国民健康保険', label: '医療分の均等割 (1 人)', unit: '円',
+    defaultValue: DEFAULT_NHI_RATES.medical.perCapita, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の均等割に置き換える',
+  },
+  {
+    id: 'nhi.medicalCap', feature: '国民健康保険', label: '医療分の賦課限度額', unit: '円',
+    defaultValue: DEFAULT_NHI_CAPS.medical, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度)',
+  },
+  {
+    id: 'nhi.supportIncomeRate', feature: '国民健康保険', label: '後期高齢者支援金分の所得割率', unit: '%', scale: 100,
+    defaultValue: DEFAULT_NHI_RATES.support.incomeRate, min: 0, max: 0.5, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の料率に置き換える',
+  },
+  {
+    id: 'nhi.supportPerCapita', feature: '国民健康保険', label: '後期高齢者支援金分の均等割 (1 人)', unit: '円',
+    defaultValue: DEFAULT_NHI_RATES.support.perCapita, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の均等割に置き換える',
+  },
+  {
+    id: 'nhi.supportCap', feature: '国民健康保険', label: '後期高齢者支援金分の賦課限度額', unit: '円',
+    defaultValue: DEFAULT_NHI_CAPS.support, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度)',
+  },
+  {
+    id: 'nhi.careIncomeRate', feature: '国民健康保険', label: '介護分 (40〜64 歳)の所得割率', unit: '%', scale: 100,
+    defaultValue: DEFAULT_NHI_RATES.care.incomeRate, min: 0, max: 0.5, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の料率に置き換える',
+  },
+  {
+    id: 'nhi.carePerCapita', feature: '国民健康保険', label: '介護分 (40〜64 歳)の均等割 (1 人)', unit: '円',
+    defaultValue: DEFAULT_NHI_RATES.care.perCapita, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の均等割に置き換える',
+  },
+  {
+    id: 'nhi.careCap', feature: '国民健康保険', label: '介護分 (40〜64 歳)の賦課限度額', unit: '円',
+    defaultValue: DEFAULT_NHI_CAPS.care, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度)',
+  },
+  {
+    id: 'nhi.childSupportIncomeRate', feature: '国民健康保険', label: '子ども・子育て支援金分の所得割率', unit: '%', scale: 100,
+    defaultValue: DEFAULT_NHI_RATES.childSupport.incomeRate, min: 0, max: 0.5, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の料率に置き換える',
+  },
+  {
+    id: 'nhi.childSupportPerCapita', feature: '国民健康保険', label: '子ども・子育て支援金分の均等割 (18 歳以上 1 人)', unit: '円',
+    defaultValue: DEFAULT_NHI_RATES.childSupport.perCapita, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の均等割に置き換える',
+  },
+  {
+    id: 'nhi.childSupportCap', feature: '国民健康保険', label: '子ども・子育て支援金分の賦課限度額', unit: '円',
+    defaultValue: DEFAULT_NHI_CAPS.childSupport, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度)',
+  },
+  {
+    id: 'nhi.basicDeduction', feature: '国民健康保険', label: '賦課基準額の基礎控除', unit: '円',
+    defaultValue: NHI_BASIC_DEDUCTION, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (旧ただし書き方式の基礎控除 43 万円)',
   },
   // --- 財務 ---------------------------------------------------------------
   {
@@ -1289,6 +1363,26 @@ export function emotionThresholds(v: ParameterValues): EmotionThresholds {
     triggerMinCount: v['emotion.triggerMinCount'],
     lowScore: v['emotion.lowScore'],
     trendHysteresis: v['emotion.trendHysteresis'],
+  };
+}
+
+/** 国民健康保険の料率 (`nationalHealthInsurance` の `rates`)。 */
+export function nhiRates(v: ParameterValues): NhiRates {
+  return {
+    medical: { incomeRate: v['nhi.medicalIncomeRate'], perCapita: v['nhi.medicalPerCapita'] },
+    support: { incomeRate: v['nhi.supportIncomeRate'], perCapita: v['nhi.supportPerCapita'] },
+    care: { incomeRate: v['nhi.careIncomeRate'], perCapita: v['nhi.carePerCapita'] },
+    childSupport: { incomeRate: v['nhi.childSupportIncomeRate'], perCapita: v['nhi.childSupportPerCapita'] },
+  };
+}
+
+/** 国民健康保険の賦課限度額 (`nationalHealthInsurance` の `caps`)。 */
+export function nhiCaps(v: ParameterValues): NhiCaps {
+  return {
+    medical: v['nhi.medicalCap'],
+    support: v['nhi.supportCap'],
+    care: v['nhi.careCap'],
+    childSupport: v['nhi.childSupportCap'],
   };
 }
 

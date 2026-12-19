@@ -36,6 +36,7 @@ import { DEFAULT_CROP_LIST } from '../../../shared/hydroponicCrops';
 import { publicTransportCommute } from '../../../shared/payroll';
 import { calcIncomeTax, calcNetSalary, calcResidentTax } from '../../../shared/taxCalc';
 import { DEFAULT_SOCIAL_INSURANCE_RATES, calcSocialInsurance } from '../../../shared/taxSocialInsurance';
+import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, nationalHealthInsurance } from '../../../shared/taxNationalHealthInsurance';
 import { calcFixedAssetTaxTotal } from '../../../shared/taxFixedAsset';
 import { calcCapitalGainsTax, DEFAULT_CAPITAL_GAINS_PARAMS } from '../../../shared/taxCapitalGains';
 import { compareBusinessTaxMethods, DEFAULT_BUSINESS_CONSUMPTION_PARAMS } from '../../../shared/taxConsumptionBusiness';
@@ -358,6 +359,17 @@ const FAILING_INVOKE = () => Promise.resolve({ ok: false, code: 'x', message: 'x
 type Hub = { invoke: (svc: string, act: string, payload: Record<string, unknown>) => Promise<unknown> };
 const hub = (): Hub => (globalThis as unknown as { serviceHub: Hub }).serviceHub;
 
+/** `<label><input type=checkbox/>文言</label>` の印を押す (税ページ ⑬ の介護分)。 */
+async function clickLabeledBox(labelText: string): Promise<void> {
+  const box = Array.from(container.querySelectorAll('label'))
+    .find((l) => (l.textContent ?? '').includes(labelText))
+    ?.querySelector('input');
+  if (!box) throw new Error(`checkbox "${labelText}" not found`);
+  await act(async () => {
+    box.click();
+  });
+}
+
 async function clickButton(label: string): Promise<void> {
   const button = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
   if (!button) throw new Error(`button "${label}" not found`);
@@ -506,6 +518,56 @@ describe('税 — 消費税率', () => {
     const si = calcSocialInsurance(6_000_000, false, { ...DEFAULT_SOCIAL_INSURANCE_RATES, childSupportRate: 0.002 });
     expect(si.childSupport).not.toBe(calcSocialInsurance(6_000_000).childSupport);
     await waitForText(text, `子ども・子育て支援金 ${jpy(si.childSupport)}`);
+  });
+
+  it('国民健康保険: 台帳の料率と限度額が ⑬ の保険料に効く', async () => {
+    // 面は hidden で描いたままなので、切り替えなくても札は読める。既定は総所得 400 万・1 人。
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    expect(statValue('医療分')).toBe(jpy(nationalHealthInsurance({ totalIncome: 4_000_000, members: 1 }).medical));
+    await unmount();
+    // 13 項目すべてを動かす。1 回目は料率・均等割・基礎控除 (限度額は既定のままで頭打ちしない)、
+    // 2 回目は限度額 (どの区分も頭打ちする)。1 つでも画面へ届かなければ、その区分の札がずれて鳴る。
+    const rateOverrides = {
+      'nhi.medicalIncomeRate': 0.05, 'nhi.medicalPerCapita': 10_000,
+      'nhi.supportIncomeRate': 0.02, 'nhi.supportPerCapita': 11_000,
+      'nhi.careIncomeRate': 0.03, 'nhi.carePerCapita': 12_000,
+      'nhi.childSupportIncomeRate': 0.001, 'nhi.childSupportPerCapita': 1_000,
+      'nhi.basicDeduction': 0,
+    } as const;
+    await seed(rateOverrides);
+    await mount(TaxPage);
+    await clickLabeledBox('40〜64 歳の人がいる');
+    // 賦課基準額 4,000,000 (基礎控除 0)
+    //   医療 200,000 + 10,000 = 210,000 / 支援 80,000 + 11,000 = 91,000
+    //   介護 120,000 + 12,000 = 132,000 / 子ども 4,000 + 1,000 = 5,000
+    await waitForText(text, `国民健康保険料 (年額)${jpy(438_000)}`);
+    expect(statValue('医療分')).toBe(jpy(210_000));
+    expect(statValue('後期高齢者支援金分')).toBe(jpy(91_000));
+    expect(statValue('介護分 (40〜64 歳)')).toBe(jpy(132_000));
+    expect(statValue('子ども・子育て支援金分')).toBe(jpy(5_000));
+    expect(text()).toContain(`賦課基準額 ${jpy(4_000_000)}`);
+    await unmount();
+
+    await seed({
+      ...rateOverrides,
+      'nhi.medicalCap': 100_000, 'nhi.supportCap': 20_000, 'nhi.careCap': 30_000, 'nhi.childSupportCap': 4_000,
+    });
+    await mount(TaxPage);
+    await clickLabeledBox('40〜64 歳の人がいる');
+    await waitForText(text, `国民健康保険料 (年額)${jpy(154_000)}`);
+    expect(statValue('医療分')).toBe(jpy(100_000));
+    expect(statValue('後期高齢者支援金分')).toBe(jpy(20_000));
+    expect(statValue('介護分 (40〜64 歳)')).toBe(jpy(30_000));
+    expect(statValue('子ども・子育て支援金分')).toBe(jpy(4_000));
+    // 手の計算は実物の関数でも同じ (写しの計算が食い違っていないこと)。
+    expect(
+      nationalHealthInsurance({
+        totalIncome: 4_000_000, members: 1, age40to64: true, basicDeduction: 0,
+        rates: { ...DEFAULT_NHI_RATES, childSupport: { incomeRate: 0.001, perCapita: 1_000 } },
+        caps: { ...DEFAULT_NHI_CAPS, childSupport: 4_000 },
+      }).childSupport,
+    ).toBe(4_000);
   });
 
   it('所得控除・税額控除: 人的控除差の底が調整控除に、配当割の源泉率が控除額と文言に効く', async () => {
