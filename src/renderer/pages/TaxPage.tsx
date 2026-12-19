@@ -1081,7 +1081,7 @@ export function TaxPage() {
       ['other-income', nhiIncomeStr, { label: '⑬ 総所得金額等 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
       ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
-      ['other-income', npMonthsStr, { label: '⑭ 国民年金を納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
+      ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
