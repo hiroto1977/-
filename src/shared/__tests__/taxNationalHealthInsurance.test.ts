@@ -3,6 +3,7 @@ import {
   MEDICAL_CAP,
   SUPPORT_CAP,
   CARE_CAP,
+  CHILD_SUPPORT_CAP,
   NHI_BASIC_DEDUCTION,
   DEFAULT_NHI_RATES,
   assessmentBase,
@@ -12,12 +13,16 @@ import {
 } from '../taxNationalHealthInsurance';
 
 describe('国民健康保険料 — 定数', () => {
-  it('医療分の賦課限度額は 65 万円', () => {
-    expect(MEDICAL_CAP).toBe(650_000);
+  it('医療分の賦課限度額は 67 万円 (令和8年度)', () => {
+    expect(MEDICAL_CAP).toBe(670_000);
   });
 
-  it('後期高齢者支援金分の賦課限度額は 24 万円', () => {
-    expect(SUPPORT_CAP).toBe(240_000);
+  it('後期高齢者支援金分の賦課限度額は 26 万円 (令和8年度)', () => {
+    expect(SUPPORT_CAP).toBe(260_000);
+  });
+
+  it('子ども・子育て支援金分の賦課限度額は 3 万円 (令和8年度から)', () => {
+    expect(CHILD_SUPPORT_CAP).toBe(30_000);
   });
 
   it('介護分の賦課限度額は 17 万円', () => {
@@ -28,16 +33,14 @@ describe('国民健康保険料 — 定数', () => {
     expect(NHI_BASIC_DEDUCTION).toBe(430_000);
   });
 
-  it('既定料率に 3 区分すべてが定義されている', () => {
-    expect(DEFAULT_NHI_RATES.medical.incomeRate).toBe(0.0726);
-    expect(DEFAULT_NHI_RATES.medical.perCapita).toBe(45_000);
-    expect(DEFAULT_NHI_RATES.medical.perHousehold).toBe(25_000);
-    expect(DEFAULT_NHI_RATES.support.incomeRate).toBe(0.0269);
-    expect(DEFAULT_NHI_RATES.support.perCapita).toBe(15_000);
-    expect(DEFAULT_NHI_RATES.support.perHousehold).toBe(8_000);
-    expect(DEFAULT_NHI_RATES.care.incomeRate).toBe(0.0225);
-    expect(DEFAULT_NHI_RATES.care.perCapita).toBe(16_000);
-    expect(DEFAULT_NHI_RATES.care.perHousehold).toBe(6_000);
+  it('既定料率は令和8年度 特別区の基準保険料率 (4 区分・平等割なし)', () => {
+    expect(DEFAULT_NHI_RATES).toEqual({
+      medical: { incomeRate: 0.0751, perCapita: 47_600 },
+      support: { incomeRate: 0.028, perCapita: 17_600 },
+      care: { incomeRate: 0.0243, perCapita: 17_800 },
+      // 均等割 1,800 円 + 18 歳以上の均等割 73 円
+      childSupport: { incomeRate: 0.0027, perCapita: 1_873 },
+    });
   });
 });
 
@@ -142,12 +145,17 @@ describe('componentPremium — 1 区分の保険料', () => {
     expect(() => componentPremium({ base: Number.NaN, members: 1, rate: flatRate, cap: 650_000 })).toThrow(/base/);
   });
 
-  it('members が 1 未満だと throw', () => {
-    expect(() => componentPremium({ base: 0, members: 0, rate: flatRate, cap: 650_000 })).toThrow(/members must be an integer >= 1/);
+  it('members 0 は均等割 0 (所得割だけ)', () => {
+    const rate: NhiComponentRate = { incomeRate: 0.1, perCapita: 5_000 };
+    expect(componentPremium({ base: 10_000, members: 0, rate, cap: 650_000 })).toBe(1_000);
+  });
+
+  it('members が負だと throw', () => {
+    expect(() => componentPremium({ base: 0, members: -1, rate: flatRate, cap: 650_000 })).toThrow(/members must be an integer >= 0/);
   });
 
   it('members が非整数だと throw', () => {
-    expect(() => componentPremium({ base: 0, members: 1.5, rate: flatRate, cap: 650_000 })).toThrow(/members must be an integer >= 1/);
+    expect(() => componentPremium({ base: 0, members: 1.5, rate: flatRate, cap: 650_000 })).toThrow(/members must be an integer >= 0/);
   });
 
   it('incomeRate が負だと throw', () => {
@@ -183,51 +191,68 @@ describe('componentPremium — 1 区分の保険料', () => {
   });
 });
 
-describe('nationalHealthInsurance — 3 区分合算', () => {
+describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の基準)', () => {
+  // 賦課基準額 = 4,300,000 − 430,000 = 3,870,000
+  //   医療分   3,870,000 × 7.51% = 290,637 + 47,600 = 338,237 → 338,200
+  //   支援金分 3,870,000 × 2.80% = 108,360 + 17,600 = 125,960 → 125,900
+  //   介護分   3,870,000 × 2.43% =  94,041 + 17,800 = 111,841 → 111,800
+  //   子ども分 3,870,000 × 0.27% =  10,449 +  1,873 =  12,322 →  12,300
   it('40〜64 歳 (介護分あり) の内訳と合計', () => {
     const r = nationalHealthInsurance({ totalIncome: 4_300_000, members: 1, age40to64: true });
-    expect(r.medical).toBe(350_900);
-    expect(r.support).toBe(127_100);
-    expect(r.care).toBe(109_000);
-    expect(r.total).toBe(587_000);
+    expect(r).toEqual({
+      medical: 338_200,
+      support: 125_900,
+      care: 111_800,
+      childSupport: 12_300,
+      total: 588_200,
+    });
   });
 
   it('40 歳未満 (age40to64 省略) は介護分 0', () => {
     const r = nationalHealthInsurance({ totalIncome: 4_300_000, members: 1 });
-    expect(r.medical).toBe(350_900);
-    expect(r.support).toBe(127_100);
-    expect(r.care).toBe(0);
-    expect(r.total).toBe(478_000);
+    expect(r).toEqual({ medical: 338_200, support: 125_900, care: 0, childSupport: 12_300, total: 476_400 });
   });
 
   it('age40to64=false を明示しても介護分 0', () => {
     const r = nationalHealthInsurance({ totalIncome: 4_300_000, members: 1, age40to64: false });
     expect(r.care).toBe(0);
-    expect(r.total).toBe(478_000);
+    expect(r.total).toBe(476_400);
   });
 
+  // 賦課基準額 = 2,000,000 − 430,000 = 1,570,000
+  //   医療分   117,907 + 47,600 × 3 = 260,707 → 260,700
+  //   支援金分  43,960 + 17,600 × 3 =  96,760 →  96,700
+  //   子ども分   4,239 +  1,873 × 3 =   9,858 →   9,800
   it('複数加入者では均等割が人数倍になる', () => {
     const r = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3 });
-    expect(r.medical).toBe(273_900);
-    expect(r.support).toBe(95_200);
-    expect(r.care).toBe(0);
-    expect(r.total).toBe(369_100);
+    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 9_800, total: 367_200 });
   });
 
-  it('総所得が基礎控除以下なら賦課基準額 0 で均等割+平等割のみ', () => {
+  it('18 歳未満の加入者は子ども・子育て支援金分の均等割だけが 0 になる', () => {
+    // 3 人のうち 2 人が 18 歳未満: 子ども分 = 4,239 + 1,873 × 1 = 6,112 → 6,100
+    const r = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, childrenUnder18: 2 });
+    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 6_100, total: 363_500 });
+  });
+
+  it('加入者が全員 18 歳未満なら子ども・子育て支援金分は所得割だけ', () => {
+    // 4,239 → 4,200
+    const r = nationalHealthInsurance({ totalIncome: 2_000_000, members: 2, childrenUnder18: 2 });
+    expect(r.childSupport).toBe(4_200);
+  });
+
+  it('総所得が基礎控除以下なら賦課基準額 0 で均等割のみ', () => {
+    // 子ども分 1,873 → 1,800
     const r = nationalHealthInsurance({ totalIncome: 300_000, members: 1 });
-    expect(r.medical).toBe(70_000);
-    expect(r.support).toBe(23_000);
-    expect(r.care).toBe(0);
-    expect(r.total).toBe(93_000);
+    expect(r).toEqual({ medical: 47_600, support: 17_600, care: 0, childSupport: 1_800, total: 67_000 });
   });
 
-  it('高所得では各区分が賦課限度額で頭打ちする', () => {
+  it('高所得では各区分が賦課限度額で頭打ちする (合計 113 万円)', () => {
     const r = nationalHealthInsurance({ totalIncome: 50_000_000, members: 1, age40to64: true });
     expect(r.medical).toBe(MEDICAL_CAP);
     expect(r.support).toBe(SUPPORT_CAP);
     expect(r.care).toBe(CARE_CAP);
-    expect(r.total).toBe(MEDICAL_CAP + SUPPORT_CAP + CARE_CAP);
+    expect(r.childSupport).toBe(CHILD_SUPPORT_CAP);
+    expect(r.total).toBe(1_130_000);
   });
 
   it('独自の料率テーブルを渡せる', () => {
@@ -235,14 +260,27 @@ describe('nationalHealthInsurance — 3 区分合算', () => {
       medical: { incomeRate: 0.1, perCapita: 0, perHousehold: 0 },
       support: { incomeRate: 0.05, perCapita: 0, perHousehold: 0 },
       care: { incomeRate: 0.02, perCapita: 0, perHousehold: 0 },
+      childSupport: { incomeRate: 0.01, perCapita: 0, perHousehold: 0 },
     };
     // base = 1,000,000 - 430,000 = 570,000
-    // medical 57,000 / support 28,500 / care 11,400
+    // medical 57,000 / support 28,500 / care 11,400 / childSupport 5,700
     const r = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1, age40to64: true, rates });
-    expect(r.medical).toBe(57_000);
-    expect(r.support).toBe(28_500);
-    expect(r.care).toBe(11_400);
-    expect(r.total).toBe(96_900);
+    expect(r).toEqual({ medical: 57_000, support: 28_500, care: 11_400, childSupport: 5_700, total: 102_600 });
+  });
+
+  it('childrenUnder18 が加入者数を超えると throw', () => {
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 3 })).toThrow(
+      /childrenUnder18 must be an integer in \[0, members\]/,
+    );
+  });
+
+  it('childrenUnder18 が加入者数ちょうどなら通る', () => {
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 2 })).not.toThrow();
+  });
+
+  it('childrenUnder18 が負・非整数だと throw', () => {
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: -1 })).toThrow(/childrenUnder18/);
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 0.5 })).toThrow(/childrenUnder18/);
   });
 
   it('負の総所得は throw', () => {

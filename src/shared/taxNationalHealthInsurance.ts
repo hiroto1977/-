@@ -8,10 +8,13 @@
  * 自営業者・無職・退職者など、被用者保険 (厚生年金/健保) に加入しない人が対象。
  * 被用者保険の概算は別モジュール `taxSocialInsurance.ts` を参照 (国保とは別物)。
  *
- * 国保は次の 3 区分構成で、各区分に賦課限度額がある:
- * - 医療分 (基礎賦課額): 所得割 + 均等割 (+ 平等割)、限度額 65 万円。
- * - 後期高齢者支援金分: 所得割 + 均等割 (+ 平等割)、限度額 24 万円。
+ * 国保は次の 4 区分構成で、各区分に賦課限度額がある (令和8年度):
+ * - 医療分 (基礎賦課額): 所得割 + 均等割 (+ 平等割)、限度額 67 万円。
+ * - 後期高齢者支援金分: 所得割 + 均等割 (+ 平等割)、限度額 26 万円。
  * - 介護分 (40〜64 歳のみ): 所得割 + 均等割 (+ 平等割)、限度額 17 万円。
+ * - 子ども・子育て支援金分 (令和8年度から): 所得割 + 均等割、限度額 3 万円。
+ *   18 歳到達年度の末日 (3 月 31 日) までの加入者は、この区分の均等割が全額軽減
+ *   (0 円) になる (国の制度で一律)。その分は 18 歳以上の均等割に上乗せされる。
  *
  * 賦課基準額 = 総所得金額等 − 基礎控除 43 万円 (負なら 0) で、所得割は
  * この賦課基準額に各区分の所得割率を乗じて求める。
@@ -25,24 +28,29 @@ import { yen } from './num';
 
 /** 円未満を四捨五入。 */
 
-// --- 賦課限度額・基礎控除の固定値 (令和6年度の代表値) ----------------------
+// --- 賦課限度額・基礎控除の固定値 (令和8年度) --------------------------------
 //
+// 限度額は国民健康保険法施行令の上限 (令和8年度: 医療分 67 万・支援金分 26 万・
+// 介護分 17 万・子ども・子育て支援金分 3 万)。2026-12-19 に特別区長会・文京区・
+// 世田谷区の令和8年度の資料で確かめた (前年度は医療分 66 万)。
 // リテラル自体を書き換える変異は「別の制度値を表す別関数」であり、本モジュール
-// が表現する令和6年度の制度とは等価でない (テストは min(cap) の発動境界・基礎
+// が表現する令和8年度の制度とは等価でない (テストは min(cap) の発動境界・基礎
 // 控除後の賦課基準額を実値で pin しており、定数を経由した計算結果は撃墜される)。
 
 /** 医療分 (基礎賦課額) の賦課限度額 (円/年)。 */
-export const MEDICAL_CAP = 650_000;
+export const MEDICAL_CAP = 670_000;
 /** 後期高齢者支援金分の賦課限度額 (円/年)。 */
-export const SUPPORT_CAP = 240_000;
+export const SUPPORT_CAP = 260_000;
 /** 介護分の賦課限度額 (円/年。40〜64 歳のみ)。 */
 export const CARE_CAP = 170_000;
+/** 子ども・子育て支援金分の賦課限度額 (円/年。令和8年度から)。 */
+export const CHILD_SUPPORT_CAP = 30_000;
 /** 国民健康保険料の基礎控除額 (賦課基準額の算定に用いる、円)。 */
 export const NHI_BASIC_DEDUCTION = 430_000;
 
 
 /**
- * 1 区分 (医療分 / 支援金分 / 介護分) の料率設定。
+ * 1 区分 (医療分 / 支援金分 / 介護分 / 子ども・子育て支援金分) の料率設定。
  *
  * 所得割率は賦課基準額に乗じ、均等割額は加入者 1 人あたり、平等割額は 1 世帯
  * あたりに課される。平等割を採用しない自治体は `perHousehold` を省略 (= 0) する。
@@ -56,7 +64,7 @@ export interface NhiComponentRate {
   readonly perHousehold?: number;
 }
 
-/** 3 区分すべての料率設定。 */
+/** 4 区分すべての料率設定。 */
 export interface NhiRates {
   /** 医療分 (基礎賦課額)。 */
   readonly medical: NhiComponentRate;
@@ -64,22 +72,37 @@ export interface NhiRates {
   readonly support: NhiComponentRate;
   /** 介護分 (40〜64 歳のみ賦課)。 */
   readonly care: NhiComponentRate;
+  /**
+   * 子ども・子育て支援金分 (令和8年度から)。`perCapita` は **18 歳以上の加入者
+   * 1 人あたり**の均等割 (18 歳未満の全額軽減分の上乗せを含む額)。
+   */
+  readonly childSupport: NhiComponentRate;
 }
 
 /**
- * 既定の料率テーブル (令和6年度の **一例**)。
+ * 既定の料率テーブル = **令和8年度 特別区 (東京 23 区) の基準保険料率**。
  *
  * **重要 — これは概算であり税務助言ではありません。** 料率・均等割額・平等割額・
- * 賦課限度額・軽減 (7/5/2割) は市区町村ごとに異なり毎年改定されます。正確な額は
- * 市区町村に確認してください。ここでの値はあくまで令和6年度の代表的な一例で、
- * 実際の自治体の値を `nationalHealthInsurance` の `rates` 引数で渡せます。
+ * 賦課限度額・軽減 (7/5/2割) は市区町村ごとに異なり毎年改定されます。特別区でも
+ * 区ごとの実際の率は基準と異なることがあります。正確な額は市区町村に確認して
+ * ください。実際の自治体の値は `nationalHealthInsurance` の `rates` 引数で渡せます。
+ *
+ * 出典 (2026-12-19 に確認): 特別区長会「特別区の国民健康保険制度」・文京区
+ * 「令和８年度特別区国民健康保険基準保険料率等の設定について」。
+ * - 医療分 (基礎分): 所得割 7.51%・均等割 47,600 円
+ * - 後期高齢者支援金分: 所得割 2.80%・均等割 17,600 円
+ * - 介護分: 所得割 2.43%・均等割 17,800 円
+ * - 子ども・子育て支援金分: 所得割 0.27%・均等割 1,800 円 + 18 歳以上の均等割
+ *   73 円 = 18 歳以上 1 人 1,873 円 (18 歳未満は全額軽減で 0 円)
+ * 特別区は平等割を採らないので `perHousehold` は持たない。
  */
 // 変異は「別の自治体/年度の料率を表す別テーブル」であり制度的に等価でない。
 // 所得割計算・min(cap)・加算・切捨ロジックは独自 rates を渡すテストで撃墜する。
 export const DEFAULT_NHI_RATES: NhiRates = {
-  medical: { incomeRate: 0.0726, perCapita: 45_000, perHousehold: 25_000 },
-  support: { incomeRate: 0.0269, perCapita: 15_000, perHousehold: 8_000 },
-  care: { incomeRate: 0.0225, perCapita: 16_000, perHousehold: 6_000 },
+  medical: { incomeRate: 0.0751, perCapita: 47_600 },
+  support: { incomeRate: 0.028, perCapita: 17_600 },
+  care: { incomeRate: 0.0243, perCapita: 17_800 },
+  childSupport: { incomeRate: 0.0027, perCapita: 1_873 },
 };
 
 /**
@@ -102,7 +125,7 @@ export function assessmentBase(totalIncome: number): number {
 export interface ComponentPremiumInput {
   /** 賦課基準額 (円)。`assessmentBase` の結果。 */
   readonly base: number;
-  /** 加入者数 (均等割の人数。1 以上の整数)。 */
+  /** 均等割を課す人数 (0 以上の整数)。 */
   readonly members: number;
   /** この区分の料率設定。 */
   readonly rate: NhiComponentRate;
@@ -129,8 +152,8 @@ export function componentPremium(input: ComponentPremiumInput): number {
   if (!Number.isFinite(base) || base < 0) {
     throw new Error(`componentPremium: base must be a finite number >= 0, got ${base}`);
   }
-  if (!Number.isInteger(members) || members < 1) {
-    throw new Error(`componentPremium: members must be an integer >= 1, got ${members}`);
+  if (!Number.isInteger(members) || members < 0) {
+    throw new Error(`componentPremium: members must be an integer >= 0, got ${members}`);
   }
   if (!Number.isFinite(rate.incomeRate) || rate.incomeRate < 0) {
     throw new Error(`componentPremium: incomeRate must be a finite number >= 0, got ${rate.incomeRate}`);
@@ -161,6 +184,11 @@ export interface NationalHealthInsuranceInput {
   readonly members: number;
   /** 40〜64 歳 (介護分を賦課する) か。省略時 false (介護分 0)。 */
   readonly age40to64?: boolean;
+  /**
+   * 加入者のうち 18 歳到達年度の末日までの人数 (0 以上 `members` 以下の整数)。
+   * 子ども・子育て支援金分の均等割だけが全額軽減される。省略時 0。
+   */
+  readonly childrenUnder18?: number;
   /** 料率設定。省略時 `DEFAULT_NHI_RATES`。 */
   readonly rates?: NhiRates;
 }
@@ -173,14 +201,16 @@ export interface NationalHealthInsuranceBreakdown {
   readonly support: number;
   /** 介護分 (age40to64=false のときは 0)。 */
   readonly care: number;
-  /** 3 区分の合計 (年額)。 */
+  /** 子ども・子育て支援金分 (令和8年度から)。 */
+  readonly childSupport: number;
+  /** 4 区分の合計 (年額)。 */
   readonly total: number;
 }
 
 /**
- * 国民健康保険料 (年額) を 3 区分で概算し、内訳と合計を返す。
+ * 国民健康保険料 (年額) を 4 区分で概算し、内訳と合計を返す。
  *
- * 医療分・後期高齢者支援金分は常に賦課し、介護分は `age40to64=true` のときのみ
+ * 医療分・後期高齢者支援金分・子ども・子育て支援金分は常に賦課し、介護分は `age40to64=true` のときのみ
  * 賦課する (40 歳未満・65 歳以上は介護分 0)。各区分は賦課基準額に所得割率を
  * 乗じた所得割 + 均等割 + 平等割を賦課限度額で頭打ちして算定する。
  *
@@ -194,14 +224,39 @@ export interface NationalHealthInsuranceBreakdown {
 export function nationalHealthInsurance(
   input: NationalHealthInsuranceInput,
 ): NationalHealthInsuranceBreakdown {
-  const { totalIncome, members, age40to64 = false, rates = DEFAULT_NHI_RATES } = input;
-  // assessmentBase が totalIncome の負/非有限を throw する。members の検証
-  // (整数・1 以上) は最初に呼ぶ componentPremium が行う (重複ガードを置かない)。
+  const {
+    totalIncome,
+    members,
+    age40to64 = false,
+    childrenUnder18 = 0,
+    rates = DEFAULT_NHI_RATES,
+  } = input;
+  // assessmentBase が totalIncome の負/非有限を throw する。
   const base = assessmentBase(totalIncome);
+  if (!Number.isInteger(members) || members < 1) {
+    throw new Error(`nationalHealthInsurance: members must be an integer >= 1, got ${members}`);
+  }
+  if (!Number.isInteger(childrenUnder18) || childrenUnder18 < 0 || childrenUnder18 > members) {
+    throw new Error(
+      `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
+    );
+  }
   const medical = componentPremium({ base, members, rate: rates.medical, cap: MEDICAL_CAP });
   const support = componentPremium({ base, members, rate: rates.support, cap: SUPPORT_CAP });
   const care = age40to64
     ? componentPremium({ base, members, rate: rates.care, cap: CARE_CAP })
     : 0;
-  return { medical, support, care, total: yen(medical + support + care) };
+  const childSupport = componentPremium({
+    base,
+    members: members - childrenUnder18,
+    rate: rates.childSupport,
+    cap: CHILD_SUPPORT_CAP,
+  });
+  return {
+    medical,
+    support,
+    care,
+    childSupport,
+    total: yen(medical + support + care + childSupport),
+  };
 }
