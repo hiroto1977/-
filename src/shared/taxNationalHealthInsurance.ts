@@ -48,6 +48,22 @@ export const CHILD_SUPPORT_CAP = 30_000;
 /** 国民健康保険料の基礎控除額 (賦課基準額の算定に用いる、円)。 */
 export const NHI_BASIC_DEDUCTION = 430_000;
 
+/** 4 区分の賦課限度額 (円/年)。設定画面の数値パラメータから上書きできる。 */
+export interface NhiCaps {
+  readonly medical: number;
+  readonly support: number;
+  readonly care: number;
+  readonly childSupport: number;
+}
+
+/** 令和8年度の賦課限度額 (上の 4 定数をそのまま読む)。 */
+export const DEFAULT_NHI_CAPS: NhiCaps = {
+  medical: MEDICAL_CAP,
+  support: SUPPORT_CAP,
+  care: CARE_CAP,
+  childSupport: CHILD_SUPPORT_CAP,
+};
+
 
 /**
  * 1 区分 (医療分 / 支援金分 / 介護分 / 子ども・子育て支援金分) の料率設定。
@@ -113,12 +129,16 @@ export const DEFAULT_NHI_RATES: NhiRates = {
  * 軽減・減免措置は本モジュールでは扱いません。
  *
  * @param totalIncome 総所得金額等 (円)。負・非有限は throw。
+ * @param basicDeduction 基礎控除額 (円)。省略時 `NHI_BASIC_DEDUCTION`。負・非有限は throw。
  */
-export function assessmentBase(totalIncome: number): number {
+export function assessmentBase(totalIncome: number, basicDeduction: number = NHI_BASIC_DEDUCTION): number {
   if (!Number.isFinite(totalIncome) || totalIncome < 0) {
     throw new Error(`assessmentBase: totalIncome must be a finite number >= 0, got ${totalIncome}`);
   }
-  return Math.max(0, totalIncome - NHI_BASIC_DEDUCTION);
+  if (!Number.isFinite(basicDeduction) || basicDeduction < 0) {
+    throw new Error(`assessmentBase: basicDeduction must be a finite number >= 0, got ${basicDeduction}`);
+  }
+  return Math.max(0, totalIncome - basicDeduction);
 }
 
 /** `componentPremium` の入力。 */
@@ -191,6 +211,10 @@ export interface NationalHealthInsuranceInput {
   readonly childrenUnder18?: number;
   /** 料率設定。省略時 `DEFAULT_NHI_RATES`。 */
   readonly rates?: NhiRates;
+  /** 賦課限度額。省略時 `DEFAULT_NHI_CAPS`。 */
+  readonly caps?: NhiCaps;
+  /** 基礎控除額 (円)。省略時 `NHI_BASIC_DEDUCTION`。 */
+  readonly basicDeduction?: number;
 }
 
 /** 国民健康保険料の内訳 (円/年)。 */
@@ -230,9 +254,11 @@ export function nationalHealthInsurance(
     age40to64 = false,
     childrenUnder18 = 0,
     rates = DEFAULT_NHI_RATES,
+    caps = DEFAULT_NHI_CAPS,
+    basicDeduction = NHI_BASIC_DEDUCTION,
   } = input;
-  // assessmentBase が totalIncome の負/非有限を throw する。
-  const base = assessmentBase(totalIncome);
+  // assessmentBase が totalIncome・basicDeduction の負/非有限を throw する。
+  const base = assessmentBase(totalIncome, basicDeduction);
   if (!Number.isInteger(members) || members < 1) {
     throw new Error(`nationalHealthInsurance: members must be an integer >= 1, got ${members}`);
   }
@@ -241,16 +267,16 @@ export function nationalHealthInsurance(
       `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
     );
   }
-  const medical = componentPremium({ base, members, rate: rates.medical, cap: MEDICAL_CAP });
-  const support = componentPremium({ base, members, rate: rates.support, cap: SUPPORT_CAP });
+  const medical = componentPremium({ base, members, rate: rates.medical, cap: caps.medical });
+  const support = componentPremium({ base, members, rate: rates.support, cap: caps.support });
   const care = age40to64
-    ? componentPremium({ base, members, rate: rates.care, cap: CARE_CAP })
+    ? componentPremium({ base, members, rate: rates.care, cap: caps.care })
     : 0;
   const childSupport = componentPremium({
     base,
     members: members - childrenUnder18,
     rate: rates.childSupport,
-    cap: CHILD_SUPPORT_CAP,
+    cap: caps.childSupport,
   });
   return {
     medical,

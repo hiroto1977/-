@@ -52,6 +52,8 @@ import {
   salaryTaxParams,
   sanitizeParameterOverrides,
   socialInsuranceRates,
+  nhiRates,
+  nhiCaps,
   toDisplayValue,
   type ParameterDef,
   type ParameterId,
@@ -174,6 +176,7 @@ import {
   PENSION_BONUS_CAP_PER_PAYMENT,
   PENSION_RATE,
 } from '../taxSocialInsurance';
+import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, NHI_BASIC_DEDUCTION } from '../taxNationalHealthInsurance';
 import { DEFAULT_EFFECTIVE_TAX_RATE } from '../funding';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from '../savingsPlanning';
 import {
@@ -329,6 +332,19 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'socialInsurance.careRate': CARE_RATE,
   'socialInsurance.employmentRate': EMPLOYMENT_INSURANCE_RATE,
   'socialInsurance.childSupportRate': CHILD_SUPPORT_RATE,
+  'nhi.medicalIncomeRate': DEFAULT_NHI_RATES.medical.incomeRate,
+  'nhi.medicalPerCapita': DEFAULT_NHI_RATES.medical.perCapita,
+  'nhi.medicalCap': DEFAULT_NHI_CAPS.medical,
+  'nhi.supportIncomeRate': DEFAULT_NHI_RATES.support.incomeRate,
+  'nhi.supportPerCapita': DEFAULT_NHI_RATES.support.perCapita,
+  'nhi.supportCap': DEFAULT_NHI_CAPS.support,
+  'nhi.careIncomeRate': DEFAULT_NHI_RATES.care.incomeRate,
+  'nhi.carePerCapita': DEFAULT_NHI_RATES.care.perCapita,
+  'nhi.careCap': DEFAULT_NHI_CAPS.care,
+  'nhi.childSupportIncomeRate': DEFAULT_NHI_RATES.childSupport.incomeRate,
+  'nhi.childSupportPerCapita': DEFAULT_NHI_RATES.childSupport.perCapita,
+  'nhi.childSupportCap': DEFAULT_NHI_CAPS.childSupport,
+  'nhi.basicDeduction': NHI_BASIC_DEDUCTION,
   'socialInsurance.pensionBonusCapPerPayment': PENSION_BONUS_CAP_PER_PAYMENT,
   'socialInsurance.healthBonusCapAnnual': HEALTH_BONUS_CAP_ANNUAL,
   'finance.effectiveTaxRate': DEFAULT_EFFECTIVE_TAX_RATE,
@@ -426,7 +442,7 @@ describe('台帳の形', () => {
   it('画面のまとまりは登場順で、重複しない', () => {
     expect(parameterFeatures()).toEqual([
       '水耕栽培', '給与', 'チーム', '不動産', '改善提案', '税', '所得税・住民税', '所得控除・税額控除', '不動産・登記・印紙の税', '譲渡所得',
-      '法人税', '消費税 (事業者)', '年金・一時所得・ふるさと納税', '貿易', '社会保険', '財務',
+      '法人税', '消費税 (事業者)', '年金・一時所得・ふるさと納税', '貿易', '社会保険', '国民健康保険', '財務',
       '敷地計画 (建築基準法)', '水循環 (排水基準)', '財務診断', '消費税 (申告・納付)', '配当所得', '感情ログ',
       '貯蓄・資産形成', '経営サマリー',
     ]);
@@ -647,6 +663,25 @@ describe('機能ごとの取り出し口', () => {
     expect(residentTaxOverride(v)).toEqual({ incomeRate: 0.05, perCapita: 6000 });
     expect(netSalaryParams(v)).toEqual({ socialInsuranceRate: 0.2, surtaxRate: 0, resident: { incomeRate: 0.05, perCapita: 6000 } });
     expect(salaryTaxParams(v)).toEqual({ surtaxRate: 0, resident: { incomeRate: 0.05, perCapita: 6000 } });
+  });
+
+  it('国民健康保険の取り出し口 — 既定はモジュールの既定、上書きは正しい区分へ届く', () => {
+    expect(nhiRates(DEFAULT_PARAMETER_VALUES)).toEqual(DEFAULT_NHI_RATES);
+    expect(nhiCaps(DEFAULT_PARAMETER_VALUES)).toEqual(DEFAULT_NHI_CAPS);
+    const v = resolveParameters({
+      'nhi.medicalIncomeRate': 0.01, 'nhi.medicalPerCapita': 1,
+      'nhi.supportIncomeRate': 0.02, 'nhi.supportPerCapita': 2,
+      'nhi.careIncomeRate': 0.03, 'nhi.carePerCapita': 3,
+      'nhi.childSupportIncomeRate': 0.04, 'nhi.childSupportPerCapita': 4,
+      'nhi.medicalCap': 10, 'nhi.supportCap': 20, 'nhi.careCap': 30, 'nhi.childSupportCap': 40,
+    });
+    expect(nhiRates(v)).toEqual({
+      medical: { incomeRate: 0.01, perCapita: 1 },
+      support: { incomeRate: 0.02, perCapita: 2 },
+      care: { incomeRate: 0.03, perCapita: 3 },
+      childSupport: { incomeRate: 0.04, perCapita: 4 },
+    });
+    expect(nhiCaps(v)).toEqual({ medical: 10, support: 20, care: 30, childSupport: 40 });
   });
 
   it('所得控除・税額控除の取り出し口 — 既定は各モジュールの既定引数と同じ物、上書きは正しい引数へ届く', () => {
@@ -1021,6 +1056,19 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['socialInsurance.childSupportRate', '%', 100, 0, 0.1, false, 'law'],
       ['socialInsurance.pensionBonusCapPerPayment', '円', 1, 0, 100_000_000, true, 'law'],
       ['socialInsurance.healthBonusCapAnnual', '円', 1, 0, 100_000_000, true, 'law'],
+      ['nhi.medicalIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
+      ['nhi.medicalPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
+      ['nhi.medicalCap', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.supportIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
+      ['nhi.supportPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
+      ['nhi.supportCap', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.careIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
+      ['nhi.carePerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
+      ['nhi.careCap', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.childSupportIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
+      ['nhi.childSupportPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
+      ['nhi.childSupportCap', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.basicDeduction', '円', 1, 0, 10_000_000, true, 'law'],
       ['finance.effectiveTaxRate', '%', 100, 0, 1, false, 'assumption'],
       ['zoning.roadFarWidthThresholdM', 'm', 1, 0, 100, false, 'law'],
       ['zoning.roadFarMultiplierResidential', '%/m', 1, 0, 1_000, false, 'law'],

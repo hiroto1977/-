@@ -26,7 +26,10 @@
   (67 万・26 万・17 万・3 万 = 合計 113 万) へ。既定の料率は出所の無い「一例」をやめ、**令和8年度 特別区 (23 区) の基準保険料率**
   (特別区長会・文京区の資料で確認: 医療 7.51%/47,600 円・支援 2.80%/17,600 円・介護 2.43%/17,800 円・子ども 0.27%/1,800 円 + 18 歳以上 73 円、
   平等割なし) にした。18 歳到達年度末までの加入者は子ども分の均等割だけが 0 (`childrenUnder18`)。値は手の計算と突き合わせた。
-  ★ このモジュールはまだどの画面からも呼ばれていない (配線先が無い) —— 画面に出すなら別の作業。
+  → 同じ日に税務ページの「退職金・譲渡・年金ほか」の面へ **⑬ 国民健康保険料の試算** として出した (利用者の依頼「オススメで」)。
+  入力は総所得金額等・加入者数・うち 18 歳未満・40〜64 歳の印。料率 8・限度額 4・基礎控除 1 の 13 項目を数値パラメータの台帳
+  (`nhi.*`・まとまり「国民健康保険」) に載せ、自分の市区町村の値に変えられる。検査: 画面 5 件・配線 1 件 (13 項目すべて)・対照 3 方向。
+  残した物: 低所得世帯の軽減 (7/5/2 割)・未就学児の均等割 5 割軽減・平等割の欄・国民年金 (`taxNationalPension.ts` は令和7年度のまま・画面なし)。
 - 客から預かって納める税 (入湯税・宿泊税・ゴルフ場利用税・軽油引取税) と、業種に限る税 (酒税・たばこ税) は計算に入れていない。
 
 ## 消費税の欄を端末に残す・毎日の点検の定休日 (2026-12-18 · 利用者の依頼「推奨する組み合わせで」)
@@ -22328,7 +22331,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 301 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -22355,6 +22358,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/goalCoach.ts` | 4 |
 | `src/renderer/data/members.ts` | 4 |
 | `src/renderer/data/overview.ts` | 4 |
+| `src/renderer/pages/TaxPage.tsx` | 4 |
 | `src/shared/depreciation.ts` | 4 |
 | `src/shared/hydroponics.ts` | 4 |
 | `src/shared/taxSocialInsurance.ts` | 4 |
@@ -22366,7 +22370,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/charts.ts` | 3 |
 | `src/renderer/data/financialStatements.ts` | 3 |
 | `src/renderer/pages/StocksPage.tsx` | 3 |
-| `src/renderer/pages/TaxPage.tsx` | 3 |
 | `src/shared/craftChocolate.ts` | 3 |
 | `src/shared/invoiceTax.ts` | 3 |
 | `src/shared/payroll.ts` | 3 |
