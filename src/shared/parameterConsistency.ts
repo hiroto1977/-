@@ -143,6 +143,7 @@ export const ORDER_NOT_REQUIRED: Readonly<Record<string, string>> = {
   'nhi.supportCap': '国民健康保険の後期高齢者支援金分の賦課限度額。区分ごとに別の天井',
   'nhi.careCap': '国民健康保険の介護分の賦課限度額。区分ごとに別の天井',
   'nhi.childSupportCap': '国民健康保険の子ども・子育て支援金分の賦課限度額。区分ごとに別の天井',
+  'sickness.shortTenureCap': '傷病手当金の加入 12 か月未満の上限。比べる相手は本人の標準報酬月額で、台帳のほかの欄と大小の関係を持たない',
   'deduction.donationFloor': '寄附金控除の足切り。上限は所得に対する率で別に持つ',
   'deduction.casualtyDisasterFloor': '雑損控除の足切り。上限は所得に対する率で別に持つ',
   'credit.mortgageIncomeLimit': '住宅ローン控除の所得要件。控除額の上限とは別の量',

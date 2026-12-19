@@ -543,6 +543,17 @@ describe('税 — 消費税率', () => {
     expect(statValue('厚生年金保険料 (本人+会社)')).toBe(jpy(want.employee.pension * 2));
   });
 
+  it('傷病手当金: 台帳の加入 12 か月未満の上限が ⑯ に効く (2026-12-19)', async () => {
+    await seed({ 'sickness.shortTenureCap': 150_000 });
+    await mount(TaxPage);
+    await waitForText(text, '⑯ 傷病手当金の試算');
+    await clickLabeledBox('加入して 12 か月未満');
+    // 月給 30 万 (標準報酬月額 30 万) を 15 万で頭打ち: 5,000 → 3,333 × 27 日 = 89,991
+    await waitForText(text, `傷病手当金 (合計)${jpy(89_991)}`);
+    expect(statValue('1 日あたりの支給額')).toBe(jpy(3_333));
+    expect(text()).toContain(`全被保険者の平均 ${jpy(150_000)}`);
+  });
+
   it('国民年金: 台帳の月額と付加の月額が ⑭ の保険料に効く', async () => {
     await mount(TaxPage);
     await waitForText(text, '⑭ 国民年金保険料の試算');

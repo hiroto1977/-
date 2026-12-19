@@ -151,6 +151,7 @@ import {
   type NhiReductionThresholds,
 } from './taxNationalHealthInsurance';
 import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from './taxNationalPension';
+import { SICKNESS_SHORT_TENURE_CAP } from './sicknessAllowance';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from './savingsPlanning';
 import {
   CORNER_LOT_COVERAGE_BONUS_PCT,
@@ -762,6 +763,11 @@ export function parameterDefinitions() {
     id: 'nationalPension.additionalMonthly', feature: '国民年金', label: '付加保険料 (月額)', unit: '円',
     defaultValue: ADDITIONAL_PENSION_MONTHLY, min: 0, max: 10_000, integer: true, kind: 'law',
     source: '国民年金法 (付加保険料 400 円)',
+  },
+  {
+    id: 'sickness.shortTenureCap', feature: '傷病手当金', label: '加入 12 か月未満の上限 (全被保険者の標準報酬月額の平均)', unit: '円',
+    defaultValue: SICKNESS_SHORT_TENURE_CAP, min: 0, max: 10_000_000, integer: true, kind: 'reference',
+    source: '協会けんぽ (支給開始日が令和7年4月1日以降 32 万円)', note: '毎年度見直されうる。健康保険組合は組合ごとに違う',
   },
   // --- 財務 ---------------------------------------------------------------
   {

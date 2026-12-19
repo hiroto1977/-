@@ -120,6 +120,18 @@ async function tick(labelPart: string): Promise<void> {
   });
 }
 
+async function choose(labelPart: string, value: string): Promise<void> {
+  const label = Array.from(container.querySelectorAll('label')).find((l) => (l.textContent ?? '').startsWith(labelPart));
+  const el = label?.querySelector('select');
+  if (!el) throw new Error(`選ぶ欄が無い: ${labelPart}`);
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value')?.set;
+  if (!setter) throw new Error('value setter not found');
+  await act(async () => {
+    setter.call(el, value);
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
 describe('税務ページ ⑮ 社会保険料・厚生年金', () => {
   it('既定 (月給 30 万・賞与なし・40 歳未満) は手の計算と一致する', async () => {
     await mount();
@@ -168,6 +180,27 @@ describe('税務ページ ⑮ 社会保険料・厚生年金', () => {
     await type('賞与の回数 (年・回)', '13');
     await waitForText(text, '賞与の回数は 0 から 12 の整数で入力してください。');
     expect(container.querySelector('[data-tax-si-refused]')?.textContent).toContain('保険料は計算していません');
+    expect(container.querySelector('[data-tax-si]')).toBeNull();
+  });
+
+  it('労災保険の業種を選ぶと、その率で会社負担の労災保険料を計る (建築事業 1000 分の 9.5)', async () => {
+    await mount();
+    await choose('労災保険の業種', 'construction');
+    // 3,600,000 × 9.5/1000 = 34,200
+    await waitForText(section, jpy(34_200));
+    expect(row('労災保険')).toEqual([jpy(0), jpy(34_200)]);
+    expect(section()).toContain('労災保険 1000 分の 9.5');
+  });
+
+  it('その他を選ぶと率を入れられ、読めない率は計算せずに理由を言う', async () => {
+    await mount();
+    await choose('労災保険の業種', 'custom');
+    await type('労災保険率 (1000 分の)', '12');
+    // 3,600,000 × 12/1000 = 43,200
+    await waitForText(section, jpy(43_200));
+    expect(row('労災保険')).toEqual([jpy(0), jpy(43_200)]);
+    await type('労災保険率 (1000 分の)', '101');
+    await waitForText(text, '労災保険率は 0 以上 100 以下 (1000 分の) で入力してください。');
     expect(container.querySelector('[data-tax-si]')).toBeNull();
   });
 });
