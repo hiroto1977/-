@@ -19,7 +19,12 @@
  * 賦課基準額 = 総所得金額等 − 基礎控除 43 万円 (負なら 0) で、所得割は
  * この賦課基準額に各区分の所得割率を乗じて求める。
  *
- * **本モジュールでは扱わない**: 低所得世帯の軽減 (7/5/2 割)・旧被扶養者減免・
+ * 低所得世帯の軽減 (7/5/2 割) は `nhiReductionRatio` で判定し、均等割と平等割に
+ * 当てる (所得割は軽減しない)。判定には総所得金額等をそのまま使う ——
+ * 実際の軽減判定所得は 65 歳以上の公的年金所得から 15 万円を引く・国保に入って
+ * いない世帯主の所得も含めるなど、市区町村がもう少し細かく扱う。
+ *
+ * **本モジュールでは扱わない**: 未就学児の均等割の軽減・旧被扶養者減免・
  * 産前産後減免・非自発的失業者軽減などの各種減免措置。これらを適用すると
  * 実額はここでの概算より低くなる。
  */
@@ -47,6 +52,113 @@ export const CARE_CAP = 170_000;
 export const CHILD_SUPPORT_CAP = 30_000;
 /** 国民健康保険料の基礎控除額 (賦課基準額の算定に用いる、円)。 */
 export const NHI_BASIC_DEDUCTION = 430_000;
+
+// --- 低所得世帯の軽減 (7/5/2 割) の判定基準 (令和8年度) ----------------------
+//
+// 国民健康保険法施行令第29条の7第5項の基準。令和8年度は 5 割軽減の 1 人あたり
+// 31 万円・2 割軽減の 1 人あたり 57 万円 (令和7年度は 30.5 万円・56 万円)。
+// 2026-12-19 に世田谷区・広島市の令和8年度の公表資料で確かめた。
+
+/** 軽減判定の基礎額 (円)。7 割軽減はこの額以下 (+ 給与所得者等の加算)。 */
+export const NHI_REDUCTION_BASE = 430_000;
+/** 給与所得者等が 2 人以上のとき、1 人増えるごとに足す額 (円)。 */
+export const NHI_REDUCTION_EARNER_ADD = 100_000;
+/** 5 割軽減の、被保険者 1 人あたりに足す額 (円・令和8年度)。 */
+export const NHI_REDUCTION_FIVE_PER_MEMBER = 310_000;
+/** 2 割軽減の、被保険者 1 人あたりに足す額 (円・令和8年度)。 */
+export const NHI_REDUCTION_TWO_PER_MEMBER = 570_000;
+
+/** 軽減判定の基準額。設定画面の数値パラメータから上書きできる。 */
+export interface NhiReductionThresholds {
+  readonly base: number;
+  readonly earnerAdd: number;
+  readonly fivePerMember: number;
+  readonly twoPerMember: number;
+}
+
+/** 令和8年度の軽減判定の基準 (上の 4 定数をそのまま読む)。 */
+export const DEFAULT_NHI_REDUCTION: NhiReductionThresholds = {
+  base: NHI_REDUCTION_BASE,
+  earnerAdd: NHI_REDUCTION_EARNER_ADD,
+  fivePerMember: NHI_REDUCTION_FIVE_PER_MEMBER,
+  twoPerMember: NHI_REDUCTION_TWO_PER_MEMBER,
+};
+
+/** 軽減の割合 (割)。0 は軽減なし。 */
+export type NhiReduction = 0 | 2 | 5 | 7;
+
+/** `nhiReductionRatio` の入力。 */
+export interface NhiReductionInput {
+  /** 世帯の総所得金額等 (円)。負・非有限は throw。 */
+  readonly judgmentIncome: number;
+  /** 国保の被保険者数 (1 以上の整数)。 */
+  readonly members: number;
+  /** 後期高齢者医療へ移った同じ世帯の人数 (特定同一世帯所属者。0 以上の整数)。省略時 0。 */
+  readonly formerMembers?: number;
+  /** 給与所得者等の数 (0 以上の整数)。2 人目から 1 人ごとに加算する。省略時 0。 */
+  readonly earners?: number;
+  /** 判定の基準額。省略時 `DEFAULT_NHI_REDUCTION`。 */
+  readonly thresholds?: NhiReductionThresholds;
+}
+
+/**
+ * 低所得世帯の軽減の割合を判定する (7 / 5 / 2 割、該当なしは 0)。
+ *
+ * - 7 割: 判定所得 ≦ 基礎額 + 加算
+ * - 5 割: 判定所得 ≦ 基礎額 + 5 割の 1 人あたり × (被保険者数 + 特定同一世帯所属者数) + 加算
+ * - 2 割: 判定所得 ≦ 基礎額 + 2 割の 1 人あたり × (被保険者数 + 特定同一世帯所属者数) + 加算
+ * - 加算 = 給与所得者等の加算額 × max(給与所得者等の数 − 1, 0)
+ *
+ * 7 → 5 → 2 の順に当てて最初に満たした割合を返す (基準が逆に置かれても、
+ * 軽い側へは倒れない)。
+ *
+ * **概算であり税務助言ではありません。** 判定は市区町村が前年の所得の申告に基づいて
+ * 行い、所得を申告していないと軽減されません。
+ */
+export function nhiReductionRatio(input: NhiReductionInput): NhiReduction {
+  const {
+    judgmentIncome,
+    members,
+    formerMembers = 0,
+    earners = 0,
+    thresholds = DEFAULT_NHI_REDUCTION,
+  } = input;
+  if (!Number.isFinite(judgmentIncome) || judgmentIncome < 0) {
+    throw new Error(`nhiReductionRatio: judgmentIncome must be a finite number >= 0, got ${judgmentIncome}`);
+  }
+  if (!Number.isInteger(members) || members < 1) {
+    throw new Error(`nhiReductionRatio: members must be an integer >= 1, got ${members}`);
+  }
+  if (!Number.isInteger(formerMembers) || formerMembers < 0) {
+    throw new Error(`nhiReductionRatio: formerMembers must be an integer >= 0, got ${formerMembers}`);
+  }
+  if (!Number.isInteger(earners) || earners < 0) {
+    throw new Error(`nhiReductionRatio: earners must be an integer >= 0, got ${earners}`);
+  }
+  for (const [k, v] of Object.entries(thresholds)) {
+    if (!Number.isFinite(v) || v < 0) {
+      throw new Error(`nhiReductionRatio: thresholds.${k} must be a finite number >= 0, got ${v}`);
+    }
+  }
+  const add = thresholds.earnerAdd * Math.max(earners - 1, 0);
+  const heads = members + formerMembers;
+  if (judgmentIncome <= thresholds.base + add) return 7;
+  if (judgmentIncome <= thresholds.base + thresholds.fivePerMember * heads + add) return 5;
+  if (judgmentIncome <= thresholds.base + thresholds.twoPerMember * heads + add) return 2;
+  return 0;
+}
+
+/** 軽減の割合に応じて、均等割と平等割だけを減らした料率を返す (所得割はそのまま)。 */
+function reducedRate(rate: NhiComponentRate, reduction: NhiReduction): NhiComponentRate {
+  // 10 分の 1 単位の整数で掛ける (0.3 などの小数を経由すると 14,279.99… になる)。
+  // 軽減なし (keep = 10) も同じ式を通す (分岐を置くと答えの変わらない変異が残る)。
+  const keep = 10 - reduction;
+  return {
+    incomeRate: rate.incomeRate,
+    perCapita: (rate.perCapita * keep) / 10,
+    perHousehold: ((rate.perHousehold ?? 0) * keep) / 10,
+  };
+}
 
 /** 4 区分の賦課限度額 (円/年)。設定画面の数値パラメータから上書きできる。 */
 export interface NhiCaps {
@@ -215,6 +327,14 @@ export interface NationalHealthInsuranceInput {
   readonly caps?: NhiCaps;
   /** 基礎控除額 (円)。省略時 `NHI_BASIC_DEDUCTION`。 */
   readonly basicDeduction?: number;
+  /** 低所得世帯の軽減 (7/5/2 割) を当てるか。省略時 true。 */
+  readonly lowIncomeReduction?: boolean;
+  /** 給与所得者等の数 (軽減判定に使う。0 以上の整数)。省略時 0。 */
+  readonly earners?: number;
+  /** 後期高齢者医療へ移った同じ世帯の人数 (軽減判定に使う)。省略時 0。 */
+  readonly formerMembers?: number;
+  /** 軽減判定の基準額。省略時 `DEFAULT_NHI_REDUCTION`。 */
+  readonly reductionThresholds?: NhiReductionThresholds;
 }
 
 /** 国民健康保険料の内訳 (円/年)。 */
@@ -229,6 +349,8 @@ export interface NationalHealthInsuranceBreakdown {
   readonly childSupport: number;
   /** 4 区分の合計 (年額)。 */
   readonly total: number;
+  /** 当てた低所得世帯の軽減の割合 (割。0 は軽減なし)。 */
+  readonly reduction: NhiReduction;
 }
 
 /**
@@ -240,8 +362,8 @@ export interface NationalHealthInsuranceBreakdown {
  *
  * **重要 — これは概算であり税務助言ではありません。** 料率・均等割額・平等割額・
  * 賦課限度額・軽減 (7/5/2割) は市区町村ごとに異なり毎年改定されます。正確な額は
- * 市区町村に確認してください。低所得世帯の軽減・旧被扶養者減免・産前産後減免
- * 等は本モジュールでは扱いません。
+ * 市区町村に確認してください。低所得世帯の軽減 (7/5/2 割) は `lowIncomeReduction`
+ * (既定 true) で均等割と平等割に当てる。旧被扶養者減免・産前産後減免等は扱いません。
  *
  * @param input 総所得金額等・加入者数・年齢区分・料率。
  */
@@ -256,26 +378,37 @@ export function nationalHealthInsurance(
     rates = DEFAULT_NHI_RATES,
     caps = DEFAULT_NHI_CAPS,
     basicDeduction = NHI_BASIC_DEDUCTION,
+    lowIncomeReduction = true,
+    earners = 0,
+    formerMembers = 0,
+    reductionThresholds = DEFAULT_NHI_REDUCTION,
   } = input;
   // assessmentBase が totalIncome・basicDeduction の負/非有限を throw する。
   const base = assessmentBase(totalIncome, basicDeduction);
-  if (!Number.isInteger(members) || members < 1) {
-    throw new Error(`nationalHealthInsurance: members must be an integer >= 1, got ${members}`);
-  }
+  // 判定は常に行い (入力の検査を省かない)、当てるかどうかだけを切り替える。
+  // 加入者数 (1 以上の整数) は判定の側が検める —— 同じ検査を 2 度書かない。
+  const judged = nhiReductionRatio({
+    judgmentIncome: totalIncome,
+    members,
+    formerMembers,
+    earners,
+    thresholds: reductionThresholds,
+  });
   if (!Number.isInteger(childrenUnder18) || childrenUnder18 < 0 || childrenUnder18 > members) {
     throw new Error(
       `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
     );
   }
-  const medical = componentPremium({ base, members, rate: rates.medical, cap: caps.medical });
-  const support = componentPremium({ base, members, rate: rates.support, cap: caps.support });
+  const reduction: NhiReduction = lowIncomeReduction ? judged : 0;
+  const medical = componentPremium({ base, members, rate: reducedRate(rates.medical, reduction), cap: caps.medical });
+  const support = componentPremium({ base, members, rate: reducedRate(rates.support, reduction), cap: caps.support });
   const care = age40to64
-    ? componentPremium({ base, members, rate: rates.care, cap: caps.care })
+    ? componentPremium({ base, members, rate: reducedRate(rates.care, reduction), cap: caps.care })
     : 0;
   const childSupport = componentPremium({
     base,
     members: members - childrenUnder18,
-    rate: rates.childSupport,
+    rate: reducedRate(rates.childSupport, reduction),
     cap: caps.childSupport,
   });
   return {
@@ -284,5 +417,6 @@ export function nationalHealthInsurance(
     care,
     childSupport,
     total: yen(medical + support + care + childSupport),
+    reduction,
   };
 }

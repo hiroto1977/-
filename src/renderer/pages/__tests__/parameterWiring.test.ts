@@ -584,6 +584,34 @@ describe('税 — 消費税率', () => {
     ).toBe(4_000);
   });
 
+  it('国民健康保険: 台帳の軽減判定の基準 4 項目が ⑬ の軽減の割合に効く', async () => {
+    // 既定 (総所得 400 万・1 人) は軽減なし。
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    expect(statValue('低所得の世帯の軽減')).toBe('なし');
+    await unmount();
+    await seed({
+      'nhi.reductionBase': 1_000_000,
+      'nhi.reductionEarnerAdd': 500_000,
+      'nhi.reductionFivePerMemberLimit': 2_000_000,
+      'nhi.reductionTwoPerMemberLimit': 5_000_000,
+    });
+    await mount(TaxPage);
+    // 7 割 100 万・5 割 300 万・2 割 600 万 → 400 万は 2 割。
+    await waitForText(text, '低所得の世帯の軽減2割');
+    const thresholds = { base: 1_000_000, earnerAdd: 500_000, fivePerMember: 2_000_000, twoPerMember: 5_000_000 };
+    expect(statValue('医療分')).toBe(
+      jpy(nationalHealthInsurance({ totalIncome: 4_000_000, members: 1, reductionThresholds: thresholds }).medical),
+    );
+    expect(text()).toContain(`5 割 = ${jpy(1_000_000)} + ${jpy(2_000_000)} × 人数`);
+    // 給与・年金をもらう人が 3 人 → 2 人目から 50 万ずつ足して 100 万。5 割の基準 400 万ちょうど → 5 割。
+    await typeIntoLabeled('給与・年金をもらう人の数 (人)', '3');
+    await waitForText(text, '低所得の世帯の軽減5割');
+    expect(statValue('医療分')).toBe(
+      jpy(nationalHealthInsurance({ totalIncome: 4_000_000, members: 1, earners: 3, reductionThresholds: thresholds }).medical),
+    );
+  });
+
   it('所得控除・税額控除: 人的控除差の底が調整控除に、配当割の源泉率が控除額と文言に効く', async () => {
     // 調整控除は課税所得 200 万以下で min(人的控除差, 課税所得) × 5%。既定の年収 600 万では
     // 課税所得が 200 万を超えて下限 2,500 円に張り付き、差を変えても動かない — 年収 300 万にして見る。

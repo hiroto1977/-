@@ -82,6 +82,10 @@ export const PARAMETER_ORDERS: readonly ParameterOrder[] = [
     why: 'DSCR の危険水域が注意水域を超えると、注意の帯が空になり、注意で済む物件が危険として刷られます',
   },
   {
+    ids: ['nhi.reductionFivePerMemberLimit', 'nhi.reductionTwoPerMemberLimit'],
+    why: '5 割軽減の 1 人あたりの額が 2 割軽減の額を超えると、2 割軽減の帯が空になり、2 割で済む世帯が 5 割軽減として計算されます',
+  },
+  {
     ids: ['hydroponics.lowKSwitchDaysMin', 'hydroponics.lowKSwitchDaysMax'],
     why: '切替の目安の下限が上限を超えると、どの日数を入れても「範囲外」と警告します',
   },
