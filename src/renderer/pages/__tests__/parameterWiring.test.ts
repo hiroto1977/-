@@ -497,6 +497,17 @@ describe('税 — 消費税率', () => {
     await waitForText(text, `厚生年金 ${jpy(si.pension)}`);
   });
 
+  it('子ども・子育て支援金率の上書きが、社会保険料の精密概算の支援金に出る (2026-12-19)', async () => {
+    await mount(TaxPage);
+    await waitForText(text, `子ども・子育て支援金 ${jpy(calcSocialInsurance(6_000_000).childSupport)}`);
+    await unmount();
+    await seed({ 'socialInsurance.childSupportRate': 0.002 });
+    await mount(TaxPage);
+    const si = calcSocialInsurance(6_000_000, false, { ...DEFAULT_SOCIAL_INSURANCE_RATES, childSupportRate: 0.002 });
+    expect(si.childSupport).not.toBe(calcSocialInsurance(6_000_000).childSupport);
+    await waitForText(text, `子ども・子育て支援金 ${jpy(si.childSupport)}`);
+  });
+
   it('所得控除・税額控除: 人的控除差の底が調整控除に、配当割の源泉率が控除額と文言に効く', async () => {
     // 調整控除は課税所得 200 万以下で min(人的控除差, 課税所得) × 5%。既定の年収 600 万では
     // 課税所得が 200 万を超えて下限 2,500 円に張り付き、差を変えても動かない — 年収 300 万にして見る。

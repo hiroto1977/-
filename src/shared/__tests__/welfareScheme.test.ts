@@ -130,60 +130,61 @@ describe('designWelfareScheme', () => {
   it('monthlyCompensation の厳密値 (扶養なし基礎控除のみ)', () => {
     expect(monthlyCompensation(400_000, false, undefined, 2026)).toEqual({
       gross: 400_000,
-      employeeSocialInsurance: 60_015,
-      incomeTax: 6_972,
-      residentTax: 19_158,
-      takeHome: 313_855,
-      employerSocialInsurance: 62_615,
+      employeeSocialInsurance: 60_486,
+      incomeTax: 6_951,
+      residentTax: 19_116,
+      takeHome: 313_447,
+      // 会社負担は人件費の会社負担総額と同じ計算 —— 拠出金 1,476・支援金 471・一般拠出金 8 を含む (2026-12-19)。
+      employerSocialInsurance: 64_570,
     });
     expect(monthlyCompensation(500_000, true, undefined, 2026)).toEqual({
       gross: 500_000,
-      employeeSocialInsurance: 77_300,
-      incomeTax: 12_056,
-      residentTax: 25_433,
-      takeHome: 385_211,
-      employerSocialInsurance: 80_550,
+      employeeSocialInsurance: 77_875,
+      incomeTax: 11_996,
+      residentTax: 25_375,
+      takeHome: 384_754,
+      employerSocialInsurance: 82_935,
     });
   });
 
   it('designWelfareScheme の厳密値 (各内訳を実値で固定)', () => {
     const r = designWelfareScheme(input);
     expect(r.normal).toEqual({
-      gross: 580_088,
-      employeeSocialInsurance: 86_385,
-      tax: 53_703,
+      gross: 580_718,
+      employeeSocialInsurance: 87_066,
+      tax: 53_652,
       payrollDeduction: 0,
       netPaid: 440_000,
       freeCash: 265_000,
       inKindValue: 0,
       employeeRealValue: 265_000,
-      companyTotalCost: 670_243,
+      companyTotalCost: 673_694,
       // 要件を満たす食事補助なので課税現物は 0 (パス 228 で足した欄)。
       taxableInKind: 0,
       // 目標手元残りに届いた筋書き (パス 103 で足した欄)。
       reachedTarget: true,
     });
     expect(r.scheme).toEqual({
-      gross: 357_303,
-      employeeSocialInsurance: 52_726,
-      tax: 22_077,
+      gross: 357_706,
+      employeeSocialInsurance: 53_142,
+      tax: 22_064,
       payrollDeduction: 17_500,
       netPaid: 265_000,
       freeCash: 265_000,
       inKindValue: 157_500,
       employeeRealValue: 422_500,
-      companyTotalCost: 569_851,
+      companyTotalCost: 571_976,
       // 要件を満たす食事補助なので課税現物は 0 (パス 228 で足した欄)。
       taxableInKind: 0,
       // 目標手元残りに届いた筋書き (パス 103 で足した欄)。
       reachedTarget: true,
     });
     expect(r.diff).toEqual({
-      gross: -222_785,
-      employeeSocialInsurance: -33_659,
-      tax: -31_626,
+      gross: -223_012,
+      employeeSocialInsurance: -33_924,
+      tax: -31_588,
       employeeRealValue: 157_500,
-      companyTotalCost: -100_392,
+      companyTotalCost: -101_718,
     });
   });
 
@@ -415,11 +416,11 @@ describe('追加所得控除 (扶養控除・青色申告特別控除)', () => {
   it('monthlyCompensation の厳密値 (追加控除あり)', () => {
     expect(monthlyCompensation(500_000, false, extra, 2026)).toEqual({
       gross: 500_000,
-      employeeSocialInsurance: 73_250,
-      incomeTax: 3_322,
-      residentTax: 13_925,
-      takeHome: 409_503,
-      employerSocialInsurance: 76_500,
+      employeeSocialInsurance: 73_825,
+      incomeTax: 3_292,
+      residentTax: 13_866,
+      takeHome: 409_017,
+      employerSocialInsurance: 78_885,
     });
   });
 
@@ -447,41 +448,41 @@ describe('追加所得控除 (扶養控除・青色申告特別控除)', () => {
   it('designWelfareScheme の厳密値 (扶養控除 + 青色申告特別控除)', () => {
     const r = designWelfareScheme(withDeductions);
     expect(r.normal).toEqual({
-      gross: 538_963,
-      employeeSocialInsurance: 77_689,
-      tax: 21_274,
+      gross: 539_563,
+      employeeSocialInsurance: 78_301,
+      tax: 21_262,
       payrollDeduction: 0,
       netPaid: 440_000,
       freeCash: 265_000,
       inKindValue: 0,
       employeeRealValue: 265_000,
-      companyTotalCost: 620_155,
+      companyTotalCost: 623_289,
       // 要件を満たす食事補助なので課税現物は 0 (パス 228 で足した欄)。
       taxableInKind: 0,
       // 目標手元残りに届いた筋書き (パス 103 で足した欄)。
       reachedTarget: true,
     });
     expect(r.scheme).toEqual({
-      gross: 335_386,
-      employeeSocialInsurance: 49_786,
-      tax: 3_100,
+      gross: 335_770,
+      employeeSocialInsurance: 50_179,
+      tax: 3_091,
       payrollDeduction: 17_500,
       netPaid: 265_000,
       freeCash: 265_000,
       inKindValue: 157_500,
       employeeRealValue: 422_500,
-      companyTotalCost: 544_852,
+      companyTotalCost: 546_862,
       // 要件を満たす食事補助なので課税現物は 0 (パス 228 で足した欄)。
       taxableInKind: 0,
       // 目標手元残りに届いた筋書き (パス 103 で足した欄)。
       reachedTarget: true,
     });
     expect(r.diff).toEqual({
-      gross: -203_577,
-      employeeSocialInsurance: -27_903,
-      tax: -18_174,
+      gross: -203_793,
+      employeeSocialInsurance: -28_122,
+      tax: -18_171,
       employeeRealValue: 157_500,
-      companyTotalCost: -75_303,
+      companyTotalCost: -76_427,
     });
   });
 

@@ -16,6 +16,7 @@ import {
   PENSION_RATE,
   HEALTH_RATE,
   CARE_RATE,
+  CHILD_SUPPORT_RATE,
   EMPLOYMENT_INSURANCE_RATE,
   type RemunerationGrade,
 } from '../taxSocialInsurance';
@@ -124,7 +125,10 @@ describe('calcSocialInsurance (標準報酬月額の等級表ベース)', () => 
     expect(r.pension).toBe(Math.round(500_000 * PENSION_RATE * 12));
     expect(r.health).toBe(Math.round(500_000 * HEALTH_RATE * 12));
     expect(r.employment).toBe(Math.round(6_000_000 * EMPLOYMENT_INSURANCE_RATE));
-    expect(r.total).toBe(r.pension + r.health + r.employment);
+    // 子ども・子育て支援金 (令和8年4月分から) は健康保険の標準報酬月額 × 0.115% × 12 = 6,900 円。
+    expect(r.childSupport).toBe(Math.round(500_000 * CHILD_SUPPORT_RATE * 12));
+    expect(r.childSupport).toBe(6_900);
+    expect(r.total).toBe(r.pension + r.health + r.employment + r.childSupport);
   });
 
   it('caps the pension base at the standard monthly remuneration ceiling', () => {
@@ -197,8 +201,10 @@ describe('calcSocialInsuranceWithBonus (標準賞与額の上限を考慮)', () 
     expect(r.health).toBe(expectedHealth);
     // 雇用保険は賃金総額 (月40万×12 + 賞与120万)
     expect(r.employment).toBe(Math.round((4_800_000 + 1_200_000) * EMPLOYMENT_INSURANCE_RATE));
-    // total = pension + health + employment (3要素とも非ゼロ → ± mutation を殺す)
-    expect(r.total).toBe(r.pension + r.health + r.employment);
+    // 子ども・子育て支援金は健康保険と同じ基礎 (標準報酬月額 × 12 + 標準賞与額) に掛かる。
+    expect(r.childSupport).toBe(Math.round(hMonthly * CHILD_SUPPORT_RATE * 12 + 1_200_000 * CHILD_SUPPORT_RATE));
+    // total = 4 要素の和 (どれも非ゼロ → ± mutation を殺す)
+    expect(r.total).toBe(r.pension + r.health + r.employment + r.childSupport);
   });
 
   it('truncates the bonus to a 1,000-yen multiple before applying the rate', () => {
@@ -259,7 +265,7 @@ describe('calcSocialInsuranceWithBonus (標準賞与額の上限を考慮)', () 
 
   it('returns all-zero when monthly is zero, bonus is zero, and count is zero', () => {
     const r = calcSocialInsuranceWithBonus(0, 0, 0);
-    expect(r).toEqual({ pension: 0, health: 0, employment: 0, total: 0 });
+    expect(r).toEqual({ pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 });
   });
 });
 
@@ -270,6 +276,7 @@ describe('料率と上限を渡す (台帳の値)', () => {
       healthRate: HEALTH_RATE,
       careRate: CARE_RATE,
       employmentRate: EMPLOYMENT_INSURANCE_RATE,
+      childSupportRate: CHILD_SUPPORT_RATE,
       pensionBonusCapPerPayment: PENSION_BONUS_CAP_PER_PAYMENT,
       healthBonusCapAnnual: HEALTH_BONUS_CAP_ANNUAL,
     });
@@ -286,12 +293,16 @@ describe('料率と上限を渡す (台帳の値)', () => {
       healthRate: 0.06,
       careRate: 0.01,
       employmentRate: 0.007,
+      childSupportRate: 0.002,
     };
     const withCare = calcSocialInsurance(6_000_000, true, r);
     expect(withCare.pension).toBe(Math.round(500_000 * 0.1 * 12));
     expect(withCare.health).toBe(Math.round(500_000 * 0.07 * 12)); // 健保 6% + 介護 1%
     expect(withCare.employment).toBe(Math.round(6_000_000 * 0.007));
-    expect(withCare.total).toBe(withCare.pension + withCare.health + withCare.employment);
+    // 支援金率は支援金にだけ効き、介護の有無に依らない。
+    expect(withCare.childSupport).toBe(Math.round(500_000 * 0.002 * 12));
+    expect(calcSocialInsurance(6_000_000, false, r).childSupport).toBe(withCare.childSupport);
+    expect(withCare.total).toBe(withCare.pension + withCare.health + withCare.employment + withCare.childSupport);
     // 介護なしなら健保の率だけ。
     expect(calcSocialInsurance(6_000_000, false, r).health).toBe(Math.round(500_000 * 0.06 * 12));
   });
@@ -320,7 +331,7 @@ describe('maxEmployeeSocialInsurance (被用者としての本人負担の法定
   // 検査も一緒に動く (写した literal は片方だけ腐る)。
   const expected = (r = DEFAULT_SOCIAL_INSURANCE_RATES): number => Math.round(
     (PENSION_MONTHLY_CAP * 12 + r.pensionBonusCapPerPayment * 12) * r.pensionRate
-    + (HEALTH_MONTHLY_CAP * 12 + r.healthBonusCapAnnual) * (r.healthRate + r.careRate),
+    + (HEALTH_MONTHLY_CAP * 12 + r.healthBonusCapAnnual) * (r.healthRate + r.careRate + r.childSupportRate),
   );
 
   it('標準報酬月額と標準賞与額の上限から組み立てる', () => {

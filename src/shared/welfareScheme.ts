@@ -7,9 +7,8 @@ import {
   calcResidentTax,
 } from './taxCalc';
 import {
+  calcEmployerCost,
   calcMonthlySocialInsurance,
-  EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
-  WORKERS_ACCIDENT_RATE,
 } from './payroll';
 import {
   calcDependentDeduction,
@@ -229,13 +228,11 @@ export function monthlyCompensation(
   const incomeTax = floorYen(calcIncomeTax(taxable) / 12);
   const residentTax = floorYen(calcResidentTax(residentTaxable) / 12);
   const takeHome = gross - si.total - incomeTax - residentTax;
-  // 会社負担社保: 厚年・健保 (介護含む) は労使折半で本人と同額、雇用保険は事業主料率、
-  // 労災は事業主全額。
-  const employerSocialInsurance =
-    si.pension +
-    si.health +
-    floorYen(gross * EMPLOYMENT_INSURANCE_RATE_EMPLOYER) +
-    floorYen(gross * WORKERS_ACCIDENT_RATE);
+  // 会社負担社保: 人件費の会社負担総額と同じ 1 つの計算 (`calcEmployerCost`) を読む —— 厚年・健保 (介護含む)・
+  // 雇用保険 (事業主料率)・労災・子ども・子育て拠出金・子ども・子育て支援金 (会社分)・一般拠出金。
+  // 2026-12-19 まではここが自前で 4 つだけを足しており、拠出金・支援金・一般拠出金が抜けていた
+  // (同じ「会社負担」をチームの画面と食い違って答えていた)。
+  const employerSocialInsurance = calcEmployerCost(gross, { withCare }).employerContributions;
   return {
     gross,
     employeeSocialInsurance: si.total,

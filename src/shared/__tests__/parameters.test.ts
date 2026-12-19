@@ -166,6 +166,7 @@ import { DEFAULT_FURUSATO_PARAMS, FURUSATO_ONE_STOP_MAX_MUNICIPALITIES, FURUSATO
 import { DEFAULT_IMPORT_PARAMS, JP_NATIONAL_REDUCED, JP_NATIONAL_STANDARD, PERSONAL_USE_FACTOR, SMALL_VALUE_LIMIT } from '../tradeTax';
 import {
   CARE_RATE,
+  CHILD_SUPPORT_RATE,
   DEFAULT_SOCIAL_INSURANCE_RATES,
   EMPLOYMENT_INSURANCE_RATE,
   HEALTH_BONUS_CAP_ANNUAL,
@@ -327,6 +328,7 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'socialInsurance.healthRate': HEALTH_RATE,
   'socialInsurance.careRate': CARE_RATE,
   'socialInsurance.employmentRate': EMPLOYMENT_INSURANCE_RATE,
+  'socialInsurance.childSupportRate': CHILD_SUPPORT_RATE,
   'socialInsurance.pensionBonusCapPerPayment': PENSION_BONUS_CAP_PER_PAYMENT,
   'socialInsurance.healthBonusCapAnnual': HEALTH_BONUS_CAP_ANNUAL,
   'finance.effectiveTaxRate': DEFAULT_EFFECTIVE_TAX_RATE,
@@ -634,11 +636,12 @@ describe('機能ごとの取り出し口', () => {
       'socialInsurance.healthRate': 0.06,
       'socialInsurance.careRate': 0.01,
       'socialInsurance.employmentRate': 0.007,
+      'socialInsurance.childSupportRate': 0.002,
       'socialInsurance.pensionBonusCapPerPayment': 1_000_000,
       'socialInsurance.healthBonusCapAnnual': 3_000_000,
     });
     expect(socialInsuranceRates(v)).toEqual({
-      pensionRate: 0.1, healthRate: 0.06, careRate: 0.01, employmentRate: 0.007,
+      pensionRate: 0.1, healthRate: 0.06, careRate: 0.01, employmentRate: 0.007, childSupportRate: 0.002,
       pensionBonusCapPerPayment: 1_000_000, healthBonusCapAnnual: 3_000_000,
     });
     expect(residentTaxOverride(v)).toEqual({ incomeRate: 0.05, perCapita: 6000 });
@@ -1015,6 +1018,7 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['socialInsurance.healthRate', '%', 100, 0, 0.3, false, 'reference'],
       ['socialInsurance.careRate', '%', 100, 0, 0.1, false, 'law'],
       ['socialInsurance.employmentRate', '%', 100, 0, 0.1, false, 'law'],
+      ['socialInsurance.childSupportRate', '%', 100, 0, 0.1, false, 'law'],
       ['socialInsurance.pensionBonusCapPerPayment', '円', 1, 0, 100_000_000, true, 'law'],
       ['socialInsurance.healthBonusCapAnnual', '円', 1, 0, 100_000_000, true, 'law'],
       ['finance.effectiveTaxRate', '%', 100, 0, 1, false, 'assumption'],

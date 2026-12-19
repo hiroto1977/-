@@ -223,6 +223,8 @@ function PayrollPanel() {
             {stat('会社負担: 雇用保険', jpy(ec.employment))}
             {stat('会社負担: 労災保険', jpy(ec.workersAccident))}
             {stat('会社負担: 子ども・子育て拠出金', jpy(ec.childCare))}
+            {stat('会社負担: 子ども・子育て支援金', jpy(ec.childSupport))}
+            {stat('会社負担: 一般拠出金 (石綿)', jpy(ec.asbestosLevy))}
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {stat('法定福利費 合計 (1 人・月)', jpy(ec.employerContributions))}
@@ -232,7 +234,8 @@ function PayrollPanel() {
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6 }}>
             賞与・通勤手当・退職金・採用費は含みません。年額は月額 × 人数 × 12 です。料率は令和8年度の概算で、
-            健保の都道府県別料率・労災の業種別料率により実際の額は変わります。
+            健保の都道府県別料率・労災の業種別料率により実際の額は変わります。子ども・子育て支援金は令和8年4月分から
+            健康保険と併せて労使折半で納めます。一般拠出金は労働保険の年度更新で年 1 回納める額の月割です。
           </div>
         </>
       )}
