@@ -23,6 +23,10 @@ describe('burdenViews — 社会保険料を誰が払うかで 3 つに分ける
     expect(company.total).toBe(567_972);
     expect(company.monthly).toBe(47_331); // 567,972 / 12 = 47,331
     expect(company.rows.map((r) => r.amount)).toEqual([329_400, 180_000, 4_140, 30_600, 10_800, 12_960, 72]);
+    expect(company.rows.map((r) => r.label)).toEqual([
+      '厚生年金保険料 (半分)', '健康保険料 (半分)', '子ども・子育て支援金 (半分)', '雇用保険料 (事業主分)',
+      '労災保険料 (全額)', '子ども・子育て拠出金 (全額)', '一般拠出金 (全額)',
+    ]);
   });
 
   it('個人負担 (会社員) の合計は ⑮ の本人負担と一致し、労災と拠出金は含まない', () => {
@@ -37,6 +41,9 @@ describe('burdenViews — 社会保険料を誰が払うかで 3 つに分ける
     expect(company.rows.filter((r) => employerOnly.test(r.label))).toHaveLength(3);
     expect(employee.rows.filter((r) => employerOnly.test(r.label))).toHaveLength(0);
     expect(employee.monthly).toBe(44_295);
+    expect(employee.rows.map((r) => r.label)).toEqual([
+      '厚生年金保険料 (半分)', '健康保険料 (半分)', '子ども・子育て支援金 (半分)', '雇用保険料 (本人分)',
+    ]);
   });
 
   it('個人事業者負担は国保の 4 区分と国民年金の合計', () => {
@@ -45,6 +52,10 @@ describe('burdenViews — 社会保険料を誰が払うかで 3 つに分ける
     expect(self.total).toBe(nhi.total + pension.total);
     expect(self.total).toBe(444_700 + 215_040);
     expect(self.rows.map((r) => r.amount)).toEqual([nhi.medical, nhi.support, nhi.care, nhi.childSupport, pension.basePremium, pension.additionalPremium]);
+    expect(self.rows.map((r) => r.label)).toEqual([
+      '国民健康保険料 (医療分)', '国民健康保険料 (後期高齢者支援金分)', '国民健康保険料 (介護分)',
+      '国民健康保険料 (子ども・子育て支援金分)', '国民年金保険料 (定額)', '付加保険料',
+    ]);
     // 付加保険料を含める
     const withAdd = nationalPensionPremium({ withAdditional: true });
     const [, , s2] = burdenViews(split, nhi, withAdd);
