@@ -3,6 +3,7 @@
  * 毎日の点検の定休日を端末に残す (2026-12-18 · `dailyCheckRestStore.ts`)。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { rereadModule } from '../../../shared/__tests__/rereadModule';
 import {
   DAILY_CHECK_REST_KEY,
   loadDailyCheckRest,
@@ -64,5 +65,12 @@ describe('load / save', () => {
       throw new DOMException('full', 'QuotaExceededError');
     });
     expect(saveDailyCheckRest({ closedWeekdays: [1] }).ok).toBe(false);
+  });
+});
+
+describe('保存の鍵', () => {
+  it('★ 鍵の綴りは在庫 (docs/DATA_PROTECTION.md・lint:storage の台帳) と同じ物 —— 変えると前の保存を読めなくなる', async () => {
+    const fresh = await rereadModule<typeof import('../dailyCheckRestStore')>(import.meta.url, '../dailyCheckRestStore');
+    expect(fresh.DAILY_CHECK_REST_KEY).toBe('servicehub.dailyCheckRest.v1');
   });
 });

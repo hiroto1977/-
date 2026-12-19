@@ -152,10 +152,11 @@ export function dailyCheckGap(
   itemRows: readonly Readonly<Record<string, unknown>>[],
   logRows: readonly Readonly<Record<string, unknown>>[],
   today: string,
-  closedWeekdays: readonly number[] = [],
+  closedWeekdays: readonly number[],
 ): DailyCheckGap | null {
+  // 曜日が読めない日 (null) はどの休みの曜日とも等しくないので、null の判定を別に置かない (置くと等価変異になる)。
   const weekday = isoWeekday(today);
-  if (weekday !== null && closedWeekdays.includes(weekday)) return null;
+  if (closedWeekdays.some((d) => d === weekday)) return null;
   const items = checkItemLabels(itemRows).length;
   if (items === 0) return null;
   const last = logRows
