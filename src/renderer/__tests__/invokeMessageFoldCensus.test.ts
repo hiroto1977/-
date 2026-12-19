@@ -72,6 +72,11 @@ const LEDGER: ReadonlyArray<{ file: string; needle: string; why: string }> = [
     needle: 'setRestNote(r.ok ? null : r.message)',
     why: '`r` は saveDailyCheckRest (定休日を端末へ書いた結果 = LocalWriteResult) で invoke の結果ではない。文はアプリ自身の物 (2026-12-18)。',
   },
+  {
+    file: 'components/FinancialAnalysis.tsx',
+    needle: 'setCorpSaveNote(r.ok ? null : r.message)',
+    why: '`r` は saveConsumptionSection (法人税の欄を端末へ書いた結果 = LocalWriteResult) で invoke の結果ではない。文はアプリ自身の物 (2026-12-19)。',
+  },
 ];
 
 const NEEDLE = /\b(?:r|res|classified)\.message\b/g;

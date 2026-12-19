@@ -309,4 +309,34 @@ describe('消費税の概算: 入力をこの端末に残す (2026-12-18)', () =
     expect(field<HTMLInputElement>('ct-sales').value).toBe('');
     expect(field<HTMLSelectElement>('ct-credit-method').value).toBe('proportional');
   });
+  it('法人税の欄 (資本金・従業員数・繰越欠損金) も開き直して残る (2026-12-19)', async () => {
+    await mount();
+    await type('ctax-capital', '50000000');
+    await type('ctax-employees', '12');
+    await type('ctax-carryforward', '3000000');
+    await remount();
+    expect(field<HTMLInputElement>('ctax-capital').value).toBe('50000000');
+    expect(field<HTMLInputElement>('ctax-employees').value).toBe('12');
+    expect(field<HTMLInputElement>('ctax-carryforward').value).toBe('3000000');
+  });
+
+  it('★ 「入力を消す」は節ごと —— 法人税の欄を消しても消費税の欄は残り、その逆も', async () => {
+    await mount();
+    await type('ctax-capital', '50000000');
+    await type('ct-sales', '10000000');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-corp-clear]')!.click();
+    });
+    expect(field<HTMLInputElement>('ctax-capital').value).toBe('');
+    await remount();
+    expect(field<HTMLInputElement>('ctax-capital').value).toBe('');
+    expect(field<HTMLInputElement>('ct-sales').value).toBe('10000000');
+    await type('ctax-capital', '20000000');
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-ct-clear]')!.click();
+    });
+    await remount();
+    expect(field<HTMLInputElement>('ct-sales').value).toBe('');
+    expect(field<HTMLInputElement>('ctax-capital').value).toBe('20000000');
+  });
 });

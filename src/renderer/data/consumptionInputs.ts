@@ -9,9 +9,11 @@
  *
  * ## 何を残すか
  *
- * 画面ごとに 1 つの節 (`summary` = 経営サマリーのカード / `taxPage` = 税務ページ)。2 つの画面は
+ * 画面ごとに 1 つの節 (`summary` = 経営サマリーのカードの消費税 / `taxPage` = 税務ページ)。2 つの画面は
  * 欄の意味が違う (カードの空欄は「事業の売上をそのまま使う」・税務ページは見本の値が入っている) ので、
  * 値は共有しない。
+ * 同じカードの法人税の欄 (資本金・従業員数・繰越欠損金) も 3 つ目の節 `corporate` として残す (2026-12-19)。
+ * 消費税の欄とは「入力を消す」を分ける —— どちらか一方だけを消したいことがあるので。
  *
  * - 金額の欄は**打った文字列のまま**残す (読めない値も、画面が欄の下で理由を言えるように)。
  *   1 欄 `MAX_SAVED_FIELD_CHARS` 字まで —— 超える値・文字列でない値は残さない (その欄は初めの値に戻る)。
@@ -60,6 +62,13 @@ export const SUMMARY_FIELDS = {
   creditMethod: ['proportional', 'itemized'],
 } as const;
 
+/** 経営サマリーのカードの法人税の欄 (2026-12-19)。空欄は「既定に倒す」(画面の読み取りが持つ)。 */
+export const CORPORATE_FIELDS = {
+  capital: 'amount',
+  employees: 'amount',
+  carryforwardLoss: 'amount',
+} as const;
+
 /** 税務ページ (⑩ / ⑩-3) の欄。 */
 export const TAX_PAGE_FIELDS = {
   sales: 'amount',
@@ -76,18 +85,21 @@ export const TAX_PAGE_FIELDS = {
   uninvoicedRate: 'rate',
 } as const;
 
-export type ConsumptionSection = 'summary' | 'taxPage';
+export type ConsumptionSection = 'summary' | 'taxPage' | 'corporate';
 export type SummaryInputs = Partial<Record<keyof typeof SUMMARY_FIELDS, string>>;
 export type TaxPageInputs = Partial<Record<keyof typeof TAX_PAGE_FIELDS, string>>;
+export type CorporateInputs = Partial<Record<keyof typeof CORPORATE_FIELDS, string>>;
 
 export interface ConsumptionInputs {
   readonly summary: SummaryInputs;
   readonly taxPage: TaxPageInputs;
+  readonly corporate: CorporateInputs;
 }
 
 const SECTION_FIELDS: Readonly<Record<ConsumptionSection, Readonly<Record<string, FieldSpec | 'rate'>>>> = {
   summary: SUMMARY_FIELDS,
   taxPage: TAX_PAGE_FIELDS,
+  corporate: CORPORATE_FIELDS,
 };
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -113,12 +125,13 @@ function sanitizeSection(section: ConsumptionSection, raw: unknown): Record<stri
   return out;
 }
 
-/** 保存値を、知っている欄だけ・受けられる値だけにする。何も無ければ空の節が 2 つ。 */
+/** 保存値を、知っている欄だけ・受けられる値だけにする。何も無ければ空の節が 3 つ。 */
 export function sanitizeConsumptionInputs(raw: unknown): ConsumptionInputs {
   const obj = isPlainObject(raw) ? raw : {};
   return {
     summary: sanitizeSection('summary', obj.summary),
     taxPage: sanitizeSection('taxPage', obj.taxPage),
+    corporate: sanitizeSection('corporate', obj.corporate),
   };
 }
 
@@ -134,7 +147,7 @@ export function loadConsumptionInputs(): LoadedConsumptionInputs {
 }
 
 /**
- * 1 つの画面の節だけを書き換える (もう 1 つの画面の節は今の保存値のまま残す)。
+ * 1 つの節だけを書き換える (他の節は今の保存値のまま残す)。
  * `values` が空なら、その節を消す (「入力を消す」)。
  */
 export function saveConsumptionSection(section: ConsumptionSection, values: Readonly<Record<string, string>>): LocalWriteResult {
