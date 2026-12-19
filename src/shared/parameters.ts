@@ -148,6 +148,7 @@ import {
   type NhiCaps,
   type NhiRates,
 } from './taxNationalHealthInsurance';
+import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from './taxNationalPension';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from './savingsPlanning';
 import {
   CORNER_LOT_COVERAGE_BONUS_PCT,
@@ -727,6 +728,16 @@ export function parameterDefinitions() {
     id: 'nhi.basicDeduction', feature: '国民健康保険', label: '賦課基準額の基礎控除', unit: '円',
     defaultValue: NHI_BASIC_DEDUCTION, min: 0, max: 10_000_000, integer: true, kind: 'law',
     source: '国民健康保険法施行令 (旧ただし書き方式の基礎控除 43 万円)',
+  },
+  {
+    id: 'nationalPension.monthly', feature: '国民年金', label: '国民年金保険料 (定額・月額)', unit: '円',
+    defaultValue: NATIONAL_PENSION_MONTHLY, min: 0, max: 100_000, integer: true, kind: 'law',
+    source: '日本年金機構 令和8年度 (17,920 円)', note: '毎年度改定される',
+  },
+  {
+    id: 'nationalPension.additionalMonthly', feature: '国民年金', label: '付加保険料 (月額)', unit: '円',
+    defaultValue: ADDITIONAL_PENSION_MONTHLY, min: 0, max: 10_000, integer: true, kind: 'law',
+    source: '国民年金法 (付加保険料 400 円)',
   },
   // --- 財務 ---------------------------------------------------------------
   {

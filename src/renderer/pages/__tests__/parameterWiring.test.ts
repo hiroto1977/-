@@ -520,6 +520,20 @@ describe('税 — 消費税率', () => {
     await waitForText(text, `子ども・子育て支援金 ${jpy(si.childSupport)}`);
   });
 
+  it('国民年金: 台帳の月額と付加の月額が ⑭ の保険料に効く', async () => {
+    await mount(TaxPage);
+    await waitForText(text, '⑭ 国民年金保険料の試算');
+    expect(statValue('国民年金保険料 (合計)')).toBe(jpy(17_920 * 12));
+    await unmount();
+    await seed({ 'nationalPension.monthly': 20_000, 'nationalPension.additionalMonthly': 500 });
+    await mount(TaxPage);
+    await clickLabeledBox('付加保険料も納める');
+    // 20,000 × 12 = 240,000 + 500 × 12 = 6,000
+    await waitForText(text, `国民年金保険料 (合計)${jpy(246_000)}`);
+    expect(statValue('付加保険料')).toBe(jpy(6_000));
+    expect(text()).toContain(`月額 ${jpy(20_000)} (既定は令和8年度の額`);
+  });
+
   it('国民健康保険: 台帳の料率と限度額が ⑬ の保険料に効く', async () => {
     // 面は hidden で描いたままなので、切り替えなくても札は読める。既定は総所得 400 万・1 人。
     await mount(TaxPage);

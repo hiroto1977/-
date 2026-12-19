@@ -99,6 +99,7 @@ import { calcCasualIncome } from '../../shared/taxCasual';
 import { calcCapitalGainsTax, resolveAcquisitionCost, type CapitalAssetKind } from '../../shared/taxCapitalGains';
 import { calcPublicPensionIncome } from '../../shared/taxPublicPension';
 import { assessmentBase, nationalHealthInsurance } from '../../shared/taxNationalHealthInsurance';
+import { nationalPensionPremium, type ExemptionLevel } from '../../shared/taxNationalPension';
 import {
   DEEMED_PURCHASE_RATES,
   TWENTY_PERCENT_MEASURE_END,
@@ -606,6 +607,27 @@ export function TaxPage() {
     } as const;
   }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiAge40, params]);
 
+  // --- ⑭ 国民年金保険料 (第1号被保険者) ---
+  // 月額と付加の月額は台帳 (設定の数値パラメータ「国民年金」) から読む。既定は令和8年度。
+  const [npExemption, setNpExemption] = useState<ExemptionLevel>('none');
+  const [npMonthsStr, setNpMonthsStr] = useState('12');
+  const [npAdditional, setNpAdditional] = useState(false);
+  const np = useMemo(() => {
+    const months = readNumber(npMonthsStr);
+    if (months === null || !Number.isInteger(months) || months < 1 || months > 12) {
+      return { error: '納める月数は 1 から 12 の整数で入力してください。' } as const;
+    }
+    return {
+      result: nationalPensionPremium({
+        months,
+        exemption: npExemption,
+        withAdditional: npAdditional,
+        monthly: params['nationalPension.monthly'],
+        additionalMonthly: params['nationalPension.additionalMonthly'],
+      }),
+    } as const;
+  }, [npMonthsStr, npExemption, npAdditional, params]);
+
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
   const ctDefaults = useMemo<Required<TaxPageInputs>>(
@@ -1059,6 +1081,7 @@ export function TaxPage() {
       ['other-income', nhiIncomeStr, { label: '⑬ 総所得金額等 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
       ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
+      ['other-income', npMonthsStr, { label: '⑭ 国民年金を納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctPurchaseStr, { label: '⑩ 課税仕入 (税抜・円・本則用)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1115,6 +1138,7 @@ export function TaxPage() {
     nhiIncomeStr,
     nhiMembersStr,
     nhiKidsStr,
+    npMonthsStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -1762,6 +1786,54 @@ export function TaxPage() {
                 料率は<strong>令和8年度 特別区 (東京 23 区) の基準</strong>で、市区町村ごとに違います。
                 設定の「数値パラメータ」の「国民健康保険」で自分の市区町村の料率に変えられます。
                 ※ 低所得の世帯の軽減 (7割・5割・2割)・未就学児の均等割の軽減・平等割は入っていません。正確な額は市区町村に確認してください。
+              </div>
+            </div>
+          )}
+        </Section>
+
+        <Section title="⑭ 国民年金保険料の試算 (自営業・フリーランスなど)" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            20〜59 歳で会社の厚生年金に入らない人 (第1号被保険者) が納める国民年金保険料です。
+            月額 {jpy(params['nationalPension.monthly'])} (既定は令和8年度の額。設定の「数値パラメータ」の「国民年金」で変えられます) で、所得に関係なく同じ額です。
+            所得が少ないときは免除・納付猶予を申請でき、一部免除の 1 か月の額は 10 円単位に丸めます。
+            付加保険料 (月額 {jpy(params['nationalPension.additionalMonthly'])}) を足すと、将来の年金が増えます。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              免除の区分
+              <select value={npExemption} onChange={(e) => setNpExemption(e.target.value as ExemptionLevel)} style={{ ...inputStyle, width: 220 }}>
+                <option value="none">免除なし (全額を納める)</option>
+                <option value="quarter">4分の1免除 (4分の3を納める)</option>
+                <option value="half">半額免除 (半分を納める)</option>
+                <option value="threeQuarter">4分の3免除 (4分の1を納める)</option>
+                <option value="full">全額免除</option>
+                <option value="studentOrDeferral">学生納付特例・納付猶予</option>
+              </select>
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              納める月数 (か月)
+              <input type="text" inputMode="numeric" value={npMonthsStr} onChange={(e) => setNpMonthsStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={npAdditional} onChange={(e) => setNpAdditional(e.target.checked)} />
+              付加保険料も納める
+            </label>
+          </div>
+          {'error' in np ? (
+            <div data-tax-np-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+              {np.error} 保険料は計算していません。
+            </div>
+          ) : (
+            <div data-tax-np>
+              <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                <Stat label="定額保険料" value={jpy(np.result.basePremium)} />
+                <Stat label="付加保険料" value={jpy(np.result.additionalPremium)} />
+                <Stat label="国民年金保険料 (合計)" value={jpy(np.result.total)} positive />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                1 か月 {jpy(np.result.basePremium / np.result.months)} × {np.result.months} か月。
+                全額免除・学生納付特例・納付猶予の期間は、後から 10 年以内なら追納できます (追納すると年金額に反映)。
+                国民年金基金に入っている人は付加保険料を納められません。※ 前納 (まとめ払い) の割引は入っていません。正確な額は日本年金機構に確認してください。
               </div>
             </div>
           )}

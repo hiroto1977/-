@@ -177,6 +177,7 @@ import {
   PENSION_RATE,
 } from '../taxSocialInsurance';
 import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, NHI_BASIC_DEDUCTION } from '../taxNationalHealthInsurance';
+import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from '../taxNationalPension';
 import { DEFAULT_EFFECTIVE_TAX_RATE } from '../funding';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from '../savingsPlanning';
 import {
@@ -345,6 +346,8 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'nhi.childSupportPerCapita': DEFAULT_NHI_RATES.childSupport.perCapita,
   'nhi.childSupportCap': DEFAULT_NHI_CAPS.childSupport,
   'nhi.basicDeduction': NHI_BASIC_DEDUCTION,
+  'nationalPension.monthly': NATIONAL_PENSION_MONTHLY,
+  'nationalPension.additionalMonthly': ADDITIONAL_PENSION_MONTHLY,
   'socialInsurance.pensionBonusCapPerPayment': PENSION_BONUS_CAP_PER_PAYMENT,
   'socialInsurance.healthBonusCapAnnual': HEALTH_BONUS_CAP_ANNUAL,
   'finance.effectiveTaxRate': DEFAULT_EFFECTIVE_TAX_RATE,
@@ -442,7 +445,7 @@ describe('台帳の形', () => {
   it('画面のまとまりは登場順で、重複しない', () => {
     expect(parameterFeatures()).toEqual([
       '水耕栽培', '給与', 'チーム', '不動産', '改善提案', '税', '所得税・住民税', '所得控除・税額控除', '不動産・登記・印紙の税', '譲渡所得',
-      '法人税', '消費税 (事業者)', '年金・一時所得・ふるさと納税', '貿易', '社会保険', '国民健康保険', '財務',
+      '法人税', '消費税 (事業者)', '年金・一時所得・ふるさと納税', '貿易', '社会保険', '国民健康保険', '国民年金', '財務',
       '敷地計画 (建築基準法)', '水循環 (排水基準)', '財務診断', '消費税 (申告・納付)', '配当所得', '感情ログ',
       '貯蓄・資産形成', '経営サマリー',
     ]);
@@ -1069,6 +1072,8 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['nhi.childSupportPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.childSupportCap', '円', 1, 0, 10_000_000, true, 'law'],
       ['nhi.basicDeduction', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nationalPension.monthly', '円', 1, 0, 100_000, true, 'law'],
+      ['nationalPension.additionalMonthly', '円', 1, 0, 10_000, true, 'law'],
       ['finance.effectiveTaxRate', '%', 100, 0, 1, false, 'assumption'],
       ['zoning.roadFarWidthThresholdM', 'm', 1, 0, 100, false, 'law'],
       ['zoning.roadFarMultiplierResidential', '%/m', 1, 0, 1_000, false, 'law'],

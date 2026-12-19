@@ -18,18 +18,19 @@
  * は可能だが本モジュールは当期納付額のみ算定)。
  */
 
-// --- 制度上の固定値 (令和7年度) ----------------------------------------------
+// --- 制度上の固定値 (令和8年度) ----------------------------------------------
 //
 // リテラル自体を書き換える変異は「別年度の制度値を表す別モジュール」であり、本
-// モジュールが表現する令和7年度の制度とは等価でない (テストは月額・付加額を実値
+// モジュールが表現する令和8年度の制度とは等価でない (テストは月額・付加額を実値
 // で pin しており、定数を経由した算定結果も実値テストで撃墜される)。
 
 /**
- * 定額保険料の月額 (円)。令和7年度 (2025年度) は 17,510 円/月。
+ * 定額保険料の月額 (円)。令和8年度 (2026年度) は 17,920 円/月 (令和7年度は 17,510 円)。
+ * 2026-12-19 に日本年金機構の FAQ・納付書の案内で確かめた。
  *
  * 年度ごとに改定されるため定数化している。正確な額・改定は日本年金機構に確認すること。
  */
-export const NATIONAL_PENSION_MONTHLY = 17_510;
+export const NATIONAL_PENSION_MONTHLY = 17_920;
 
 /**
  * 付加保険料の月額 (円)。付加年金は月額 400 円/月の任意加入。
@@ -99,19 +100,23 @@ export interface NationalPensionPremiumInput {
   readonly exemption?: ExemptionLevel;
   /** 付加保険料 (任意加入) に加入するか。既定 false。 */
   readonly withAdditional?: boolean;
+  /** 定額保険料の月額 (円)。既定 `NATIONAL_PENSION_MONTHLY`。設定の数値パラメータから上書きできる。 */
+  readonly monthly?: number;
+  /** 付加保険料の月額 (円)。既定 `ADDITIONAL_PENSION_MONTHLY`。 */
+  readonly additionalMonthly?: number;
 }
 
 /** 国民年金保険料の概算内訳 (円)。 */
 export interface NationalPensionPremiumBreakdown {
-  /** 定額保険料の月額 (円)。`NATIONAL_PENSION_MONTHLY`。 */
+  /** 定額保険料の月額 (円)。既定は `NATIONAL_PENSION_MONTHLY`。 */
   readonly baseMonthly: number;
   /** 適用した納付割合 (免除区分に対応)。 */
   readonly paymentRatio: number;
   /** 納付月数。 */
   readonly months: number;
-  /** 定額保険料の合計 (円)。round(月額 × 納付割合) × 月数。 */
+  /** 定額保険料の合計 (円)。(月額 × 納付割合 を 10 円単位に四捨五入) × 月数。 */
   readonly basePremium: number;
-  /** 付加保険料の合計 (円)。加入時 400 × 月数、未加入時 0。 */
+  /** 付加保険料の合計 (円)。加入時 付加の月額 × 月数、未加入時 0。 */
   readonly additionalPremium: number;
   /** 基本 + 付加の合計 (円)。 */
   readonly total: number;
@@ -121,8 +126,10 @@ export interface NationalPensionPremiumBreakdown {
  * 国民年金保険料 (第1号被保険者) の当期納付額を概算する。
  *
  * 算定:
- * - 定額保険料 = round(月額 × 納付割合) × 月数 (1 か月あたりの納付額を **四捨五入**
- *   で円単位に丸めてから月数を乗じる)。
+ * - 定額保険料 = (月額 × 納付割合 を **10 円単位**に丸めた額) × 月数。一部免除の 1 か月の額は
+ *   10 円未満の端数を 5 円未満切捨て・5 円以上切上げで丸める (国民年金法87条・日本年金機構の公表額:
+ *   令和7年度 4分の1免除 13,130 円・半額免除 8,760 円・4分の3免除 4,380 円 —— 1 円単位なら
+ *   13,133 / 8,755 / 4,378 になる。2026-12-18 まで 1 円単位で丸めていた)。
  * - 付加保険料 = 加入時のみ 400 円 × 月数。付加保険料は免除区分の影響を受けない
  *   (定額保険料が免除されても付加は満額)。
  *
@@ -135,15 +142,27 @@ export interface NationalPensionPremiumBreakdown {
 export function nationalPensionPremium(
   input: NationalPensionPremiumInput = {},
 ): NationalPensionPremiumBreakdown {
-  const { months = 12, exemption = 'none', withAdditional = false } = input;
+  const {
+    months = 12,
+    exemption = 'none',
+    withAdditional = false,
+    monthly = NATIONAL_PENSION_MONTHLY,
+    additionalMonthly = ADDITIONAL_PENSION_MONTHLY,
+  } = input;
   if (!Number.isInteger(months) || months <= 0) {
     throw new Error(`nationalPensionPremium: months must be a positive integer, got ${months}`);
   }
+  if (!Number.isFinite(monthly) || monthly < 0) {
+    throw new Error(`nationalPensionPremium: monthly must be a finite number >= 0, got ${monthly}`);
+  }
+  if (!Number.isFinite(additionalMonthly) || additionalMonthly < 0) {
+    throw new Error(`nationalPensionPremium: additionalMonthly must be a finite number >= 0, got ${additionalMonthly}`);
+  }
   const ratio = paymentRatio(exemption);
-  const basePremium = Math.round(NATIONAL_PENSION_MONTHLY * ratio) * months;
-  const additionalPremium = withAdditional ? ADDITIONAL_PENSION_MONTHLY * months : 0;
+  const basePremium = Math.round((monthly * ratio) / 10) * 10 * months;
+  const additionalPremium = withAdditional ? additionalMonthly * months : 0;
   return {
-    baseMonthly: NATIONAL_PENSION_MONTHLY,
+    baseMonthly: monthly,
     paymentRatio: ratio,
     months,
     basePremium,
