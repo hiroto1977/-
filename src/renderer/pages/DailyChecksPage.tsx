@@ -33,9 +33,11 @@ import {
   parseCheckItem,
   parseCheckLog,
   storedChecks,
+  WEEKDAY_LABELS,
   type CheckItem,
   type CheckLog,
 } from '../data/dailyChecks';
+import { loadDailyCheckRest, saveDailyCheckRest, toggleClosedWeekday } from '../data/dailyCheckRestStore';
 
 const INPUT: CSSProperties = {
   padding: '6px 8px',
@@ -195,6 +197,16 @@ export function DailyChecksPage() {
   const [saved, setSaved] = useState<string>();
   const itemSubmit = useSubmitGuard();
   const logSubmit = useSubmitGuard();
+  // 定休日 (端末の小さな設定)。その曜日はホームの「今日の点検がまだ」を出さない。
+  const [restLoaded] = useState(() => loadDailyCheckRest());
+  const [rest, setRest] = useState(restLoaded.rest);
+  const [restNote, setRestNote] = useState<string | null>(restLoaded.note);
+  function toggleRest(weekday: number): void {
+    const next = toggleClosedWeekday(rest, weekday);
+    setRest(next);
+    const r = saveDailyCheckRest(next);
+    setRestNote(r.ok ? null : r.message);
+  }
 
   /** 項目を足す。重複と数の天井は、購読の写しではなく保管層の今で決める (別のタブで足した項目を見落とさない)。 */
   async function addItem(label: string) {
@@ -323,6 +335,35 @@ export function DailyChecksPage() {
             {itemError}
           </p>
         )}
+        <div data-daily-check-rest style={{ margin: '8px 0' }}>
+          <div style={{ fontSize: 12, color: 'var(--text-mute)', marginBottom: 4 }}>
+            定休日（選んだ曜日は、ホームの「今日の点検がまだです」を出しません）
+          </div>
+          <div role="group" aria-label="定休日" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {WEEKDAY_LABELS.map((label, weekday) => {
+              const closed = rest.closedWeekdays.includes(weekday);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  className={closed ? 'soft' : 'ghost'}
+                  data-daily-check-rest-day={weekday}
+                  aria-pressed={closed}
+                  aria-label={`${label}曜日を定休日にする`}
+                  onClick={() => toggleRest(weekday)}
+                  style={{ minWidth: 40, minHeight: 32 }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {restNote !== null && (
+            <p role="alert" data-daily-check-rest-note style={{ color: 'var(--danger)', fontSize: 12, margin: '4px 0 0' }}>
+              ⚠️ {restNote}
+            </p>
+          )}
+        </div>
         <details data-daily-check-examples>
           <summary style={{ fontSize: 12, color: 'var(--text-mute)', minHeight: 24 }}>項目の例から足す</summary>
           {DAILY_CHECK_EXAMPLES.map((g) => (

@@ -3,6 +3,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  WEEKDAY_LABELS,
+  isoWeekday,
   DAILY_CHECK_QUIET_AFTER_DAYS,
   MAX_CHECK_ITEMS,
   MAX_CHECK_ITEM_CHARS,
@@ -295,7 +297,7 @@ describe('今日の点検がまだか (ホームの「今やること」へ渡�
   const TODAY = '2026-12-17';
 
   it('昨日まで記録していて、今日がまだなら知らせる (項目の数・最後の日・日数)', () => {
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-15' }, { date: '2026-12-16' }], TODAY)).toEqual({
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-15' }, { date: '2026-12-16' }], TODAY, [])).toEqual({
       items: 2,
       lastDate: '2026-12-16',
       days: 1,
@@ -303,7 +305,7 @@ describe('今日の点検がまだか (ホームの「今やること」へ渡�
   });
 
   it('最後の記録は、並びに依らずいちばん新しい日', () => {
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-14' }, { date: '2026-12-11' }], TODAY)).toEqual({
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-14' }, { date: '2026-12-11' }], TODAY, [])).toEqual({
       items: 2,
       lastDate: '2026-12-14',
       days: 3,
@@ -311,36 +313,63 @@ describe('今日の点検がまだか (ホームの「今やること」へ渡�
   });
 
   it('今日の記録が在れば知らせない', () => {
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: TODAY }], TODAY)).toBeNull();
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: TODAY }], TODAY, [])).toBeNull();
   });
 
   it('項目を 1 つも決めていなければ知らせない (記録が在っても)', () => {
-    expect(dailyCheckGap([], [{ date: '2026-12-16' }], TODAY)).toBeNull();
+    expect(dailyCheckGap([], [{ date: '2026-12-16' }], TODAY, [])).toBeNull();
     // 名前が読めない項目は数えない。
-    expect(dailyCheckGap([{ label: 42 }, { label: '' }], [{ date: '2026-12-16' }], TODAY)).toBeNull();
+    expect(dailyCheckGap([{ label: 42 }, { label: '' }], [{ date: '2026-12-16' }], TODAY, [])).toBeNull();
   });
 
   it('記録が 1 件も無ければ知らせない (始めていない)', () => {
-    expect(dailyCheckGap(ITEMS, [], TODAY)).toBeNull();
+    expect(dailyCheckGap(ITEMS, [], TODAY, [])).toBeNull();
   });
 
   it(`★ 境目: ${DAILY_CHECK_QUIET_AFTER_DAYS} 日前までは知らせ、それより前は黙る (使うのをやめたと見る)`, () => {
     expect(DAILY_CHECK_QUIET_AFTER_DAYS).toBe(7);
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-10' }], TODAY)).toEqual({ items: 2, lastDate: '2026-12-10', days: 7 });
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-09' }], TODAY)).toBeNull();
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-10' }], TODAY, [])).toEqual({ items: 2, lastDate: '2026-12-10', days: 7 });
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-09' }], TODAY, [])).toBeNull();
   });
 
   it('今日より先の日付の記録が在れば知らせない', () => {
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: '2026-12-18' }], TODAY)).toBeNull();
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }, { date: '2026-12-18' }], TODAY, [])).toBeNull();
   });
 
   it('日付が読めない記録は数えない (読める行だけで決める)', () => {
     const unreadable = [{ date: '2026-13-01' }, { date: 20261216 }, { date: '2026-12-99' }, {}];
-    expect(dailyCheckGap(ITEMS, unreadable, TODAY)).toBeNull();
-    expect(dailyCheckGap(ITEMS, [...unreadable, { date: '2026-12-16' }], TODAY)).toEqual({ items: 2, lastDate: '2026-12-16', days: 1 });
+    expect(dailyCheckGap(ITEMS, unreadable, TODAY, [])).toBeNull();
+    expect(dailyCheckGap(ITEMS, [...unreadable, { date: '2026-12-16' }], TODAY, [])).toEqual({ items: 2, lastDate: '2026-12-16', days: 1 });
   });
 
   it('今日の日付が読めなければ知らせない', () => {
-    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }], 'today')).toBeNull();
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-16' }], 'today', [])).toBeNull();
+  });
+});
+
+describe('定休日には「今日の点検がまだ」を出さない (2026-12-18)', () => {
+  const ITEMS = [{ label: '火の元' }];
+  const LOGS = [{ date: '2026-12-16' }];
+  // 2026-12-17 は木曜 (4)。
+
+  it('曜日: 0 = 日曜 … 6 = 土曜。暦に無い日・読めない値は null', () => {
+    expect(isoWeekday('2026-12-17')).toBe(4);
+    expect(isoWeekday('2026-12-20')).toBe(0);
+    expect(isoWeekday('2026-12-19')).toBe(6);
+    expect(isoWeekday('2024-02-29')).toBe(4);
+    for (const v of ['2026-02-30', '2026-12', 'x', 20261217, null]) expect(isoWeekday(v)).toBeNull();
+    expect(WEEKDAY_LABELS).toEqual(['日', '月', '火', '水', '木', '金', '土']);
+  });
+
+  it('今日の曜日が休みなら知らせない。他の曜日が休みでも、今日が営業日なら知らせる', () => {
+    expect(dailyCheckGap(ITEMS, LOGS, '2026-12-17', [4])).toBeNull();
+    expect(dailyCheckGap(ITEMS, LOGS, '2026-12-17', [0, 6])).toEqual({ items: 1, lastDate: '2026-12-16', days: 1 });
+    // 休みの曜日が無ければ (空) 今までどおり。
+    expect(dailyCheckGap(ITEMS, LOGS, '2026-12-17', [])).toEqual({ items: 1, lastDate: '2026-12-16', days: 1 });
+  });
+
+  it('休みの次の営業日は、最後の記録からの日数で知らせる (土曜に記録・日曜休み・月曜)', () => {
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-19' }], '2026-12-20', [0])).toBeNull();
+    expect(dailyCheckGap(ITEMS, [{ date: '2026-12-19' }], '2026-12-21', [0])).toEqual({ items: 1, lastDate: '2026-12-19', days: 2 });
   });
 });

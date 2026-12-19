@@ -9,7 +9,7 @@
  */
 import { guardNumber, readNumberOr0, readNumberOrNull, type NumSpec } from '../data/inputGuards';
 import { nonNeg } from '../../shared/num';
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { calcCorporateTax, type CorporateTaxRates } from '../../shared/taxCorporate';
 import type { BusinessConsumptionParams } from '../../shared/taxConsumptionBusiness';
 import {
@@ -32,6 +32,7 @@ import {
   type CardCreditMethod,
   type StandardCardFields,
 } from '../data/standardTaxCard';
+import { loadConsumptionInputs, saveConsumptionSection, type SummaryInputs } from '../data/consumptionInputs';
 import {
   THIRTY_PERCENT_RATE,
   TWENTY_PERCENT_MEASURE_END,
@@ -460,23 +461,67 @@ function CorporateTaxCard({
   const afterTaxColor = breakdown.afterTaxProfit >= 0 ? 'var(--success)' : 'var(--danger)';
 
   // --- 消費税 (本則 / 簡易 / 2割特例) ---
-  const [ctSalesStr, setCtSalesStr] = useState('');
-  const [ctPurchasesStr, setCtPurchasesStr] = useState('');
-  const [ctBizType, setCtBizType] = useState<SimplifiedBusinessType>('service');
+  // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は空欄で、保存値があればそれを使う。
+  const ctDefaults = useMemo<Required<SummaryInputs>>(
+    () => ({
+      sales: '', purchases: '', reducedSales: '', reducedPurchases: '', exemptSales: '', exportSales: '',
+      uninvoiced: '', exemptOnly: '', common: '', bizType: 'service', kind: 'unknown',
+      uninvoicedRate: defaultInvoiceRateKey(), creditMethod: 'proportional',
+    }),
+    [],
+  );
+  const [ctLoaded] = useState(() => loadConsumptionInputs());
+  const ctInit: Required<SummaryInputs> = { ...ctDefaults, ...ctLoaded.inputs.summary };
+  const [ctSalesStr, setCtSalesStr] = useState(ctInit.sales);
+  const [ctPurchasesStr, setCtPurchasesStr] = useState(ctInit.purchases);
+  const [ctBizType, setCtBizType] = useState<SimplifiedBusinessType>(ctInit.bizType as SimplifiedBusinessType);
   // 事業形態 —— 2割特例の期限の帯 (個人は暦年で言い切れる) と 3割特例の対象 (個人だけ) が決まる。
   // 既定は「未選択」: 分からないまま 3割特例を勧めない (パス 141)。
-  const [ctKind, setCtKind] = useState<TaxpayerKind>('unknown');
+  const [ctKind, setCtKind] = useState<TaxpayerKind>(ctInit.kind as TaxpayerKind);
   // 本則課税をくわしく計算する欄 (どれも任意・空欄は 0)。
-  const [ctReducedSalesStr, setCtReducedSalesStr] = useState('');
-  const [ctReducedPurchasesStr, setCtReducedPurchasesStr] = useState('');
-  const [ctExemptSalesStr, setCtExemptSalesStr] = useState('');
-  const [ctExportSalesStr, setCtExportSalesStr] = useState('');
-  const [ctUninvoicedStr, setCtUninvoicedStr] = useState('');
-  const [ctUninvoicedRateKey, setCtUninvoicedRateKey] = useState(() => defaultInvoiceRateKey());
+  const [ctReducedSalesStr, setCtReducedSalesStr] = useState(ctInit.reducedSales);
+  const [ctReducedPurchasesStr, setCtReducedPurchasesStr] = useState(ctInit.reducedPurchases);
+  const [ctExemptSalesStr, setCtExemptSalesStr] = useState(ctInit.exemptSales);
+  const [ctExportSalesStr, setCtExportSalesStr] = useState(ctInit.exportSales);
+  const [ctUninvoicedStr, setCtUninvoicedStr] = useState(ctInit.uninvoiced);
+  const [ctUninvoicedRateKey, setCtUninvoicedRateKey] = useState(ctInit.uninvoicedRate);
   // 既定は一括比例配分方式 —— 用途の内訳を入れなくても計算できる方。個別対応方式は内訳が要る。
-  const [ctCreditMethod, setCtCreditMethod] = useState<CardCreditMethod>('proportional');
-  const [ctExemptOnlyStr, setCtExemptOnlyStr] = useState('');
-  const [ctCommonStr, setCtCommonStr] = useState('');
+  const [ctCreditMethod, setCtCreditMethod] = useState<CardCreditMethod>(ctInit.creditMethod as CardCreditMethod);
+  const [ctExemptOnlyStr, setCtExemptOnlyStr] = useState(ctInit.exemptOnly);
+  const [ctCommonStr, setCtCommonStr] = useState(ctInit.common);
+  const ctCurrentJson = JSON.stringify({
+    sales: ctSalesStr, purchases: ctPurchasesStr, reducedSales: ctReducedSalesStr, reducedPurchases: ctReducedPurchasesStr,
+    exemptSales: ctExemptSalesStr, exportSales: ctExportSalesStr, uninvoiced: ctUninvoicedStr, exemptOnly: ctExemptOnlyStr,
+    common: ctCommonStr, bizType: ctBizType, kind: ctKind, uninvoicedRate: ctUninvoicedRateKey, creditMethod: ctCreditMethod,
+  } satisfies Required<SummaryInputs>);
+  /** 最後に書いた (または読んだ) 中身。同じなら書かない —— 開いただけで保存領域へ書かない。 */
+  const ctLastJson = useRef(JSON.stringify(ctInit));
+  const [ctSaveNote, setCtSaveNote] = useState<string | null>(ctLoaded.note);
+  useEffect(() => {
+    if (ctCurrentJson === ctLastJson.current) return;
+    ctLastJson.current = ctCurrentJson;
+    const r = saveConsumptionSection('summary', JSON.parse(ctCurrentJson) as Record<string, string>);
+    setCtSaveNote(r.ok ? null : r.message);
+  }, [ctCurrentJson]);
+  /** 「入力を消す」: 保存した節を消し、欄を初めの値 (空欄) へ戻す。 */
+  function clearCtInputs(): void {
+    const r = saveConsumptionSection('summary', {});
+    setCtSaveNote(r.ok ? null : r.message);
+    ctLastJson.current = JSON.stringify(ctDefaults);
+    setCtSalesStr(ctDefaults.sales);
+    setCtPurchasesStr(ctDefaults.purchases);
+    setCtBizType(ctDefaults.bizType as SimplifiedBusinessType);
+    setCtKind(ctDefaults.kind as TaxpayerKind);
+    setCtReducedSalesStr(ctDefaults.reducedSales);
+    setCtReducedPurchasesStr(ctDefaults.reducedPurchases);
+    setCtExemptSalesStr(ctDefaults.exemptSales);
+    setCtExportSalesStr(ctDefaults.exportSales);
+    setCtUninvoicedStr(ctDefaults.uninvoiced);
+    setCtUninvoicedRateKey(ctDefaults.uninvoicedRate);
+    setCtCreditMethod(ctDefaults.creditMethod as CardCreditMethod);
+    setCtExemptOnlyStr(ctDefaults.exemptOnly);
+    setCtCommonStr(ctDefaults.common);
+  }
 
   const ctSalesParsed = readNumberOrNull(ctSalesStr) ?? undefined;
   const ctPurchasesParsed = readNumberOrNull(ctPurchasesStr) ?? undefined;
@@ -673,6 +718,17 @@ function CorporateTaxCard({
       {/* --- 消費税の概算 (納付見込み) --- */}
       <div style={{ borderTop: '1px solid var(--border)', paddingTop: 12 }}>
         <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>🧾 消費税の概算（納付見込み・本則 / 簡易 / 2割特例 / 3割特例）</div>
+        <div data-ct-saved style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, color: 'var(--text-mute)', marginBottom: 8 }}>
+          <span>この欄の入力はこの端末に残ります（外へは送りません）。</span>
+          <button type="button" data-ct-clear onClick={clearCtInputs}>
+            入力を消す
+          </button>
+        </div>
+        {ctSaveNote !== null && (
+          <div data-ct-save-note role="alert" style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 8 }}>
+            ⚠️ {ctSaveNote}
+          </div>
+        )}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))', gap: 8, marginBottom: 12, padding: '10px 12px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
           <div>

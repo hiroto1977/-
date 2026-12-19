@@ -27,9 +27,10 @@ const OUT = path.join(ROOT, 'dist/landing.html');
  * 読むのは写しの外の原文 —— 写しの中で走っていなければ道は変わらない。書き出し (OUT) は写しのまま。
  * 道の書き換えは `src/shared/__tests__/originalSource.ts` の `originalSourcePath` と同じ規則
  * (`.cjs` は `.ts` を require できないので写し。一致は `landingServiceParse.test.ts` が標本で見る)。
+ * 道の終わり (`…/sandbox-X`) でも抜く (2026-12-18 · 検査側と同じ日に揃えた)。
  */
 function originalSourcePath(absPath) {
-  return absPath.replace(/[\\/]\.stryker-tmp[\\/]sandbox-[^\\/]+(?=[\\/])/, '');
+  return absPath.replace(/[\\/]\.stryker-tmp[\\/]sandbox-[^\\/]+(?=[\\/]|$)/, '');
 }
 
 /** 原文を読む (写しの外に原文が無ければ写しを読む)。 */

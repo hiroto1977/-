@@ -1,5 +1,24 @@
 # Service Hub — 残りの作業手順書
 
+## 消費税の欄を端末に残す・毎日の点検の定休日 (2026-12-18 · 利用者の依頼「推奨する組み合わせで」)
+
+**消費税の欄を残す**: 経営サマリーの「消費税の概算」と税務ページの消費税 (⑩ / ⑩-3) は、画面を開き直すと欄が全部初めの値へ戻り、
+同じ数字を毎回打ち直していた。localStorage の 1 キー `servicehub.consumptionInputs.v1` に、画面ごとの節 (`summary` / `taxPage`) で残す
+(`renderer/data/consumptionInputs.ts`)。2 つの画面は欄の意味が違う (カードの空欄は事業の売上を使う・税務ページは見本の値) ので値は共有しない。
+- 金額は打った文字列のまま (32 文字まで)・選ぶ欄は選べる値だけ・知らない欄は落とす。開いただけでは書かない (中身が変わったときだけ)。
+- 各画面に「入力を消す」(その画面の節だけを消して初めの値へ戻す)。書けない・読めないときは ⚠️ で理由を言う。
+- 台帳・ハードリセット・在庫 (`docs/DATA_PROTECTION.md`) に 1 行ずつ。バックアップには入らない (入れ直せば戻る数字)。
+- 検査の側: 同じファイルの検査は jsdom の localStorage を共有するので、全体の setup (`src/__tests__/legacyShellSetup.ts`) が各 `it` の後でこの鍵を消す。
+- 残した物: 法人税の欄 (資本金・従業員数・繰越欠損金) と税務ページの他の節は残さない。2 台目の端末へは移らない (端末ごと)。
+
+**毎日の点検の定休日**: ホームの「今日の点検がまだです」は営業日を知らず、休みの日にも出ていた。毎日の点検の画面
+(「点検の項目を決める」の中) で曜日を選ぶと、その曜日は出さない (`dailyCheckGap` の第 4 引数・保存は `servicehub.dailyCheckRest.v1`)。
+休み明けの日は最後の記録からの日数で知らせる (土曜に記録・日曜休み・月曜は「2 日前」)。残した物: 祝日・臨時休業は知らない。
+
+- 検査: 保存の読み書き 11 件 + 6 件・画面で残ることと消すこと (税務ページ 4 件・カード 3 件)・定休日 (純関数 3 件・画面 1 件・ホーム 1 件)。
+  対照 9 方向 (税務ページ / カードが書かない・開いただけで書く・消すが保存を消さない・長さを見ない・もう一方の節を消す・
+  休みを見ない・ホームが休みを渡さない・画面が保存しない) がすべて狙った検査で鳴った。
+
 ## 税務ページの消費税 (⑩ / ⑩-3 / ⑩-2) でも、軽減 8% の仕入とインボイスの無い仕入を数える (2026-12-18 · 利用者の依頼「税務ページにも足す」)
 
 経営サマリーのカード (下の節) と同じ欄を、税務ページの消費税の ⑩ に足した。⑩-3 の注記は
@@ -18,7 +37,7 @@
 - 検査: 共有の比較 +5 件・読み替え +3 件・実物の税務ページに打つ 8 件 (`taxConsumptionUninvoiced.test.ts`)。
   対照 5 方向 (⑩ を全額 10% の式へ戻す / ⑩-3 の比較が無い分を見ない / ⑩-3 へ額で移す / 軽減の仕入を数えない /
   共有の比較が無い分を無視) がすべて狙った検査で鳴った。
-- 残した物: 課税期間が経過措置の段をまたぐときは 1 つの割合で概算する (⑩-3 の注記が言う)。入れた値は保存しない。
+- 残した物: 課税期間が経過措置の段をまたぐときは 1 つの割合で概算する (⑩-3 の注記が言う)。~~入れた値は保存しない~~ → 同じ日に端末へ残すようにした (上の節)。
 
 ## 経営サマリーの消費税の概算で、本則課税をくわしく計算できるようにした (2026-12-18 · 利用者の依頼「簡易課税のみでなく本則課税も計算出来る仕様にして」)
 
@@ -51,7 +70,7 @@
 - 入っていない物: たな卸資産・調整対象固定資産の調整、課税売上割合に準ずる割合、中間納付、国税と地方税の按分と端数処理、
   少額の仕入の特例。簡易課税は今までどおり事業区分 1 つ (複数の事業区分の売上を分けて入れる欄は無い —— 計算の側は対応済み)。
 - 税務ページ (⑩ / ⑩-3 / ⑩-2) は、同じ日のうちに同じ欄を足した (下の節)。
-- 入れた値は保存しない (画面を開き直すと空欄に戻る —— このカードの他の欄と同じ)。
+- ~~入れた値は保存しない~~ → 同じ日に端末へ残すようにした (この文書の先頭の節)。法人税の欄 (資本金・従業員数・繰越欠損金) は今も残さない。
 
 ## 幅の狭いスマホで、テンプレートとチームレーダーの入力欄の右が切れていた (2026-12-17 · 利用者の実機の画面「履歴書ヘッダーが機能してません」)
 
@@ -305,7 +324,7 @@
   「今日の点検がまだです (N 項目)」を「早めに」で出す (`dailyChecks.ts` の `dailyCheckGap` → `nextActions.ts` の `daily-check`)。
   順位は許可の期限 (早めに) の後・士業への相談の前。好みが分かれる点は、売上の記録・週ごとの数字の止まりと同じ形で収めた ——
   **記録が 1 件も無い (始めていない) ときと、最後の記録から 8 日以上たったとき (使うのをやめたと見る) は出さない**。
-  **残した物**: 出す・出さないを利用者が選ぶ設定は無い (定休日でも出る —— 営業日をアプリは知らない)。
+  **残した物**: ~~出す・出さないを利用者が選ぶ設定は無い (定休日でも出る —— 営業日をアプリは知らない)~~ → 2026-12-18 に定休日 (曜日) を選べるようにした (この文書の先頭の節)。祝日・臨時休業は今も知らない。
   1 日に複数回の点検 (朝・夜) の「夜がまだ」は見ない (その日の記録が 1 件在れば消える)。
 - **誰が確かめたかの欄は無い** (人の名前を記録に入れない形にした。要るなら個人情報の分類から)。
 - 1 日に複数回の点検 (朝・夜) は、同じ日に 2 件記録できるが、振り返りは「日」で数える (回ごとには分けない)。
@@ -34996,7 +35015,7 @@ shared **215** モジュール / 両ビルドが import **120** / うち否定�
 | `hydroponicCrops` | 0 | 7 | 非対称は起きない (実測・パス 272) —— **到達の鎖を端まで辿った**: main → `clients/hydroponics.ts` → `hydroponicsControl` → `hydroponicCrops` → {`hydroponics`, `readNumeric`}。main が import するのは **`buildHydroponicsSnapshot` 1 つだけ**で (`clients/hydroponics.ts:1` — 残りは再輸出と型)、その関数の本体は `READING_FIELDS.map(...)` と `DEFAULT_CROP_LIST.map(...)` の **2 つの射影しか無い** (実測。否定で答える関数を 1 つも呼ばない)。つまり **main 側はこのモジュールの問いを 1 度も発しない** —— `hydroponicsControl` (パス 268) と同じ形。2026-09-23 (パス 420) に renderer 側の読み手が 3 → 4 になった (`data/hydroponicsLog.ts` が `CROP_ID_RE` を読み、ロットの `cropId` が**参照先と同じ形**であることを要求する) が、**main の側は 1 つも増えていない** —— 実測で `cropIdText` / `MAX_CROP_ID_CHARS` の `src/main/` からの参照は **0 件**である。 |
 | `hydroponics` | 0 | 5 | 非対称は起きない (実測・パス 272) —— `hydroponicCrops` と同じ鎖の先に在る (main → clients/hydroponics.ts → hydroponicsControl → hydroponicCrops → ここ)。main が import する `buildHydroponicsSnapshot` は 2 つの定数表を射影するだけで、この鎖の否定で答える関数を 1 つも呼ばない (実測) |
 | `hydroponicsControl` | 1 | 6 | 非対称は起きない (実測・パス 268) —— 否定で答える 7 つ (`readingFromStored` / `batchFromStored` / `batchSchedule` / `nextSolutionChange` / `lowPotassiumSwitchDate` / `latestReading` / `isBatchState`) の**消費者は renderer だけ** (hydroponicsLog.ts / HydroponicsPage.tsx —— **左の数は importer 全体を数えるので、この 2 本より多い**。2026-09-23 (パス 421) に 5 → 6 になったのは `OverviewPage.tsx` が `cropIdText` を読んだためで、それは `null` を返さないので 7 つには入らない)。main が import するのは `buildHydroponicsSnapshot` と型 2 つだけで、その関数は READING_FIELD_SPECS / DEFAULT_* / DEFAULT_CROP_LIST を**射影する純関数** (否定で答える関数を 1 つも呼ばない —— 実測)。測定記録とロットは業務レコード (IndexedDB) に在り main は触らないので、**main 側がこの問いを 1 度も発しない** |
-| `inputCeiling` | 12 | 63 | 対称 (実測・パス 281 で測り直した) —— 天井と床の判定そのもの (countChars / clampToCeiling / atLeastChars / moreThanChars)。否定 (false) はどのビルドでも「天井を超えていない」「床を満たさない」の 1 つの意味しか持たず、**動作を決めるのは呼ぶ側**である。 ★ **パス 281 の訂正**: ここには「呼ぶ側の対称性は ceilingUnitCensus.test.ts が母集団で見る (両方向の台帳)」と書いてあった —— **その検査は呼ぶ側の対称性を見ていない**。あちらが数えるのは「文字で数えると宣言した定数が `.length` の比較か`.slice(` の引数に現れる」箇所、つまり**単位**であって、ビルド間の非対称ではない(あちらの冒頭が自分で「数えていなかったのは単位である」と述べている)。`controlChars` (パス 280) と同じ「別の物へ預けた」形。 ★ 実測 (パス 281): 4 つの述語のうち**ビルドの境を越えるのは 2 つだけ** —— `countChars` と `clampToCeiling` は main (assistant / skills / emotions / ollama / templates) と web-shim の両側から呼ばれる。`atLeastChars` / `moreThanChars` は**main からも web-shim からも 1 度も呼ばれない** (2026-09-23 · パス 422 に再実測して 0 件)。 ★ **パス 422 の訂正**: ここには「呼び手は `renderer/security/vault.ts` **1 ファイルだけ**」と書いてあった —— **今日の実測は 9 ファイル**である (入口の天井が `.length` から `moreThanChars` へ移った分)。**判定は変わらない**が、散文が名前を並べていたので数が動いた日に偽になった (パス 419 / 421 と同じ家系)。**左の数は importer 全体を数える** —— 名前を並べるのをやめ、非対称かどうかを決める事実 (main 側の呼び出しが 0 件であること) だけを書く。デスクトップ版にマスターパスワードは無く、記録の入口は renderer 側にしか無いので、**この 2 つに main 側の双子が存在しない**。越える 2 つについては天井の定数が `shared/` に 1 つずつ在り、**同じ定数を両側が読む** (ollama の prompt/system は `shared/ollama.ts`・assistant は `shared/assistantLimits.ts`・emotions は `shared/emotionsLimits.ts`)。数の一致は `ceilingLiteralCensus` が、単位の一致は `ceilingUnitCensus` が見る |
+| `inputCeiling` | 12 | 64 | 対称 (実測・パス 281 で測り直した) —— 天井と床の判定そのもの (countChars / clampToCeiling / atLeastChars / moreThanChars)。否定 (false) はどのビルドでも「天井を超えていない」「床を満たさない」の 1 つの意味しか持たず、**動作を決めるのは呼ぶ側**である。 ★ **パス 281 の訂正**: ここには「呼ぶ側の対称性は ceilingUnitCensus.test.ts が母集団で見る (両方向の台帳)」と書いてあった —— **その検査は呼ぶ側の対称性を見ていない**。あちらが数えるのは「文字で数えると宣言した定数が `.length` の比較か`.slice(` の引数に現れる」箇所、つまり**単位**であって、ビルド間の非対称ではない(あちらの冒頭が自分で「数えていなかったのは単位である」と述べている)。`controlChars` (パス 280) と同じ「別の物へ預けた」形。 ★ 実測 (パス 281): 4 つの述語のうち**ビルドの境を越えるのは 2 つだけ** —— `countChars` と `clampToCeiling` は main (assistant / skills / emotions / ollama / templates) と web-shim の両側から呼ばれる。`atLeastChars` / `moreThanChars` は**main からも web-shim からも 1 度も呼ばれない** (2026-09-23 · パス 422 に再実測して 0 件)。 ★ **パス 422 の訂正**: ここには「呼び手は `renderer/security/vault.ts` **1 ファイルだけ**」と書いてあった —— **今日の実測は 9 ファイル**である (入口の天井が `.length` から `moreThanChars` へ移った分)。**判定は変わらない**が、散文が名前を並べていたので数が動いた日に偽になった (パス 419 / 421 と同じ家系)。**左の数は importer 全体を数える** —— 名前を並べるのをやめ、非対称かどうかを決める事実 (main 側の呼び出しが 0 件であること) だけを書く。デスクトップ版にマスターパスワードは無く、記録の入口は renderer 側にしか無いので、**この 2 つに main 側の双子が存在しない**。越える 2 つについては天井の定数が `shared/` に 1 つずつ在り、**同じ定数を両側が読む** (ollama の prompt/system は `shared/ollama.ts`・assistant は `shared/assistantLimits.ts`・emotions は `shared/emotionsLimits.ts`)。数の一致は `ceilingLiteralCensus` が、単位の一致は `ceilingUnitCensus` が見る |
 | `isoDate` | 8 | 56 | 対称 (実測・パス 256) —— 負で答える関数は 8 つだが、**両ビルドが呼んでいるのは 2 つだけ** (main/preload 側の消費者を機械的に数えた): (1) `isCalendarDate` + `calendarDateMessage` —— main/clients/emotions.ts:212 と renderer/data/emotionsWeb.ts:177 が**同一の行**で投げる (`throw new Error(calendarDateMessage('date'))`)。 (2) `isoDateFromTimestamp` —— main/clients/stocks.ts:776 と renderer/data/stocksWatchlistWeb.ts:194 がともに `?? ''` で空文字に倒す。いずれも**見本のローソク生成の中**で、入力は `Date.now()` ± 日数なので `null` の枠は実質到達しない。 残り 6 つ (`parseIsoDate` / `isCalendarMonth` / `isCalendarDateOrMonth` / `parseTimestamp` / `addIsoDays` / `isoDaysBetween`) は **main/preload 側の消費者が 0 件** なので、ビルド間の非対称は**原理的に起きない**。 ★ **2026-09-22 (パス 394) に 9 つ目 `isoMonthOf` が増えた** —— 消費者は `main/clients/freee.ts` **だけ** (renderer は 0 件) なので、こちらも非対称は起きない (**片方のビルドしか呼ばない**)。ブラウザ版の bundle からは tree-shaking で落ちることを 両方組んで実測した (+0 B)。上の「負で答える関数は 8 つ」はこの行が足された時点の数で、**今は 9 つ**である。 ★ 台帳の粒度について: この台帳は**モジュール**単位で「両ビルドがimport」を数えるが、非対称が宿るのは**両ビルドが呼ぶ関数**だけである。isoDate はその差が最も大きい例 (33 のimport元・負で答える 8 関数・境界を越えるのは 2 つ)。 ★ **2026-09-22 (パス 410) に 10 個目 `displayDateOf` が増え、main 側の import 元が 3 → 8 になった** (`drive` / `github` / `microsoft-365` / `notion` / `wordpress` の 5 client を日付の読みへ寄せた)。**これは非対称ではなく、設計した対である** —— 境界 (main の client) が `string | null` へ正規化し、画面 (renderer) が同じ module の `dateText` でその `null` に**理由を与える** (「日付が読めません」)。`displayDateOf` を呼ぶのは main 側と `shared/ollama.ts` だけ、`dateText` を呼ぶのは画面だけで、**同じ関数が両側で違う扱いを受ける形は 1 つも無い** (実測)。`dateText` は `string | null` を受けて必ず文字列を返すので、そもそも否定で答えない。 ★ **2026-09-27 (パス 493) に 11 個目 `isTimestampMs` が増え、renderer 側の import 元が 29 → 30 になった** —— 読み手は `shared/emotionsShape.ts` の `isAnalysisEntry` (main の `emotions.ts` とブラウザ版の `emotionsWeb.ts` が**同じ 1 つの述語**として呼ぶ) と、ブラウザ版だけが持つ記録の保管層 `renderer/data/store.ts`。否定の答え (時刻が範囲外) は両ビルドとも「その要素・その記録を落とす」に倒れるので非対称は無い (実測)。 |
 | `mentor` | 1 | 6 | 非対称は起きない (実測・パス 551) —— 否定で答えるのは `sanitizeMentorSession` (読めない保存値は null) と、`mediationPlan` の `steps: null` (同意が揃わない) の 2 つで、**読み手は renderer だけ** (MentorPage.tsx と、パス 555 で足した data/mentorRoster.ts · TeamPage.tsx · WorkloadShareTable.tsx)。main が import するのは `buildMentorSnapshot` と型 `MentorSnapshot` だけ (main/clients/mentor.ts) で、それは null を返さない。危機の判定は renderer の `counseling.ts` を 注入で受けるので、この module 自身は判定を持たない |
 | `mutualFundsMetrics` | 0 | 2 | 対称 (実測・パス 272) —— main の到達は `serviceAdvisor` 経由 (2 クライアント: real-estate / mutual-funds。2026-11-27 まで uber-eats / demae-can を含む 4 つ)。`serviceAdvisor` がこのモジュールから取るのは**4 つ** (`serviceAdvisor.ts:37`): 定数 `RETURN_FLOOR_PCT` / `RETURN_ENTRY_CEILING_PCT` と述語 `isImpossibleReturnPct` / `isAboveEntryCeilingPct` (どちらも 1 行の比較。2026-09-27 · パス 493j に 2 → 4 —— 上端の外を「捨てずに言う」断りのため)。**2 つの述語は確かに越境する** —— `adviseService` の中で `isImpossibleReturnPct` は真の枝 (:586 警告を組む) と偽の枝 (:607 測れる集合から外す) の両方、`isAboveEntryCeilingPct` は真の枝 (:598 断りを組む) だけが使われる (偽の枝は何もしない —— 値は比較に残る)。だが**否定のあとの動作は両ビルドで同じ 1 つの実装の中に在る** —— `adviseService` が返す助言の*中身*を形づくるだけで `ok: false` を作らず、同じオブジェクトが両ビルドへ返る (`serviceAdvisor` の判定はパス 268 で対称と実測済み)。★ この行は **module 単位の到達と call 単位の到達が違う**ことの例である (`isoDate` の ★ と同じ話)。 |

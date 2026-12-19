@@ -21,6 +21,7 @@ import { TaxPage } from '../TaxPage';
 import { _resetRecordStoreForTests } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { NO_INVOICE_CREDIT_KEY } from '../../data/standardTaxCard';
+import { CONSUMPTION_INPUTS_KEY } from '../../data/consumptionInputs';
 import { jpy } from '../../../shared/formatters';
 import { waitForText } from '../../__tests__/jsdomWait';
 
@@ -194,5 +195,62 @@ describe('税務ページ ⑩-3: 2 方式の控除額にも同じ割合で効く
     await type(byLabel('課税売上にのみ要する仕入 (円)'), '6000000');
     // 一括比例: 700 万 × 10% × 80% × (1 − 50%) = 280,000。
     expect(stat('一括比例配分方式 — 控除税額')).toBe(jpy(280_000));
+  });
+});
+
+describe('税務ページ ⑩: 入力をこの端末に残す (2026-12-18)', () => {
+  async function remount(): Promise<void> {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+    await mount();
+  }
+
+  it('開いただけでは保存領域へ書かない', async () => {
+    await mount();
+    expect(localStorage.getItem(CONSUMPTION_INPUTS_KEY)).toBeNull();
+  });
+
+  it('打った値と選んだ割合は、開き直しても残る', async () => {
+    await mount();
+    await type(byId('tax-ct-uninvoiced'), '1000000');
+    await choose('tax-ct-uninvoiced-rate', NO_INVOICE_CREDIT_KEY);
+    await type(byLabel('非課税売上 (税抜・年・円)'), '0');
+    await remount();
+    expect(byId<HTMLInputElement>('tax-ct-uninvoiced').value).toBe('1000000');
+    expect(byId<HTMLSelectElement>('tax-ct-uninvoiced-rate').value).toBe(NO_INVOICE_CREDIT_KEY);
+    expect(byLabel('非課税売上 (税抜・年・円)').value).toBe('0');
+    expect(stat('本則課税')).toBe(jpy(600_000));
+  });
+
+  it('「入力を消す」で見本の値へ戻り、開き直しても見本の値', async () => {
+    await mount();
+    await type(byId('tax-ct-uninvoiced'), '1000000');
+    const clear = container.querySelector<HTMLButtonElement>('[data-tax-ct-clear]');
+    expect(clear?.textContent).toContain('入力を消す');
+    await act(async () => {
+      clear!.click();
+    });
+    expect(byId<HTMLInputElement>('tax-ct-uninvoiced').value).toBe('0');
+    expect(stat('本則課税')).toBe(jpy(500_000));
+    await remount();
+    expect(byId<HTMLInputElement>('tax-ct-uninvoiced').value).toBe('0');
+    expect(stat('本則課税')).toBe(jpy(500_000));
+  });
+
+  it('保存領域へ書けなければ、⚠️ で理由を言う', async () => {
+    await mount();
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      await type(byId('tax-ct-uninvoiced'), '1000000');
+      const note = container.querySelector('[data-tax-ct-save-note]');
+      expect(note?.getAttribute('role')).toBe('alert');
+      expect(note?.textContent ?? '').not.toBe('');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

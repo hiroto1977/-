@@ -103,6 +103,16 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.businessKit.v1'],
     why: '入口 (readLocalJson) を通す。読めなければ「何も選んでいない」として描き、ホームの道具箱がその理由を言う (2026-12-16)。壊れた保存値は sanitizeKitSettings が知らない鍵・重複・形の違う欄を落とす。',
   },
+  'src/renderer/data/dailyCheckRestStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.dailyCheckRest.v1'],
+    why: '入口 (readLocalJson) を通す。読めなければ「休みなし」として描き、毎日の点検の画面がその理由を言う (2026-12-18)。壊れた保存値は sanitizeDailyCheckRest が 0〜6 の整数以外を落とす。',
+  },
+  'src/renderer/data/consumptionInputs.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.consumptionInputs.v1'],
+    why: '入口 (readLocalJson) を通す。読めなければ初めの値で描き、経営サマリーのカードと税務ページ ⑩ がその理由を言う (2026-12-18)。壊れた保存値は sanitizeConsumptionInputs が知らない欄・長すぎる金額・選べない値を落とす。',
+  },
   'src/renderer/data/goalPlanStore.ts': {
     policy: 'three-state',
     keys: ['servicehub.goalPlan.v1'],

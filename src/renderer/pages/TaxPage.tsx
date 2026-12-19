@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { takeNavigationIntent } from '../navigate';
 import { TAX_VIEWS, type TaxViewKey } from '../data/screenViews';
 import { SNAPSHOT } from '../data/snapshot';
@@ -123,6 +123,7 @@ import {
   standardCardIssues,
   type StandardCardFields,
 } from '../data/standardTaxCard';
+import { loadConsumptionInputs, saveConsumptionSection, type TaxPageInputs } from '../data/consumptionInputs';
 import { calcSocialInsurance, calcSocialInsuranceWithBonus, maxEmployeeSocialInsurance } from '../../shared/taxSocialInsurance';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
@@ -572,20 +573,65 @@ export function TaxPage() {
   );
 
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
-  const [ctSalesStr, setCtSalesStr] = useState('8000000');
-  const [ctReducedSalesStr, setCtReducedSalesStr] = useState('0');
-  const [ctPurchaseStr, setCtPurchaseStr] = useState('3000000');
+  // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
+  const ctDefaults = useMemo<Required<TaxPageInputs>>(
+    () => ({
+      sales: '8000000', reducedSales: '0', purchases: '3000000', reducedPurchases: '0', uninvoiced: '0',
+      exemptSales: '2000000', exportSales: '0', taxableOnly: '2000000', exemptOnly: '600000', common: '400000',
+      bizType: 'service', uninvoicedRate: defaultInvoiceRateKey(),
+    }),
+    [],
+  );
+  const [ctLoaded] = useState(() => loadConsumptionInputs());
+  const ctInit: Required<TaxPageInputs> = { ...ctDefaults, ...ctLoaded.inputs.taxPage };
+  const [ctSalesStr, setCtSalesStr] = useState(ctInit.sales);
+  const [ctReducedSalesStr, setCtReducedSalesStr] = useState(ctInit.reducedSales);
+  const [ctPurchaseStr, setCtPurchaseStr] = useState(ctInit.purchases);
   // 2026-12-18: 本則課税をくわしく —— 課税仕入のうち軽減 8% の分と、インボイスの無い分 (経営サマリーのカードと同じ欄)。
-  const [ctReducedPurchaseStr, setCtReducedPurchaseStr] = useState('0');
-  const [ctUninvoicedStr, setCtUninvoicedStr] = useState('0');
-  const [ctUninvoicedRateKey, setCtUninvoicedRateKey] = useState(() => defaultInvoiceRateKey());
-  const [ctBizType, setCtBizType] = useState<SimplifiedBusinessType>('service');
+  const [ctReducedPurchaseStr, setCtReducedPurchaseStr] = useState(ctInit.reducedPurchases);
+  const [ctUninvoicedStr, setCtUninvoicedStr] = useState(ctInit.uninvoiced);
+  const [ctUninvoicedRateKey, setCtUninvoicedRateKey] = useState(ctInit.uninvoicedRate);
+  const [ctBizType, setCtBizType] = useState<SimplifiedBusinessType>(ctInit.bizType as SimplifiedBusinessType);
   // ⑩-3 本則課税の仕入控除税額: 非課税売上・免税売上と、課税仕入れの用途区分。
-  const [ctExemptSalesStr, setCtExemptSalesStr] = useState('2000000');
-  const [ctExportSalesStr, setCtExportSalesStr] = useState('0');
-  const [icTaxableOnlyStr, setIcTaxableOnlyStr] = useState('2000000');
-  const [icExemptOnlyStr, setIcExemptOnlyStr] = useState('600000');
-  const [icCommonStr, setIcCommonStr] = useState('400000');
+  const [ctExemptSalesStr, setCtExemptSalesStr] = useState(ctInit.exemptSales);
+  const [ctExportSalesStr, setCtExportSalesStr] = useState(ctInit.exportSales);
+  const [icTaxableOnlyStr, setIcTaxableOnlyStr] = useState(ctInit.taxableOnly);
+  const [icExemptOnlyStr, setIcExemptOnlyStr] = useState(ctInit.exemptOnly);
+  const [icCommonStr, setIcCommonStr] = useState(ctInit.common);
+  const ctCurrent: Required<TaxPageInputs> = {
+    sales: ctSalesStr, reducedSales: ctReducedSalesStr, purchases: ctPurchaseStr, reducedPurchases: ctReducedPurchaseStr,
+    uninvoiced: ctUninvoicedStr, exemptSales: ctExemptSalesStr, exportSales: ctExportSalesStr,
+    taxableOnly: icTaxableOnlyStr, exemptOnly: icExemptOnlyStr, common: icCommonStr,
+    bizType: ctBizType, uninvoicedRate: ctUninvoicedRateKey,
+  };
+  const ctCurrentJson = JSON.stringify(ctCurrent);
+  /** 最後に書いた (または読んだ) 中身。同じなら書かない —— 開いただけで保存領域へ書かない。 */
+  const ctLastJson = useRef(JSON.stringify(ctInit));
+  const [ctSaveNote, setCtSaveNote] = useState<string | null>(ctLoaded.note);
+  useEffect(() => {
+    if (ctCurrentJson === ctLastJson.current) return;
+    ctLastJson.current = ctCurrentJson;
+    const r = saveConsumptionSection('taxPage', JSON.parse(ctCurrentJson) as Record<string, string>);
+    setCtSaveNote(r.ok ? null : r.message);
+  }, [ctCurrentJson]);
+  /** 「入力を消す」: 保存した節を消し、欄を見本の値へ戻す。 */
+  function clearCtInputs(): void {
+    const r = saveConsumptionSection('taxPage', {});
+    setCtSaveNote(r.ok ? null : r.message);
+    ctLastJson.current = JSON.stringify(ctDefaults);
+    setCtSalesStr(ctDefaults.sales);
+    setCtReducedSalesStr(ctDefaults.reducedSales);
+    setCtPurchaseStr(ctDefaults.purchases);
+    setCtReducedPurchaseStr(ctDefaults.reducedPurchases);
+    setCtUninvoicedStr(ctDefaults.uninvoiced);
+    setCtUninvoicedRateKey(ctDefaults.uninvoicedRate);
+    setCtBizType(ctDefaults.bizType as SimplifiedBusinessType);
+    setCtExemptSalesStr(ctDefaults.exemptSales);
+    setCtExportSalesStr(ctDefaults.exportSales);
+    setIcTaxableOnlyStr(ctDefaults.taxableOnly);
+    setIcExemptOnlyStr(ctDefaults.exemptOnly);
+    setIcCommonStr(ctDefaults.common);
+  }
   const ctExempt = useMemo(
     () => isTaxExempt(num(ctSalesStr) + num(ctReducedSalesStr), bizParams.exemptionThreshold),
     [ctSalesStr, ctReducedSalesStr, bizParams],
@@ -1689,6 +1735,17 @@ export function TaxPage() {
               </button>
             ))}
           </div>
+          <div data-tax-ct-saved style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, color: 'var(--text-mute)', marginBottom: 8 }}>
+            <span>⑩ と ⑩-3 の入力はこの端末に残ります（外へは送りません）。</span>
+            <button type="button" data-tax-ct-clear onClick={clearCtInputs}>
+              入力を消す
+            </button>
+          </div>
+          {ctSaveNote !== null && (
+            <div data-tax-ct-save-note role="alert" style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 8 }}>
+              ⚠️ {ctSaveNote}
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               課税売上 標準10% (税抜・年・円)

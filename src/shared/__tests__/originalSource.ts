@@ -56,7 +56,11 @@ export function isInstrumented(text: string): boolean {
  * 評価される「静的な変異体」になり、測れる場所から出る)。
  */
 export function originalSourcePath(absPath: string): string {
-  return absPath.replace(/[\\/]\.stryker-tmp[\\/]sandbox-[^\\/]+(?=[\\/])/, '');
+  // 道の終わりでも抜く (2026-12-18): sandbox の根そのもの (`…/sandbox-X`) を渡すと、後ろに区切りが無いので
+  // `(?=[\\/])` が当たらず sandbox のまま返していた —— `markFlowCensus` が `resolve(__dirname, '../../..')` を
+  // 渡して計装した写しを型検査し、変異検査の dry run を 240 件で落とした (区切りの後ろを要求したのは
+  // `sandbox-` で始まる別の名前の途中で切らないため —— 終わりも同じ役目を果たす)。
+  return absPath.replace(/[\\/]\.stryker-tmp[\\/]sandbox-[^\\/]+(?=[\\/]|$)/, '');
 }
 
 /**

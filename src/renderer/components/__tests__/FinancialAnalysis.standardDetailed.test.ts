@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FinancialAnalysis, type FinancialUnit } from '../FinancialAnalysis';
+import { CONSUMPTION_INPUTS_KEY } from '../../data/consumptionInputs';
 
 const UNIT: FinancialUnit = {
   id: 'u',
@@ -265,5 +266,47 @@ describe('消費税の概算: 本則課税をくわしく計算する', () => {
     const OLD = '軽減税率 8% の売上・仕入は未考慮。';
     expect('…2割特例…軽減税率 8% の売上・仕入は未考慮。本則課税は…'.includes(OLD)).toBe(true);
     expect(text.includes(OLD)).toBe(false);
+  });
+});
+
+describe('消費税の概算: 入力をこの端末に残す (2026-12-18)', () => {
+  async function remount(): Promise<void> {
+    await act(async () => {
+      root!.unmount();
+    });
+    root = null;
+    await mount();
+  }
+
+  it('開いただけでは保存領域へ書かない', async () => {
+    await mount();
+    expect(localStorage.getItem(CONSUMPTION_INPUTS_KEY)).toBeNull();
+  });
+
+  it('打った値と選んだ方式は、開き直しても残る', async () => {
+    await mount();
+    await type('ct-sales', '10000000');
+    await type('ct-purchases', '4000000');
+    await type('ct-exempt-sales', '10000000');
+    await choose('ct-credit-method', 'itemized');
+    await remount();
+    expect(field<HTMLInputElement>('ct-sales').value).toBe('10000000');
+    expect(field<HTMLInputElement>('ct-exempt-sales').value).toBe('10000000');
+    expect(field<HTMLSelectElement>('ct-credit-method').value).toBe('itemized');
+    expect(tile('standard')).toContain('個別対応方式');
+  });
+
+  it('「入力を消す」で空欄へ戻り、開き直しても空欄', async () => {
+    await mount();
+    await type('ct-sales', '10000000');
+    const clear = container.querySelector<HTMLButtonElement>('[data-ct-clear]');
+    expect(clear?.textContent).toContain('入力を消す');
+    await act(async () => {
+      clear!.click();
+    });
+    expect(field<HTMLInputElement>('ct-sales').value).toBe('');
+    await remount();
+    expect(field<HTMLInputElement>('ct-sales').value).toBe('');
+    expect(field<HTMLSelectElement>('ct-credit-method').value).toBe('proportional');
   });
 });

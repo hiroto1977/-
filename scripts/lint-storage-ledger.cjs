@@ -204,6 +204,8 @@ const STORES = {
   // 粗利の目標の開業前の見込み (2026-12-11)。業種のメモ・見込みの粗利率・単価・月の粗利だけで、名前も記録も入らない。
   // 入れ直せば戻るのでバックアップには入れない。消す手は画面の「見込みを消す」と「すべてのデータを削除」。
   'servicehub.goalPlan.v1': { medium: 'localstorage', holds: '粗利の目標の開業前の見込み (業種のメモ・見込みの粗利率・単価・月の粗利)', backedUp: false },
+  'servicehub.dailyCheckRest.v1': { medium: 'localstorage', holds: '毎日の点検の定休日 (曜日の番号だけ)', backedUp: false },
+  'servicehub.consumptionInputs.v1': { medium: 'localstorage', holds: '消費税の欄の入力 (経営サマリーのカードと税務ページ ⑩ / ⑩-3 の売上・仕入の額と選択)', backedUp: false },
   // 自分の事業の道具箱の選択 (2026-12-16)。選んだ事業の型・条件と、足した・外した道具の鍵だけで、名前も金額も入らない。
   // 選び直せば戻るのでバックアップには入れない。消す手は「すべてのデータを削除」。
   'servicehub.businessKit.v1': { medium: 'localstorage', holds: '自分の事業の道具箱の選択 (事業の型・条件と、足した・外した道具の鍵)', backedUp: false },
@@ -266,10 +268,10 @@ const INDIRECT_SITES = [
   {
     file: 'src/renderer/data/localWrite.ts',
     expr: 'key',
-    keys: ['servicehub.docstudio.v1', 'servicehub.teamradar.draft.v1', 'chatbot-requests', 'google-client-id', 'servicehub.theme', 'servicehub.design', 'coach-state', 'servicehub.encryptedCopy.last', 'servicehub.googleAnalytics.propertyId', 'servicehub.deadlines.v1', 'servicehub.goalPlan.v1', 'servicehub.businessKit.v1'],
+    keys: ['servicehub.docstudio.v1', 'servicehub.teamradar.draft.v1', 'chatbot-requests', 'google-client-id', 'servicehub.theme', 'servicehub.design', 'coach-state', 'servicehub.encryptedCopy.last', 'servicehub.googleAnalytics.propertyId', 'servicehub.deadlines.v1', 'servicehub.goalPlan.v1', 'servicehub.businessKit.v1', 'servicehub.consumptionInputs.v1', 'servicehub.dailyCheckRest.v1'],
     why:
       '成否を返す共通の入口 (書き 2026-09-06・読み 2026-09-12 パス 160)。鍵は呼び出し元の定数で、通るのは書類スタジオの'
-      + '差込値・Team Radar の下書き・チャットの要望 (2026-09-06)・Google のクライアント ID (書きはパス 155・読みはパス 310)・配色の選択 (パス 317・`theme.ts`)・デザインの選択 (2026-09-26・`theme.ts`)・ゴールコーチの目標 (`coachStore.ts`)・暗号化した控えの目印 (2026-11-11・`encryptedCopy.ts`)・グーグルアナリティクスのプロパティ ID (2026-11-22・`googleAnalyticsProperty.ts`)・期限のカレンダーの設定 (2026-12-10・`deadlineStore.ts`)・粗利の目標の開業前の見込み (2026-12-11・`goalPlanStore.ts`) の 11 個。'
+      + '差込値・Team Radar の下書き・チャットの要望 (2026-09-06)・Google のクライアント ID (書きはパス 155・読みはパス 310)・配色の選択 (パス 317・`theme.ts`)・デザインの選択 (2026-09-26・`theme.ts`)・ゴールコーチの目標 (`coachStore.ts`)・暗号化した控えの目印 (2026-11-11・`encryptedCopy.ts`)・グーグルアナリティクスのプロパティ ID (2026-11-22・`googleAnalyticsProperty.ts`)・期限のカレンダーの設定 (2026-12-10・`deadlineStore.ts`)・粗利の目標の開業前の見込み (2026-12-11・`goalPlanStore.ts`)・消費税の欄の入力 (2026-12-18・`consumptionInputs.ts`)・毎日の点検の定休日 (2026-12-18・`dailyCheckRestStore.ts`) の 13 個。'
       + '**新しい呼び出し元を足したら、その鍵をここへ書く** —— `writeLocalJson(key, …)` は鍵を組み立てないので、台帳が唯一の一覧になる。'
       + '2026-09-17 (パス 310) まで後の 2 つが書かれておらず、直接の getItem が同じ鍵を名乗っていたので誰も鳴らなかった ——'
       + ' Google の読みを入口へ寄せた瞬間に「実在しない保存先」として出た。規則 10 が入口の呼び出しから鍵を解いて突き合わせる。',

@@ -6,6 +6,7 @@
  * 読むだけで、どの記録も書き換えない。保管層が答えるまでは何も出さない
  * (答える前の空の一覧で「やることは無い」と言わないため)。
  */
+import { loadDailyCheckRest } from '../data/dailyCheckRestStore';
 import { useMemo, useSyncExternalStore } from 'react';
 import { isoMonthOf } from '../../shared/isoDate';
 import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
@@ -99,7 +100,8 @@ export function NextActionsPanel({ today }: { today: string }) {
       assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
       hydroponics: hydroponicsCapacityFrom(setup, economics),
       foodPermit: foodPermitAlert(foodPermits.records.map((r) => r.data), today),
-      dailyCheck: dailyCheckGap(checkItems.records.map((r) => r.data), checkLogs.records.map((r) => r.data), today),
+      // 定休日は端末の小さな設定 (同期で読める)。その曜日は「今日の点検がまだ」を出さない。
+      dailyCheck: dailyCheckGap(checkItems.records.map((r) => r.data), checkLogs.records.map((r) => r.data), today, loadDailyCheckRest().rest.closedWeekdays),
     });
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
   }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive]);

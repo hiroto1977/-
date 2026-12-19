@@ -14,6 +14,7 @@ import { DAILY_CHECK_EXAMPLES } from '../../../shared/dailyChecksGuide';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { settleUntil, waitForElement } from '../../__tests__/jsdomWait';
 import { localIsoDate } from '../../../shared/localDate';
+import { loadDailyCheckRest } from '../../data/dailyCheckRestStore';
 
 let container: HTMLDivElement;
 let root: Root | null = null;
@@ -338,5 +339,24 @@ describe('毎日の点検 —— 記録用紙 (1 か月分を印刷)', () => {
   it('項目が 1 つも無ければ、今月の用紙を開くボタンを出さない', async () => {
     await mount();
     expect(q('[data-daily-check-open-sheet]')).toBeNull();
+  });
+});
+
+describe('定休日を選ぶ (2026-12-18)', () => {
+  it('7 つの曜日のボタンが在り、押すと休みになって端末に残る。もう 1 度押すと外れる', async () => {
+    await mount();
+    const days = all('[data-daily-check-rest-day]');
+    expect(days.map((b) => b.textContent)).toEqual(['日', '月', '火', '水', '木', '金', '土']);
+    expect(days.every((b) => b.getAttribute('aria-pressed') === 'false')).toBe(true);
+    await click(q('[data-daily-check-rest-day="0"]'), '日曜');
+    expect(q('[data-daily-check-rest-day="0"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(loadDailyCheckRest().rest.closedWeekdays).toEqual([0]);
+    // 開き直しても残る。
+    await act(async () => root!.unmount());
+    root = null;
+    await mount();
+    expect(q('[data-daily-check-rest-day="0"]')?.getAttribute('aria-pressed')).toBe('true');
+    await click(q('[data-daily-check-rest-day="0"]'), '日曜');
+    expect(loadDailyCheckRest().rest.closedWeekdays).toEqual([]);
   });
 });
