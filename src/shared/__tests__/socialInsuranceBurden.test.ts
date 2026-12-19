@@ -78,6 +78,7 @@ describe('burdenViews — 社会保険料を誰が払うかで 3 つに分ける
     expect(reason(null, pension)).toBe('⑬ の入力が読めないため、計算していません。');
     expect(reason(nhi, null)).toBe('⑭ の入力が読めないため、計算していません。');
     expect(reason(null, null)).toBe('⑬ と ⑭ の入力が読めないため、計算していません。');
+    expect(burdenViews(split, null, pension)[2]).toMatchObject({ key: 'selfEmployed', title: '個人事業者負担', ok: false });
     expect(burdenViews(split, nhi, null)[0]?.ok).toBe(true);
   });
 
