@@ -149,6 +149,11 @@ describe('nationalPensionPremium — 1 か月の額を 10 円単位に丸めて�
     expect(r).toEqual({ baseMonthly: 10_000, paymentRatio: 1, months: 2, basePremium: 20_000, additionalPremium: 1_000, total: 21_000 });
   });
 
+  it('月額 0・付加の月額 0 は受け付ける (境目)', () => {
+    expect(nationalPensionPremium({ monthly: 0 }).total).toBe(0);
+    expect(nationalPensionPremium({ withAdditional: true, additionalMonthly: 0 }).additionalPremium).toBe(0);
+  });
+
   it('月額・付加の月額が負・非有限だと throw', () => {
     expect(() => nationalPensionPremium({ monthly: -1 })).toThrow(/monthly must be a finite number >= 0/);
     expect(() => nationalPensionPremium({ monthly: Number.NaN })).toThrow(/monthly/);
