@@ -205,7 +205,7 @@ const STORES = {
   // 入れ直せば戻るのでバックアップには入れない。消す手は画面の「見込みを消す」と「すべてのデータを削除」。
   'servicehub.goalPlan.v1': { medium: 'localstorage', holds: '粗利の目標の開業前の見込み (業種のメモ・見込みの粗利率・単価・月の粗利)', backedUp: false },
   'servicehub.dailyCheckRest.v1': { medium: 'localstorage', holds: '毎日の点検の定休日 (曜日の番号だけ)', backedUp: false },
-  'servicehub.consumptionInputs.v1': { medium: 'localstorage', holds: '消費税の欄の入力 (経営サマリーのカードと税務ページ ⑩ / ⑩-3 の売上・仕入の額と選択)', backedUp: false },
+  'servicehub.consumptionInputs.v1': { medium: 'localstorage', holds: '消費税の欄の入力 (経営サマリーのカードと税務ページ ⑩ / ⑩-3 の売上・仕入の額と選択) と、同じカードの法人税の欄 (資本金・従業員数・繰越欠損金の額)', backedUp: false },
   // 自分の事業の道具箱の選択 (2026-12-16)。選んだ事業の型・条件と、足した・外した道具の鍵だけで、名前も金額も入らない。
   // 選び直せば戻るのでバックアップには入れない。消す手は「すべてのデータを削除」。
   'servicehub.businessKit.v1': { medium: 'localstorage', holds: '自分の事業の道具箱の選択 (事業の型・条件と、足した・外した道具の鍵)', backedUp: false },

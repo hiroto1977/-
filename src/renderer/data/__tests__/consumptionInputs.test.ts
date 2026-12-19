@@ -12,6 +12,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CONSUMPTION_INPUTS_KEY,
+  CORPORATE_FIELDS,
   MAX_SAVED_FIELD_CHARS,
   SUMMARY_FIELDS,
   TAX_PAGE_FIELDS,
@@ -29,11 +30,11 @@ afterEach(() => {
 });
 
 describe('sanitizeConsumptionInputs', () => {
-  it('何も無い・形の違う値は、空の節 2 つ', () => {
+  it('何も無い・形の違う値は、空の節 3 つ', () => {
     for (const raw of [null, undefined, 42, 'x', [], [1]]) {
-      expect(sanitizeConsumptionInputs(raw)).toEqual({ summary: {}, taxPage: {} });
+      expect(sanitizeConsumptionInputs(raw)).toEqual({ summary: {}, taxPage: {}, corporate: {} });
     }
-    expect(sanitizeConsumptionInputs({ summary: [], taxPage: 'x' })).toEqual({ summary: {}, taxPage: {} });
+    expect(sanitizeConsumptionInputs({ summary: [], taxPage: 'x' })).toEqual({ summary: {}, taxPage: {}, corporate: {} });
   });
 
   it('金額は文字列のまま受ける (読めない値も —— 画面が欄の下で理由を言う)。長さだけを見る', () => {
@@ -56,7 +57,7 @@ describe('sanitizeConsumptionInputs', () => {
       summary: { bizType: 'mining', kind: 'person', creditMethod: 'full', uninvoicedRate: '2099-01-01' },
       taxPage: { bizType: 'Service', uninvoicedRate: 0.7 },
     });
-    expect(bad).toEqual({ summary: {}, taxPage: {} });
+    expect(bad).toEqual({ summary: {}, taxPage: {}, corporate: {} });
   });
 
   it('知らない欄と、もう 1 つの画面にしか無い欄は落とす', () => {
@@ -65,7 +66,7 @@ describe('sanitizeConsumptionInputs', () => {
       summary: { taxableOnly: '1', __proto__: { sales: '9' }, extra: '1' },
       taxPage: { kind: 'corporation', creditMethod: 'itemized', sales: '5' },
     });
-    expect(r).toEqual({ summary: {}, taxPage: { sales: '5' } });
+    expect(r).toEqual({ summary: {}, taxPage: { sales: '5' }, corporate: {} });
   });
 
   it('欄の一覧: 2 つの画面の欄はそれぞれ金額と選ぶ欄', () => {
@@ -80,17 +81,40 @@ describe('sanitizeConsumptionInputs', () => {
   });
 });
 
+describe('法人税の欄 (corporate · 2026-12-19)', () => {
+  it('3 つの金額の欄だけ・文字列のまま・長さだけを見る。他の節の欄は落とす', () => {
+    expect(Object.keys(CORPORATE_FIELDS)).toEqual(['capital', 'employees', 'carryforwardLoss']);
+    const r = sanitizeConsumptionInputs({
+      corporate: { capital: '1,000万', employees: '12', carryforwardLoss: '', sales: '5', kind: 'corporation' },
+    });
+    expect(r.corporate).toEqual({ capital: '1,000万', employees: '12', carryforwardLoss: '' });
+    const bad = sanitizeConsumptionInputs({ corporate: { capital: 'x'.repeat(MAX_SAVED_FIELD_CHARS + 1), employees: 12 } });
+    expect(bad.corporate).toEqual({});
+  });
+
+  it('法人税の節を消しても、消費税の節は残る (逆も)', () => {
+    saveConsumptionSection('summary', { sales: '7000000' });
+    saveConsumptionSection('corporate', { capital: '10000000' });
+    saveConsumptionSection('corporate', {});
+    expect(loadConsumptionInputs().inputs).toEqual({ summary: { sales: '7000000' }, taxPage: {}, corporate: {} });
+    saveConsumptionSection('corporate', { employees: '3' });
+    saveConsumptionSection('summary', {});
+    expect(loadConsumptionInputs().inputs).toEqual({ summary: {}, taxPage: {}, corporate: { employees: '3' } });
+  });
+});
+
 describe('loadConsumptionInputs / saveConsumptionSection', () => {
   it('書いた節を読める。もう 1 つの画面の節は残る', () => {
     expect(saveConsumptionSection('taxPage', { sales: '5000000' })).toEqual({ ok: true });
     expect(saveConsumptionSection('summary', { sales: '7000000', kind: 'sole-proprietor' })).toEqual({ ok: true });
     expect(loadConsumptionInputs()).toEqual({
-      inputs: { summary: { sales: '7000000', kind: 'sole-proprietor' }, taxPage: { sales: '5000000' } },
+      inputs: { summary: { sales: '7000000', kind: 'sole-proprietor' }, taxPage: { sales: '5000000' }, corporate: {} },
       note: null,
     });
     expect(JSON.parse(localStorage.getItem(CONSUMPTION_INPUTS_KEY)!)).toEqual({
       summary: { sales: '7000000', kind: 'sole-proprietor' },
       taxPage: { sales: '5000000' },
+      corporate: {},
     });
   });
 
@@ -103,12 +127,12 @@ describe('loadConsumptionInputs / saveConsumptionSection', () => {
     saveConsumptionSection('taxPage', { sales: '5000000' });
     saveConsumptionSection('summary', { sales: '7000000' });
     saveConsumptionSection('taxPage', {});
-    expect(loadConsumptionInputs().inputs).toEqual({ summary: { sales: '7000000' }, taxPage: {} });
+    expect(loadConsumptionInputs().inputs).toEqual({ summary: { sales: '7000000' }, taxPage: {}, corporate: {} });
   });
 
   it('保存値が JSON でなければ、空として読む (読めてはいるので理由は無い)', () => {
     localStorage.setItem(CONSUMPTION_INPUTS_KEY, '{not json');
-    expect(loadConsumptionInputs()).toEqual({ inputs: { summary: {}, taxPage: {} }, note: null });
+    expect(loadConsumptionInputs()).toEqual({ inputs: { summary: {}, taxPage: {}, corporate: {} }, note: null });
   });
 
   it('保存領域そのものが読めなければ、理由を返す', () => {
@@ -116,7 +140,7 @@ describe('loadConsumptionInputs / saveConsumptionSection', () => {
       throw new DOMException('denied', 'SecurityError');
     });
     const r = loadConsumptionInputs();
-    expect(r.inputs).toEqual({ summary: {}, taxPage: {} });
+    expect(r.inputs).toEqual({ summary: {}, taxPage: {}, corporate: {} });
     expect(r.note).not.toBeNull();
   });
 

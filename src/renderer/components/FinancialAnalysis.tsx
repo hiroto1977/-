@@ -32,7 +32,7 @@ import {
   type CardCreditMethod,
   type StandardCardFields,
 } from '../data/standardTaxCard';
-import { loadConsumptionInputs, saveConsumptionSection, type SummaryInputs } from '../data/consumptionInputs';
+import { loadConsumptionInputs, saveConsumptionSection, type CorporateInputs, type SummaryInputs } from '../data/consumptionInputs';
 import {
   THIRTY_PERCENT_RATE,
   TWENTY_PERCENT_MEASURE_END,
@@ -396,9 +396,33 @@ function CorporateTaxCard({
   /** 年間課税仕入高の既定値 (給与・償却・利息を除いた費用概算)。 */
   taxablePurchases: number;
 }) {
-  const [capitalStr, setCapitalStr] = useState('');
-  const [employeesStr, setEmployeesStr] = useState('');
-  const [carryforwardLossStr, setCarryforwardLossStr] = useState('');
+  // 2026-12-19: 法人税の欄もこの端末に残す (`consumptionInputs.ts` の節 `corporate`)。初めの値は空欄。
+  const [corpLoaded] = useState(() => loadConsumptionInputs());
+  const corpInit: Required<CorporateInputs> = { capital: '', employees: '', carryforwardLoss: '', ...corpLoaded.inputs.corporate };
+  const [capitalStr, setCapitalStr] = useState(corpInit.capital);
+  const [employeesStr, setEmployeesStr] = useState(corpInit.employees);
+  const [carryforwardLossStr, setCarryforwardLossStr] = useState(corpInit.carryforwardLoss);
+  const corpCurrentJson = JSON.stringify({
+    capital: capitalStr, employees: employeesStr, carryforwardLoss: carryforwardLossStr,
+  } satisfies Required<CorporateInputs>);
+  /** 最後に書いた (または読んだ) 中身。同じなら書かない —— 開いただけで保存領域へ書かない。 */
+  const corpLastJson = useRef(JSON.stringify(corpInit));
+  const [corpSaveNote, setCorpSaveNote] = useState<string | null>(corpLoaded.note);
+  useEffect(() => {
+    if (corpCurrentJson === corpLastJson.current) return;
+    corpLastJson.current = corpCurrentJson;
+    const r = saveConsumptionSection('corporate', JSON.parse(corpCurrentJson) as Record<string, string>);
+    setCorpSaveNote(r.ok ? null : r.message);
+  }, [corpCurrentJson]);
+  /** 法人税の欄の「入力を消す」: 保存した節を消し、3 つの欄を空欄へ戻す (消費税の欄は残す)。 */
+  function clearCorpInputs(): void {
+    const r = saveConsumptionSection('corporate', {});
+    setCorpSaveNote(r.ok ? null : r.message);
+    corpLastJson.current = JSON.stringify({ capital: '', employees: '', carryforwardLoss: '' });
+    setCapitalStr('');
+    setEmployeesStr('');
+    setCarryforwardLossStr('');
+  }
 
   // 入力値のパース: 空文字/不正値 → undefined (既定に倒す)
   /**
@@ -618,6 +642,17 @@ function CorporateTaxCard({
   return (
     <div style={cardStyle}>
       <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 10 }}>🏢 税の概算 — 法人税等の概算（税引後利益）＋ 消費税</div>
+      <div data-corp-saved style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 11, color: 'var(--text-mute)', marginBottom: 8 }}>
+        <span>資本金・従業員数・繰越欠損金はこの端末に残ります（外へは送りません）。</span>
+        <button type="button" data-corp-clear onClick={clearCorpInputs}>
+          入力を消す
+        </button>
+      </div>
+      {corpSaveNote !== null && (
+        <div data-corp-save-note role="alert" style={{ fontSize: 11, color: 'var(--danger)', marginBottom: 8 }}>
+          ⚠️ {corpSaveNote}
+        </div>
+      )}
 
       {/* 精度パラメータ入力欄 (round 58) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(180px, 100%), 1fr))', gap: 8, marginBottom: 12, padding: '10px 12px', background: 'var(--bg)', borderRadius: 8, border: '1px solid var(--border)' }}>
