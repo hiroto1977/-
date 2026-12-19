@@ -43,7 +43,15 @@
   (`payroll.ts` の `annualSocialInsuranceSplit`)。本人負担は ② の精密概算と同じ `calcSocialInsuranceWithBonus` (料率は台帳)。
   会社負担は厚生年金・健康保険・子ども・子育て支援金を折半、雇用保険は事業主の率、労災・子ども・子育て拠出金・一般拠出金は全額。
   役員は雇用保険・労災保険・一般拠出金を 0 にする。残した物: 会社だけの率 (雇用 0.85%・労災 0.3%・拠出金 0.36%) は台帳に無く、
-  労災の業種別の率も選べない (人材の画面の `calcEmployerCost` と同じ定数を読む)。
+  ~~労災の業種別の率も選べない~~ → 同じ日に足した (利用者の依頼「労災の業種を足して」)。
+  令和6年4月改定 (令和8年度も同じ率・厚生労働省「令和8年度の労災保険率について（令和7年度から変更ありません）」) の
+  54 業種のうち、労働局の公表資料で率を確かめられた 10 業種を `WORKERS_ACCIDENT_INDUSTRIES` に載せ、表に無い業種は率 (1000 分の) を入れる。
+  人材の画面の `calcEmployerCost` はまだ「その他の各種事業」の 1000 分の 3 のまま。
+- 2026-12-19 · 税務ページに **⑯ 傷病手当金の試算** を足した (利用者の依頼「傷病手当てもたして」)。
+  `sicknessAllowance.ts`: 標準報酬月額の平均 ÷ 30 (10 円未満四捨五入) × 2/3 (1 円未満四捨五入)・待期 3 日・
+  休んだ日の給与は差だけ・加入 12 か月未満は全被保険者の平均 (協会けんぽ・支給開始日が令和7年4月1日以降 32 万円・台帳 `sickness.shortTenureCap`)
+  と比べて低いほう。協会けんぽ「傷病手当金」の頁で確かめた。残した物: 通算 1 年 6 か月の上限 (日数で数えない)・
+  健康保険組合の付加給付・出産手当金。
 - ~~国民年金 (`taxNationalPension.ts` は令和7年度のまま・画面なし)~~ → 2026-12-19 に直した (利用者の依頼「終わったらマージして進めて」)。
   月額を令和8年度の **17,920 円** へ (日本年金機構の FAQ・納付書の案内で確認)。**一部免除の 1 か月の額を 10 円単位に丸める**ようにした ——
   2026-12-18 まで 1 円単位で丸めており、令和7年度の 4分の1免除を 13,133 円と出していた (公表額は 13,130 円。半額 8,755 → 8,760・4分の3 4,378 → 4,380)。
@@ -22350,19 +22358,19 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 307 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 309 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
 | `src/shared/funding.ts` | 13 |
 | `src/renderer/data/investments.ts` | 10 |
 | `src/shared/taxDeductions.ts` | 9 |
+| `src/renderer/pages/TaxPage.tsx` | 8 |
 | `src/main/clients/stocks.ts` | 7 |
 | `src/renderer/data/stocksAnalysisWeb.ts` | 7 |
 | `src/renderer/pages/DocstudioPage.tsx` | 7 |
 | `src/shared/mutualFundsMetrics.ts` | 7 |
 | `src/renderer/pages/RealEstatePage.tsx` | 6 |
-| `src/renderer/pages/TaxPage.tsx` | 6 |
 | `src/shared/taxCredits.ts` | 6 |
 | `src/main/clients/business.ts` | 5 |
 | `src/main/clients/linux.ts` | 5 |

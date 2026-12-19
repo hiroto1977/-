@@ -101,3 +101,27 @@ describe('annualSocialInsuranceSplit', () => {
     expect(frac.employer.employment).toBe(Math.round(4_600_000 * 0.0085));
   });
 });
+
+describe('労災保険率の業種', () => {
+  it('業種の表は 1000 分の率を持ち、key は重ならない', async () => {
+    const { WORKERS_ACCIDENT_INDUSTRIES, WORKERS_ACCIDENT_RATE } = await import('../payroll');
+    expect(new Set(WORKERS_ACCIDENT_INDUSTRIES.map((i) => i.key)).size).toBe(WORKERS_ACCIDENT_INDUSTRIES.length);
+    const byKey = Object.fromEntries(WORKERS_ACCIDENT_INDUSTRIES.map((i) => [i.key, i.perMille]));
+    expect(byKey).toEqual({
+      other: 3, retail: 3, finance: 2.5, printing: 3.5, transport: 4, food: 5.5,
+      manufacturing: 6, 'building-maintenance': 6, cargo: 8.5, construction: 9.5,
+    });
+    // 既定の率は「その他の各種事業」と同じ
+    expect(WORKERS_ACCIDENT_RATE * 1000).toBe(byKey.other);
+  });
+
+  it('労災保険率を渡すとそれで計る (建築事業 1000 分の 9.5)', () => {
+    const r = annualSocialInsuranceSplit({ monthly: 300_000, workersAccidentRate: 0.0095 });
+    expect(r.employer.workersAccident).toBe(34_200); // 3,600,000 × 0.95%
+    // 負・非有限は 0 として扱う
+    expect(annualSocialInsuranceSplit({ monthly: 300_000, workersAccidentRate: -1 }).employer.workersAccident).toBe(0);
+    expect(annualSocialInsuranceSplit({ monthly: 300_000, workersAccidentRate: Number.NaN }).employer.workersAccident).toBe(0);
+    // 役員は率に依らず 0
+    expect(annualSocialInsuranceSplit({ monthly: 300_000, workersAccidentRate: 0.0095, officer: true }).employer.workersAccident).toBe(0);
+  });
+});

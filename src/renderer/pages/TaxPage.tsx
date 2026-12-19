@@ -133,6 +133,7 @@ import {
   calcSocialInsurance,
   calcSocialInsuranceWithBonus,
   HEALTH_MONTHLY_CAP,
+  resolveHealthStandardMonthly,
   maxEmployeeSocialInsurance,
   PENSION_MONTHLY_CAP,
 } from '../../shared/taxSocialInsurance';
@@ -141,8 +142,9 @@ import {
   ASBESTOS_LEVY_RATE,
   CHILD_CARE_CONTRIBUTION_RATE,
   EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
-  WORKERS_ACCIDENT_RATE,
+  WORKERS_ACCIDENT_INDUSTRIES,
 } from '../../shared/payroll';
+import { SICKNESS_WAITING_DAYS, sicknessAllowance } from '../../shared/sicknessAllowance';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
 import {
@@ -656,10 +658,18 @@ export function TaxPage() {
   const [siBonusCountStr, setSiBonusCountStr] = useState('0');
   const [siCare, setSiCare] = useState(false);
   const [siOfficer, setSiOfficer] = useState(false);
+  // 労災保険率の業種 (2026-12-19)。表に無い業種は 'custom' で率 (1000 分の) を自分で入れる。
+  const [siIndustry, setSiIndustry] = useState('other');
+  const [siWaCustomStr, setSiWaCustomStr] = useState('3');
   const siSplit = useMemo(() => {
     const count = readNumber(siBonusCountStr) ?? 0;
     if (!Number.isInteger(count) || count < 0 || count > 12) {
       return { error: '賞与の回数は 0 から 12 の整数で入力してください。' } as const;
+    }
+    const picked = WORKERS_ACCIDENT_INDUSTRIES.find((i) => i.key === siIndustry);
+    const perMille = picked ? picked.perMille : readNumber(siWaCustomStr);
+    if (perMille === null || perMille < 0 || perMille > 100) {
+      return { error: '労災保険率は 0 以上 100 以下 (1000 分の) で入力してください。' } as const;
     }
     return {
       result: annualSocialInsuranceSplit({
@@ -669,9 +679,33 @@ export function TaxPage() {
         withCare: siCare,
         officer: siOfficer,
         rates: siRates,
+        workersAccidentRate: perMille / 1000,
+      }),
+      perMille,
+    } as const;
+  }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siIndustry, siWaCustomStr, siRates]);
+
+  // --- ⑯ 傷病手当金 (健康保険・2026-12-19) ---
+  const [sickMonthlyStr, setSickMonthlyStr] = useState('300000');
+  const [sickDaysStr, setSickDaysStr] = useState('30');
+  const [sickPayStr, setSickPayStr] = useState('0');
+  const [sickShort, setSickShort] = useState(false);
+  const sick = useMemo(() => {
+    const days = readNumber(sickDaysStr) ?? 0;
+    if (!Number.isInteger(days) || days < 0 || days > 548) {
+      return { error: '休んだ日数は 0 から 548 の整数で入力してください。' } as const;
+    }
+    const monthly = num(sickMonthlyStr);
+    return {
+      result: sicknessAllowance({
+        averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
+        shortTenure: sickShort,
+        shortTenureCap: params['sickness.shortTenureCap'],
+        absentDays: days,
+        dailyPay: num(sickPayStr),
       }),
     } as const;
-  }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siRates]);
+  }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, params]);
 
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
@@ -1130,6 +1164,9 @@ export function TaxPage() {
       ['other-income', siMonthlyStr, { label: '⑮ 月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', siBonusStr, { label: '⑮ 賞与 (1 回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', siBonusCountStr, { label: '⑮ 賞与の回数 (年・回)', kind: 'times', allowEmpty: true, allowZero: true, max: 12 }],
+      ['other-income', sickMonthlyStr, { label: '⑯ 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', sickDaysStr, { label: '⑯ 連続して休んだ日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 548 }],
+      ['other-income', sickPayStr, { label: '⑯ 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1192,6 +1229,9 @@ export function TaxPage() {
     siMonthlyStr,
     siBonusStr,
     siBonusCountStr,
+    sickMonthlyStr,
+    sickDaysStr,
+    sickPayStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -1928,6 +1968,23 @@ export function TaxPage() {
               <input type="checkbox" checked={siOfficer} onChange={(e) => setSiOfficer(e.target.checked)} />
               役員 (雇用保険・労災保険なし)
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              労災保険の業種
+              <select value={siIndustry} onChange={(e) => setSiIndustry(e.target.value)} style={{ ...inputStyle, width: 260 }}>
+                {WORKERS_ACCIDENT_INDUSTRIES.map((i) => (
+                  <option key={i.key} value={i.key}>
+                    {i.label} (1000 分の {i.perMille})
+                  </option>
+                ))}
+                <option value="custom">その他 (率を入れる)</option>
+              </select>
+            </label>
+            {siIndustry === 'custom' && (
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                労災保険率 (1000 分の)
+                <input type="text" inputMode="decimal" value={siWaCustomStr} onChange={(e) => setSiWaCustomStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+              </label>
+            )}
           </div>
           {'error' in siSplit ? (
             <div data-tax-si-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
@@ -1974,10 +2031,57 @@ export function TaxPage() {
                 本人負担の料率は 厚生年金 {displayValue('socialInsurance.pensionRate', siRates.pensionRate)}%・健康保険 {displayValue('socialInsurance.healthRate', siRates.healthRate)}%
                 (介護 +{displayValue('socialInsurance.careRate', siRates.careRate)}%)・子ども・子育て支援金 {displayValue('socialInsurance.childSupportRate', siRates.childSupportRate)}%・雇用保険 {displayValue('socialInsurance.employmentRate', siRates.employmentRate)}%
                 (設定の「数値パラメータ」の「社会保険」で変えられます。既定は令和8年度・協会けんぽ全国平均)。
-                会社だけの率は 雇用保険 {Math.round(EMPLOYMENT_INSURANCE_RATE_EMPLOYER * 10000) / 100}%・労災保険 {Math.round(WORKERS_ACCIDENT_RATE * 10000) / 100}% (事務・サービスの概算。業種で大きく違います)・
+                会社だけの率は 雇用保険 {Math.round(EMPLOYMENT_INSURANCE_RATE_EMPLOYER * 10000) / 100}%・労災保険 1000 分の {siSplit.perMille} (選んだ業種の率。令和6年4月改定・令和8年度も同じ率。メリット制で増減する事業所もあります)・
                 子ども・子育て拠出金 {Math.round(CHILD_CARE_CONTRIBUTION_RATE * 10000) / 100}%・一般拠出金 {Math.round(ASBESTOS_LEVY_RATE * 100000) / 1000}%。
                 厚生年金は標準報酬月額 {jpy(PENSION_MONTHLY_CAP)}・賞与 1 回 {jpy(siRates.pensionBonusCapPerPayment)}、健康保険は標準報酬月額 {jpy(HEALTH_MONTHLY_CAP)}・賞与 年 {jpy(siRates.healthBonusCapAnnual)} で頭打ちします。
                 ※ 健康保険の料率は都道府県で違います。正確な額は給与明細・日本年金機構・協会けんぽに確認してください。
+              </div>
+            </div>
+          )}
+        </Section>
+
+        <Section title="⑯ 傷病手当金の試算 (会社員・役員の健康保険)" count={4}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            業務の外の病気やけがで働けず給与が出ないとき、健康保険から出るお金です (国民健康保険には原則としてありません)。
+            1 日あたり = 直近 12 か月の標準報酬月額の平均 ÷ 30 (10 円未満四捨五入) × 2/3 (1 円未満四捨五入)。
+            連続して {SICKNESS_WAITING_DAYS} 日休んだ後、4 日目から出ます。休んだ日に給与が出ていれば、その差だけが出ます。
+            支給開始日から通算して 1 年 6 か月まで受けられます。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              休む前の月給 (報酬月額・円)
+              <input type="text" inputMode="decimal" value={sickMonthlyStr} onChange={(e) => setSickMonthlyStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              連続して休んだ日数 (日)
+              <input type="text" inputMode="numeric" value={sickDaysStr} onChange={(e) => setSickDaysStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              休んだ日に出た給与 (1 日・円)
+              <input type="text" inputMode="decimal" value={sickPayStr} onChange={(e) => setSickPayStr(e.target.value)} style={{ ...inputStyle, width: 140 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={sickShort} onChange={(e) => setSickShort(e.target.checked)} />
+              加入して 12 か月未満
+            </label>
+          </div>
+          {'error' in sick ? (
+            <div data-tax-sick-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+              {sick.error} 傷病手当金は計算していません。
+            </div>
+          ) : (
+            <div data-tax-sick>
+              <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                <Stat label="標準報酬日額" value={jpy(sick.result.standardDaily)} />
+                <Stat label="1 日あたりの支給額" value={jpy(sick.result.payablePerDay)} />
+                <Stat label="支給する日数" value={`${sick.result.paidDays} 日`} />
+                <Stat label="傷病手当金 (合計)" value={jpy(sick.result.total)} positive />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                月給を健康保険の等級表に当てた標準報酬月額 {jpy(sick.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。
+                加入して 12 か月未満なら、全被保険者の平均 {jpy(params['sickness.shortTenureCap'])} (協会けんぽ・支給開始日が令和7年4月1日以降) と比べて低いほうを使います
+                (設定の「数値パラメータ」の「傷病手当金」で変えられます)。
+                ※ 健康保険組合は独自の上乗せがあることがあります。支給の可否と額は加入している健康保険が決めます。
               </div>
             </div>
           )}

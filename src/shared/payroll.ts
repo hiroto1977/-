@@ -400,8 +400,38 @@ export function calcBonusNet(
  * 年度は `SOCIAL_INSURANCE_RATE_FISCAL_YEAR` が持つ。
  */
 export const EMPLOYMENT_INSURANCE_RATE_EMPLOYER = 0.0085;
-/** 労災保険料率の会社負担 (全額事業主。一般的な事務・サービス業の概算)。 */
+/** 労災保険料率の会社負担 (全額事業主。一般的な事務・サービス業の概算 = 「その他の各種事業」の 1000 分の 3)。 */
 export const WORKERS_ACCIDENT_RATE = 0.003;
+
+/** 労災保険率を選べる業種 (1 行)。 */
+export interface WorkersAccidentIndustry {
+  readonly key: string;
+  /** 労災保険率表の「事業の種類」の名前。 */
+  readonly label: string;
+  /** 労災保険率 (1000 分の)。 */
+  readonly perMille: number;
+}
+
+/**
+ * 労災保険率 (令和6年4月1日改定・令和8年度も同じ率) のうち、よく使う業種。
+ *
+ * 全 54 業種のうち、厚生労働省・労働局の公表資料で率を確かめられた物だけを載せる
+ * (2026-12-19 · 神奈川労働局「労災保険率（令和6年4月1日改定）」ほか。厚生労働省
+ * 「令和8年度の労災保険率について（令和7年度から変更ありません）」)。
+ * 表に無い業種は、画面で率を自分で入れる。メリット制で増減する事業所もある。
+ */
+export const WORKERS_ACCIDENT_INDUSTRIES: readonly WorkersAccidentIndustry[] = [
+  { key: 'other', label: 'その他の各種事業', perMille: 3 },
+  { key: 'retail', label: '卸売業・小売業、飲食店又は宿泊業', perMille: 3 },
+  { key: 'finance', label: '金融業、保険業又は不動産業', perMille: 2.5 },
+  { key: 'printing', label: '印刷又は製本業', perMille: 3.5 },
+  { key: 'transport', label: '交通運輸事業', perMille: 4 },
+  { key: 'food', label: '食料品製造業', perMille: 5.5 },
+  { key: 'manufacturing', label: 'その他の製造業', perMille: 6 },
+  { key: 'building-maintenance', label: 'ビルメンテナンス業', perMille: 6 },
+  { key: 'cargo', label: '貨物取扱事業 (港湾を除く)', perMille: 8.5 },
+  { key: 'construction', label: '建築事業 (既設建築物設備工事業を除く)', perMille: 9.5 },
+];
 /** 子ども・子育て拠出金率 (全額事業主, 標準報酬月額・標準賞与額に乗じる)。 */
 export const CHILD_CARE_CONTRIBUTION_RATE = 0.0036;
 /**
@@ -548,6 +578,8 @@ export interface SocialInsuranceSplitInput {
   readonly officer?: boolean;
   /** 本人負担の料率と賞与の上限。省略時 令和8年度・協会けんぽ全国平均。 */
   readonly rates?: SocialInsuranceRates;
+  /** 労災保険率 (例: 0.003 = 1000 分の 3)。省略時 `WORKERS_ACCIDENT_RATE`。負・非有限は 0。 */
+  readonly workersAccidentRate?: number;
 }
 
 /** 社会保険料の本人負担と会社負担 (年額)。 */
@@ -572,6 +604,7 @@ export function annualSocialInsuranceSplit(input: SocialInsuranceSplitInput): So
     withCare = false,
     officer = false,
     rates = DEFAULT_SOCIAL_INSURANCE_RATES,
+    workersAccidentRate = WORKERS_ACCIDENT_RATE,
   } = input;
   const base = calcSocialInsuranceWithBonus(monthly, bonusPerPayment, bonusPaymentsPerYear, withCare, rates);
   const employee: SocialInsuranceBreakdown = officer
@@ -586,7 +619,7 @@ export function annualSocialInsuranceSplit(input: SocialInsuranceSplitInput): So
   const pensionBonusBase = Math.min(resolveStandardBonus(bonus), rates.pensionBonusCapPerPayment) * count;
   const childCare = yen((pensionMonthlyBase * 12 + pensionBonusBase) * CHILD_CARE_CONTRIBUTION_RATE);
   const employment = officer ? 0 : yen(wages * EMPLOYMENT_INSURANCE_RATE_EMPLOYER);
-  const workersAccident = officer ? 0 : yen(wages * WORKERS_ACCIDENT_RATE);
+  const workersAccident = officer ? 0 : yen(wages * nonNeg(workersAccidentRate));
   const asbestosLevy = officer ? 0 : yen(wages * ASBESTOS_LEVY_RATE);
   const employerTotal =
     employee.pension + employee.health + employee.childSupport + employment + workersAccident + childCare + asbestosLevy;
