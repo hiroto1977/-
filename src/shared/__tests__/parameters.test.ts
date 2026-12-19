@@ -54,6 +54,7 @@ import {
   socialInsuranceRates,
   nhiRates,
   nhiCaps,
+  nhiReductionThresholds,
   toDisplayValue,
   type ParameterDef,
   type ParameterId,
@@ -176,7 +177,7 @@ import {
   PENSION_BONUS_CAP_PER_PAYMENT,
   PENSION_RATE,
 } from '../taxSocialInsurance';
-import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, NHI_BASIC_DEDUCTION } from '../taxNationalHealthInsurance';
+import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, DEFAULT_NHI_REDUCTION, NHI_BASIC_DEDUCTION } from '../taxNationalHealthInsurance';
 import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from '../taxNationalPension';
 import { DEFAULT_EFFECTIVE_TAX_RATE } from '../funding';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from '../savingsPlanning';
@@ -346,6 +347,10 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'nhi.childSupportPerCapita': DEFAULT_NHI_RATES.childSupport.perCapita,
   'nhi.childSupportCap': DEFAULT_NHI_CAPS.childSupport,
   'nhi.basicDeduction': NHI_BASIC_DEDUCTION,
+  'nhi.reductionBase': DEFAULT_NHI_REDUCTION.base,
+  'nhi.reductionEarnerAdd': DEFAULT_NHI_REDUCTION.earnerAdd,
+  'nhi.reductionFivePerMemberLimit': DEFAULT_NHI_REDUCTION.fivePerMember,
+  'nhi.reductionTwoPerMemberLimit': DEFAULT_NHI_REDUCTION.twoPerMember,
   'nationalPension.monthly': NATIONAL_PENSION_MONTHLY,
   'nationalPension.additionalMonthly': ADDITIONAL_PENSION_MONTHLY,
   'socialInsurance.pensionBonusCapPerPayment': PENSION_BONUS_CAP_PER_PAYMENT,
@@ -685,6 +690,14 @@ describe('機能ごとの取り出し口', () => {
       childSupport: { incomeRate: 0.04, perCapita: 4 },
     });
     expect(nhiCaps(v)).toEqual({ medical: 10, support: 20, care: 30, childSupport: 40 });
+    expect(nhiReductionThresholds(DEFAULT_PARAMETER_VALUES)).toEqual(DEFAULT_NHI_REDUCTION);
+    expect(
+      nhiReductionThresholds(
+        resolveParameters({
+          'nhi.reductionBase': 1, 'nhi.reductionEarnerAdd': 2, 'nhi.reductionFivePerMemberLimit': 3, 'nhi.reductionTwoPerMemberLimit': 4,
+        }),
+      ),
+    ).toEqual({ base: 1, earnerAdd: 2, fivePerMember: 3, twoPerMember: 4 });
   });
 
   it('所得控除・税額控除の取り出し口 — 既定は各モジュールの既定引数と同じ物、上書きは正しい引数へ届く', () => {
@@ -1072,6 +1085,10 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['nhi.childSupportPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.childSupportCap', '円', 1, 0, 10_000_000, true, 'law'],
       ['nhi.basicDeduction', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.reductionBase', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.reductionEarnerAdd', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.reductionFivePerMemberLimit', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.reductionTwoPerMemberLimit', '円', 1, 0, 10_000_000, true, 'law'],
       ['nationalPension.monthly', '円', 1, 0, 100_000, true, 'law'],
       ['nationalPension.additionalMonthly', '円', 1, 0, 10_000, true, 'law'],
       ['finance.effectiveTaxRate', '%', 100, 0, 1, false, 'assumption'],

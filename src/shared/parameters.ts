@@ -144,9 +144,11 @@ import { DEFAULT_EFFECTIVE_TAX_RATE } from './funding';
 import {
   DEFAULT_NHI_CAPS,
   DEFAULT_NHI_RATES,
+  DEFAULT_NHI_REDUCTION,
   NHI_BASIC_DEDUCTION,
   type NhiCaps,
   type NhiRates,
+  type NhiReductionThresholds,
 } from './taxNationalHealthInsurance';
 import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from './taxNationalPension';
 import { EMERGENCY_FUND_MONTHS_DEFAULT } from './savingsPlanning';
@@ -728,6 +730,28 @@ export function parameterDefinitions() {
     id: 'nhi.basicDeduction', feature: '国民健康保険', label: '賦課基準額の基礎控除', unit: '円',
     defaultValue: NHI_BASIC_DEDUCTION, min: 0, max: 10_000_000, integer: true, kind: 'law',
     source: '国民健康保険法施行令 (旧ただし書き方式の基礎控除 43 万円)',
+  },
+  // 低所得世帯の軽減 (7/5/2 割) の判定基準。令和8年度は 5 割 31 万円・2 割 57 万円
+  // (世田谷区・広島市の令和8年度の公表資料で確認)。毎年度改定される。
+  {
+    id: 'nhi.reductionBase', feature: '国民健康保険', label: '軽減判定の基礎額 (7 割軽減の基準)', unit: '円',
+    defaultValue: DEFAULT_NHI_REDUCTION.base, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度 43 万円)',
+  },
+  {
+    id: 'nhi.reductionEarnerAdd', feature: '国民健康保険', label: '軽減判定の給与所得者等 1 人あたりの加算', unit: '円',
+    defaultValue: DEFAULT_NHI_REDUCTION.earnerAdd, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度 10 万円)', note: '給与所得者等が 2 人以上のとき、2 人目から足す',
+  },
+  {
+    id: 'nhi.reductionFivePerMemberLimit', feature: '国民健康保険', label: '5 割軽減の被保険者 1 人あたりの額', unit: '円',
+    defaultValue: DEFAULT_NHI_REDUCTION.fivePerMember, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度 31 万円)', note: '毎年度改定される',
+  },
+  {
+    id: 'nhi.reductionTwoPerMemberLimit', feature: '国民健康保険', label: '2 割軽減の被保険者 1 人あたりの額', unit: '円',
+    defaultValue: DEFAULT_NHI_REDUCTION.twoPerMember, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (令和8年度 57 万円)', note: '毎年度改定される',
   },
   {
     id: 'nationalPension.monthly', feature: '国民年金', label: '国民年金保険料 (定額・月額)', unit: '円',
@@ -1394,6 +1418,16 @@ export function nhiCaps(v: ParameterValues): NhiCaps {
     support: v['nhi.supportCap'],
     care: v['nhi.careCap'],
     childSupport: v['nhi.childSupportCap'],
+  };
+}
+
+/** 国民健康保険の軽減判定の基準 (`nationalHealthInsurance` の `reductionThresholds`)。 */
+export function nhiReductionThresholds(v: ParameterValues): NhiReductionThresholds {
+  return {
+    base: v['nhi.reductionBase'],
+    earnerAdd: v['nhi.reductionEarnerAdd'],
+    fivePerMember: v['nhi.reductionFivePerMemberLimit'],
+    twoPerMember: v['nhi.reductionTwoPerMemberLimit'],
   };
 }
 

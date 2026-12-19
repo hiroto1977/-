@@ -155,6 +155,38 @@ describe('税務ページ ⑬ 国民健康保険料', () => {
     expect(container.querySelector('[data-tax-nhi]')).toBeNull();
   });
 
+  it('既定では軽減なしと言う', async () => {
+    await mount();
+    expect(stat('低所得の世帯の軽減')).toBe('なし');
+  });
+
+  it('総所得が低いと均等割が 7 割軽くなる (40 万円・1 人)', async () => {
+    await mount();
+    await type('総所得金額等 (年・円)', '400000');
+    // 医療 14,280 → 14,200 / 支援 5,280 → 5,200 / 子ども 561.9 → 500
+    await waitForText(section, jpy(19_900));
+    expect(stat('低所得の世帯の軽減')).toBe('7割');
+    expect(stat('医療分')).toBe(jpy(14_200));
+    expect(stat('子ども・子育て支援金分')).toBe(jpy(500));
+  });
+
+  it('給与・年金をもらう人の数を判定へ渡す (63 万円・1 人: 0 人なら 5 割・3 人なら 7 割)', async () => {
+    await mount();
+    await type('総所得金額等 (年・円)', '630000');
+    await waitForText(section, '低所得の世帯の軽減5割');
+    await type('給与・年金をもらう人の数 (人)', '3');
+    await waitForText(section, '低所得の世帯の軽減7割');
+    const want = nationalHealthInsurance({ totalIncome: 630_000, members: 1, earners: 3 });
+    expect(stat('国民健康保険料 (年額)')).toBe(jpy(want.total));
+  });
+
+  it('給与・年金をもらう人の数が整数でなければ計算せずに理由を言う', async () => {
+    await mount();
+    await type('給与・年金をもらう人の数 (人)', '1.5');
+    await waitForText(text, '給与・年金をもらう人の数は 0 以上の整数で入力してください。');
+    expect(container.querySelector('[data-tax-nhi]')).toBeNull();
+  });
+
   it('加入者数が 0 なら計算せずに理由を言う', async () => {
     await mount();
     await type('国保の加入者数 (人)', '0');

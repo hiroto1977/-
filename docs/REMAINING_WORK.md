@@ -29,7 +29,15 @@
   → 同じ日に税務ページの「退職金・譲渡・年金ほか」の面へ **⑬ 国民健康保険料の試算** として出した (利用者の依頼「オススメで」)。
   入力は総所得金額等・加入者数・うち 18 歳未満・40〜64 歳の印。料率 8・限度額 4・基礎控除 1 の 13 項目を数値パラメータの台帳
   (`nhi.*`・まとまり「国民健康保険」) に載せ、自分の市区町村の値に変えられる。検査: 画面 5 件・配線 1 件 (13 項目すべて)・対照 3 方向。
-  残した物: 低所得世帯の軽減 (7/5/2 割)・未就学児の均等割 5 割軽減・平等割の欄。
+  ~~残した物: 低所得世帯の軽減 (7/5/2 割)~~ → 2026-12-19 に足した (利用者の依頼「国保の軽減を足す」)。
+  令和8年度の判定基準 (7 割 = 43 万円・5 割 = 43 万 + 31 万 × 人数・2 割 = 43 万 + 57 万 × 人数・
+  給与所得者等が 2 人以上なら 2 人目から 10 万円ずつ加算) を世田谷区・広島市の令和8年度の公表資料で確かめ、
+  `nhiReductionRatio` が判定し、均等割と平等割だけを減らす (所得割はそのまま。10 分の 1 単位の整数で掛ける)。
+  後期高齢者医療へ移った同じ世帯の人 (`formerMembers`) も 5 割・2 割の人数に数える。
+  基準の 4 項目は台帳 (`nhi.reduction*`) に載せ、5 割 ≦ 2 割の順序を `PARAMETER_ORDERS` が見る。
+  画面 ⑬ に「給与・年金をもらう人の数」と「低所得の世帯の軽減」の札を足した。
+  判定所得は総所得金額等をそのまま使う (65 歳以上の公的年金の特別控除 15 万円・国保に入っていない世帯主の所得は扱わない)。
+  残した物: 未就学児の均等割 5 割軽減・平等割の欄・65 歳以上の年金の特別控除。
 - ~~国民年金 (`taxNationalPension.ts` は令和7年度のまま・画面なし)~~ → 2026-12-19 に直した (利用者の依頼「終わったらマージして進めて」)。
   月額を令和8年度の **17,920 円** へ (日本年金機構の FAQ・納付書の案内で確認)。**一部免除の 1 か月の額を 10 円単位に丸める**ようにした ——
   2026-12-18 まで 1 円単位で丸めており、令和7年度の 4分の1免除を 13,133 円と出していた (公表額は 13,130 円。半額 8,755 → 8,760・4分の3 4,378 → 4,380)。
@@ -22336,7 +22344,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 302 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 305 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -22353,6 +22361,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/linux.ts` | 5 |
 | `src/renderer/data/cashflowDebtService.ts` | 5 |
 | `src/renderer/library/library.ts` | 5 |
+| `src/renderer/pages/TaxPage.tsx` | 5 |
 | `src/renderer/pages/VillagePage.tsx` | 5 |
 | `src/shared/buildingIso.ts` | 5 |
 | `src/shared/savingsPlanning.ts` | 5 |
@@ -22363,7 +22372,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/goalCoach.ts` | 4 |
 | `src/renderer/data/members.ts` | 4 |
 | `src/renderer/data/overview.ts` | 4 |
-| `src/renderer/pages/TaxPage.tsx` | 4 |
 | `src/shared/depreciation.ts` | 4 |
 | `src/shared/hydroponics.ts` | 4 |
 | `src/shared/taxSocialInsurance.ts` | 4 |
@@ -22380,6 +22388,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/shared/payroll.ts` | 3 |
 | `src/shared/securityRange.ts` | 3 |
 | `src/shared/taxConsumptionBusiness.ts` | 3 |
+| `src/shared/taxNationalHealthInsurance.ts` | 3 |
 | `src/shared/zebHubFinance.ts` | 3 |
 | `src/main/clients/storage.ts` | 2 |
 | `src/renderer/App.tsx` | 2 |
@@ -22458,7 +22467,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/shared/taxCapitalGains.ts` | 1 |
 | `src/shared/taxCasual.ts` | 1 |
 | `src/shared/taxFurusato.ts` | 1 |
-| `src/shared/taxNationalHealthInsurance.ts` | 1 |
 | `src/shared/taxNationalPension.ts` | 1 |
 <!-- zero-fold-census:end -->
 
