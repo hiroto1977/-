@@ -115,7 +115,8 @@ export type NumKind =
   // カカオ・クラフトチョコの試算 (2026-12-08)。
   | 'trees' // 本（整数）—— 木の本数
   | 'kg' // kg (豆・仕上がりの重さ)
-  | 'grams'; // g (1 粒の重さ)
+  | 'grams' // g (1 粒の重さ)
+  | 'perMille'; // ‰ (1000 分の —— 労災保険率)
 
 export interface NumSpec {
   readonly label: string;
@@ -259,6 +260,9 @@ const KIND: Record<NumKind, KindRule> = {
   trees: { unit: '本', negativeIsFatal: true, integer: true, sane: 100000 },
   kg: { unit: 'kg', negativeIsFatal: true, sane: 100000 },
   grams: { unit: 'g', negativeIsFatal: true, sane: 10000 },
+  // 人材の画面の労災保険率が足した 1 種 (2026-12-19)。`percent` (%) を借りると断りの文が 10 倍違う
+  // 単位を言う。上限は欄の spec (100) が持つので、種類としては桁を尋ねない。
+  perMille: { unit: '‰', negativeIsFatal: true },
 };
 
 /**

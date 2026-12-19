@@ -12,6 +12,7 @@ import {
   calcEmployerCost,
   EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
   WORKERS_ACCIDENT_RATE,
+  WORKERS_ACCIDENT_INDUSTRIES,
   CHILD_CARE_CONTRIBUTION_RATE,
   ASBESTOS_LEVY_RATE,
 } from '../payroll';
@@ -345,6 +346,27 @@ describe('calcEmployerCost (人件費の会社負担総額)', () => {
     expect(withCare.health).toBe(Math.floor(300_000 * (HEALTH_RATE + CARE_RATE)));
     expect(withCare.health).toBeGreaterThan(base.health);
     expect(withCare.totalCost).toBeGreaterThan(base.totalCost);
+  });
+
+  it('労災保険は渡した業種の率で計算し、省略すると その他の各種事業 (1000 分の 3) のまま (2026-12-19)', () => {
+    const base = calcEmployerCost(300_000);
+    expect(base.workersAccident).toBe(Math.floor(300_000 * WORKERS_ACCIDENT_RATE));
+    const build = calcEmployerCost(300_000, { workersAccidentRate: 0.0095 });
+    expect(build.workersAccident).toBe(2_850);
+    // 労災だけが変わり、ほかの内訳は同じ
+    expect(build.pension).toBe(base.pension);
+    expect(build.health).toBe(base.health);
+    expect(build.employment).toBe(base.employment);
+    expect(build.employerContributions).toBe(base.employerContributions - base.workersAccident + 2_850);
+    expect(build.totalCost).toBe(build.gross + build.employerContributions);
+    // 負・非有限の率は 0 として扱う (負の保険料を出さない)
+    expect(calcEmployerCost(300_000, { workersAccidentRate: -0.01 }).workersAccident).toBe(0);
+    expect(calcEmployerCost(300_000, { workersAccidentRate: Number.NaN }).workersAccident).toBe(0);
+    // 表の業種は、どれもその率で計算する
+    for (const i of WORKERS_ACCIDENT_INDUSTRIES) {
+      expect(calcEmployerCost(400_000, { workersAccidentRate: i.perMille / 1000 }).workersAccident)
+        .toBe(Math.floor(400_000 * i.perMille / 1000));
+    }
   });
 
   it('returns all zeros at and below zero gross', () => {

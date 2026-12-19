@@ -30,7 +30,13 @@ import {
   sameEmailMember,
   type Member,
 } from '../data/members';
-import { publicTransportCommute, carCommuteNonTaxableLimit, bonusWithholdingTax, calcEmployerCost } from '../../shared/payroll';
+import {
+  publicTransportCommute,
+  carCommuteNonTaxableLimit,
+  bonusWithholdingTax,
+  calcEmployerCost,
+  WORKERS_ACCIDENT_INDUSTRIES,
+} from '../../shared/payroll';
 import { useParameters } from '../data/parameterOverrides';
 import { jpy } from '../../shared/formatters';
 import { GuardedNumber } from '../components/GuardedNumber';
@@ -58,6 +64,8 @@ const PAYROLL_SPECS = refusingSpecs('judgement', {
   prevSalary: { label: '前月給与 (社保控除後・円)', kind: 'money' },
   monthlyGross: { label: '1 人あたり額面月給 (円)', kind: 'money', sane: 10_000_000 },
   headcount: { label: '人数 (人)', kind: 'people', min: 1, max: 100_000 },
+  // 労災保険の業種を「表に無い業種 (率を入れる)」にしたときだけ使う (2026-12-19)。
+  waRate: { label: '労災保険率 (1000 分の)', kind: 'perMille', max: 100 },
 } as const satisfies Record<string, NumSpec>);
 
 /**
@@ -85,7 +93,7 @@ const PAYROLL_READS = {
   publicTransport: ['commute'],
   car: ['km'],
   bonus: ['bonus', 'si', 'prevSalary'],
-  employerCost: ['monthlyGross', 'headcount'],
+  employerCost: ['monthlyGross', 'headcount', 'waRate'],
 } as const satisfies Record<string, readonly (keyof typeof PAYROLL_SPECS)[]>;
 
 const EMPTY = { name: '', email: '', role: 'member' as Role };
@@ -122,6 +130,14 @@ function PayrollPanel() {
   const [monthlyGross, setMonthlyGross] = useState('300000');
   const [headcount, setHeadcount] = useState('1');
   const [withCare, setWithCare] = useState(false);
+  // 労災保険の業種 (2026-12-19)。税務ページ ⑮ と同じ表 (`WORKERS_ACCIDENT_INDUSTRIES`) を読む。
+  // 表に無い業種は 'custom' にして率 (1000 分の) を自分で入れる。
+  const [waIndustry, setWaIndustry] = useState('other');
+  const [waCustom, setWaCustom] = useState('3');
+  const waPicked = WORKERS_ACCIDENT_INDUSTRIES.find((i) => i.key === waIndustry);
+  // 表の業種を選んでいる間は率の欄を読まない (隠れた欄の ⛔ で計算を止めない)。
+  const waRateInput = waPicked ? String(waPicked.perMille) : waCustom;
+  const waPerMille = readNumberOr0(waRateInput);
   // 読めない値は 0 になるが、同じ欄の `GuardedNumber` がその旨を出す (黙って 0 にしない)。
   // 非課税限度は台帳の値 (設定画面で改正後の額に置ける)。
   const { values: params } = useParameters();
@@ -139,19 +155,19 @@ function PayrollPanel() {
   // 人件費の会社負担総額 (額面 + 会社負担の法定福利費)。人数は読めた値をそのまま掛け、
   // 読めない間は下の ⛔ が判定ごと断る (0 人として「¥0」を出さない)。
   const ec = useMemo(
-    () => calcEmployerCost(readNumberOr0(monthlyGross), { withCare }),
-    [monthlyGross, withCare],
+    () => calcEmployerCost(readNumberOr0(monthlyGross), { withCare, workersAccidentRate: waPerMille / 1000 }),
+    [monthlyGross, withCare, waPerMille],
   );
   const people = readNumberOr0(headcount);
   const payrollRefusedBy = useMemo(() => {
-    const refused = refusedFields(PAYROLL_SPECS, { commute, km, bonus, si, prevSalary, monthlyGross, headcount });
+    const refused = refusedFields(PAYROLL_SPECS, { commute, km, bonus, si, prevSalary, monthlyGross, headcount, waRate: waRateInput });
     return {
       publicTransport: refusalLabels(PAYROLL_SPECS, refused, PAYROLL_READS.publicTransport),
       car: refusalLabels(PAYROLL_SPECS, refused, PAYROLL_READS.car),
       bonus: refusalLabels(PAYROLL_SPECS, refused, PAYROLL_READS.bonus),
       employerCost: refusalLabels(PAYROLL_SPECS, refused, PAYROLL_READS.employerCost),
     };
-  }, [commute, km, bonus, si, prevSalary, monthlyGross, headcount]);
+  }, [commute, km, bonus, si, prevSalary, monthlyGross, headcount, waRateInput]);
   const stat = (l: string, v: string) => (
     <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: 12, minWidth: 150 }}>
       <div style={{ fontSize: 11, color: 'var(--text-mute)' }}>{l}</div>
@@ -212,6 +228,25 @@ function PayrollPanel() {
           <input type="checkbox" checked={withCare} onChange={(e) => setWithCare(e.target.checked)} aria-label="介護保険あり (40歳以上65歳未満)" />
           介護保険あり (40歳以上65歳未満)
         </label>
+        <label style={{ fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          労災保険の業種
+          <select
+            value={waIndustry}
+            onChange={(e) => setWaIndustry(e.target.value)}
+            aria-label="労災保険の業種"
+            style={{ ...INPUT_STYLE, width: 260, maxWidth: '100%' }}
+          >
+            {WORKERS_ACCIDENT_INDUSTRIES.map((i) => (
+              <option key={i.key} value={i.key}>
+                {i.label} (1000 分の {i.perMille})
+              </option>
+            ))}
+            <option value="custom">表に無い業種 (率を入れる)</option>
+          </select>
+        </label>
+        {waPicked === undefined && (
+          <GuardedNumber spec={PAYROLL_SPECS.waRate} value={waCustom} width={120} onChange={setWaCustom} />
+        )}
       </div>
       {payrollRefusedBy.employerCost.length > 0 ? (
         <RefusedFieldsNote labels={payrollRefusedBy.employerCost} />
@@ -234,7 +269,8 @@ function PayrollPanel() {
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6 }}>
             賞与・通勤手当・退職金・採用費は含みません。年額は月額 × 人数 × 12 です。料率は令和8年度の概算で、
-            健保の都道府県別料率・労災の業種別料率により実際の額は変わります。子ども・子育て支援金は令和8年4月分から
+            健保の都道府県別料率により実際の額は変わります。労災保険は選んだ業種の率 (1000 分の {waPerMille}・令和6年4月改定・令和8年度も同じ率) で、
+            メリット制で増減する事業所もあります。子ども・子育て支援金は令和8年4月分から
             健康保険と併せて労使折半で納めます。一般拠出金は労働保険の年度更新で年 1 回納める額の月割です。
           </div>
         </>
