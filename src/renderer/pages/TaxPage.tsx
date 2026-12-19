@@ -1245,7 +1245,7 @@ export function TaxPage() {
             <strong>社会保険料の精密概算 (標準報酬月額の上限を反映)</strong>：
             合計 {jpy(socialInsurancePrecise.total)}（厚生年金 {jpy(socialInsurancePrecise.pension)} /
             健康保険{careInsurance ? '+介護' : ''} {jpy(socialInsurancePrecise.health)} /
-            雇用保険 {jpy(socialInsurancePrecise.employment)}）。
+            雇用保険 {jpy(socialInsurancePrecise.employment)} / 子ども・子育て支援金 {jpy(socialInsurancePrecise.childSupport)}）。
             厚生年金は標準報酬月額65万円、健康保険は139万円で頭打ちになるため、高年収では上の額面比例({siEstimatePct}%)より低くなります (料率は設定 › 数値パラメータ の値。既定は令和8年度・協会けんぽ全国平均ベース)。
             {bonusApplied && (
               <> 賞与を入力した場合は、標準賞与額の上限 (厚生年金 1回{jpy(siRates.pensionBonusCapPerPayment)} / 健康保険 年{jpy(siRates.healthBonusCapAnnual)}) を反映し、年収から賞与総額を引いた残りを月額報酬として計算します。</>

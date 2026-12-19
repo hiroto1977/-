@@ -96,18 +96,18 @@ describe('runCalcQuery', () => {
     const a = runCalcQuery({ kind: 'take-home', amount: 400_000 }, 2026);
     expect(a.comp).toEqual({
       gross: 400_000,
-      employeeSocialInsurance: 60_015,
-      incomeTax: 6_972,
-      residentTax: 19_158,
-      takeHome: 313_855,
-      employerSocialInsurance: 62_615,
+      employeeSocialInsurance: 60_486,
+      incomeTax: 6_951,
+      residentTax: 19_116,
+      takeHome: 313_447,
+      employerSocialInsurance: 64_570,
     });
     expect(a.query.kind).toBe('take-home');
   });
 
-  it('solves required gross for a target take-home (手取り44万 → 額面580,088)', () => {
+  it('solves required gross for a target take-home (手取り44万 → 額面580,718)', () => {
     const a = runCalcQuery({ kind: 'required-gross', amount: 440_000 }, 2026);
-    expect(a.comp.gross).toBe(580_088); // designWelfareScheme normal と同一の逆算値
+    expect(a.comp.gross).toBe(580_718); // designWelfareScheme normal と同一の逆算値
     expect(a.comp.takeHome).toBe(440_000);
   });
 });
@@ -116,14 +116,14 @@ describe('formatCalcAnswer', () => {
   it('renders the take-home breakdown with exact yen strings', () => {
     const text = formatCalcAnswer(runCalcQuery({ kind: 'take-home', amount: 400_000 }, 2026));
     expect(text).toContain('¥400,000');
-    expect(text).toContain('¥60,015');
-    expect(text).toContain('¥313,855');
+    expect(text).toContain('¥60,486');
+    expect(text).toContain('¥313,447');
     expect(text).toContain('概算');
   });
 
   it('renders the required-gross headline with the solved gross', () => {
     const text = formatCalcAnswer(runCalcQuery({ kind: 'required-gross', amount: 440_000 }, 2026));
     expect(text).toContain('手取り ¥440,000/月 に必要な額面');
-    expect(text).toContain('¥580,088');
+    expect(text).toContain('¥580,718');
   });
 });

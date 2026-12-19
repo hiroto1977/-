@@ -134,6 +134,7 @@ import {
   PENSION_RATE,
   HEALTH_RATE,
   CARE_RATE,
+  CHILD_SUPPORT_RATE,
   EMPLOYMENT_INSURANCE_RATE,
   PENSION_BONUS_CAP_PER_PAYMENT,
   HEALTH_BONUS_CAP_ANNUAL,
@@ -637,6 +638,11 @@ export function parameterDefinitions() {
   {
     id: 'socialInsurance.employmentRate', feature: '社会保険', label: '雇用保険料率 (本人負担・一般の事業)', unit: '%', scale: 100,
     defaultValue: EMPLOYMENT_INSURANCE_RATE, min: 0, max: 0.1, kind: 'law', source: '雇用保険法 令和8年度 (0.5%)',
+  },
+  {
+    id: 'socialInsurance.childSupportRate', feature: '社会保険', label: '子ども・子育て支援金率 (本人負担)', unit: '%', scale: 100,
+    defaultValue: CHILD_SUPPORT_RATE, min: 0, max: 0.1, kind: 'law',
+    source: 'こども家庭庁・協会けんぽ 令和8年度 (被用者保険 一律 0.23% の半分・令和8年4月分から)',
   },
   {
     id: 'socialInsurance.pensionBonusCapPerPayment', feature: '社会保険', label: '厚生年金の標準賞与額の上限 (1 回あたり)', unit: '円',
@@ -1292,6 +1298,7 @@ export function socialInsuranceRates(v: ParameterValues): SocialInsuranceRates {
     healthRate: v['socialInsurance.healthRate'],
     careRate: v['socialInsurance.careRate'],
     employmentRate: v['socialInsurance.employmentRate'],
+    childSupportRate: v['socialInsurance.childSupportRate'],
     pensionBonusCapPerPayment: v['socialInsurance.pensionBonusCapPerPayment'],
     healthBonusCapAnnual: v['socialInsurance.healthBonusCapAnnual'],
   };

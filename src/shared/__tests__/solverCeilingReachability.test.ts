@@ -88,13 +88,14 @@ describe('機構 — 探索上限は在り、そこで表せる最大手取り�
 
   it('★ 手取りは額面に対し厳密には単調でない (検算で判定する理由)', () => {
     // **1 円の昇給で手取りが下がる点が実在する。** 実測で 33,322 か所・
-    // 最大の下がりは額面 ¥2,245,834 で ¥6,695。二分探索は解を見つけ損なう
-    // ことがありうるので、返り値を検算する形でなければ「解けた」を名乗れない。
+    // 最大の下がりは額面 ¥2,245,834 で ¥6,695 だった (子ども・子育て支援金を足す前の測定)。
+    // 2026-12-19 に支援金 (健康保険の等級の段に乗る) を足した後、同じ点の下がりは ¥6,694。
+    // 二分探索は解を見つけ損なうことがありうるので、返り値を検算する形でなければ「解けた」を名乗れない。
     const at = 2_245_834;
     const before = monthlyCompensation(at - 1, false, undefined, YEAR).takeHome;
     const after = monthlyCompensation(at, false, undefined, YEAR).takeHome;
     expect(after).toBeLessThan(before);
-    expect(Math.round(before - after)).toBe(6_695);
+    expect(Math.round(before - after)).toBe(6_694);
     // 対照: おおむねは増える (この検査が「常に下がる」を見ていない)。
     expect(monthlyCompensation(500_000, false, undefined, YEAR).takeHome).toBeGreaterThan(
       monthlyCompensation(400_000, false, undefined, YEAR).takeHome,

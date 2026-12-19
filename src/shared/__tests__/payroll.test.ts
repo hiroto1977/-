@@ -13,11 +13,13 @@ import {
   EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
   WORKERS_ACCIDENT_RATE,
   CHILD_CARE_CONTRIBUTION_RATE,
+  ASBESTOS_LEVY_RATE,
 } from '../payroll';
 import {
   PENSION_RATE,
   HEALTH_RATE,
   CARE_RATE,
+  CHILD_SUPPORT_RATE,
   EMPLOYMENT_INSURANCE_RATE,
   PENSION_BONUS_CAP_PER_PAYMENT,
   resolvePensionStandardMonthly,
@@ -103,8 +105,11 @@ describe('calcMonthlySocialInsurance (月次社会保険料, 本人負担)', () 
     expect(si.pension).toBe(Math.floor(300_000 * PENSION_RATE)); // 27,450
     expect(si.health).toBe(Math.floor(300_000 * HEALTH_RATE)); // 15,000
     expect(si.employment).toBe(Math.floor(300_000 * EMPLOYMENT_INSURANCE_RATE)); // 1,800
-    expect(si.total).toBe(si.pension + si.health + si.employment); // 44,250
-    expect(si.total).toBe(43_950);
+    // 子ども・子育て支援金 (令和8年4月分から) は健康保険の標準報酬月額 × 0.115% = 345 円。
+    expect(si.childSupport).toBe(Math.floor(300_000 * CHILD_SUPPORT_RATE));
+    expect(si.childSupport).toBe(345);
+    expect(si.total).toBe(si.pension + si.health + si.employment + si.childSupport);
+    expect(si.total).toBe(44_295);
   });
 
   it('adds the long-term care rate to health when withCare is true (40-64)', () => {
@@ -128,8 +133,8 @@ describe('calcMonthlySocialInsurance (月次社会保険料, 本人負担)', () 
   });
 
   it('returns all zeros at and below zero remuneration (no lowest-grade floor)', () => {
-    expect(calcMonthlySocialInsurance(0)).toEqual({ pension: 0, health: 0, employment: 0, total: 0 });
-    expect(calcMonthlySocialInsurance(-100)).toEqual({ pension: 0, health: 0, employment: 0, total: 0 });
+    expect(calcMonthlySocialInsurance(0)).toEqual({ pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 });
+    expect(calcMonthlySocialInsurance(-100)).toEqual({ pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 });
   });
 
   it('does NOT zero out a tiny positive remuneration (the <=0 guard is exclusive at >0)', () => {
@@ -170,20 +175,21 @@ describe('calcMonthlyNetSalary (月次手取り)', () => {
   it('subtracts social insurance + withholding from gross (no resident tax by default)', () => {
     const net = calcMonthlyNetSalary(300_000);
     expect(net.gross).toBe(300_000);
-    expect(net.socialInsurance).toBe(43_950);
-    expect(net.socialInsuranceBreakdown.total).toBe(43_950);
-    expect(net.incomeTax).toBe(3_709);
+    expect(net.socialInsurance).toBe(44_295);
+    expect(net.socialInsuranceBreakdown.total).toBe(44_295);
+    // 支援金 345 円/月 で課税対象が減る分 (年 4,140 円 × 5% × 1.021 ÷ 12 ≒ 17 円) だけ源泉が下がる。
+    expect(net.incomeTax).toBe(3_692);
     expect(net.residentTax).toBe(0);
-    expect(net.totalDeductions).toBe(43_950 + 3_709);
-    expect(net.takeHome).toBe(300_000 - 43_950 - 3_709); // 252,341
-    expect(net.takeHome).toBe(252_341);
+    expect(net.totalDeductions).toBe(44_295 + 3_692);
+    expect(net.takeHome).toBe(300_000 - 44_295 - 3_692); // 252,013
+    expect(net.takeHome).toBe(252_013);
   });
 
   it('subtracts a provided monthly resident tax', () => {
     const net = calcMonthlyNetSalary(300_000, { residentTaxMonthly: 15_000 });
     expect(net.residentTax).toBe(15_000);
-    expect(net.totalDeductions).toBe(43_950 + 3_709 + 15_000);
-    expect(net.takeHome).toBe(300_000 - 43_950 - 3_709 - 15_000); // 237,341
+    expect(net.totalDeductions).toBe(44_295 + 3_692 + 15_000);
+    expect(net.takeHome).toBe(300_000 - 44_295 - 3_692 - 15_000); // 237,013
   });
 
   it('ignores non-positive / non-finite resident tax overrides', () => {
@@ -210,7 +216,7 @@ describe('calcMonthlyNetSalary (月次手取り)', () => {
     expect(z).toEqual({
       gross: 0,
       socialInsurance: 0,
-      socialInsuranceBreakdown: { pension: 0, health: 0, employment: 0, total: 0 },
+      socialInsuranceBreakdown: { pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 },
       incomeTax: 0,
       residentTax: 0,
       totalDeductions: 0,
@@ -235,12 +241,15 @@ describe('calcBonusNet (賞与の手取り)', () => {
     expect(b.socialInsuranceBreakdown.pension).toBe(Math.floor(500_000 * PENSION_RATE)); // 45,750
     expect(b.socialInsuranceBreakdown.health).toBe(Math.floor(500_000 * HEALTH_RATE)); // 25,000
     expect(b.socialInsuranceBreakdown.employment).toBe(Math.floor(500_000 * EMPLOYMENT_INSURANCE_RATE)); // 3,000
-    expect(b.socialInsurance).toBe(73_250);
+    // 子ども・子育て支援金は健康保険の標準賞与額 × 0.115% = 575 円。
+    expect(b.socialInsuranceBreakdown.childSupport).toBe(Math.floor(500_000 * CHILD_SUPPORT_RATE));
+    expect(b.socialInsuranceBreakdown.childSupport).toBe(575);
+    expect(b.socialInsurance).toBe(73_825);
     expect(b.withholdingRatePct).toBe(8.168);
-    expect(b.incomeTax).toBe(34_856);
-    expect(b.totalDeductions).toBe(73_250 + 34_856);
-    expect(b.takeHome).toBe(500_000 - 73_250 - 34_856); // 391,894
-    expect(b.takeHome).toBe(391_894);
+    expect(b.incomeTax).toBe(34_809); // (500,000 − 73,825) × 8.168% = 34,809.97 → 切捨て
+    expect(b.totalDeductions).toBe(73_825 + 34_809);
+    expect(b.takeHome).toBe(500_000 - 73_825 - 34_809); // 391,366
+    expect(b.takeHome).toBe(391_366);
   });
 
   it('floors the bonus to the standard bonus (1,000-yen floor) for SI', () => {
@@ -296,9 +305,14 @@ describe('calcEmployerCost (人件費の会社負担総額)', () => {
     expect(c.employment).toBe(Math.floor(300_000 * EMPLOYMENT_INSURANCE_RATE_EMPLOYER)); // 2,550
     expect(c.workersAccident).toBe(Math.floor(300_000 * WORKERS_ACCIDENT_RATE)); // 900
     expect(c.childCare).toBe(Math.floor(300_000 * CHILD_CARE_CONTRIBUTION_RATE)); // 1,080
-    expect(c.employerContributions).toBe(27_450 + 15_000 + 2_550 + 900 + 1_080); // 46,980
-    expect(c.totalCost).toBe(300_000 + 46_980); // 346,980
-    expect(c.totalCost).toBe(346_980);
+    // 子ども・子育て支援金の会社負担分 (労使折半 = 本人と同率): 健康保険の標準報酬月額 × 0.115% = 345。
+    expect(c.childSupport).toBe(Math.floor(300_000 * CHILD_SUPPORT_RATE)); // 345
+    // 一般拠出金 (石綿・全額事業主): 賃金 × 1000分の0.02 = 6。
+    expect(c.asbestosLevy).toBe(Math.floor(300_000 * ASBESTOS_LEVY_RATE)); // 6
+    expect(c.asbestosLevy).toBe(6);
+    expect(c.employerContributions).toBe(27_450 + 15_000 + 2_550 + 900 + 1_080 + 345 + 6); // 47,331
+    expect(c.totalCost).toBe(300_000 + 47_331); // 347,331
+    expect(c.totalCost).toBe(347_331);
   });
 
   it('uses the higher employer employment-insurance rate (not the employee rate)', () => {
@@ -307,6 +321,16 @@ describe('calcEmployerCost (人件費の会社負担総額)', () => {
     const c = calcEmployerCost(300_000);
     expect(c.employment).toBe(Math.floor(300_000 * EMPLOYMENT_INSURANCE_RATE_EMPLOYER));
     expect(c.employment).not.toBe(Math.floor(300_000 * EMPLOYMENT_INSURANCE_RATE));
+  });
+
+  it('★ 支援金は健康保険の標準報酬月額・一般拠出金は実際の賃金が基礎 (2026-12-19)', () => {
+    // 報酬 1,500,000: 健保の標準報酬月額 1,500,000 (上限 139 万を超えない等級)・厚年は 65 万で頭打ち。
+    const c = calcEmployerCost(1_500_000);
+    expect(c.childSupport).toBe(Math.floor(resolveHealthStandardMonthly(1_500_000) * CHILD_SUPPORT_RATE));
+    expect(c.childSupport).not.toBe(Math.floor(resolvePensionStandardMonthly(1_500_000) * CHILD_SUPPORT_RATE));
+    expect(c.asbestosLevy).toBe(Math.floor(1_500_000 * ASBESTOS_LEVY_RATE)); // 30
+    // 一般拠出金は 1000分の0.02 (平成26年4月から)。
+    expect(ASBESTOS_LEVY_RATE).toBe(0.02 / 1000);
   });
 
   it('bases child-care contribution on the pension standard monthly grade', () => {
@@ -332,6 +356,8 @@ describe('calcEmployerCost (人件費の会社負担総額)', () => {
       employment: 0,
       workersAccident: 0,
       childCare: 0,
+      childSupport: 0,
+      asbestosLevy: 0,
       employerContributions: 0,
       totalCost: 0,
     });

@@ -173,6 +173,16 @@ export const HEALTH_RATE = 0.05;
 export const CARE_RATE = 0.0081;
 /** 雇用保険料率の本人負担 (一般の事業, 令和8年度)。令和6年度 0.6% → 令和7年度 0.55% → 令和8年度 0.5%。 */
 export const EMPLOYMENT_INSURANCE_RATE = 0.005;
+/**
+ * 子ども・子育て支援金率の本人負担 (被用者保険, 令和8年度 一律 0.23% の半分 · 2026-12-19 に足した)。
+ *
+ * 令和8年4月分の保険料 (5月の給与天引き) から、健康保険料と併せて徴収される。
+ * 算定の基礎は健康保険の標準報酬月額と標準賞与額で、**労使折半** (会社も同じ率を負担する)。
+ * 介護保険と違い年齢を問わない。**子ども・子育て拠出金 (全額事業主・0.36%) とは別の制度**である。
+ * 出典: こども家庭庁「子ども・子育て支援金制度について」・協会けんぽ「子ども・子育て支援金率について」
+ * (どちらも 令和8年度 0.23%)。国民健康保険の支援金分は市町村の条例で決まるので、ここには入らない。
+ */
+export const CHILD_SUPPORT_RATE = 0.00115;
 
 /**
  * 料率と賞与の上限。省略すると上の定数 (令和8年度・協会けんぽ全国平均)。
@@ -184,6 +194,8 @@ export interface SocialInsuranceRates {
   readonly healthRate: number;
   readonly careRate: number;
   readonly employmentRate: number;
+  /** 子ども・子育て支援金率 (本人負担)。健康保険の標準報酬月額・標準賞与額に乗じる。 */
+  readonly childSupportRate: number;
   readonly pensionBonusCapPerPayment: number;
   readonly healthBonusCapAnnual: number;
 }
@@ -193,6 +205,7 @@ export const DEFAULT_SOCIAL_INSURANCE_RATES: SocialInsuranceRates = {
   healthRate: HEALTH_RATE,
   careRate: CARE_RATE,
   employmentRate: EMPLOYMENT_INSURANCE_RATE,
+  childSupportRate: CHILD_SUPPORT_RATE,
   pensionBonusCapPerPayment: PENSION_BONUS_CAP_PER_PAYMENT,
   healthBonusCapAnnual: HEALTH_BONUS_CAP_ANNUAL,
 };
@@ -221,7 +234,8 @@ export function maxEmployeeSocialInsurance(
   rates: SocialInsuranceRates = DEFAULT_SOCIAL_INSURANCE_RATES,
 ): number {
   const pension = (PENSION_MONTHLY_CAP * 12 + rates.pensionBonusCapPerPayment * 12) * rates.pensionRate;
-  const health = (HEALTH_MONTHLY_CAP * 12 + rates.healthBonusCapAnnual) * (rates.healthRate + rates.careRate);
+  // 子ども・子育て支援金も健康保険と同じ基礎・同じ上限で掛かる (令和8年4月分から)。
+  const health = (HEALTH_MONTHLY_CAP * 12 + rates.healthBonusCapAnnual) * (rates.healthRate + rates.careRate + rates.childSupportRate);
   return Math.round(pension + health);
 }
 
@@ -280,6 +294,8 @@ export interface SocialInsuranceBreakdown {
   readonly health: number;
   /** 雇用保険料 (本人負担, 年額)。 */
   readonly employment: number;
+  /** 子ども・子育て支援金 (本人負担, 年額。健康保険と併せて徴収 · 令和8年4月分から)。 */
+  readonly childSupport: number;
   /** 本人負担の社会保険料 合計 (年額)。 */
   readonly total: number;
 }
@@ -307,7 +323,7 @@ export function calcSocialInsurance(
   // (標準報酬月額は最下位等級 58,000/88,000 で底打ちされる) ため、0/負は
   // ここで明示的に 0 を返す。境界は「0以下なら無職=保険料なし」とみなす。
   if (grossAnnual <= 0) {
-    return { pension: 0, health: 0, employment: 0, total: 0 };
+    return { pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 };
   }
   const monthly = grossAnnual / 12;
   // 標準報酬月額を等級表で決定。
@@ -318,7 +334,9 @@ export function calcSocialInsurance(
   const health = yen(healthBaseMonthly * healthRate * 12);
   // 雇用保険は賃金総額 (上限なし)。
   const employment = yen(grossAnnual * r.employmentRate);
-  return { pension, health, employment, total: pension + health + employment };
+  // 子ども・子育て支援金は健康保険の標準報酬月額が算定基礎 (介護と違い年齢を問わない)。
+  const childSupport = yen(healthBaseMonthly * r.childSupportRate * 12);
+  return { pension, health, employment, childSupport, total: pension + health + employment + childSupport };
 }
 
 /**
@@ -354,6 +372,7 @@ export function calcSocialInsuranceWithBonus(
   const healthMonthlyBase = monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0;
   let pension = pensionMonthlyBase * r.pensionRate * 12;
   let health = healthMonthlyBase * healthRate * 12;
+  let childSupport = healthMonthlyBase * r.childSupportRate * 12;
 
   // --- 賞与部分 (標準賞与額 = 1,000円未満切捨て, 上限あり) ---
   const standardBonusPer = resolveStandardBonus(bonus);
@@ -363,6 +382,7 @@ export function calcSocialInsuranceWithBonus(
   // 健康保険: 年度累計573万円で頭打ち。
   const healthBonusBaseAnnual = Math.min(standardBonusPer * bonusCount, r.healthBonusCapAnnual);
   health += healthBonusBaseAnnual * healthRate;
+  childSupport += healthBonusBaseAnnual * r.childSupportRate;
 
   // 雇用保険は賃金総額 (月額×12 + 賞与×回数, 上限なし)。
   const totalWage = monthly * 12 + bonus * bonusCount;
@@ -370,5 +390,6 @@ export function calcSocialInsuranceWithBonus(
 
   const p = yen(pension);
   const h = yen(health);
-  return { pension: p, health: h, employment, total: p + h + employment };
+  const c = yen(childSupport);
+  return { pension: p, health: h, employment, childSupport: c, total: p + h + employment + c };
 }

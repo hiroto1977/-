@@ -20,6 +20,7 @@ import {
   PENSION_RATE,
   HEALTH_RATE,
   CARE_RATE,
+  CHILD_SUPPORT_RATE,
   EMPLOYMENT_INSURANCE_RATE,
   PENSION_BONUS_CAP_PER_PAYMENT,
   HEALTH_BONUS_CAP_ANNUAL,
@@ -145,6 +146,8 @@ export interface MonthlySocialInsurance {
   readonly health: number;
   /** 雇用保険料 (本人負担, 円/月)。 */
   readonly employment: number;
+  /** 子ども・子育て支援金 (本人負担, 円/月。健康保険と併せて徴収 · 令和8年4月分から)。 */
+  readonly childSupport: number;
   /** 本人負担の社会保険料 合計 (円/月)。 */
   readonly total: number;
 }
@@ -167,7 +170,7 @@ export function calcMonthlySocialInsurance(
   monthlyRemuneration = nonNeg(monthlyRemuneration);
   // 0 / 負の報酬は等級表の底打ち (最下位等級) を持ち込まず 0 を返す。
   if (monthlyRemuneration <= 0) {
-    return { pension: 0, health: 0, employment: 0, total: 0 };
+    return { pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 };
   }
   const pensionBase = resolvePensionStandardMonthly(monthlyRemuneration);
   const healthBase = resolveHealthStandardMonthly(monthlyRemuneration);
@@ -176,7 +179,9 @@ export function calcMonthlySocialInsurance(
   const health = floorYen(healthBase * healthRate);
   // 雇用保険は標準報酬ではなくその月の賃金 (報酬) に料率を乗じる。
   const employment = floorYen(monthlyRemuneration * EMPLOYMENT_INSURANCE_RATE);
-  return { pension, health, employment, total: pension + health + employment };
+  // 子ども・子育て支援金は健康保険の標準報酬月額が算定基礎 (年齢を問わない)。
+  const childSupport = floorYen(healthBase * CHILD_SUPPORT_RATE);
+  return { pension, health, employment, childSupport, total: pension + health + employment + childSupport };
 }
 
 // --- 月次の源泉所得税 (概算: 年税額の月割) -------------------------------
@@ -271,7 +276,7 @@ export function calcMonthlyNetSalary(
   // 住民税は負・非有限を 0 に丸める (任意控除)。
   const residentTax = sanitizeResidentTax(opts.residentTaxMonthly);
   if (gross <= 0) {
-    const empty: MonthlySocialInsurance = { pension: 0, health: 0, employment: 0, total: 0 };
+    const empty: MonthlySocialInsurance = { pension: 0, health: 0, employment: 0, childSupport: 0, total: 0 };
     return {
       gross: 0,
       socialInsurance: 0,
@@ -351,8 +356,10 @@ export function calcBonusNet(
   const pension = floorYen(pensionBase * PENSION_RATE);
   const health = floorYen(healthBase * healthRate);
   const employment = floorYen(gross * EMPLOYMENT_INSURANCE_RATE);
-  const siTotal = pension + health + employment;
-  const breakdown: MonthlySocialInsurance = { pension, health, employment, total: siTotal };
+  // 子ども・子育て支援金は健康保険の標準賞与額が算定基礎。
+  const childSupport = floorYen(healthBase * CHILD_SUPPORT_RATE);
+  const siTotal = pension + health + employment + childSupport;
+  const breakdown: MonthlySocialInsurance = { pension, health, employment, childSupport, total: siTotal };
   const withholding = bonusWithholdingTax({
     bonus: gross,
     socialInsurance: siTotal,
@@ -377,6 +384,8 @@ export function calcBonusNet(
 // 雇用保険は事業主の方が高い (令和6年度 一般の事業: 本人 0.6% / 事業主 0.95%)、
 // 労災保険は全額事業主負担 (業種別。一般的な事務・サービスで概ね 0.3% 前後)。
 // 子ども・子育て拠出金 (全額事業主, 標準報酬月額に 0.36%) も会社負担に含める。
+// 子ども・子育て支援金 (令和8年4月分から・労使折半・健康保険の標準報酬月額に 0.23%) の会社負担分と、
+// 石綿健康被害救済の一般拠出金 (全額事業主・賃金総額の 1000分の0.02) も含める (2026-12-19)。
 
 /**
  * 雇用保険料率の会社負担 (一般の事業, 令和8年度)。
@@ -391,6 +400,15 @@ export const EMPLOYMENT_INSURANCE_RATE_EMPLOYER = 0.0085;
 export const WORKERS_ACCIDENT_RATE = 0.003;
 /** 子ども・子育て拠出金率 (全額事業主, 標準報酬月額・標準賞与額に乗じる)。 */
 export const CHILD_CARE_CONTRIBUTION_RATE = 0.0036;
+/**
+ * 石綿健康被害救済法の一般拠出金率 (全額事業主・全業種一律 1000分の0.02 · 2026-12-19 に足した)。
+ *
+ * 労災保険の適用事業主が、労働保険の年度更新 (6月1日〜7月10日) で労働保険料と一緒に申告・納付する。
+ * 算定の基礎は賃金総額で、労災のメリット制の割増・割引は掛からない。延納 (分割) はできない。
+ * 平成26年4月1日に 1000分の0.05 から引き下げられた。出典: 厚生労働省「石綿健康被害救済法に基づく
+ * 一般拠出金の徴収制度について」。
+ */
+export const ASBESTOS_LEVY_RATE = 0.00002;
 
 /** 人件費の会社負担総額の内訳 (月額, 円/月)。 */
 export interface EmployerCost {
@@ -406,7 +424,11 @@ export interface EmployerCost {
   readonly workersAccident: number;
   /** 子ども・子育て拠出金 (全額事業主, 円/月)。 */
   readonly childCare: number;
-  /** 会社負担の法定福利費 合計 (= 年金+健保+雇用+労災+拠出金)。 */
+  /** 子ども・子育て支援金の会社負担分 (労使折半, 円/月 · 令和8年4月分から)。 */
+  readonly childSupport: number;
+  /** 一般拠出金 (石綿健康被害救済・全額事業主, 円/月。実際は年度更新で年 1 回納める)。 */
+  readonly asbestosLevy: number;
+  /** 会社負担の法定福利費 合計 (= 年金+健保+雇用+労災+拠出金+支援金+一般拠出金)。 */
   readonly employerContributions: number;
   /** 人件費の会社負担総額 (= 額面 + 会社負担の法定福利費)。 */
   readonly totalCost: number;
@@ -420,6 +442,8 @@ export interface EmployerCost {
  * - 雇用保険: その月の賃金 (報酬) に事業主率 (0.85%) を乗じる。
  * - 労災保険: その月の賃金に労災率 (全額事業主) を乗じる。
  * - 子ども・子育て拠出金: 厚生年金の標準報酬月額に拠出金率を乗じる (全額事業主)。
+ * - 子ども・子育て支援金: 健康保険の標準報酬月額に支援金率を乗じる (会社折半分 = 本人負担と同率)。
+ * - 一般拠出金: その月の賃金に 1000分の0.02 を乗じる (全額事業主。年度更新で年 1 回納める額の月割)。
  * 0 / 負の額面は全 0 を返す。各保険料は 1 円未満切捨て。
  *
  * @param monthlyGross 額面月給 (円/月)
@@ -439,6 +463,8 @@ export function calcEmployerCost(
       employment: 0,
       workersAccident: 0,
       childCare: 0,
+      childSupport: 0,
+      asbestosLevy: 0,
       employerContributions: 0,
       totalCost: 0,
     };
@@ -453,7 +479,10 @@ export function calcEmployerCost(
   const workersAccident = floorYen(gross * WORKERS_ACCIDENT_RATE);
   // 子ども・子育て拠出金は厚生年金の標準報酬月額が算定基礎。
   const childCare = floorYen(pensionBase * CHILD_CARE_CONTRIBUTION_RATE);
-  const employerContributions = pension + health + employment + workersAccident + childCare;
+  // 子ども・子育て支援金の会社負担分は本人負担と同率 (労使折半)。
+  const childSupport = floorYen(healthBase * CHILD_SUPPORT_RATE);
+  const asbestosLevy = floorYen(gross * ASBESTOS_LEVY_RATE);
+  const employerContributions = pension + health + employment + workersAccident + childCare + childSupport + asbestosLevy;
   const totalCost = gross + employerContributions;
   return {
     gross,
@@ -462,6 +491,8 @@ export function calcEmployerCost(
     employment,
     workersAccident,
     childCare,
+    childSupport,
+    asbestosLevy,
     employerContributions,
     totalCost,
   };
