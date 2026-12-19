@@ -145,6 +145,7 @@ import {
   WORKERS_ACCIDENT_INDUSTRIES,
 } from '../../shared/payroll';
 import { SICKNESS_WAITING_DAYS, sicknessAllowance } from '../../shared/sicknessAllowance';
+import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
 import {
@@ -684,6 +685,19 @@ export function TaxPage() {
       perMille,
     } as const;
   }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siIndustry, siWaCustomStr, siRates]);
+
+  // --- ⑰ 社会保険料を誰が払うか (会社負担 / 個人負担 / 個人事業者負担 · 2026-12-19) ---
+  // 計算はしない: ⑬ ⑭ ⑮ の結果を受け取って並べるだけ (`socialInsuranceBurden.ts`)。
+  const [burdenKey, setBurdenKey] = useState<BurdenKey>('company');
+  const burdens = useMemo(
+    () =>
+      burdenViews(
+        'error' in siSplit ? null : siSplit.result,
+        'error' in nhi ? null : nhi.result,
+        'error' in np ? null : np.result,
+      ),
+    [siSplit, nhi, np],
+  );
 
   // --- ⑯ 傷病手当金 (健康保険・2026-12-19) ---
   const [sickMonthlyStr, setSickMonthlyStr] = useState('300000');
@@ -2085,6 +2099,66 @@ export function TaxPage() {
               </div>
             </div>
           )}
+        </Section>
+
+        <Section title="⑰ 社会保険料を誰が払うか (会社負担 / 個人負担 / 個人事業者負担)" count={3}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            上の ⑬ ⑭ ⑮ の入力で計算した社会保険料を、払う人ごとに分けて並べます。ボタンで切り替えてください。
+            会社員・役員は、会社と本人が半分ずつ払う物が多く、個人事業者は国民健康保険と国民年金を自分で全額払います。
+          </div>
+          <div role="group" aria-label="払う人" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            {burdens.map((b) => (
+              <button
+                key={b.key}
+                type="button"
+                data-tax-burden-tab={b.key}
+                aria-pressed={burdenKey === b.key}
+                onClick={() => setBurdenKey(b.key)}
+                className={burdenKey === b.key ? 'primary' : 'soft'}
+                style={{ minHeight: 32 }}
+              >
+                {b.title}
+              </button>
+            ))}
+          </div>
+          <div data-tax-burden-totals style={{ display: 'grid', gridTemplateColumns: wrapColumns(3, 160), gap: 12, marginBottom: 12 }}>
+            {burdens.map((b) => (
+              <Stat key={b.key} label={`${b.title} (年額)`} value={b.ok ? jpy(b.total) : '計算していません'} positive={burdenKey === b.key} />
+            ))}
+          </div>
+          {burdens
+            .filter((b) => b.key === burdenKey)
+            .map((b) =>
+              b.ok ? (
+                <div key={b.key} data-tax-burden={b.key}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: 'left', padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>{b.title} の内訳</th>
+                        <th style={{ textAlign: 'right', padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>年額</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {b.rows.map((r) => (
+                        <tr key={r.label} data-tax-burden-row={r.label}>
+                          <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border)' }}>{r.label}</td>
+                          <td style={{ padding: '4px 6px', borderBottom: '1px solid var(--border)', textAlign: 'right' }}>{jpy(r.amount)}</td>
+                        </tr>
+                      ))}
+                      <tr data-tax-burden-row="合計">
+                        <td style={{ padding: '4px 6px', fontWeight: 700 }}>合計 (月あたり {jpy(b.monthly)})</td>
+                        <td style={{ padding: '4px 6px', textAlign: 'right', fontWeight: 700 }}>{jpy(b.total)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>{b.note}</div>
+                </div>
+              ) : (
+                <div key={b.key} data-tax-burden-refused={b.key} role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+                  {b.reason}
+                </div>
+              ),
+            )}
         </Section>
       </div>
 
