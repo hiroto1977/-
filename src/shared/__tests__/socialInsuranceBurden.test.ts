@@ -30,7 +30,12 @@ describe('burdenViews — 社会保険料を誰が払うかで 3 つに分ける
     if (!employee?.ok) throw new Error('個人負担が出ない');
     expect(employee.total).toBe(split.employee.total);
     expect(employee.total).toBe(531_540);
-    expect(employee.rows.map((r) => r.label).join()).not.toMatch(/労災|拠出金/);
+    const employerOnly = /労災|拠出金/;
+    // 針は会社負担の行には当たる (標本) —— 当たらない綴りで「無い」と言わないため。
+    const [company] = burdenViews(split, nhi, pension);
+    if (!company?.ok) throw new Error('会社負担が出ない');
+    expect(company.rows.filter((r) => employerOnly.test(r.label))).toHaveLength(3);
+    expect(employee.rows.filter((r) => employerOnly.test(r.label))).toHaveLength(0);
     expect(employee.monthly).toBe(44_295);
   });
 

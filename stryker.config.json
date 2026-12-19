@@ -356,6 +356,8 @@
     "src/shared/serviceAdvisor.ts",
     "src/shared/serviceId.ts",
     "src/shared/shigyoTypes.ts",
+    "src/shared/sicknessAllowance.ts",
+    "src/shared/socialInsuranceBurden.ts",
     "src/shared/storageDurability.ts",
     "src/shared/talent.ts",
     "src/shared/taxAutomobile.ts",
