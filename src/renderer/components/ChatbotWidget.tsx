@@ -48,6 +48,14 @@ import {
   type MemoryCommand,
 } from '../data/agentMemory';
 import { AGENT_BRIEFING_LABEL, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import {
+  MEMORY_DROPPED_NOTE,
+  MEMORY_SHARE_NO,
+  MEMORY_SHARE_YES,
+  memoryShareQuestionText,
+  relevantMemories,
+  sharedPrompt,
+} from '../data/agentMemoryShare';
 import { upcomingDeadlines } from '../data/deadlineCalendar';
 import { loadDeadlineSettings } from '../data/deadlineStore';
 import { BALANCE_SHEET_COLLECTION } from '../data/balanceSheet';
@@ -438,6 +446,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   /* ゴールコーチ (聞き取り → 逆算 → 毎日のタスク)。状態は端末に残し、利用者に見えるのは会話だけ。 */
   const [coach, setCoach] = useState<CoachState | null>(coachLoad.state);
   const [coachChips, setCoachChips] = useState<readonly string[]>([]);
+  /* 覚えたことを AI へ渡すかを尋ねている間の質問と、並べた記憶 (段 3 · 選ぶまで送らない)。 */
+  const [pendingShare, setPendingShare] = useState<{ readonly text: string; readonly memories: readonly string[] } | null>(null);
   const [pendingIntent, setPendingIntent] = useState<VoiceIntent | null>(null);
   // パーソナルエージェントの記憶を全部忘れる前の確認 (2026-12-20)。次に話しかけた言葉で確定か取りやめかを決める。
   const [pendingForgetAll, setPendingForgetAll] = useState(false);
@@ -590,6 +600,29 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
   };
 
+  /**
+   * 自由質問を AI へ送る。答えたら会話に足して `null`、断られた・橋が無いときは定型文へ添える文 (無ければ空) を返す。
+   * `memories` は利用者が「覚えたことも送る」を選んだときだけ渡る (段 3)。
+   */
+  const askLlm = async (text: string, memories: readonly string[]): Promise<string | null> => {
+    setBusy(true);
+    // 送る直前にもう一度読む (設定が変わった後でも、画面の断りと行き先が食い違わない)。
+    const toGrok = await grokIsDefault(window.serviceHub);
+    // 関係しそうな画面と行き方を添える (アプリの画面の名前だけ —— 記録は入らない)。添えると天井を超えるなら添えない。
+    const hint = knowledgeHintForLlm(findInApp(text, APP_KNOWLEDGE, 3, preferred));
+    const built = sharedPrompt(text, memories, hint, MAX_OLLAMA_PROMPT_CHARS);
+    const llm = toGrok ? await tryGrok(built.prompt) : await tryLocalConcierge(built.prompt);
+    setBusy(false);
+    const dropped = built.memoryDropped ? `\n\n${MEMORY_DROPPED_NOTE}` : '';
+    if (llm !== null && 'reply' in llm) {
+      append({ role: 'bot', text: `🧠 ${llm.reply}${dropped}`, routedThrough: toGrok ? GROK_LABEL : ollamaRecipient.label });
+      return null;
+    }
+    // 試して断られたなら、そう言う。橋が無い (`null`) ときは定型文が正しい
+    // ——「Ollama 接続時は…」はその人にとって真である (パス 449)。
+    return llm !== null ? `\n\n${llm.refusal}${dropped}` : '';
+  };
+
   const send = async (raw: string) => {
     const text = raw.trim();
     if (!text || busy) return;
@@ -602,6 +635,18 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
     setInput('');
     append({ role: 'user', text });
+
+    // 覚えたことを送るかを尋ねていたら、その答え (2026-12-20 · 段 3)。ほかの言葉なら、尋ねていた質問は送らない。
+    const share = pendingShare;
+    setPendingShare(null);
+    if (share !== null && (text === MEMORY_SHARE_YES || text === MEMORY_SHARE_NO)) {
+      const note = await askLlm(share.text, text === MEMORY_SHARE_YES ? share.memories : []);
+      if (note !== null) {
+        const fallback = replyTo(share.text, { ...CHAT_CONTEXT, preferred });
+        append({ role: 'bot', text: fallback.text + note, routedThrough: fallback.routedThrough });
+      }
+      return;
+    }
 
     // パーソナルエージェントの記憶 (2026-12-20)。「覚えて」「何を覚えてる？」「N 番を忘れて」の言い回しのときだけ答え、
     // それ以外は今までの経路 (コーチ・操作・計算・数字・案内) へ渡す。**危機・他害の言葉は先に寄り添いへ** (下の replyTo)。
@@ -692,21 +737,19 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     // 解釈不能のときだけ、Ollama 接続環境なら自由質問として LLM へ。
     let ollamaNote = '';
     if (reply.kind === 'fallback') {
-      setBusy(true);
-      // 送る直前にもう一度読む (設定が変わった後でも、画面の断りと行き先が食い違わない)。
-      const toGrok = await grokIsDefault(window.serviceHub);
-      // 関係しそうな画面と行き方を添える (アプリの画面の名前だけ —— 記録は入らない)。添えると天井を超えるなら添えない。
-      const hint = knowledgeHintForLlm(findInApp(text, APP_KNOWLEDGE, 3, preferred));
-      const prompt = charsOverCeiling(text + hint, MAX_OLLAMA_PROMPT_CHARS) > 0 ? text : text + hint;
-      const llm = toGrok ? await tryGrok(prompt) : await tryLocalConcierge(prompt);
-      setBusy(false);
-      if (llm !== null && 'reply' in llm) {
-        append({ role: 'bot', text: `🧠 ${llm.reply}`, routedThrough: toGrok ? GROK_LABEL : ollamaRecipient.label });
+      // 関係しそうな覚えたことが在れば、**送る前に**中身を並べて選んでもらう (段 3)。読めなければ尋ねずに質問だけを送る。
+      // 橋が無い (AI へ送れない) ときは尋ねない —— 選んでも送る先が無い。
+      const memoryRows = window.serviceHub ? await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION) : null;
+      const memories = memoryRows === null ? [] : relevantMemories(text, orderMemories(memoryRows).map((r) => r.data));
+      if (memories.length > 0) {
+        const toGrok = await grokIsDefault(window.serviceHub);
+        setPendingShare({ text, memories });
+        append({ role: 'bot', text: memoryShareQuestionText(memories, toGrok ? GROK_LABEL : ollamaRecipient.label), routedThrough: AGENT_MEMORY_LABEL });
         return;
       }
-      // 試して断られたなら、そう言う。橋が無い (`null`) ときは定型文が正しい
-      // ——「Ollama 接続時は…」はその人にとって真である (パス 449)。
-      if (llm !== null) ollamaNote = `\n\n${llm.refusal}`;
+      const note = await askLlm(text, []);
+      if (note === null) return;
+      ollamaNote = note;
     }
 
     append({ role: 'bot', text: reply.text + storeNote + ollamaNote, routedThrough: reply.routedThrough });
@@ -919,7 +962,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       </div>
 
       <div className="concierge-chips">
-        {(coachChips.length > 0 ? coachChips : suggestions).map((s) => (
+        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : coachChips.length > 0 ? coachChips : suggestions).map((s) => (
           <button key={s} type="button" onClick={() => void send(s)}>
             {s}
           </button>

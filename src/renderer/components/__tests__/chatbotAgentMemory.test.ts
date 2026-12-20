@@ -24,15 +24,18 @@ if (!('scrollTo' in Element.prototype)) {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let invoked: string[] = [];
+let sentPrompts: string[] = [];
 
 beforeEach(async () => {
   await resetRecordStore();
   invoked = [];
+  sentPrompts = [];
   (window as unknown as Record<string, unknown>).serviceHub = {
     fetchSnapshot: async () => ({ ok: true, data: {} }),
-    invoke: async (service: string, action: string) => {
+    invoke: async (service: string, action: string, payload?: { messages?: { content: string }[] }) => {
       if (service === 'assistant' && action === 'providers') return { ok: true, data: { providers: [] } };
       invoked.push(`${service}/${action}`);
+      for (const m of payload?.messages ?? []) sentPrompts.push(m.content);
       return { ok: true, data: { text: 'LLM の答え' } };
     },
   };
@@ -198,5 +201,69 @@ describe('AI コンシェルジュ — パーソナルエージェントの今�
     const el = await ask('今日の予定');
     await waitForText(() => el.textContent ?? '', 'ゴールコーチ');
     expect(el.textContent ?? '').not.toContain(AGENT_BRIEFING_LABEL);
+  });
+});
+
+describe('AI コンシェルジュ — 覚えたことを AI へ渡す (段 3 · 送る前に選ぶ)', () => {
+  async function clickChip(el: HTMLElement, label: string): Promise<void> {
+    const chip = await waitForElement(
+      () => Array.from(el.querySelectorAll('.concierge-chips button')).find((b) => b.textContent === label) ?? null,
+      `「${label}」のボタン`,
+    );
+    await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+  }
+
+  beforeEach(async () => {
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: '朝は 9 時から作業する', savedAt: '2026-12-01' });
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: '取引先 A社の締めは 20 日', savedAt: '2026-12-02' });
+  });
+
+  it('★ 関係しそうな記憶が在れば、送る前に中身を見せて尋ね、選ぶまで送らない', async () => {
+    const el = await ask('A社とはどう付き合えばいい？');
+    await waitForText(() => el.textContent ?? '', 'この質問に関係しそうな覚えたことが 1 件あります');
+    const t = el.textContent ?? '';
+    expect(t).toContain('・取引先 A社の締めは 20 日');
+    expect(t).not.toContain('・朝は 9 時から作業する');
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 「覚えたことも送る」を押すと、見せた記憶だけを質問に足して送る', async () => {
+    const el = await ask('A社とはどう付き合えばいい？');
+    await waitForText(() => el.textContent ?? '', '関係しそうな覚えたこと');
+    await clickChip(el, '覚えたことも送る');
+    await waitForText(() => el.textContent ?? '', 'LLM の答え');
+    expect(invoked).toEqual(['assistant/chat']);
+    expect(sentPrompts).toHaveLength(1);
+    expect(sentPrompts[0]).toContain('A社とはどう付き合えばいい？');
+    expect(sentPrompts[0]).toContain('- 取引先 A社の締めは 20 日');
+    expect(sentPrompts[0]).not.toContain('朝は 9 時から作業する');
+  });
+
+  it('★ 「質問だけ送る」を押すと、記憶を送らない', async () => {
+    const el = await ask('A社とはどう付き合えばいい？');
+    await waitForText(() => el.textContent ?? '', '関係しそうな覚えたこと');
+    await clickChip(el, '質問だけ送る');
+    await waitForText(() => el.textContent ?? '', 'LLM の答え');
+    expect(sentPrompts).toHaveLength(1);
+    expect(sentPrompts[0]).not.toContain('A社の締めは 20 日');
+  });
+
+  it('★ ほかの言葉を話しかけると、尋ねていた質問は送らない', async () => {
+    const el = await ask('A社とはどう付き合えばいい？');
+    await waitForText(() => el.textContent ?? '', '関係しそうな覚えたこと');
+    await say(el, '何を覚えてる？');
+    await waitForText(() => el.textContent ?? '', '覚えていること (2 件');
+    expect(invoked).toEqual([]);
+    // 尋ねていた答えの言葉を後から言っても、もう送らない (自由質問として扱う —— 記憶は渡らない)
+    await say(el, '覚えたことも送る');
+    await waitForText(() => (invoked.length > 0 ? 'sent' : ''), 'sent');
+    expect(sentPrompts.join('\n')).not.toContain('A社の締めは 20 日');
+  });
+
+  it('対照: 関係しそうな記憶が無い質問は、今までどおり尋ねずに送る', async () => {
+    const el = await ask('量子力学について教えて');
+    await waitForText(() => el.textContent ?? '', 'LLM の答え');
+    expect(sentPrompts[0]).not.toContain('参考 —— 利用者が覚えておくよう頼んだこと');
+    expect(el.textContent ?? '').not.toContain('関係しそうな覚えたこと');
   });
 });
