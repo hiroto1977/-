@@ -361,6 +361,7 @@
     "src/renderer/data/agentMemory.ts",
     "src/renderer/data/agentBriefing.ts",
     "src/renderer/data/agentMemoryShare.ts",
+    "src/renderer/data/agentChain.ts",
     "src/shared/storageDurability.ts",
     "src/shared/talent.ts",
     "src/shared/taxAutomobile.ts",

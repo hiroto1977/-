@@ -93,6 +93,7 @@ const LEDGER: readonly Row[] = [
       + '**別の画面**の操作子なので、2026-09-27 (パス 499) に同じ画面の種類から移した (名指しする画面が描いているかを問う ★ が、'
       + 'ライブラリの画面にその綴りが無いことを見つけた)。',
   },
+  { name: '実行', kind: 'same-screen-control', renderedIn: 'src/renderer/components/ChatbotWidget.tsx', why: 'AI コンシェルジュの「調べて送る」の案内が名指しする (2026-12-20 · 段 4)。文は `agentChain.ts` が組み、押す所は同じコンシェルジュの確認の窓のボタン。' },
   { name: '仕入れから写す', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/FoodPage.tsx', why: '食材の仕入れの面の説明が名指す。押す所は同じ画面のレシピ原価の面の、材料の行のボタン (2026-12-15)。' },
   { name: 'この文を整理する', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/ClaimsPage.tsx', why: 'クレーム一次対応の、まだ整理していないときの案内が名指しする。文は shared が組み、押す所は同じ画面の ① の節のボタン。' },
   { name: '材料を渡す', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/WatchPage.tsx', why: '見張りアシスタントの、材料がまだ無いときの案内が名指しする (実物の label は「＋ 材料を渡す」で、名指しはその後方一致)。文は shared が組み、押す所は同じ画面に在る。' },
