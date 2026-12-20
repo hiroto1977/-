@@ -13,7 +13,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { TeamPage } from '../TeamPage';
 import { _resetRecordStoreForTests } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
-import { bonusWithholdingTax, calcEmployerCost, publicTransportCommute } from '../../../shared/payroll';
+import { bonusWithholdingTax, calcEmployerCost, publicTransportCommute, WORKERS_ACCIDENT_INDUSTRIES } from '../../../shared/payroll';
 import { jpy } from '../../../shared/formatters';
 import { waitForText } from '../../__tests__/jsdomWait';
 
@@ -169,6 +169,46 @@ describe('チームページ — 人件費の会社負担総額', () => {
     const care = calcEmployerCost(400_000, { withCare: true });
     expect(care.health).toBeGreaterThan(c.health);
     expect(q.stat('会社負担: 健康保険')).toBe(jpy(care.health));
+  });
+
+  it('労災保険の業種を選ぶと、その率で会社負担の労災保険が変わる (2026-12-19)', async () => {
+    // 既定は「その他の各種事業」(1000 分の 3)
+    expect(q.stat('会社負担: 労災保険')).toBe(jpy(calcEmployerCost(300_000).workersAccident));
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="労災保険の業種"]');
+    expect(select).not.toBeNull();
+    // 選べる業種は、税務ページ ⑮ と同じ表 + 表に無い業種
+    expect(Array.from(select!.options).map((o) => o.value)).toEqual([
+      ...WORKERS_ACCIDENT_INDUSTRIES.map((i) => i.key),
+      'custom',
+    ]);
+    await act(async () => {
+      select!.value = 'construction';
+      select!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const build = calcEmployerCost(300_000, { workersAccidentRate: 0.0095 });
+    expect(build.workersAccident).toBe(2_850);
+    expect(q.stat('会社負担: 労災保険')).toBe(jpy(2_850));
+    expect(q.stat('法定福利費 合計 (1 人・月)')).toBe(jpy(build.employerContributions));
+    expect(q.stat('人件費総額 (1 人・月)')).toBe(jpy(build.totalCost));
+    expect(container.textContent).toContain('1000 分の 9.5');
+    // 表の業種を選んでいる間は、率を入れる欄を出さない
+    expect(container.querySelector('input[aria-label="労災保険率 (1000 分の)"]')).toBeNull();
+  });
+
+  it('表に無い業種は率を自分で入れ、読めない率は人件費を断る (2026-12-19)', async () => {
+    const select = container.querySelector<HTMLSelectElement>('select[aria-label="労災保険の業種"]')!;
+    await act(async () => {
+      select.value = 'custom';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await type('労災保険率 (1000 分の)', '88');
+    expect(q.stat('会社負担: 労災保険')).toBe(jpy(calcEmployerCost(300_000, { workersAccidentRate: 0.088 }).workersAccident));
+    await type('労災保険率 (1000 分の)', '-1');
+    expect(q.input('労災保険率 (1000 分の)').getAttribute('aria-invalid')).toBe('true');
+    expect(() => q.stat('人件費総額 (1 人・月)')).toThrow('not found');
+    await type('労災保険率 (1000 分の)', '101');
+    expect(q.input('労災保険率 (1000 分の)').getAttribute('aria-invalid')).toBe('true');
+    expect(() => q.stat('会社負担: 労災保険')).toThrow('not found');
   });
 
   it('読めない額面・人数は 0 の人件費を出さず、判定ごと断る', async () => {

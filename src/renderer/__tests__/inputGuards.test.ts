@@ -654,6 +654,8 @@ describe('KIND 表と正規表現の static 変異体を測る (動的 import �
     kw: 'kW', kwh: 'kWh', kwhPerKwDay: 'kWh/kW/日', yenPerKwh: '円/kWh',
     // 2026-12-08: カカオ・クラフトチョコの試算
     trees: '本', kg: 'kg', grams: 'g',
+    // 2026-12-19: 人材の画面の労災保険率
+    perMille: '‰',
   } as const satisfies Record<NumSpec['kind'], string>;
   /** 桁を尋ねる既定。`null` は**種類としては尋ねない** —— 上限は欄の spec が持つ (暦の月・年・団体・戸)。 */
   const SANE = {
@@ -667,6 +669,7 @@ describe('KIND 表と正規表現の static 変異体を測る (動的 import �
     hives: 10000, fishCount: 10000000,
     kw: 100000, kwh: 1000000, kwhPerKwDay: 10, yenPerKwh: 1000,
     trees: 100000, kg: 100000, grams: 10000,
+    perMille: null,
   } as const satisfies Record<NumSpec['kind'], number | null>;
   type Kind = keyof typeof UNITS;
   const KINDS = Object.keys(UNITS) as Kind[];

@@ -474,7 +474,7 @@ export interface EmployerCost {
  * 会社負担総額 = 額面 + 会社負担の法定福利費。法定福利費は:
  * - 厚生年金・健康保険: 標準報酬月額に料率を乗じた額の **会社折半分** (本人負担と同率)。
  * - 雇用保険: その月の賃金 (報酬) に事業主率 (0.85%) を乗じる。
- * - 労災保険: その月の賃金に労災率 (全額事業主) を乗じる。
+ * - 労災保険: その月の賃金に業種の労災率 (全額事業主) を乗じる。
  * - 子ども・子育て拠出金: 厚生年金の標準報酬月額に拠出金率を乗じる (全額事業主)。
  * - 子ども・子育て支援金: 健康保険の標準報酬月額に支援金率を乗じる (会社折半分 = 本人負担と同率)。
  * - 一般拠出金: その月の賃金に 1000分の0.02 を乗じる (全額事業主。年度更新で年 1 回納める額の月割)。
@@ -482,13 +482,16 @@ export interface EmployerCost {
  *
  * @param monthlyGross 額面月給 (円/月)
  * @param opts.withCare 40歳以上65歳未満 (介護保険料を会社も折半) か
+ * @param opts.workersAccidentRate 労災保険率 (例: 0.0095 = 1000 分の 9.5)。業種で決まる
+ *   (`WORKERS_ACCIDENT_INDUSTRIES`)。省略時 `WORKERS_ACCIDENT_RATE` (その他の各種事業)。負・非有限は 0。
  */
 export function calcEmployerCost(
   monthlyGross: number,
-  opts: { withCare?: boolean } = {},
+  opts: { withCare?: boolean; workersAccidentRate?: number } = {},
 ): EmployerCost {
   const gross = nonNeg(monthlyGross);
   const withCare = opts.withCare ?? false;
+  const workersAccidentRate = nonNeg(opts.workersAccidentRate ?? WORKERS_ACCIDENT_RATE);
   if (gross <= 0) {
     return {
       gross: 0,
@@ -510,7 +513,7 @@ export function calcEmployerCost(
   const pension = floorYen(pensionBase * PENSION_RATE);
   const health = floorYen(healthBase * healthRate);
   const employment = floorYen(gross * EMPLOYMENT_INSURANCE_RATE_EMPLOYER);
-  const workersAccident = floorYen(gross * WORKERS_ACCIDENT_RATE);
+  const workersAccident = floorYen(gross * workersAccidentRate);
   // 子ども・子育て拠出金は厚生年金の標準報酬月額が算定基礎。
   const childCare = floorYen(pensionBase * CHILD_CARE_CONTRIBUTION_RATE);
   // 子ども・子育て支援金の会社負担分は本人負担と同率 (労使折半)。
