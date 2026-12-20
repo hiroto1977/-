@@ -15,7 +15,9 @@ import {
   MAX_AGENT_MEMORY_CHARS,
   memoryLine,
   memoryRefusal,
+  MAX_RECALL_TOPIC_CHARS,
   parseMemoryCommand,
+  recallMemoriesText,
   rememberedText,
 } from '../agentMemory';
 
@@ -168,5 +170,51 @@ describe('文', () => {
     expect(forgetIndexRefusal(3, 3)).toBeNull();
     expect(forgetIndexRefusal(4, 3)).toContain('4 番の記憶はありません (いま覚えているのは 1〜3 番)');
     expect(forgetIndexRefusal(0, 3)).toContain('0 番の記憶はありません');
+  });
+});
+
+describe('覚えたことから探す (段 3 · 「〜について覚えてる？」)', () => {
+  it.each([
+    ['A社について覚えてる？', 'A社'],
+    ['A社のこと覚えてる?', 'A社'],
+    ['A社について何か覚えてる？', 'A社'],
+    ['取引先 B社に関して覚えていることはある？', '取引先 B社'],
+    ['締めについて覚えてることある？', '締め'],
+    ['朝のことで覚えている？', '朝'],
+  ])('「%s」は「%s」を探す', (raw, topic) => {
+    expect(parseMemoryCommand(raw)).toEqual({ op: 'recall', topic });
+  });
+
+  it('★ 自分を指す語は一覧のまま・長すぎる手がかりは探さない', () => {
+    expect(parseMemoryCommand('私について覚えてる？')).toEqual({ op: 'list' });
+    expect(parseMemoryCommand('自分のこと覚えてる？')).toEqual({ op: 'list' });
+    const long = 'あ'.repeat(MAX_RECALL_TOPIC_CHARS);
+    expect(parseMemoryCommand(`${long}について覚えてる？`)).toEqual({ op: 'recall', topic: long });
+    expect(parseMemoryCommand(`${long}いについて覚えてる？`)).not.toEqual(expect.objectContaining({ op: 'recall' }));
+  });
+
+  it('★ 当たった記憶を一覧と同じ番号で並べる (全角と半角・大文字と小文字・空白を揃えて比べる)', () => {
+    const rows = [
+      { text: '朝は 9 時から作業する', savedAt: '2026-12-01' },
+      { text: '取引先 Ａ社の締めは 20 日', savedAt: '2026-12-02' },
+      { text: 'a社 の担当は佐藤さん', savedAt: '2026-12-03' },
+    ];
+    expect(recallMemoriesText('A社', rows)).toBe(
+      ['🧠 「A社」について覚えていること (2 件 · この端末の中だけ):', '2. 取引先 Ａ社の締めは 20 日 (2026-12-02)', '3. a社 の担当は佐藤さん (2026-12-03)'].join('\n'),
+    );
+  });
+
+  it('★ 空白の有無は比べない (手がかりにだけ空白がある・記憶にだけ空白がある)', () => {
+    const rows = [{ text: '取引先 A社の締めは 20 日', savedAt: '2026-12-02' }];
+    expect(recallMemoriesText('取引先A社', rows)).toContain('1. 取引先 A社の締めは 20 日');
+    expect(recallMemoriesText('A 社', [{ text: 'A社の担当', savedAt: '2026-12-03' }])).toContain('1. A社の担当');
+    expect(recallMemoriesText('先 A', rows)).toContain('(1 件');
+  });
+
+  it('当たらなければそう言い、全部を見る言い方を言う。読めない行には当たらない', () => {
+    expect(recallMemoriesText('C社', [{ text: 'A社', savedAt: '2026-12-01' }, { text: 42 }])).toBe(
+      '🧠 「C社」について覚えていることはありません。「何を覚えてる？」で全部を見られます。',
+    );
+    expect(recallMemoriesText('4', [{ text: 42, savedAt: '4' }])).toContain('覚えていることはありません');
   });
 });

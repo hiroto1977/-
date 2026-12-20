@@ -147,6 +147,19 @@ describe('AI コンシェルジュ — パーソナルエージェントの記�
     expect(await memories()).toEqual([]);
   });
 
+  it('★ 「〜について覚えてる？」は覚えたことから探し、一覧と同じ番号で答える。網へ出ない', async () => {
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: '朝は 9 時から作業する', savedAt: '2026-12-01' });
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: '取引先 A社の締めは 20 日', savedAt: '2026-12-02' });
+    const el = await ask('A社について覚えてる？');
+    await waitForText(() => el.textContent ?? '', '「A社」について覚えていること (1 件');
+    const t = el.textContent ?? '';
+    expect(t).toContain('2. 取引先 A社の締めは 20 日');
+    expect(t).not.toContain('朝は 9 時から作業する');
+    await say(el, 'C社について覚えてる？');
+    await waitForText(() => el.textContent ?? '', '「C社」について覚えていることはありません');
+    expect(invoked).toEqual([]);
+  });
+
   it('対照: 記憶の言い回しでない文は今までどおり (自由質問は LLM へ回る)', async () => {
     const el = await ask('量子力学について教えて');
     await waitForText(() => el.textContent ?? '', 'LLM の答え');

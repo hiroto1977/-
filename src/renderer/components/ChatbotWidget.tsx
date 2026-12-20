@@ -43,6 +43,7 @@ import {
   memoryRefusal,
   orderMemories,
   parseMemoryCommand,
+  recallMemoriesText,
   rememberedText,
   type MemoryCommand,
 } from '../data/agentMemory';
@@ -563,6 +564,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     const ordered = orderMemories(rows);
     try {
       if (cmd.op === 'list') return formatMemoryList(ordered.map((r) => r.data));
+      if (cmd.op === 'recall') return recallMemoriesText(cmd.topic, ordered.map((r) => r.data));
       if (cmd.op === 'remember') {
         const refusal = memoryRefusal(cmd.text, ordered.length);
         if (refusal !== null) return `🧠 ${refusal}`;
