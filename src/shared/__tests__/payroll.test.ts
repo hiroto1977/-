@@ -15,6 +15,8 @@ import {
   WORKERS_ACCIDENT_INDUSTRIES,
   CHILD_CARE_CONTRIBUTION_RATE,
   ASBESTOS_LEVY_RATE,
+  DEFAULT_EMPLOYER_ONLY_RATES,
+  annualSocialInsuranceSplit,
 } from '../payroll';
 import {
   PENSION_RATE,
@@ -25,6 +27,7 @@ import {
   PENSION_BONUS_CAP_PER_PAYMENT,
   resolvePensionStandardMonthly,
   resolveHealthStandardMonthly,
+  DEFAULT_SOCIAL_INSURANCE_RATES,
 } from '../taxSocialInsurance';
 
 describe('publicTransportCommute', () => {
@@ -367,6 +370,42 @@ describe('calcEmployerCost (人件費の会社負担総額)', () => {
       expect(calcEmployerCost(400_000, { workersAccidentRate: i.perMille / 1000 }).workersAccident)
         .toBe(Math.floor(400_000 * i.perMille / 1000));
     }
+  });
+
+  it('台帳の料率と会社だけの率を渡すと、その率で計算する。省略すると令和8年度のまま (2026-12-20)', () => {
+    const base = calcEmployerCost(300_000);
+    expect(calcEmployerCost(300_000, { rates: DEFAULT_SOCIAL_INSURANCE_RATES, employerRates: DEFAULT_EMPLOYER_ONLY_RATES })).toEqual(base);
+    const c = calcEmployerCost(300_000, {
+      withCare: true,
+      rates: { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1, healthRate: 0.05, careRate: 0.01, childSupportRate: 0.002 },
+      employerRates: { employmentEmployerRate: 0.012, childCareContributionRate: 0.005, asbestosLevyRate: 0.0001 },
+    });
+    expect(c.pension).toBe(30_000);
+    expect(c.health).toBe(18_000);
+    expect(c.childSupport).toBe(600);
+    expect(c.employment).toBe(3_600);
+    expect(c.childCare).toBe(1_500);
+    expect(c.asbestosLevy).toBe(30);
+    expect(c.employerContributions).toBe(30_000 + 18_000 + 600 + 3_600 + c.workersAccident + 1_500 + 30);
+    // 負・非有限の率は 0 (負の保険料を出さない)
+    const neg = calcEmployerCost(300_000, {
+      rates: { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: -0.1, healthRate: Number.NaN, childSupportRate: -1 },
+      employerRates: { employmentEmployerRate: -0.1, childCareContributionRate: Number.NaN, asbestosLevyRate: -1 },
+    });
+    expect([neg.pension, neg.health, neg.childSupport, neg.employment, neg.childCare, neg.asbestosLevy]).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('annualSocialInsuranceSplit も会社だけの率を受け、本人負担は変えない (2026-12-20)', () => {
+    const base = annualSocialInsuranceSplit({ monthly: 300_000, bonusPerPayment: 500_000, bonusPaymentsPerYear: 2 });
+    const er = { employmentEmployerRate: 0.012, childCareContributionRate: 0.005, asbestosLevyRate: 0.0001 };
+    const s = annualSocialInsuranceSplit({ monthly: 300_000, bonusPerPayment: 500_000, bonusPaymentsPerYear: 2, employerRates: er });
+    expect(s.employee).toEqual(base.employee);
+    // 賃金総額 = 300,000 × 12 + 500,000 × 2 = 4,600,000
+    expect(s.employer.employment).toBe(55_200);
+    expect(s.employer.asbestosLevy).toBe(460);
+    // 拠出金 = (標準報酬月額 300,000 × 12 + 標準賞与 500,000 × 2) × 0.5%
+    expect(s.employer.childCare).toBe(23_000);
+    expect(annualSocialInsuranceSplit({ monthly: 300_000, officer: true, employerRates: er }).employer.employment).toBe(0);
   });
 
   it('returns all zeros at and below zero gross', () => {

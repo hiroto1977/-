@@ -38,6 +38,7 @@ import {
   WORKERS_ACCIDENT_INDUSTRIES,
 } from '../../shared/payroll';
 import { useParameters } from '../data/parameterOverrides';
+import { employerOnlyRates, socialInsuranceRates } from '../../shared/parameters';
 import { jpy } from '../../shared/formatters';
 import { GuardedNumber } from '../components/GuardedNumber';
 import { readNumberOr0, refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
@@ -155,8 +156,14 @@ function PayrollPanel() {
   // 人件費の会社負担総額 (額面 + 会社負担の法定福利費)。人数は読めた値をそのまま掛け、
   // 読めない間は下の ⛔ が判定ごと断る (0 人として「¥0」を出さない)。
   const ec = useMemo(
-    () => calcEmployerCost(readNumberOr0(monthlyGross), { withCare, workersAccidentRate: waPerMille / 1000 }),
-    [monthlyGross, withCare, waPerMille],
+    () => calcEmployerCost(readNumberOr0(monthlyGross), {
+      withCare,
+      workersAccidentRate: waPerMille / 1000,
+      // 折半する料率と会社だけの率は、設定の数値パラメータ「社会保険」から読む (2026-12-20)。
+      rates: socialInsuranceRates(params),
+      employerRates: employerOnlyRates(params),
+    }),
+    [monthlyGross, withCare, waPerMille, params],
   );
   const people = readNumberOr0(headcount);
   const payrollRefusedBy = useMemo(() => {
@@ -269,7 +276,7 @@ function PayrollPanel() {
           </div>
           <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 6 }}>
             賞与・通勤手当・退職金・採用費は含みません。年額は月額 × 人数 × 12 です。料率は令和8年度の概算で、
-            健保の都道府県別料率により実際の額は変わります。労災保険は選んだ業種の率 (1000 分の {waPerMille}・令和6年4月改定・令和8年度も同じ率) で、
+            設定 › 数値パラメータ「社会保険」の値で計算します (健康保険は都道府県で違うので、自分の都道府県の率に置き換えてください)。労災保険は選んだ業種の率 (1000 分の {waPerMille}・令和6年4月改定・令和8年度も同じ率) で、
             メリット制で増減する事業所もあります。子ども・子育て支援金は令和8年4月分から
             健康保険と併せて労使折半で納めます。一般拠出金は労働保険の年度更新で年 1 回納める額の月割です。
           </div>
