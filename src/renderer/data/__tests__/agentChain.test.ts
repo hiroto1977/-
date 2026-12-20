@@ -11,6 +11,8 @@ describe('parseDataSendCommand —— 調べて送る言い回し', () => {
     ['先月の利益を #keiei へ投稿してください', { topic: 'profit', span: 'last-month' }, '#keiei'],
     ['社員の人数をスラックの＃team に送って。', { topic: 'members', span: 'latest' }, '#team'],
     ['売上を #sales チャンネルに流して', { topic: 'sales', span: 'latest' }, '#sales'],
+    // ★ 送り先の名前に話題の語が在っても、問いは結びより前だけから読む
+    ['社員の人数を #売上 に送って', { topic: 'members', span: 'latest' }, '#売上'],
   ])('「%s」は調べて送る', (raw, question, channel) => {
     expect(parseDataSendCommand(raw)).toEqual({ question, channel });
   });
@@ -23,6 +25,7 @@ describe('parseDataSendCommand —— 調べて送る言い回し', () => {
     '会議の資料を #general に送って',
     '今月の売上は？',
     '今月の売上を #general で見せて',
+    '「好調」の売上を #general に送って',
   ])('「%s」は読まない', (raw) => {
     expect(parseDataSendCommand(raw)).toBeNull();
   });

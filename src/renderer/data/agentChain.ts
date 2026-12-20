@@ -37,11 +37,13 @@ export interface DataSendCommand {
  * (「売上」だけでも「最後の月の売上は？」と読む —— 送ると言われた物を調べる)。
  */
 export function parseDataSendCommand(raw: string): DataSendCommand | null {
-  if (!SEND_TAIL.test(raw)) return null;
+  const tail = SEND_TAIL.exec(raw);
+  if (tail === null) return null;
   if (quotedSpan(raw) !== null) return null;
   const channels = channelTokens(raw);
   if (channels.length !== 1) return null;
-  const head = raw.replace(SEND_TAIL, '').trim();
+  // 結びより前だけを問いとして読む (送り先の名前 —— 「#売上」ほか —— を話題に数えない)。前後の空白は問いの読み方に効かない。
+  const head = raw.slice(0, tail.index);
   const question = parseDataQuestion(`${head}？`);
   return question === null ? null : { question, channel: channels[0]! };
 }
