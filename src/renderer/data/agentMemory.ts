@@ -107,7 +107,8 @@ export function parseMemoryCommand(raw: string): MemoryCommand | null {
 
   const recall = RECALL.exec(text);
   if (recall !== null) {
-    const topic = recall[1]!.trim();
+    // 前後の空白は式の `\s*` が組の外へ出すので、組は前後の空白を持たない。
+    const topic = recall[1]!;
     if (SELF_TOPIC.test(topic)) return { op: 'list' };
     if (countChars(topic) <= MAX_RECALL_TOPIC_CHARS) return { op: 'recall', topic };
   }
@@ -235,7 +236,9 @@ export function forgottenText(index: number, data: Record<string, unknown>): str
 
 /** 比べるための形 (全角と半角・大文字と小文字・空白を揃える)。 */
 function recallKey(s: string): string {
-  return s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+  const folded = s.normalize('NFKC');
+  // Stryker disable next-line MethodExpression: 大文字へ揃えても小文字へ揃えても答えは同じ (比べる両側をこの 1 つの関数で揃えるので等価)
+  return folded.toLowerCase().replace(/\s/gu, '');
 }
 
 /**

@@ -204,6 +204,13 @@ describe('覚えたことから探す (段 3 · 「〜について覚えてる�
     );
   });
 
+  it('★ 空白の有無は比べない (手がかりにだけ空白がある・記憶にだけ空白がある)', () => {
+    const rows = [{ text: '取引先 A社の締めは 20 日', savedAt: '2026-12-02' }];
+    expect(recallMemoriesText('取引先A社', rows)).toContain('1. 取引先 A社の締めは 20 日');
+    expect(recallMemoriesText('A 社', [{ text: 'A社の担当', savedAt: '2026-12-03' }])).toContain('1. A社の担当');
+    expect(recallMemoriesText('先 A', rows)).toContain('(1 件');
+  });
+
   it('当たらなければそう言い、全部を見る言い方を言う。読めない行には当たらない', () => {
     expect(recallMemoriesText('C社', [{ text: 'A社', savedAt: '2026-12-01' }, { text: 42 }])).toBe(
       '🧠 「C社」について覚えていることはありません。「何を覚えてる？」で全部を見られます。',
