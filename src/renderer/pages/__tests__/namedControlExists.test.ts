@@ -297,6 +297,13 @@ const LEDGER: readonly Row[] = [
       + '索引が全画面と 1 行ずつ一致することを `renderer/__tests__/appKnowledgeIndex.test.ts` が見る。',
   },
   {
+    name: '${MEMORY_SHARE_NO}',
+    kind: 'runtime-label',
+    why:
+      '覚えたことを AI へ渡すかを尋ねる文 (2026-12-20 · 段 3)。入る値は `agentMemoryShare.ts` の定数で、同じ定数を'
+      + 'AI コンシェルジュの候補ボタンが描く —— 押すとその質問が送られることを `components/__tests__/chatbotAgentMemory.test.ts` が実際に押して見る。',
+  },
+  {
     name: '${screen}',
     kind: 'runtime-label',
     why:
