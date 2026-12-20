@@ -51,6 +51,7 @@ import { parseA8netReward } from '../a8netRewards';
 import { parseUnmannedStore, parseVendingMachine } from '../vendingBusiness';
 import { parseWatchWeek } from '../watchWeekly';
 import { claimCaseFromTriage } from '../claimCases';
+import { agentMemoryRecord } from '../agentMemory';
 import { parseFoodPermit, parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { parseCheckItem, parseCheckLog } from '../dailyChecks';
 import { parseResume } from '../resume';
@@ -234,6 +235,10 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
   it('work-assignments: 実物の書き手 (parseAssignment) の出力', () => {
     roundTrips('work-assignments', parseAssignment({ member: 'a@example.com', title: '月次決算', hoursPerWeek: '8' }), 'no-note');
     roundTrips('work-assignments', parseAssignment({ member: 'a@example.com', title: '月次決算', hoursPerWeek: '2.5', note: '締め日まで' }), 'note');
+  });
+
+  it('agent-memory: 実物の書き手 (agentMemoryRecord) の出力', () => {
+    roundTrips('agent-memory', agentMemoryRecord('  朝は 9 時から作業する ', '2026-12-20'), 'trimmed');
   });
 
   it('claim-cases: 実物の書き手 (claimCaseFromTriage) の出力', () => {

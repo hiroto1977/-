@@ -125,6 +125,8 @@ export const BACKUP_COLLECTION_RECORD_LIMITS: Readonly<Record<string, number>> =
   'mentor-sessions': 500,
   // 業務の割当 (パス 556): 一覧は窓を掛けるが表は全行を集計する。1 人 20 件 × 席数の上限より十分広い天井。
   'work-assignments': 5_000,
+  // パーソナルエージェントの記憶 (2026-12-20): 書き手は MAX_AGENT_MEMORIES (200) 件で止める。復元はその 10 倍まで。
+  'agent-memory': 2_000,
   'hydroponics-batches': 5_000,
   'kpi-budgets': 5_000,
   'kpi-actuals': 5_000,

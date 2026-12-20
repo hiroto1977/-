@@ -588,6 +588,11 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: '認可サーバの応答 (JSON) を読む —— expires_in は JSON の数として届き、入力欄の文字列ではない',
   },
   parseLatestRelease: { kind: 'not-typed', why: 'GitHub の最新リリースの応答 (JSON) を読む' },
+  parseMemoryCommand: {
+    kind: 'not-typed',
+    why: 'コンシェルジュへの発話を記憶の言い回し (覚える・一覧・忘れる) に読む。数は「N 番を忘れて」の一覧の番号 (1〜4 桁の整数・全角は半角へ) だけで、'
+      + '金額や欄の値は読まず何も保存しない。番号は一覧の件数と突き合わせ、範囲の外は断る (`forgetIndexRefusal` · 2026-12-20)',
+  },
   parseJsonText: { kind: 'not-typed', why: '第三者の本文を JSON として読む (文言は定数・パス 311)' },
   parseNumericInput: { kind: 'numbers', why: '受給判定の画面の読み手 (保存しない) —— 年齢・経営年数ほか' },
   parseAmountInput: { kind: 'numbers', why: '税・手当の画面の読み手 (保存しない) —— 課税所得・額面年収ほか' },

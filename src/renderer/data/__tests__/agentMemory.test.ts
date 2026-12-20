@@ -1,0 +1,172 @@
+/**
+ * パーソナルエージェントの記憶 (`agentMemory.ts`) の言い回し・断り・文。
+ *
+ * 要点は 2 つ —— ① 記憶の言い回しのときだけ答え、それ以外 (画面の案内・操作・計算・普通の文) は `null` で
+ * 今までの経路へ渡す (出来る事を崩さない) ② 秘密は覚えない・天井を超えたら切らずに断る。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  agentMemoryRecord,
+  forgetAllConfirmText,
+  orderMemories,
+  formatMemoryList,
+  forgetIndexRefusal,
+  MAX_AGENT_MEMORIES,
+  MAX_AGENT_MEMORY_CHARS,
+  memoryLine,
+  memoryRefusal,
+  parseMemoryCommand,
+  rememberedText,
+} from '../agentMemory';
+
+describe('parseMemoryCommand — 記憶の言い回し', () => {
+  it.each([
+    ['「朝は 9 時から作業する」と覚えて', '朝は 9 時から作業する'],
+    ['取引先 A社の締めは 20 日だと覚えておいて', '取引先 A社の締めは 20 日だ'],
+    ['覚えて: 好きな画面は KPI', '好きな画面は KPI'],
+    ['メモ：来月は税理士に相談する', '来月は税理士に相談する'],
+    ['猫アレルギーを覚えてください。', '猫アレルギー'],
+    ['決算は 3 月ってメモして', '決算は 3 月'],
+    ['  朝型を覚えて  ', '朝型'],
+    ['覚えて: 締めは 20 日   ', '締めは 20 日'],
+  ])('覚える: %s', (raw, text) => {
+    expect(parseMemoryCommand(raw)).toEqual({ op: 'remember', text });
+  });
+
+  it.each([
+    '何を覚えてる？',
+    '何を覚えている?',
+    '覚えていることを教えて',
+    '記憶を見せて',
+    'メモの一覧',
+    '私について何を知ってる？',
+  ])('一覧: %s', (raw) => {
+    expect(parseMemoryCommand(raw)).toEqual({ op: 'list' });
+  });
+
+  it.each([
+    ['2 番を忘れて', 2],
+    ['３番目を消して', 3],
+    ['10を削除して', 10],
+    ['1 番の記憶を忘れてください', 1],
+  ])('1 件を忘れる: %s', (raw, index) => {
+    expect(parseMemoryCommand(raw)).toEqual({ op: 'forget', index });
+  });
+
+  it.each(['全部忘れて', 'すべての記憶を消して', '全てのメモを削除して'])('全部を忘れる: %s', (raw) => {
+    expect(parseMemoryCommand(raw)).toEqual({ op: 'forget-all' });
+  });
+
+  it('何をするかが読めない形は、尋ね返す (覚えるなら例を、忘れるなら番号を尋ねる)', () => {
+    const remember = '何を覚えますか？ 例:「「朝は 9 時から作業する」と覚えて」「覚えて: 取引先 A社の締めは 20 日」';
+    expect(parseMemoryCommand('覚えて')).toEqual({ op: 'unclear', hint: remember });
+    expect(parseMemoryCommand('メモ:')).toEqual({ op: 'unclear', hint: remember });
+    expect(parseMemoryCommand('記憶を忘れて')).toEqual({
+      op: 'unclear',
+      hint: '忘れる記憶の番号を教えてください (例:「2 番を忘れて」)。「何を覚えてる？」で番号つきの一覧を出します。',
+    });
+  });
+
+  it('★ 記憶の言い回しでない文は null (今までの経路 —— 案内・操作・計算・質問 —— へ渡す)', () => {
+    for (const raw of [
+      'KPI を開いて',
+      '手取り 30 万に必要な額面は？',
+      'Slack の #general に「こんにちは」と送って',
+      '今月の売上は？',
+      '傘を忘れて困った',
+      '傘を忘れて',
+      'メモを書いた',
+      '昨日のことを覚えていない',
+      'パスワードを忘れた',
+      '何ができる？',
+      '',
+      '   ',
+    ]) {
+      expect(parseMemoryCommand(raw), raw).toBeNull();
+    }
+  });
+});
+
+describe('memoryRefusal — 覚えてよいか', () => {
+  it('普通の事実は覚える', () => {
+    expect(memoryRefusal('朝は 9 時から作業する', 0)).toBeNull();
+  });
+
+  it('★ 秘密の言葉・伏字が反応する綴りは断る', () => {
+    // 鍵の形の見本は実行時に組む (ソースに鍵の綴りを置くと lint:secrets が鳴る —— 正しく)
+    const keyLike = ['sk', 'ant', 'api03', 'abcdefghijklmnopqrstuvwxyz0123456789'].join('-');
+    for (const t of ['パスワードは abc123', '暗証番号 1234', 'API キーを覚えて', keyLike, 'カード番号は 4111']) {
+      expect(memoryRefusal(t, 0), t).toMatch(/秘密は覚えません/);
+    }
+  });
+
+  it('天井を超えたら切らずに断る (文字で数える)', () => {
+    expect(memoryRefusal('あ'.repeat(MAX_AGENT_MEMORY_CHARS), 0)).toBeNull();
+    expect(memoryRefusal('😀'.repeat(MAX_AGENT_MEMORY_CHARS), 0)).toBeNull();
+    expect(memoryRefusal('あ'.repeat(MAX_AGENT_MEMORY_CHARS + 1), 0)).toContain(`${MAX_AGENT_MEMORY_CHARS} 文字まで`);
+    expect(memoryRefusal('x', MAX_AGENT_MEMORIES - 1)).toBeNull();
+    expect(memoryRefusal('x', MAX_AGENT_MEMORIES)).toContain(`${MAX_AGENT_MEMORIES} 件まで`);
+    expect(memoryRefusal('   ', 0)).toBe('覚える内容が空です。');
+  });
+});
+
+describe('文', () => {
+  it('書き手は前後の空白を落とし、日を持つ', () => {
+    expect(agentMemoryRecord('  朝型  ', '2026-12-20')).toEqual({ text: '朝型', savedAt: '2026-12-20' });
+  });
+
+  it('一覧は番号つき・覚えた順・消し方を言う。空なら覚え方を言う', () => {
+    const list = formatMemoryList([
+      { text: '朝型', savedAt: '2026-12-01' },
+      { text: '締めは 20 日', savedAt: '2026-12-02' },
+    ]);
+    expect(list).toContain('覚えていること (2 件 · この端末の中だけ)');
+    expect(list).toContain('1. 朝型 (2026-12-01)');
+    expect(list).toContain('2. 締めは 20 日 (2026-12-02)');
+    expect(list).toContain('「N 番を忘れて」');
+    expect(formatMemoryList([])).toContain('まだ何も覚えていません');
+  });
+
+  it('一覧の文は全文で決まる', () => {
+    expect(formatMemoryList([{ text: '朝型', savedAt: '2026-12-01' }])).toBe(
+      '🧠 覚えていること (1 件 · この端末の中だけ):\n1. 朝型 (2026-12-01)\n\n消すときは「N 番を忘れて」、全部なら「全部忘れて」と話しかけてください。',
+    );
+    expect(memoryLine({ text: '  朝型  ' })).toBe('朝型');
+  });
+
+  it('並びは覚えた順 (古い物が 1 番)・同じ時刻なら id の順', () => {
+    const rows = [
+      { id: 'b', createdAt: 2, data: {} },
+      { id: 'c', createdAt: 1, data: {} },
+      { id: 'a', createdAt: 2, data: {} },
+      { id: 'd', createdAt: 1, data: {} },
+    ];
+    expect(orderMemories(rows).map((r) => r.id)).toEqual(['c', 'd', 'a', 'b']);
+    expect(orderMemories([...rows].reverse()).map((r) => r.id)).toEqual(['c', 'd', 'a', 'b']);
+    expect(rows.map((r) => r.id)).toEqual(['b', 'c', 'a', 'd']);
+  });
+
+  it('全部忘れる前の確認は件数を言い、0 件なら何も尋ねない', () => {
+    expect(forgetAllConfirmText(0)).toBe('🧠 まだ何も覚えていません。');
+    expect(forgetAllConfirmText(2)).toBe(
+      '🧠 覚えていること 2 件をすべて忘れます。元に戻せません。よければ「はい、全部忘れて」と話しかけてください (ほかの言葉を話しかけると取りやめます)。',
+    );
+  });
+
+  it('★ 読めない行も一覧に残す (消せるように)・長すぎる行は畳む', () => {
+    expect(memoryLine({ text: 42 })).toBe('(内容が読めません)');
+    expect(memoryLine({ text: 'x'.repeat(5000), savedAt: '2026-12-20' })).toBe(`${'x'.repeat(MAX_AGENT_MEMORY_CHARS)}… (2026-12-20)`);
+  });
+
+  it('覚えた返事は「AI へは送りません」と言う', () => {
+    expect(rememberedText(' 朝型 ')).toBe('🧠 覚えました:「朝型」\nこの端末の中だけに置き、AI へは送りません。「何を覚えてる？」で一覧を出せます。');
+  });
+
+  it('番号の範囲外は断る', () => {
+    expect(forgetIndexRefusal(1, 0)).toBe('🧠 まだ何も覚えていません。');
+    expect(forgetIndexRefusal(1, 3)).toBeNull();
+    expect(forgetIndexRefusal(3, 3)).toBeNull();
+    expect(forgetIndexRefusal(4, 3)).toContain('4 番の記憶はありません (いま覚えているのは 1〜3 番)');
+    expect(forgetIndexRefusal(0, 3)).toContain('0 番の記憶はありません');
+  });
+});
