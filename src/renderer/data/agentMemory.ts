@@ -46,6 +46,8 @@ export type MemoryCommand =
   | { readonly op: 'list' }
   | { readonly op: 'forget'; readonly index: number }
   | { readonly op: 'forget-all' }
+  /** 「〜について覚えてる？」(段 3 · 覚えたことから探して答える)。 */
+  | { readonly op: 'recall'; readonly topic: string }
   /** 言い回しは記憶の物だが、何をするかが読めない (「覚えて」だけ・番号の無い「忘れて」)。 */
   | { readonly op: 'unclear'; readonly hint: string };
 
@@ -64,6 +66,16 @@ const LIST_PATTERNS: readonly RegExp[] = [
   /(?:記憶|メモ)の一覧/u,
   /私(?:について|のこと)(?:何を?)?(?:知って(?:い)?る|覚えて(?:い)?る)/u,
 ];
+
+/** 「〜について覚えてる？」—— 手がかりの語は 1 つ目の組。 */
+const RECALL =
+  /^\s*(.+?)\s*(?:について|のこと|に関して|に関すること)(?:で|は)?\s*(?:何か|なにか)?\s*(?:覚えて(?:い)?る|記憶して(?:い)?る)(?:こと)?(?:は|が)?\s*(?:ある|あります)?\s*(?:か)?\s*[？?。]*\s*$/u;
+
+/** 自分を指す語 (「私について覚えてる？」「自分のこと覚えてる？」は全部の一覧を出す)。 */
+const SELF_TOPIC = /^(?:私|わたし|僕|ぼく|俺|おれ|自分)$/u;
+
+/** 探す手がかりの語の天井 (文字)。 */
+export const MAX_RECALL_TOPIC_CHARS = 40;
 
 /** 番号を指して忘れる。 */
 const FORGET_ONE = /(\d{1,4})\s*(?:番|番目|つ目|個目)?\s*(?:を|の記憶を|のメモを)?\s*(?:忘れて|消して|削除して)(?:ください|下さい|ね)?\s*[。！!]*\s*$/u;
@@ -91,6 +103,13 @@ export function parseMemoryCommand(raw: string): MemoryCommand | null {
   if (one !== null) {
     const index = Number(one[1]);
     return { op: 'forget', index };
+  }
+
+  const recall = RECALL.exec(text);
+  if (recall !== null) {
+    const topic = recall[1]!.trim();
+    if (SELF_TOPIC.test(topic)) return { op: 'list' };
+    if (countChars(topic) <= MAX_RECALL_TOPIC_CHARS) return { op: 'recall', topic };
   }
 
   for (const p of LIST_PATTERNS) {
@@ -212,4 +231,25 @@ export function forgetAllConfirmText(count: number): string {
 /** 1 件忘れたときの返事。 */
 export function forgottenText(index: number, data: Record<string, unknown>): string {
   return `🧠 ${index} 番「${memoryLine(data)}」を忘れました。`;
+}
+
+/** 比べるための形 (全角と半角・大文字と小文字・空白を揃える)。 */
+function recallKey(s: string): string {
+  return s.normalize('NFKC').toLowerCase().replace(/\s+/gu, '');
+}
+
+/**
+ * 「〜について覚えてる？」の返事 —— 手がかりの語を含む記憶を、**一覧と同じ番号**で並べる (そのまま「N 番を忘れて」に使える)。
+ * 比べるのは全角と半角・大文字と小文字・空白を揃えた形。AI へは送らない (この端末の中で探すだけ)。
+ */
+export function recallMemoriesText(topic: string, rows: readonly Record<string, unknown>[]): string {
+  const key = recallKey(topic);
+  const shownTopic = displayField(topic, MAX_RECALL_TOPIC_CHARS);
+  const hits = rows
+    .map((r, i) => ({ r, n: i + 1 }))
+    .filter(({ r }) => typeof r.text === 'string' && recallKey(r.text).includes(key));
+  if (hits.length === 0) {
+    return `🧠 「${shownTopic}」について覚えていることはありません。「何を覚えてる？」で全部を見られます。`;
+  }
+  return [`🧠 「${shownTopic}」について覚えていること (${hits.length} 件 · この端末の中だけ):`, ...hits.map(({ r, n }) => `${n}. ${memoryLine(r)}`)].join('\n');
 }
