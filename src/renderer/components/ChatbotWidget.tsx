@@ -28,7 +28,7 @@ import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
 import { coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
-import { answerDataQuestion, parseDataQuestion } from '../data/chatData';
+import { answerDataQuestion, parseDataQuestion, type DataSnapshot } from '../data/chatData';
 import { readCollectionNow, readRecordsNow } from '../data/readCollectionNow';
 import { getRecordStore } from '../data/store';
 import { detectCrisis, detectHarmToOthers } from '../data/counseling';
@@ -48,6 +48,7 @@ import {
   type MemoryCommand,
 } from '../data/agentMemory';
 import { AGENT_BRIEFING_LABEL, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
   MEMORY_SHARE_NO,
@@ -342,6 +343,17 @@ function downloadRequests(): FeatureRequest[] {
  * 接続している利用者にとって偽である。理由は `data/chatbotOllama.ts`。
  */
 type OllamaTry = { readonly reply: string } | { readonly refusal: string } | null;
+
+/** 数字の答えに読む記録 (読めなかった collection は `null` —— 0 件とは別)。外へは送らない。 */
+async function readDataSnapshot(): Promise<DataSnapshot> {
+  const [sales, kpi, balanceSheets, members] = await Promise.all([
+    readCollectionNow<SalesEntry>(SALES_COLLECTION),
+    readCollectionNow<KpiActual>(KPI_ACTUALS_COLLECTION),
+    readRecordsNow<Record<string, unknown>>(BALANCE_SHEET_COLLECTION),
+    readCollectionNow<Member>(MEMBERS_COLLECTION),
+  ]);
+  return { sales, kpi, balanceSheets, members, today: localIsoDate() };
+}
 
 /** 自由質問は共有のアシスタント経由で LiteLLM（balanced）へ。 */
 async function tryLocalConcierge(prompt: string): Promise<OllamaTry> {
@@ -684,6 +696,25 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       return;
     }
 
+    // 調べて送る (2026-12-20 · 段 4)。「今月の売上を Slack の #general に送って」—— 数字は端末の記録から調べ (読むだけ)、
+    // 送るのは確認の窓で「実行」を押したときだけ (外へ送る手順は 1 つずつ確認を取る)。危機・他害の言葉は先に寄り添いへ。
+    const dataSend = detectCrisis(text) || detectHarmToOthers(text) ? null : parseDataSendCommand(text);
+    if (dataSend !== null) {
+      setBusy(true);
+      const snapshot = await readDataSnapshot();
+      setBusy(false);
+      const answer = answerDataQuestion(dataSend.question, snapshot);
+      const intent = dataSendIntent(dataSend, answer.text);
+      const refusal = voiceWriteRefusal(intent.serviceId, intent.action, intent.params);
+      if (refusal !== null) {
+        append({ role: 'bot', text: `${answer.text}\n\n⚠ ${voiceWriteRefusalMessage('スラック', intent.action ?? '', refusal)}`, routedThrough: AGENT_CHAIN_LABEL });
+        return;
+      }
+      append({ role: 'bot', text: dataSendLeadText(answer.text, dataSend.channel), routedThrough: AGENT_CHAIN_LABEL });
+      setPendingIntent(intent);
+      return;
+    }
+
     // ゴールコーチ。**危機・感情の言葉は渡さない** (下の replyTo = 寄り添いへ回る)。
     // コーチの言い回しでなければ `null` で、他の依頼 (操作・計算・質問) をそのまま答える。
     if (isSafeForCoach(text, EMOTION_MARKERS)) {
@@ -722,14 +753,9 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         : null;
     if (dataQuestion !== null) {
       setBusy(true);
-      const [sales, kpi, balanceSheets, members] = await Promise.all([
-        readCollectionNow<SalesEntry>(SALES_COLLECTION),
-        readCollectionNow<KpiActual>(KPI_ACTUALS_COLLECTION),
-        readRecordsNow<Record<string, unknown>>(BALANCE_SHEET_COLLECTION),
-        readCollectionNow<Member>(MEMBERS_COLLECTION),
-      ]);
+      const snapshot = await readDataSnapshot();
       setBusy(false);
-      const answer = answerDataQuestion(dataQuestion, { sales, kpi, balanceSheets, members, today: localIsoDate() });
+      const answer = answerDataQuestion(dataQuestion, snapshot);
       append({ role: 'bot', text: answer.text, routedThrough: DATA_ANSWER_LABEL });
       return;
     }
