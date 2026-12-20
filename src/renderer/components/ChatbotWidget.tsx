@@ -46,6 +46,9 @@ import {
   rememberedText,
   type MemoryCommand,
 } from '../data/agentMemory';
+import { AGENT_BRIEFING_LABEL, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import { upcomingDeadlines } from '../data/deadlineCalendar';
+import { loadDeadlineSettings } from '../data/deadlineStore';
 import { BALANCE_SHEET_COLLECTION } from '../data/balanceSheet';
 import { MEMBERS_COLLECTION, type Member } from '../data/members';
 import { SALES_COLLECTION, type SalesEntry } from '../data/sales';
@@ -612,6 +615,25 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       });
       setBusy(false);
       append({ role: 'bot', text: answer, routedThrough: AGENT_MEMORY_LABEL });
+      return;
+    }
+
+    // 今日の用事 (2026-12-20 · 段 2)。「おはよう」「今日の用事」のときだけ —— 直す前は「うまく解釈できませんでした」と
+    // 答えていた言い回しなので、ほかの働きは変わらない。期限は端末の小さな設定から数え、記憶は件数だけ読む (網へ出ない)。
+    if (isBriefingCommand(text)) {
+      const today = localIsoDate();
+      const loaded = loadDeadlineSettings();
+      const rows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
+      append({
+        role: 'bot',
+        text: briefingText({
+          deadlines: upcomingDeadlines(loaded.settings, today),
+          calendarChosen: loaded.settings.entity !== null,
+          calendarNote: loaded.note,
+          memoryCount: rows === null ? null : rows.length,
+        }),
+        routedThrough: AGENT_BRIEFING_LABEL,
+      });
       return;
     }
 

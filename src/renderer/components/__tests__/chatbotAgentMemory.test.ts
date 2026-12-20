@@ -6,12 +6,14 @@
  * 記憶の言い回しでない文は今までの経路へ渡ること (出来る事を崩さない) を見る。
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChatbotWidget } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
 import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
+import { AGENT_BRIEFING_LABEL } from '../../data/agentBriefing';
+import { DEADLINE_SETTINGS_KEY } from '../../data/deadlineStore';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
 
@@ -150,5 +152,38 @@ describe('AI コンシェルジュ — パーソナルエージェントの記�
     await waitForText(() => el.textContent ?? '', 'LLM の答え');
     expect(invoked.length).toBeGreaterThan(0);
     expect(await memories()).toEqual([]);
+  });
+});
+
+describe('AI コンシェルジュ — パーソナルエージェントの今日の用事 (段 2)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('★ 「おはよう」で近い期限と覚えている件数を言う。網へ出ない', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 0, 7, 9, 0, 0));
+    localStorage.setItem(DEADLINE_SETTINGS_KEY, JSON.stringify({ entity: 'sole-proprietor', withholding: 'monthly' }));
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: 'A', savedAt: '2026-12-01' });
+    const el = await ask('おはよう');
+    await waitForText(() => el.textContent ?? '', '今日の用事です。');
+    const t = el.textContent ?? '';
+    expect(t).toContain('源泉所得税の納付 (12 月に差し引いた分) —— 2027-01-10 (あと 3 日)');
+    expect(t).toContain('覚えていることが 1 件あります');
+    expect(t).toContain(AGENT_BRIEFING_LABEL);
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 期限のカレンダーを使っていなければ、選ぶ場所を言う', async () => {
+    const el = await ask('今日の用事を教えて');
+    await waitForText(() => el.textContent ?? '', '期限はまだ数えていません');
+    expect(el.textContent ?? '').not.toContain('覚えていることが');
+    expect(invoked).toEqual([]);
+  });
+
+  it('対照: ゴールコーチの「今日の予定」は今日の用事にしない', async () => {
+    const el = await ask('今日の予定');
+    await waitForText(() => el.textContent ?? '', 'ゴールコーチ');
+    expect(el.textContent ?? '').not.toContain(AGENT_BRIEFING_LABEL);
   });
 });
