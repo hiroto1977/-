@@ -14,7 +14,7 @@ import { SERVICES } from '../../services';
 import { navigateTo } from '../../navigate';
 import { TeamPage } from '../TeamPage';
 import { RealEstatePage } from '../RealEstatePage';
-import { annualSocialInsuranceSplit } from '../../../shared/payroll';
+import { annualSocialInsuranceSplit, calcEmployerCost, DEFAULT_EMPLOYER_ONLY_RATES } from '../../../shared/payroll';
 import { TaxPage } from '../TaxPage';
 import { EmotionsPage } from '../EmotionsPage';
 import { DocstudioPage } from '../DocstudioPage';
@@ -291,6 +291,31 @@ describe('給与 — 通勤手当の非課税限度', () => {
     await waitForText(text, `公共交通機関の非課税限度は月 ${jpy(100_000)}`);
     expect(text()).not.toContain(`月 ${jpy(150_000)}`);
   });
+
+  it('人件費の会社負担: 台帳の折半の料率と会社だけの率が効く (2026-12-20)', async () => {
+    await mount(TeamPage);
+    const base = calcEmployerCost(300_000);
+    expect(statValue('会社負担: 雇用保険')).toBe(jpy(base.employment));
+    await unmount();
+    await seed({
+      'socialInsurance.pensionRate': 0.1,
+      'socialInsurance.employerEmploymentRate': 0.012,
+      'socialInsurance.childCareContributionRate': 0.005,
+      'socialInsurance.asbestosLevyRate': 0.0001,
+    });
+    await mount(TeamPage);
+    const want = calcEmployerCost(300_000, {
+      rates: { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1 },
+      employerRates: { employmentEmployerRate: 0.012, childCareContributionRate: 0.005, asbestosLevyRate: 0.0001 },
+    });
+    expect(want.employment).not.toBe(base.employment);
+    expect(want.pension).not.toBe(base.pension);
+    await waitForText(text, `会社負担: 雇用保険${jpy(want.employment)}`);
+    expect(statValue('会社負担: 厚生年金')).toBe(jpy(want.pension));
+    expect(statValue('会社負担: 子ども・子育て拠出金')).toBe(jpy(want.childCare));
+    expect(statValue('会社負担: 一般拠出金 (石綿)')).toBe(jpy(want.asbestosLevy));
+    expect(statValue('人件費総額 (1 人・月)')).toBe(jpy(want.totalCost));
+  });
 });
 
 // --- チーム (業務の割当 · パス 556) -------------------------------------------
@@ -541,6 +566,27 @@ describe('税 — 消費税率', () => {
     await waitForText(text, `本人負担 (年額)${jpy(want.employee.total)}`);
     expect(statValue('会社負担 (年額)')).toBe(jpy(want.employer.total));
     expect(statValue('厚生年金保険料 (本人+会社)')).toBe(jpy(want.employee.pension * 2));
+  });
+
+  it('社会保険: 台帳の会社だけの率が ⑮ の会社負担と文言に効く (2026-12-20)', async () => {
+    const employerRates = { employmentEmployerRate: 0.012, childCareContributionRate: 0.005, asbestosLevyRate: 0.0001 };
+    await seed({
+      'socialInsurance.employerEmploymentRate': 0.012,
+      'socialInsurance.childCareContributionRate': 0.005,
+      'socialInsurance.asbestosLevyRate': 0.0001,
+    });
+    await mount(TaxPage);
+    await waitForText(text, '⑮ 社会保険料・厚生年金の試算');
+    const want = annualSocialInsuranceSplit({ monthly: 300_000, employerRates });
+    const base = annualSocialInsuranceSplit({ monthly: 300_000 });
+    expect(want.employer.total).not.toBe(base.employer.total);
+    // 本人負担は会社だけの率に左右されない
+    expect(want.employee.total).toBe(base.employee.total);
+    await waitForText(text, `会社負担 (年額)${jpy(want.employer.total)}`);
+    expect(statValue('本人負担 (年額)')).toBe(jpy(want.employee.total));
+    await waitForText(text, '会社だけの率は 雇用保険 1.2%');
+    expect(text()).toContain('子ども・子育て拠出金 0.5%・一般拠出金 0.01%');
+    expect(employerRates).not.toEqual(DEFAULT_EMPLOYER_ONLY_RATES);
   });
 
   it('傷病手当金: 台帳の加入 12 か月未満の上限が ⑯ に効く (2026-12-19)', async () => {

@@ -444,6 +444,28 @@ export const CHILD_CARE_CONTRIBUTION_RATE = 0.0036;
  */
 export const ASBESTOS_LEVY_RATE = 0.00002;
 
+/**
+ * **会社だけが払う率** (2026-12-20 · 利用者の依頼「会社だけが払う率を設定で変えられるように」)。
+ *
+ * 本人負担の料率 (`SocialInsuranceRates`) と別の器にするのは、こちらは本人の給与明細に出ない率だから。
+ * 画面は設定の数値パラメータ「社会保険」(`employerOnlyRates`) から読み、省略時は上の定数 (令和8年度)。
+ * 労災保険率は業種で決まるので、ここには置かない (画面で業種を選ぶ・`WORKERS_ACCIDENT_INDUSTRIES`)。
+ */
+export interface EmployerOnlyRates {
+  /** 雇用保険料率の会社負担 (例: 0.0085)。 */
+  readonly employmentEmployerRate: number;
+  /** 子ども・子育て拠出金率 (例: 0.0036)。 */
+  readonly childCareContributionRate: number;
+  /** 一般拠出金率 (石綿健康被害救済・例: 0.00002)。 */
+  readonly asbestosLevyRate: number;
+}
+
+export const DEFAULT_EMPLOYER_ONLY_RATES: EmployerOnlyRates = {
+  employmentEmployerRate: EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
+  childCareContributionRate: CHILD_CARE_CONTRIBUTION_RATE,
+  asbestosLevyRate: ASBESTOS_LEVY_RATE,
+};
+
 /** 人件費の会社負担総額の内訳 (月額, 円/月)。 */
 export interface EmployerCost {
   /** 額面月給 (会社が支払う給与)。 */
@@ -484,14 +506,23 @@ export interface EmployerCost {
  * @param opts.withCare 40歳以上65歳未満 (介護保険料を会社も折半) か
  * @param opts.workersAccidentRate 労災保険率 (例: 0.0095 = 1000 分の 9.5)。業種で決まる
  *   (`WORKERS_ACCIDENT_INDUSTRIES`)。省略時 `WORKERS_ACCIDENT_RATE` (その他の各種事業)。負・非有限は 0。
+ * @param opts.rates 折半する料率 (厚生年金・健康保険・介護・子ども・子育て支援金)。省略時 令和8年度・協会けんぽ全国平均。
+ * @param opts.employerRates 会社だけが払う率 (雇用保険の会社負担・拠出金・一般拠出金)。省略時 令和8年度。
  */
 export function calcEmployerCost(
   monthlyGross: number,
-  opts: { withCare?: boolean; workersAccidentRate?: number } = {},
+  opts: {
+    withCare?: boolean;
+    workersAccidentRate?: number;
+    rates?: SocialInsuranceRates;
+    employerRates?: EmployerOnlyRates;
+  } = {},
 ): EmployerCost {
   const gross = nonNeg(monthlyGross);
   const withCare = opts.withCare ?? false;
   const workersAccidentRate = nonNeg(opts.workersAccidentRate ?? WORKERS_ACCIDENT_RATE);
+  const rates = opts.rates ?? DEFAULT_SOCIAL_INSURANCE_RATES;
+  const er = opts.employerRates ?? DEFAULT_EMPLOYER_ONLY_RATES;
   if (gross <= 0) {
     return {
       gross: 0,
@@ -508,17 +539,17 @@ export function calcEmployerCost(
   }
   const pensionBase = resolvePensionStandardMonthly(gross);
   const healthBase = resolveHealthStandardMonthly(gross);
-  const healthRate = HEALTH_RATE + (withCare ? CARE_RATE : 0);
-  // 会社折半分は本人負担と同率 (PENSION_RATE / HEALTH_RATE は折半後の本人率)。
-  const pension = floorYen(pensionBase * PENSION_RATE);
+  const healthRate = nonNeg(rates.healthRate) + (withCare ? nonNeg(rates.careRate) : 0);
+  // 会社折半分は本人負担と同率 (台帳の料率は折半後の本人率)。
+  const pension = floorYen(pensionBase * nonNeg(rates.pensionRate));
   const health = floorYen(healthBase * healthRate);
-  const employment = floorYen(gross * EMPLOYMENT_INSURANCE_RATE_EMPLOYER);
+  const employment = floorYen(gross * nonNeg(er.employmentEmployerRate));
   const workersAccident = floorYen(gross * workersAccidentRate);
   // 子ども・子育て拠出金は厚生年金の標準報酬月額が算定基礎。
-  const childCare = floorYen(pensionBase * CHILD_CARE_CONTRIBUTION_RATE);
+  const childCare = floorYen(pensionBase * nonNeg(er.childCareContributionRate));
   // 子ども・子育て支援金の会社負担分は本人負担と同率 (労使折半)。
-  const childSupport = floorYen(healthBase * CHILD_SUPPORT_RATE);
-  const asbestosLevy = floorYen(gross * ASBESTOS_LEVY_RATE);
+  const childSupport = floorYen(healthBase * nonNeg(rates.childSupportRate));
+  const asbestosLevy = floorYen(gross * nonNeg(er.asbestosLevyRate));
   const employerContributions = pension + health + employment + workersAccident + childCare + childSupport + asbestosLevy;
   const totalCost = gross + employerContributions;
   return {
@@ -583,6 +614,8 @@ export interface SocialInsuranceSplitInput {
   readonly rates?: SocialInsuranceRates;
   /** 労災保険率 (例: 0.003 = 1000 分の 3)。省略時 `WORKERS_ACCIDENT_RATE`。負・非有限は 0。 */
   readonly workersAccidentRate?: number;
+  /** 会社だけが払う率 (雇用保険の会社負担・拠出金・一般拠出金)。省略時 令和8年度。 */
+  readonly employerRates?: EmployerOnlyRates;
 }
 
 /** 社会保険料の本人負担と会社負担 (年額)。 */
@@ -608,6 +641,7 @@ export function annualSocialInsuranceSplit(input: SocialInsuranceSplitInput): So
     officer = false,
     rates = DEFAULT_SOCIAL_INSURANCE_RATES,
     workersAccidentRate = WORKERS_ACCIDENT_RATE,
+    employerRates = DEFAULT_EMPLOYER_ONLY_RATES,
   } = input;
   const base = calcSocialInsuranceWithBonus(monthly, bonusPerPayment, bonusPaymentsPerYear, withCare, rates);
   const employee: SocialInsuranceBreakdown = officer
@@ -620,10 +654,10 @@ export function annualSocialInsuranceSplit(input: SocialInsuranceSplitInput): So
   // 拠出金は厚生年金の標準報酬月額と標準賞与額 (1 回 150 万円まで) が算定基礎。
   const pensionMonthlyBase = m > 0 ? resolvePensionStandardMonthly(m) : 0;
   const pensionBonusBase = Math.min(resolveStandardBonus(bonus), rates.pensionBonusCapPerPayment) * count;
-  const childCare = yen((pensionMonthlyBase * 12 + pensionBonusBase) * CHILD_CARE_CONTRIBUTION_RATE);
-  const employment = officer ? 0 : yen(wages * EMPLOYMENT_INSURANCE_RATE_EMPLOYER);
+  const childCare = yen((pensionMonthlyBase * 12 + pensionBonusBase) * nonNeg(employerRates.childCareContributionRate));
+  const employment = officer ? 0 : yen(wages * nonNeg(employerRates.employmentEmployerRate));
   const workersAccident = officer ? 0 : yen(wages * nonNeg(workersAccidentRate));
-  const asbestosLevy = officer ? 0 : yen(wages * ASBESTOS_LEVY_RATE);
+  const asbestosLevy = officer ? 0 : yen(wages * nonNeg(employerRates.asbestosLevyRate));
   const employerTotal =
     employee.pension + employee.health + employee.childSupport + employment + workersAccident + childCare + asbestosLevy;
   const employer: EmployerSocialInsurance = {

@@ -34,7 +34,13 @@ import {
   type LowPotassiumParams,
 } from './hydroponics';
 import { BALANCE_SHEET_STALE_AFTER_MONTHS } from './balanceSheetFreshness';
-import { COMMUTE_PUBLIC_TRANSPORT_CAP } from './payroll';
+import {
+  ASBESTOS_LEVY_RATE,
+  CHILD_CARE_CONTRIBUTION_RATE,
+  COMMUTE_PUBLIC_TRANSPORT_CAP,
+  EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
+  type EmployerOnlyRates,
+} from './payroll';
 import { STATUTORY_WEEKLY_HOURS } from './workAssignment';
 import { DSCR_DANGER_THRESHOLD, DSCR_CAUTION_THRESHOLD, type DscrThresholds } from './realEstateMetrics';
 import { ADVISOR_CONCENTRATION_SHARE, ADVISOR_YIELD_GAP_PT, type AdvisorThresholds } from './serviceAdvisor';
@@ -664,6 +670,23 @@ export function parameterDefinitions() {
     id: 'socialInsurance.healthBonusCapAnnual', feature: '社会保険', label: '健康保険の標準賞与額の上限 (年度累計)', unit: '円',
     defaultValue: HEALTH_BONUS_CAP_ANNUAL, min: 0, max: 100_000_000, integer: true, kind: 'law',
     source: '健康保険法 (573 万円)',
+  },
+  // 会社だけが払う率 (2026-12-20)。本人の給与明細に出ない率で、人材の画面の人件費と税務ページ ⑮ ⑰ の会社負担に効く。
+  // 労災保険率は業種で決まるので台帳には置かない (画面で業種を選ぶ)。
+  {
+    id: 'socialInsurance.employerEmploymentRate', feature: '社会保険', label: '雇用保険料率 (会社負担・一般の事業)', unit: '%', scale: 100,
+    defaultValue: EMPLOYMENT_INSURANCE_RATE_EMPLOYER, min: 0, max: 0.1, kind: 'law',
+    source: '雇用保険法 令和8年度 (0.85% = 失業等給付等 0.5% + 雇用保険二事業 0.35%)',
+  },
+  {
+    id: 'socialInsurance.childCareContributionRate', feature: '社会保険', label: '子ども・子育て拠出金率 (会社だけ)', unit: '%', scale: 100,
+    defaultValue: CHILD_CARE_CONTRIBUTION_RATE, min: 0, max: 0.1, kind: 'law',
+    source: '子ども・子育て支援法 (0.36%・厚生年金の標準報酬月額と標準賞与額に乗じる)',
+  },
+  {
+    id: 'socialInsurance.asbestosLevyRate', feature: '社会保険', label: '一般拠出金率 (石綿健康被害救済・会社だけ)', unit: '%', scale: 100,
+    defaultValue: ASBESTOS_LEVY_RATE, min: 0, max: 0.01, kind: 'law',
+    source: '石綿健康被害救済法 (1000 分の 0.02・平成26年4月から)',
   },
   // 国民健康保険 (自営業・フリーランス)。限度額と基礎控除は法定値、料率は令和8年度 特別区 (23 区) の基準
   // (区市町村ごとに違うので、自分の市区町村の値に置き換える)。
@@ -1446,6 +1469,15 @@ export function socialInsuranceRates(v: ParameterValues): SocialInsuranceRates {
     childSupportRate: v['socialInsurance.childSupportRate'],
     pensionBonusCapPerPayment: v['socialInsurance.pensionBonusCapPerPayment'],
     healthBonusCapAnnual: v['socialInsurance.healthBonusCapAnnual'],
+  };
+}
+
+/** 会社だけが払う率 (`calcEmployerCost` / `annualSocialInsuranceSplit` の `employerRates`)。 */
+export function employerOnlyRates(v: ParameterValues): EmployerOnlyRates {
+  return {
+    employmentEmployerRate: v['socialInsurance.employerEmploymentRate'],
+    childCareContributionRate: v['socialInsurance.childCareContributionRate'],
+    asbestosLevyRate: v['socialInsurance.asbestosLevyRate'],
   };
 }
 

@@ -52,6 +52,7 @@ import {
   salaryTaxParams,
   sanitizeParameterOverrides,
   socialInsuranceRates,
+  employerOnlyRates,
   nhiRates,
   nhiCaps,
   nhiReductionThresholds,
@@ -72,7 +73,13 @@ import {
   SALT_EQUIVALENT_FACTOR,
 } from '../hydroponics';
 import { BALANCE_SHEET_STALE_AFTER_MONTHS } from '../balanceSheetFreshness';
-import { COMMUTE_PUBLIC_TRANSPORT_CAP } from '../payroll';
+import {
+  ASBESTOS_LEVY_RATE,
+  CHILD_CARE_CONTRIBUTION_RATE,
+  COMMUTE_PUBLIC_TRANSPORT_CAP,
+  DEFAULT_EMPLOYER_ONLY_RATES,
+  EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
+} from '../payroll';
 import { STATUTORY_WEEKLY_HOURS } from '../workAssignment';
 import { DEFAULT_DSCR_THRESHOLDS, DSCR_CAUTION_THRESHOLD, DSCR_DANGER_THRESHOLD } from '../realEstateMetrics';
 import { ADVISOR_CONCENTRATION_SHARE, ADVISOR_YIELD_GAP_PT, DEFAULT_ADVISOR_THRESHOLDS } from '../serviceAdvisor';
@@ -357,6 +364,9 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'sickness.shortTenureCap': SICKNESS_SHORT_TENURE_CAP,
   'socialInsurance.pensionBonusCapPerPayment': PENSION_BONUS_CAP_PER_PAYMENT,
   'socialInsurance.healthBonusCapAnnual': HEALTH_BONUS_CAP_ANNUAL,
+  'socialInsurance.employerEmploymentRate': EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
+  'socialInsurance.childCareContributionRate': CHILD_CARE_CONTRIBUTION_RATE,
+  'socialInsurance.asbestosLevyRate': ASBESTOS_LEVY_RATE,
   'finance.effectiveTaxRate': DEFAULT_EFFECTIVE_TAX_RATE,
   'savings.emergencyFundMonths': EMERGENCY_FUND_MONTHS_DEFAULT,
   'zoning.roadFarWidthThresholdM': ROAD_FAR_WIDTH_THRESHOLD_M,
@@ -670,6 +680,16 @@ describe('機能ごとの取り出し口', () => {
       pensionRate: 0.1, healthRate: 0.06, careRate: 0.01, employmentRate: 0.007, childSupportRate: 0.002,
       pensionBonusCapPerPayment: 1_000_000, healthBonusCapAnnual: 3_000_000,
     });
+    // 会社だけが払う率 (2026-12-20)
+    const ev = resolveParameters({
+      'socialInsurance.employerEmploymentRate': 0.009,
+      'socialInsurance.childCareContributionRate': 0.004,
+      'socialInsurance.asbestosLevyRate': 0.00005,
+    });
+    expect(employerOnlyRates(ev)).toEqual({
+      employmentEmployerRate: 0.009, childCareContributionRate: 0.004, asbestosLevyRate: 0.00005,
+    });
+    expect(employerOnlyRates(resolveParameters({}))).toEqual(DEFAULT_EMPLOYER_ONLY_RATES);
     expect(residentTaxOverride(v)).toEqual({ incomeRate: 0.05, perCapita: 6000 });
     expect(netSalaryParams(v)).toEqual({ socialInsuranceRate: 0.2, surtaxRate: 0, resident: { incomeRate: 0.05, perCapita: 6000 } });
     expect(salaryTaxParams(v)).toEqual({ surtaxRate: 0, resident: { incomeRate: 0.05, perCapita: 6000 } });
@@ -1074,6 +1094,9 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['socialInsurance.childSupportRate', '%', 100, 0, 0.1, false, 'law'],
       ['socialInsurance.pensionBonusCapPerPayment', '円', 1, 0, 100_000_000, true, 'law'],
       ['socialInsurance.healthBonusCapAnnual', '円', 1, 0, 100_000_000, true, 'law'],
+      ['socialInsurance.employerEmploymentRate', '%', 100, 0, 0.1, false, 'law'],
+      ['socialInsurance.childCareContributionRate', '%', 100, 0, 0.1, false, 'law'],
+      ['socialInsurance.asbestosLevyRate', '%', 100, 0, 0.01, false, 'law'],
       ['nhi.medicalIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
       ['nhi.medicalPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.medicalCap', '円', 1, 0, 10_000_000, true, 'law'],

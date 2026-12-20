@@ -54,6 +54,7 @@ import {
   salaryTaxParams,
   scheduleParams,
   socialInsuranceRates,
+  employerOnlyRates,
 } from '../../shared/parameters';
 import { WelfareSchemeCard } from '../components/WelfareSchemeCard';
 import {
@@ -137,13 +138,7 @@ import {
   maxEmployeeSocialInsurance,
   PENSION_MONTHLY_CAP,
 } from '../../shared/taxSocialInsurance';
-import {
-  annualSocialInsuranceSplit,
-  ASBESTOS_LEVY_RATE,
-  CHILD_CARE_CONTRIBUTION_RATE,
-  EMPLOYMENT_INSURANCE_RATE_EMPLOYER,
-  WORKERS_ACCIDENT_INDUSTRIES,
-} from '../../shared/payroll';
+import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
 import { SICKNESS_WAITING_DAYS, sicknessAllowance } from '../../shared/sicknessAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
@@ -313,6 +308,8 @@ export function TaxPage() {
   const netParams = useMemo(() => netSalaryParams(params), [params]);
   const salaryParams = useMemo(() => salaryTaxParams(params), [params]);
   const siRates = useMemo(() => socialInsuranceRates(params), [params]);
+  // 会社だけが払う率 (雇用保険の会社負担・拠出金・一般拠出金 · 2026-12-20)。⑮ ⑰ の会社負担に効く。
+  const siEmployerRates = useMemo(() => employerOnlyRates(params), [params]);
   const dedParams = useMemo(() => deductionParams(params), [params]);
   // 名前に注意: 下の memo 内の `mortgageParams` は居住年 × 性能区分で決まる率と残高上限 (台帳ではない)。
   const mortgageCreditP = useMemo(() => mortgageCreditParams(params), [params]);
@@ -680,11 +677,12 @@ export function TaxPage() {
         withCare: siCare,
         officer: siOfficer,
         rates: siRates,
+        employerRates: siEmployerRates,
         workersAccidentRate: perMille / 1000,
       }),
       perMille,
     } as const;
-  }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siIndustry, siWaCustomStr, siRates]);
+  }, [siMonthlyStr, siBonusStr, siBonusCountStr, siCare, siOfficer, siIndustry, siWaCustomStr, siRates, siEmployerRates]);
 
   // --- ⑰ 社会保険料を誰が払うか (会社負担 / 個人負担 / 個人事業者負担 · 2026-12-19) ---
   // 計算はしない: ⑬ ⑭ ⑮ の結果を受け取って並べるだけ (`socialInsuranceBurden.ts`)。
@@ -2045,8 +2043,8 @@ export function TaxPage() {
                 本人負担の料率は 厚生年金 {displayValue('socialInsurance.pensionRate', siRates.pensionRate)}%・健康保険 {displayValue('socialInsurance.healthRate', siRates.healthRate)}%
                 (介護 +{displayValue('socialInsurance.careRate', siRates.careRate)}%)・子ども・子育て支援金 {displayValue('socialInsurance.childSupportRate', siRates.childSupportRate)}%・雇用保険 {displayValue('socialInsurance.employmentRate', siRates.employmentRate)}%
                 (設定の「数値パラメータ」の「社会保険」で変えられます。既定は令和8年度・協会けんぽ全国平均)。
-                会社だけの率は 雇用保険 {Math.round(EMPLOYMENT_INSURANCE_RATE_EMPLOYER * 10000) / 100}%・労災保険 1000 分の {siSplit.perMille} (選んだ業種の率。令和6年4月改定・令和8年度も同じ率。メリット制で増減する事業所もあります)・
-                子ども・子育て拠出金 {Math.round(CHILD_CARE_CONTRIBUTION_RATE * 10000) / 100}%・一般拠出金 {Math.round(ASBESTOS_LEVY_RATE * 100000) / 1000}%。
+                会社だけの率は 雇用保険 {displayValue('socialInsurance.employerEmploymentRate', siEmployerRates.employmentEmployerRate)}%・労災保険 1000 分の {siSplit.perMille} (選んだ業種の率。令和6年4月改定・令和8年度も同じ率。メリット制で増減する事業所もあります)・
+                子ども・子育て拠出金 {displayValue('socialInsurance.childCareContributionRate', siEmployerRates.childCareContributionRate)}%・一般拠出金 {displayValue('socialInsurance.asbestosLevyRate', siEmployerRates.asbestosLevyRate)}% (どれも設定 › 数値パラメータ「社会保険」で変えられます)。
                 厚生年金は標準報酬月額 {jpy(PENSION_MONTHLY_CAP)}・賞与 1 回 {jpy(siRates.pensionBonusCapPerPayment)}、健康保険は標準報酬月額 {jpy(HEALTH_MONTHLY_CAP)}・賞与 年 {jpy(siRates.healthBonusCapAnnual)} で頭打ちします。
                 ※ 健康保険の料率は都道府県で違います。正確な額は給与明細・日本年金機構・協会けんぽに確認してください。
               </div>
