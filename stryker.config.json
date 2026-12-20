@@ -359,6 +359,7 @@
     "src/shared/sicknessAllowance.ts",
     "src/shared/socialInsuranceBurden.ts",
     "src/renderer/data/agentMemory.ts",
+    "src/renderer/data/agentBriefing.ts",
     "src/shared/storageDurability.ts",
     "src/shared/talent.ts",
     "src/shared/taxAutomobile.ts",

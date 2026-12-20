@@ -261,6 +261,12 @@ const LEDGER: readonly Row[] = [
     why: '**記録ではなくモデルについての文** —— AI コンシェルジュに行き先を選ぶ口が無いので、導入済みの一覧が出る「オラマ」の画面を名乗る (パス 449)。',
   },
   {
+    fn: 'briefingText',
+    file: 'src/renderer/data/agentBriefing.ts',
+    kinds: ['other-screen'],
+    why: '**記録ではなく期限の設定と「今やること」についての文** (2026-12-20 · 段 2) —— 会話に期限を選ぶ口は無いので、期限のカレンダーが在る「経営サマリー」の画面と、ほかの用事が並ぶ「ホーム」の画面を名乗る。',
+  },
+  {
     fn: 'TEMPLATE_AFTER_SAVE',
     file: 'src/renderer/data/templateGuide.ts',
     kinds: ['other-screen'],
