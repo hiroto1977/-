@@ -152,7 +152,7 @@ const floorYen = (n: number) => Math.floor(n);
  * ほど満額へ寄る)。つまりこの近似は**スキームの効果を過小に見せる方向**に
  * 倒れており、良く見せる方向には倒れない。
  */
-function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean): DeductionPair {
+function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean, rates: WelfareRates): DeductionPair {
   // 未指定は「配偶者なし」。所得 0 の配偶者が居る場合と取り違えない。
   if (input.spouseIncome === undefined) return ZERO_DEDUCTION;
   const livingCost = input.rentTotal + input.childcare + input.mealTotal + input.ecPoints;
@@ -162,7 +162,7 @@ function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean): D
     withCare,
     ZERO_DEDUCTION,
     taxYear,
-    input.rates ?? DEFAULT_WELFARE_RATES,
+    rates,
   );
   const annualGross = provisionalGross * 12;
   const selfIncome = Math.max(0, annualGross - calcSalaryIncomeDeduction(annualGross, taxYear));
@@ -531,7 +531,7 @@ export function designWelfareScheme(input: WelfareSchemeInput): WelfareSchemeRes
   // 基準に 1 度だけ求め、両シナリオへ同額を適用する簡略モデルにしている
   // — スキーム側は額面が下がるので、実際の控除は**これ以上に有利**になる
   // ことはあっても不利にはならない (段階は所得が下がるほど満額へ寄る)。
-  const spouseDeduction = calcSpouseDeductionFor(input, withCare);
+  const spouseDeduction = calcSpouseDeductionFor(input, withCare, rates);
   const extraDeductions: DeductionPair = {
     incomeTax: dependentDeduction.incomeTax + blueDeduction + spouseDeduction.incomeTax,
     residentTax: dependentDeduction.residentTax + blueDeduction + spouseDeduction.residentTax,
