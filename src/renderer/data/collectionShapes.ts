@@ -143,6 +143,9 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   // 業務の割当 (パス 556): 時間は数としてだけ見る —— 範囲の外 (0 以下・168 超え) は読み手 (`sanitizeAssignment`) が
   // 「読めない記録」として集計から外し、一覧の × で消せる。形で落とすと復元で行ごと消え、利用者が消す手を失う。
   'work-assignments': shape({ member: str, title: str, hoursPerWeek: num, note: opt(str) }),
+  // パーソナルエージェントの記憶 (2026-12-20): 文字列としてだけ見る —— 長すぎる行・読めない行も落とさず、
+  // コンシェルジュの一覧 (「何を覚えてる？」) に番号つきで出して「N 番を忘れて」で消せるようにする。
+  'agent-memory': shape({ text: str, savedAt: str }),
   'realestate-properties': shape({
     name: str,
     type: str,
@@ -472,6 +475,11 @@ export const SENSITIVE_BY_CONTENT: Readonly<Record<string, { readonly fields: re
     fields: ['summary', 'problems', 'demands', 'receivedAt'],
     why: '「いつ・どの窓口で・どんなクレームがあったか」の記録。原文は持たず強い言葉は伏せてあるが、'
       + '伏せた文面にはお客さまの事情や名前が入りうるので、持ち出すときに数える。',
+  },
+  'agent-memory': {
+    fields: ['text', 'savedAt'],
+    why: 'パーソナルエージェントに「覚えて」と話しかけた利用者自身のこと (予定の癖・取引先の事情・家族のこと)。'
+      + '欄の名前に手がかりは無いが、中身は本人について本人が語った事実そのもので、持ち出すときに数える。',
   },
   'work-assignments': {
     fields: ['member', 'title', 'hoursPerWeek', 'note'],

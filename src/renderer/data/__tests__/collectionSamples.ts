@@ -96,6 +96,11 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['member', 'answers', 'checkins', 'relations', 'shareWithTeam'],
     optional: [],
   },
+  'agent-memory': {
+    good: { text: '朝は 9 時から作業する', savedAt: '2026-12-20' },
+    required: ['text', 'savedAt'],
+    optional: [],
+  },
   'work-assignments': {
     good: { member: 'a@example.com', title: '月次決算', hoursPerWeek: 8, note: '締め日まで' },
     required: ['member', 'title', 'hoursPerWeek'],

@@ -61,6 +61,11 @@ const RECORD_ACTION = /['"`]record-entry['"`]/;
 const OWN_GUARD: Readonly<Record<string, string>> = {
   'src/renderer/components/RecordShapeAuditPanel.tsx':
     '`busy` state が走査と削除の両ボタンを disabled にしている (scan / remove の冒頭で setBusy(true)・finally で false)',
+  'src/renderer/components/ChatbotWidget.tsx':
+    '`send` は冒頭で `busy` を見て返し、送信ボタンは `busy` の間 disabled。記録を書くのはパーソナルエージェントの記憶だけで '
+    + '(2026-12-20 · このファイルが母集団に入ったのはこのとき)、その書き換えは `memoryInFlight` の ref が同じ瞬間の 2 回目を止める '
+    + '(`busy` の state は描き直すまで古い)。`runIntent` は確認のボタンが押された瞬間に `pendingIntent` を null にしてから走るので、'
+    + '2 度目の押下では確認のボタンそのものが消えている。',
   'src/renderer/pages/ConnectorsPage.tsx':
     '`runningId` state が押した行のボタンだけを disabled にしている (runConnector の冒頭で setRunningId(id)・finally で null)。' +
     '**ここは「同じ意図の二重送信」ではなく「もう 1 回実行する」なので、押すたびに 1 件増えるのが仕様である** ' +

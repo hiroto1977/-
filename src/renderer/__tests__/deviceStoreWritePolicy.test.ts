@@ -69,6 +69,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     policy: 'surfaced',
     why: 'ブラウザ版の書き出し action がライブラリへ入れる所。投げた失敗は action の結果 (action_failed) になり、画面がその文面を出す。',
   },
+  'src/renderer/components/ChatbotWidget.tsx': {
+    policy: 'surfaced',
+    why: 'パーソナルエージェントの記憶 (覚える・1 件忘れる・全部忘れる · 2026-12-20)。try/catch で受け、'
+      + '「書き換えられませんでした」と同じ吹き出しで言う (「覚えました」「忘れました」は言わない)。',
+  },
   'src/renderer/data/recordShapeAudit.ts': {
     policy: 'surfaced',
     why: '形の合わないレコードの削除。途中で失敗したら投げる契約で、診断パネルが受けて件数つきで出す。',

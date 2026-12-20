@@ -30,6 +30,22 @@ import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachSt
 import { localIsoDate } from '../../shared/localDate';
 import { answerDataQuestion, parseDataQuestion } from '../data/chatData';
 import { readCollectionNow, readRecordsNow } from '../data/readCollectionNow';
+import { getRecordStore } from '../data/store';
+import { detectCrisis, detectHarmToOthers } from '../data/counseling';
+import {
+  AGENT_MEMORY_COLLECTION,
+  AGENT_MEMORY_LABEL,
+  agentMemoryRecord,
+  forgetAllConfirmText,
+  forgetIndexRefusal,
+  forgottenText,
+  formatMemoryList,
+  memoryRefusal,
+  orderMemories,
+  parseMemoryCommand,
+  rememberedText,
+  type MemoryCommand,
+} from '../data/agentMemory';
 import { BALANCE_SHEET_COLLECTION } from '../data/balanceSheet';
 import { MEMBERS_COLLECTION, type Member } from '../data/members';
 import { SALES_COLLECTION, type SalesEntry } from '../data/sales';
@@ -419,6 +435,11 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const [coach, setCoach] = useState<CoachState | null>(coachLoad.state);
   const [coachChips, setCoachChips] = useState<readonly string[]>([]);
   const [pendingIntent, setPendingIntent] = useState<VoiceIntent | null>(null);
+  // パーソナルエージェントの記憶を全部忘れる前の確認 (2026-12-20)。次に話しかけた言葉で確定か取りやめかを決める。
+  const [pendingForgetAll, setPendingForgetAll] = useState(false);
+  // 記憶の書き換えが走っている間は次を受けない (候補のボタンを素早く 2 度押すと、同じ記憶を 2 件書く —— `busy` の
+  // state は描き直すまで古いので、同じ瞬間の 2 回目を止められない)。
+  const memoryInFlight = useRef(false);
   /** 書き出した直後の「端末からも消すか」の問い (書き出した行)。`null` なら出さない。 */
   const [clearOffer, setClearOffer] = useState<readonly FeatureRequest[] | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -529,6 +550,41 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     navigateTo(intent.serviceId);
   };
 
+  /**
+   * 記憶の読み書き (保管層だけ・網へは出さない)。返すのは吹き出しの文。読めない・書けないときも黙らない。
+   */
+  const handleMemory = async (cmd: MemoryCommand, confirmingForgetAll: boolean): Promise<string> => {
+    if (cmd.op === 'unclear') return `🧠 ${cmd.hint}`;
+    const rows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
+    if (rows === null) return '⚠ この端末の記憶を読めませんでした。保管庫がロックされていないか確かめて、もう一度話しかけてください。';
+    const ordered = orderMemories(rows);
+    try {
+      if (cmd.op === 'list') return formatMemoryList(ordered.map((r) => r.data));
+      if (cmd.op === 'remember') {
+        const refusal = memoryRefusal(cmd.text, ordered.length);
+        if (refusal !== null) return `🧠 ${refusal}`;
+        await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord(cmd.text, localIsoDate()));
+        return rememberedText(cmd.text);
+      }
+      if (cmd.op === 'forget') {
+        const refusal = forgetIndexRefusal(cmd.index, ordered.length);
+        if (refusal !== null) return refusal;
+        const row = ordered[cmd.index - 1]!;
+        await getRecordStore().remove(row.id);
+        return forgottenText(cmd.index, row.data);
+      }
+      // 全部忘れる: 1 度目は確認だけ。続けて「はい、全部忘れて」と話しかけたときだけ消す。
+      if (!confirmingForgetAll || ordered.length === 0) {
+        if (ordered.length > 0) setPendingForgetAll(true);
+        return forgetAllConfirmText(ordered.length);
+      }
+      for (const r of ordered) await getRecordStore().remove(r.id);
+      return `🧠 覚えていたこと ${ordered.length} 件をすべて忘れました。`;
+    } catch {
+      return '⚠ この端末の記憶を書き換えられませんでした。保存先の空き容量と、保管庫がロックされていないかを確かめてください。';
+    }
+  };
+
   const send = async (raw: string) => {
     const text = raw.trim();
     if (!text || busy) return;
@@ -541,6 +597,23 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
     setInput('');
     append({ role: 'user', text });
+
+    // パーソナルエージェントの記憶 (2026-12-20)。「覚えて」「何を覚えてる？」「N 番を忘れて」の言い回しのときだけ答え、
+    // それ以外は今までの経路 (コーチ・操作・計算・数字・案内) へ渡す。**危機・他害の言葉は先に寄り添いへ** (下の replyTo)。
+    const memoryCommand = detectCrisis(text) || detectHarmToOthers(text) ? null : parseMemoryCommand(text);
+    const confirmingForgetAll = pendingForgetAll;
+    setPendingForgetAll(false);
+    if (memoryCommand !== null) {
+      if (memoryInFlight.current) return;
+      memoryInFlight.current = true;
+      setBusy(true);
+      const answer = await handleMemory(memoryCommand, confirmingForgetAll).finally(() => {
+        memoryInFlight.current = false;
+      });
+      setBusy(false);
+      append({ role: 'bot', text: answer, routedThrough: AGENT_MEMORY_LABEL });
+      return;
+    }
 
     // ゴールコーチ。**危機・感情の言葉は渡さない** (下の replyTo = 寄り添いへ回る)。
     // コーチの言い回しでなければ `null` で、他の依頼 (操作・計算・質問) をそのまま答える。
