@@ -42,14 +42,15 @@ export function questionTerms(question: string): readonly string[] {
  * 手がかりの語を 1 つでも含む記憶を選ぶ。読めない行は選ばない。
  */
 export function relevantMemories(question: string, rows: readonly Record<string, unknown>[]): readonly string[] {
+  // 語が無ければ `some` が偽を返すので、1 件も選ばない (別の門は要らない)。
   const terms = questionTerms(question);
-  if (terms.length === 0) return [];
   const out: string[] = [];
   for (const r of rows) {
     if (typeof r.text !== 'string') continue;
+    // 空の本文は、どの語 (2 文字以上) も含まないので選ばれない。
     const body = r.text.trim();
     const key = fold(body).replace(/\s/gu, '');
-    if (body !== '' && terms.some((t) => key.includes(t))) out.push(body);
+    if (terms.some((t) => key.includes(t))) out.push(body);
     if (out.length === MAX_SHARED_MEMORIES) break;
   }
   return out;

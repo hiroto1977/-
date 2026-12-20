@@ -73,6 +73,8 @@ describe('送る前に見せる文と送る本文', () => {
     expect(sharedPrompt('Q', ['A社'], 'H', `Q${mem}`.length - 1)).toEqual({ prompt: 'Q', memoryDropped: true });
     expect(sharedPrompt('Q', [], 'H', 2)).toEqual({ prompt: 'QH', memoryDropped: false });
     expect(sharedPrompt('Q', [], 'H', 1)).toEqual({ prompt: 'Q', memoryDropped: false });
+    // 記憶が無ければ、質問だけで天井を超える形でも「記憶を送らなかった」とは言わない
+    expect(sharedPrompt('QQ', [], '', 1)).toEqual({ prompt: 'QQ', memoryDropped: false });
     expect(MEMORY_DROPPED_NOTE).toBe('⚠ 覚えたことを足すと送れる長さを超えるので、覚えたことは送らず質問だけを送りました。');
   });
 });
