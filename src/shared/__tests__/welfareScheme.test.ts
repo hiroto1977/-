@@ -3,6 +3,8 @@ import {
   monthlyCompensation,
   solveGrossForTakeHome,
   designWelfareScheme,
+  DEFAULT_WELFARE_RATES,
+  solveGrossForTakeHomeChecked,
   MEAL_SUBSIDY_TAX_FREE_LIMIT_YEN,
   MEAL_SUBSIDY_SELF_PAY_RATIO,
   NIGHT_MEAL_CASH_TAX_FREE_LIMIT_YEN,
@@ -689,5 +691,40 @@ describe('mealSubsidyVerdict (食事補助の非課税要件・パス 219)', () 
     const company = 6_000; // 本人 40% —— 既定の 50% では落ちる
     expect(mealSubsidyVerdict(total, company, 10_000).taxFree).toBe(false);
     expect(mealSubsidyVerdict(total, company, 10_000, 0.3).taxFree).toBe(true);
+  });
+});
+
+describe('料率を設定で上書きする (2026-12-20)', () => {
+  const RAISED = {
+    social: { ...DEFAULT_WELFARE_RATES.social, pensionRate: 0.1 },
+    employer: { ...DEFAULT_WELFARE_RATES.employer, employmentEmployerRate: 0.012 },
+  };
+
+  it('★ 既定の率を明示しても省略したときと同じ', () => {
+    expect(monthlyCompensation(300_000, false, undefined, 2026, DEFAULT_WELFARE_RATES)).toEqual(monthlyCompensation(300_000, false, undefined, 2026));
+  });
+
+  it('★ 本人負担と会社負担の両方が、渡した率で変わる', () => {
+    const base = monthlyCompensation(300_000, false, undefined, 2026);
+    const raised = monthlyCompensation(300_000, false, undefined, 2026, RAISED);
+    expect(raised.employeeSocialInsurance).toBeGreaterThan(base.employeeSocialInsurance);
+    expect(raised.employerSocialInsurance).toBeGreaterThan(base.employerSocialInsurance);
+    expect(raised.takeHome).toBeLessThan(base.takeHome);
+  });
+
+  it('★ 逆算も試算も同じ率を使う (同じ手取りに要る額面が上がる)', () => {
+    const base = solveGrossForTakeHomeChecked(250_000, false, undefined, 2026);
+    const raised = solveGrossForTakeHomeChecked(250_000, false, undefined, 2026, RAISED);
+    expect(raised.gross).toBeGreaterThan(base.gross);
+    expect(raised.reached).toBe(true);
+    expect(solveGrossForTakeHome(250_000, false, undefined, 2026, RAISED)).toBe(raised.gross);
+    const input: WelfareSchemeInput = {
+      targetFreeCash: 265000, rentTotal: 80000, rentCompanyShare: 70000, mealTotal: 15000, mealCompanyShare: 7500,
+      childcare: 50000, ecPoints: 30000, spouseIncome: 0, taxYear: 2026,
+    };
+    const a = designWelfareScheme(input);
+    const b = designWelfareScheme({ ...input, rates: RAISED });
+    expect(b.normal.gross).toBeGreaterThan(a.normal.gross);
+    expect(b.scheme.gross).toBeGreaterThan(a.scheme.gross);
   });
 });

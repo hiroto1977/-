@@ -116,6 +116,24 @@ describe('calcMonthlySocialInsurance (月次社会保険料, 本人負担)', () 
     expect(si.total).toBe(44_295);
   });
 
+  it('★ 料率は引数で上書きでき、5 つの率がそれぞれ効く (設定の数値パラメータ · 2026-12-20)', () => {
+    const rates = { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1, healthRate: 0.05, careRate: 0.01, employmentRate: 0.007, childSupportRate: 0.002 };
+    const si = calcMonthlySocialInsurance(300_000, true, rates);
+    expect(si.pension).toBe(30_000);
+    expect(si.health).toBe(18_000);
+    expect(si.employment).toBe(2_100);
+    expect(si.childSupport).toBe(600);
+    expect(si.total).toBe(50_700);
+    // 介護保険の率は 40〜64 歳のときだけ足す
+    expect(calcMonthlySocialInsurance(300_000, false, rates).health).toBe(15_000);
+    // 既定の率を明示しても、省略したときと同じ
+    expect(calcMonthlySocialInsurance(300_000, true, DEFAULT_SOCIAL_INSURANCE_RATES)).toEqual(calcMonthlySocialInsurance(300_000, true));
+    // 壊れた率 (負・非有限) は 0 として扱い、NaN を刷らない
+    const broken = calcMonthlySocialInsurance(300_000, false, { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: -1, employmentRate: Number.NaN });
+    expect(broken.pension).toBe(0);
+    expect(broken.employment).toBe(0);
+  });
+
   it('adds the long-term care rate to health when withCare is true (40-64)', () => {
     const base = calcMonthlySocialInsurance(300_000, false);
     const withCare = calcMonthlySocialInsurance(300_000, true);
