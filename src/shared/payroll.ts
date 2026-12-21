@@ -165,10 +165,12 @@ export interface MonthlySocialInsurance {
  *
  * @param monthlyRemuneration 月額報酬 (額面, 円/月)
  * @param withCare 40歳以上65歳未満 (介護保険料を健康保険に上乗せ) か
+ * @param rates 料率 (省略時 令和8年度・協会けんぽ全国平均)。設定の数値パラメータを `socialInsuranceRates` で渡す
  */
 export function calcMonthlySocialInsurance(
   monthlyRemuneration: number,
   withCare = false,
+  rates: SocialInsuranceRates = DEFAULT_SOCIAL_INSURANCE_RATES,
 ): MonthlySocialInsurance {
   // 非有限も同じ扱い (等級表の底打ちから出た保険料と NaN が混ざるのを防ぐ)。
   monthlyRemuneration = nonNeg(monthlyRemuneration);
@@ -178,13 +180,14 @@ export function calcMonthlySocialInsurance(
   }
   const pensionBase = resolvePensionStandardMonthly(monthlyRemuneration);
   const healthBase = resolveHealthStandardMonthly(monthlyRemuneration);
-  const healthRate = HEALTH_RATE + (withCare ? CARE_RATE : 0);
-  const pension = floorYen(pensionBase * PENSION_RATE);
+  // 率は設定 (数値パラメータ) で上書きできる —— 省略時は令和8年度・協会けんぽ全国平均 (2026-12-20)。
+  const healthRate = nonNeg(rates.healthRate) + (withCare ? nonNeg(rates.careRate) : 0);
+  const pension = floorYen(pensionBase * nonNeg(rates.pensionRate));
   const health = floorYen(healthBase * healthRate);
   // 雇用保険は標準報酬ではなくその月の賃金 (報酬) に料率を乗じる。
-  const employment = floorYen(monthlyRemuneration * EMPLOYMENT_INSURANCE_RATE);
+  const employment = floorYen(monthlyRemuneration * nonNeg(rates.employmentRate));
   // 子ども・子育て支援金は健康保険の標準報酬月額が算定基礎 (年齢を問わない)。
-  const childSupport = floorYen(healthBase * CHILD_SUPPORT_RATE);
+  const childSupport = floorYen(healthBase * nonNeg(rates.childSupportRate));
   return { pension, health, employment, childSupport, total: pension + health + employment + childSupport };
 }
 

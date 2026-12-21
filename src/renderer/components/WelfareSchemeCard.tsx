@@ -19,6 +19,8 @@ import {
 import { dependentsFromCounts, type DependentKind } from '../../shared/taxDeductions';
 import { dependentCountSpec, guardAll, type NumSpec } from '../data/inputGuards';
 import { GuardSummary } from './GuardedNumber';
+import { useParameters } from '../data/parameterOverrides';
+import { employerOnlyRates, socialInsuranceRates } from '../../shared/parameters';
 import {
   employeeExplanationMarkdown,
   consentFormMarkdown,
@@ -67,6 +69,8 @@ const fieldRow: React.CSSProperties = {
 };
 
 export function WelfareSchemeCard() {
+  // 社会保険の料率は設定の数値パラメータを読む (2026-12-20 —— それまでこの試算だけが既定の率で計算していた)。
+  const { values: params } = useParameters();
   const [targetStr, setTargetStr] = useState('265000');
   const [rentStr, setRentStr] = useState('80000');
   const [rentCoStr, setRentCoStr] = useState('70000');
@@ -110,9 +114,11 @@ export function WelfareSchemeCard() {
       // 未指定 (undefined) が「配偶者なし」。0 は「所得 0 の配偶者あり」。
       spouseIncome: hasSpouse ? num(spouseIncomeStr, 0) : undefined,
       spouseElderly,
+      rates: { social: socialInsuranceRates(params), employer: employerOnlyRates(params) },
     };
     return designWelfareScheme(input);
   }, [
+    params,
     targetStr,
     rentStr,
     rentCoStr,

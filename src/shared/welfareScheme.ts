@@ -9,7 +9,10 @@ import {
 import {
   calcEmployerCost,
   calcMonthlySocialInsurance,
+  DEFAULT_EMPLOYER_ONLY_RATES,
+  type EmployerOnlyRates,
 } from './payroll';
+import { DEFAULT_SOCIAL_INSURANCE_RATES, type SocialInsuranceRates } from './taxSocialInsurance';
 import {
   calcDependentDeduction,
   calcSpouseDeduction,
@@ -149,7 +152,7 @@ const floorYen = (n: number) => Math.floor(n);
  * ほど満額へ寄る)。つまりこの近似は**スキームの効果を過小に見せる方向**に
  * 倒れており、良く見せる方向には倒れない。
  */
-function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean): DeductionPair {
+function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean, rates: WelfareRates): DeductionPair {
   // 未指定は「配偶者なし」。所得 0 の配偶者が居る場合と取り違えない。
   if (input.spouseIncome === undefined) return ZERO_DEDUCTION;
   const livingCost = input.rentTotal + input.childcare + input.mealTotal + input.ecPoints;
@@ -159,6 +162,7 @@ function calcSpouseDeductionFor(input: WelfareSchemeInput, withCare: boolean): D
     withCare,
     ZERO_DEDUCTION,
     taxYear,
+    rates,
   );
   const annualGross = provisionalGross * 12;
   const selfIncome = Math.max(0, annualGross - calcSalaryIncomeDeduction(annualGross, taxYear));
@@ -189,6 +193,22 @@ export interface MonthlyCompensation {
 }
 
 /**
+ * 社会保険の料率 (本人と会社で折半する物・会社だけが払う物)。設定の数値パラメータで上書きできる
+ * (`socialInsuranceRates` / `employerOnlyRates` · 2026-12-20 —— それまでこの試算だけが既定の率で計算し、
+ * 設定で率を変えてもこの画面の数字は動かなかった)。
+ */
+export interface WelfareRates {
+  readonly social: SocialInsuranceRates;
+  readonly employer: EmployerOnlyRates;
+}
+
+/** 既定の料率 (令和8年度・協会けんぽ全国平均ほか)。 */
+export const DEFAULT_WELFARE_RATES: WelfareRates = {
+  social: DEFAULT_SOCIAL_INSURANCE_RATES,
+  employer: DEFAULT_EMPLOYER_ONLY_RATES,
+};
+
+/**
  * 額面月給から本人手取りと会社負担社保を概算する (基礎控除 + 任意の追加所得控除)。
  * 0 / 負の額面は全 0。
  *
@@ -201,6 +221,7 @@ export function monthlyCompensation(
   withCare = false,
   extraDeductions: DeductionPair = ZERO_DEDUCTION,
   taxYear = new Date().getFullYear(),
+  rates: WelfareRates = DEFAULT_WELFARE_RATES,
 ): MonthlyCompensation {
   const gross = nonNeg(grossMonthly);
   if (gross === 0) {
@@ -213,7 +234,7 @@ export function monthlyCompensation(
       employerSocialInsurance: 0,
     };
   }
-  const si = calcMonthlySocialInsurance(gross, withCare);
+  const si = calcMonthlySocialInsurance(gross, withCare, rates.social);
   const annualGross = gross * 12;
   const annualSI = si.total * 12;
   const employmentIncome = Math.max(0, annualGross - calcSalaryIncomeDeduction(annualGross, taxYear));
@@ -232,7 +253,7 @@ export function monthlyCompensation(
   // 雇用保険 (事業主料率)・労災・子ども・子育て拠出金・子ども・子育て支援金 (会社分)・一般拠出金。
   // 2026-12-19 まではここが自前で 4 つだけを足しており、拠出金・支援金・一般拠出金が抜けていた
   // (同じ「会社負担」をチームの画面と食い違って答えていた)。
-  const employerSocialInsurance = calcEmployerCost(gross, { withCare }).employerContributions;
+  const employerSocialInsurance = calcEmployerCost(gross, { withCare, rates: rates.social, employerRates: rates.employer }).employerContributions;
   return {
     gross,
     employeeSocialInsurance: si.total,
@@ -317,6 +338,7 @@ export function solveGrossForTakeHomeChecked(
   withCare = false,
   extraDeductions: DeductionPair = ZERO_DEDUCTION,
   taxYear = new Date().getFullYear(),
+  rates: WelfareRates = DEFAULT_WELFARE_RATES,
 ): GrossForTakeHome {
   let gross = 0;
   if (targetTakeHome > 0) {
@@ -329,14 +351,14 @@ export function solveGrossForTakeHomeChecked(
       const mid = (lo + hi) / 2;
       // 厳密一致 (< → <=) は連続値では測度0で到達せず結果不変の等価変異。
       // Stryker disable next-line EqualityOperator
-      if (monthlyCompensation(mid, withCare, extraDeductions, taxYear).takeHome < targetTakeHome) lo = mid;
+      if (monthlyCompensation(mid, withCare, extraDeductions, taxYear, rates).takeHome < targetTakeHome) lo = mid;
       else hi = mid;
     }
     gross = Math.round(hi);
   }
   // 目標 0 以下は額面 0 (= 手取り 0) で足りる。上の枝と同じ規則で判定するので
   // ここに「届いた」を書かない —— 規則が 1 つなら 2 か所が食い違えない。
-  const takeHome = monthlyCompensation(gross, withCare, extraDeductions, taxYear).takeHome;
+  const takeHome = monthlyCompensation(gross, withCare, extraDeductions, taxYear, rates).takeHome;
   // 画面と書面は丸めた円で刷るので、判定も丸めた円で行う (刷る値と同じ粒度)。
   return { gross, takeHome, reached: Math.round(takeHome) >= Math.round(targetTakeHome) };
 }
@@ -354,8 +376,9 @@ export function solveGrossForTakeHome(
   withCare = false,
   extraDeductions: DeductionPair = ZERO_DEDUCTION,
   taxYear = new Date().getFullYear(),
+  rates: WelfareRates = DEFAULT_WELFARE_RATES,
 ): number {
-  return solveGrossForTakeHomeChecked(targetTakeHome, withCare, extraDeductions, taxYear).gross;
+  return solveGrossForTakeHomeChecked(targetTakeHome, withCare, extraDeductions, taxYear, rates).gross;
 }
 
 export interface WelfareSchemeInput {
@@ -403,6 +426,8 @@ export interface WelfareSchemeInput {
    * 省略時は現在の年。
    */
   readonly taxYear?: number;
+  /** 社会保険の料率 (設定の数値パラメータ)。省略時は既定の率。 */
+  readonly rates?: WelfareRates;
 }
 
 export interface WelfareScenario {
@@ -492,6 +517,7 @@ export function designWelfareScheme(input: WelfareSchemeInput): WelfareSchemeRes
   // 年分は 1 つに揃える。配偶者控除だけ年分を見て基礎控除は今年、では
   // 「どの年分でもない」試算になる。
   const taxYear = input.taxYear ?? new Date().getFullYear();
+  const rates = input.rates ?? DEFAULT_WELFARE_RATES;
   const rentSelf = Math.max(0, input.rentTotal - input.rentCompanyShare);
   const mealSelf = Math.max(0, input.mealTotal - input.mealCompanyShare);
 
@@ -505,7 +531,7 @@ export function designWelfareScheme(input: WelfareSchemeInput): WelfareSchemeRes
   // 基準に 1 度だけ求め、両シナリオへ同額を適用する簡略モデルにしている
   // — スキーム側は額面が下がるので、実際の控除は**これ以上に有利**になる
   // ことはあっても不利にはならない (段階は所得が下がるほど満額へ寄る)。
-  const spouseDeduction = calcSpouseDeductionFor(input, withCare);
+  const spouseDeduction = calcSpouseDeductionFor(input, withCare, rates);
   const extraDeductions: DeductionPair = {
     incomeTax: dependentDeduction.incomeTax + blueDeduction + spouseDeduction.incomeTax,
     residentTax: dependentDeduction.residentTax + blueDeduction + spouseDeduction.residentTax,
@@ -519,8 +545,9 @@ export function designWelfareScheme(input: WelfareSchemeInput): WelfareSchemeRes
     withCare,
     extraDeductions,
     taxYear,
+    rates,
   );
-  const normalComp = monthlyCompensation(normalSolved.gross, withCare, extraDeductions, taxYear);
+  const normalComp = monthlyCompensation(normalSolved.gross, withCare, extraDeductions, taxYear, rates);
   const normal: WelfareScenario = {
     gross: normalComp.gross,
     employeeSocialInsurance: normalComp.employeeSocialInsurance,
@@ -553,8 +580,9 @@ export function designWelfareScheme(input: WelfareSchemeInput): WelfareSchemeRes
     withCare,
     extraDeductions,
     taxYear,
+    rates,
   );
-  const schemeComp = monthlyCompensation(schemeSolved.gross, withCare, extraDeductions, taxYear);
+  const schemeComp = monthlyCompensation(schemeSolved.gross, withCare, extraDeductions, taxYear, rates);
   // 非課税の現物価値に、要件を外れた食事補助は**入れない** (入れると
   // 「現物支給の福利厚生価値 (非課税)」が課税される分まで非課税として数える)。
   const inKindValue =

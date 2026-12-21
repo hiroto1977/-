@@ -97,7 +97,10 @@
   `payroll.ts` の `EmployerOnlyRates` / `employerOnlyRates(v)` で税務ページ ⑮ ⑰ と人材の画面の会社負担へ配線した。
   人材の画面の `calcEmployerCost` は折半の料率 (厚生年金・健康保険・介護・支援金) も定数のままで、設定を変えても効かなかったので
   同じ手で台帳の値を読むようにした。労災保険率は業種で決まるので台帳には置かない (画面で業種を選ぶ)。
-  残した物: 福利厚生の試算 (`welfareScheme.ts`) は本人負担・会社負担とも令和8年度の既定の率のまま (設定を読まない)。
+  ~~残した物: 福利厚生の試算 (`welfareScheme.ts`) は本人負担・会社負担とも令和8年度の既定の率のまま (設定を読まない)。~~ **2026-12-20 に直した** ——
+  `calcMonthlySocialInsurance` が料率を受け、`WelfareSchemeInput.rates` (`WelfareRates` = 折半の率 + 会社だけの率) が逆算と試算の全部へ通る。
+  画面 (`WelfareSchemeCard`) は `useParameters` から渡す (`parameterWiring.test.ts` が上書きで画面が動くことを留める)。
+  まだ: AI コンシェルジュの手取りの計算 (`chatCalc.ts`) は既定の率のまま。
 - 2026-12-19 · 税務ページに **⑯ 傷病手当金の試算** を足した (利用者の依頼「傷病手当てもたして」)。
   `sicknessAllowance.ts`: 標準報酬月額の平均 ÷ 30 (10 円未満四捨五入) × 2/3 (1 円未満四捨五入)・待期 3 日・
   休んだ日の給与は差だけ・加入 12 か月未満は全被保険者の平均 (協会けんぽ・支給開始日が令和7年4月1日以降 32 万円・台帳 `sickness.shortTenureCap`)

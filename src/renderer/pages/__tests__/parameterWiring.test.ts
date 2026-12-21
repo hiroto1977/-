@@ -41,7 +41,8 @@ import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, nationalHealthInsurance } from '..
 import { calcFixedAssetTaxTotal } from '../../../shared/taxFixedAsset';
 import { calcCapitalGainsTax, DEFAULT_CAPITAL_GAINS_PARAMS } from '../../../shared/taxCapitalGains';
 import { compareBusinessTaxMethods, DEFAULT_BUSINESS_CONSUMPTION_PARAMS } from '../../../shared/taxConsumptionBusiness';
-import { jpy } from '../../../shared/formatters';
+import { jpy, jpyWhole } from '../../../shared/formatters';
+import { designWelfareScheme, type WelfareSchemeInput } from '../../../shared/welfareScheme';
 import type { ParameterOverrides } from '../../../shared/parameters';
 import { adviseService } from '../../../shared/serviceAdvisor';
 import { isRecordEntryServiceId } from '../../../shared/recordEntryLimits';
@@ -587,6 +588,27 @@ describe('税 — 消費税率', () => {
     await waitForText(text, '会社だけの率は 雇用保険 1.2%');
     expect(text()).toContain('子ども・子育て拠出金 0.5%・一般拠出金 0.01%');
     expect(employerRates).not.toEqual(DEFAULT_EMPLOYER_ONLY_RATES);
+  });
+
+  it('社会保険: 台帳の料率が給与デザイン / 福利厚生スキーム試算に効く (2026-12-20)', async () => {
+    await seed({ 'socialInsurance.pensionRate': 0.1, 'socialInsurance.employerEmploymentRate': 0.012 });
+    await mount(TaxPage);
+    await waitForText(text, '給与デザイン / 福利厚生スキーム試算');
+    // 画面の既定の入力 (WelfareSchemeCard の初期値) と同じ物を、台帳の率で計算する
+    const input: WelfareSchemeInput = {
+      targetFreeCash: 265000, rentTotal: 80000, rentCompanyShare: 70000, mealTotal: 15000, mealCompanyShare: 7500,
+      childcare: 50000, ecPoints: 30000, withCare: false, dependents: [], blueDeduction: 0, spouseIncome: undefined, spouseElderly: false,
+    };
+    const rates = {
+      social: { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1 },
+      employer: { ...DEFAULT_EMPLOYER_ONLY_RATES, employmentEmployerRate: 0.012 },
+    };
+    const want = designWelfareScheme({ ...input, rates });
+    const base = designWelfareScheme(input);
+    expect(want.diff.companyTotalCost).not.toBe(base.diff.companyTotalCost);
+    expect(want.diff.employeeSocialInsurance).not.toBe(base.diff.employeeSocialInsurance);
+    await waitForText(text, `会社の総コスト 削減${jpyWhole(want.diff.companyTotalCost)}`);
+    expect(statValue('本人 社保 削減')).toBe(jpyWhole(want.diff.employeeSocialInsurance));
   });
 
   it('傷病手当金: 台帳の加入 12 か月未満の上限が ⑯ に効く (2026-12-19)', async () => {
