@@ -13,9 +13,11 @@
  *    出産の翌日以後 56 日目まで。出産が予定日より遅れたときは、遅れた日数も支給する。
  * 3. 休んだ日に給与が出ていれば、支給額との差だけを支給する (給与のほうが多ければ支給しない)。
  *
- * 本モジュールは「その期間はずっと休み、給与は 1 日あたり同じ額」として数える。予定日より早く生まれて
- * 産前に休めなかった日・途中で出勤した日は、実際に休んだ日だけが対象になる。
+ * 本モジュールは既定で「その期間はずっと休み、給与は 1 日あたり同じ額」として数える。日付が分かれば
+ * `maternityPrenatalPlan` が出産予定日・出産日・休み始めた日から、遅れた日数と産前に実際に休んだ日数を数え
+ * (2026-12-21)、`prenatalOffDays` で渡すとその日数で支給する。途中で出勤した日は数えない (利用者が引く)。
  */
+import { addIsoDays, isoDaysBetween, parseIsoDate } from './isoDate';
 import { SICKNESS_SHORT_TENURE_CAP, healthBenefitDaily } from './sicknessAllowance';
 
 /** 出産日以前の期間 (単胎)。 */
@@ -39,6 +41,11 @@ export interface MaternityAllowanceInput {
   readonly lateDays?: number;
   /** 休んだ日に出た給与 (1 日あたり・円)。省略時 0。 */
   readonly dailyPay?: number;
+  /**
+   * 産前に実際に休んだ日数 (0 以上、産前の期間の日数以下の整数)。省略時は産前の期間をずっと休んだものとする。
+   * 日付から数えるなら `maternityPrenatalPlan` の `offDays`。
+   */
+  readonly prenatalOffDays?: number;
 }
 
 /** 出産手当金の内訳。 */
@@ -88,8 +95,65 @@ export function maternityAllowance(input: MaternityAllowanceInput): MaternityAll
   const baseMonthly = shortTenure ? Math.min(averageStandardMonthly, shortTenureCap) : averageStandardMonthly;
   const { standardDaily, daily } = healthBenefitDaily(baseMonthly);
   const payablePerDay = Math.max(daily - dailyPay, 0);
-  const prenatalDays = (multiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS) + lateDays;
+  const prenatalWindow = (multiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS) + lateDays;
+  const { prenatalOffDays } = input;
+  if (
+    prenatalOffDays !== undefined &&
+    (!Number.isInteger(prenatalOffDays) || prenatalOffDays < 0 || prenatalOffDays > prenatalWindow)
+  ) {
+    throw new Error(
+      `maternityAllowance: prenatalOffDays must be an integer in [0, ${prenatalWindow}], got ${prenatalOffDays}`,
+    );
+  }
+  const prenatalDays = prenatalOffDays ?? prenatalWindow;
   const postnatalDays = MATERNITY_POSTNATAL_DAYS;
   const paidDays = prenatalDays + postnatalDays;
   return { baseMonthly, standardDaily, daily, payablePerDay, prenatalDays, postnatalDays, paidDays, total: payablePerDay * paidDays };
 }
+
+/** `maternityPrenatalPlan` の答え。 */
+export interface MaternityPrenatalPlan {
+  /** 出産が予定日より遅れた日数 (早く生まれたら 0)。 */
+  readonly lateDays: number;
+  /** 産前の期間の初日 (`YYYY-MM-DD`)。 */
+  readonly windowStart: string;
+  /** 産前の期間の終わり = 出産日 (まだなら予定日)。 */
+  readonly windowEnd: string;
+  /** 産前の期間の日数 (42 か 98 と、遅れた日数)。 */
+  readonly windowDays: number;
+  /** そのうち実際に休んだ日数 (休み始めた日から数える・期間より前に休み始めたら期間の日数)。 */
+  readonly offDays: number;
+}
+
+/**
+ * 出産予定日・出産日・休み始めた日から、産前の期間と実際に休んだ日数を数える。読めない日付は `null`。
+ *
+ * 産前の期間 = 出産日 (予定日より後に生まれたら予定日) 以前 42 日 (多胎 98 日) + 予定日から遅れた日数。
+ * つまり初日は「予定日と出産日の早いほう」の 41 日前 (多胎 97 日前)、終わりは出産日。
+ * 出産日が無ければ予定日に生まれるものとして数える。
+ */
+export function maternityPrenatalPlan(input: {
+  readonly dueDate: string;
+  readonly birthDate?: string;
+  readonly leaveStart?: string;
+  readonly multiple?: boolean;
+}): MaternityPrenatalPlan | null {
+  const { dueDate, multiple = false } = input;
+  const birthDate = input.birthDate ?? dueDate;
+  const diff = isoDaysBetween(dueDate, birthDate);
+  if (diff === null) return null;
+  const lateDays = Math.max(diff, 0);
+  const days = multiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS;
+  const windowStart = addIsoDays(diff > 0 ? dueDate : birthDate, -(days - 1));
+  if (windowStart === null) return null;
+  const windowDays = days + lateDays;
+  let offDays = windowDays;
+  if (input.leaveStart !== undefined) {
+    const p = parseIsoDate(input.leaveStart);
+    if (p === null || p.day === null) return null;
+    const fromStart = isoDaysBetween(windowStart, input.leaveStart) as number;
+    offDays = Math.min(windowDays, Math.max(windowDays - Math.max(fromStart, 0), 0));
+  }
+  return { lateDays, windowStart, windowEnd: birthDate, windowDays, offDays };
+}
+
