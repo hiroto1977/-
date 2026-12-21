@@ -99,6 +99,10 @@ const LEDGER: readonly Entry[] = [
     why: 'DSCR (営業CF ÷ 返済額) の分水嶺。1.0 は「返済額と同額の営業CF」という比率の定義そのもので、法定値でも判断値でもない (不動産の DSCR しきい値は別機能・別台帳)。',
   },
   {
+    file: 'src/shared/maternityAllowance.ts', param: 'lateDays', value: 0, count: 1,
+    why: '出産が予定日より遅れた日数が未入力なら「遅れなし」と見る中立値。法定値でも参考値でもない (産前 42 日・産後 56 日は名前つきの定数)。',
+  },
+  {
     file: 'src/shared/managementScorecard.ts', param: 'threshold', value: 100, count: 1,
     why: '伸びしろ = 満点 100 点との距離。100 はスコアの定義上の満点で、判断値ではない。',
   },

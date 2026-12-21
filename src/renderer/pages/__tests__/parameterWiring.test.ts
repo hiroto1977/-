@@ -651,6 +651,24 @@ describe('税 — 消費税率', () => {
     expect(text()).toContain(`全被保険者の平均 ${jpy(150_000)}`);
   });
 
+  it('出産手当金: 台帳の加入 12 か月未満の上限が ⑯-2 にも効く (2026-12-21)', async () => {
+    await seed({ 'sickness.shortTenureCap': 150_000 });
+    await mount(TaxPage);
+    await waitForText(text, '⑯-2 出産手当金の試算');
+    const result = container.querySelector('[data-tax-maternity]');
+    const box = Array.from(result?.parentElement?.querySelectorAll('label') ?? [])
+      .find((l) => (l.textContent ?? '').includes('加入して 12 か月未満'))
+      ?.querySelector('input');
+    if (!box) throw new Error('⑯-2 の加入 12 か月未満の印が無い');
+    await act(async () => {
+      box.click();
+    });
+    // 15 万で頭打ち: 5,000 → 3,333 × 98 日 = 326,634
+    const maternity = (): string => container.querySelector('[data-tax-maternity]')?.textContent ?? '';
+    await waitForText(maternity, `出産手当金 (合計)${jpy(326_634)}`);
+    expect(maternity()).toContain(`全被保険者の平均 ${jpy(150_000)}`);
+  });
+
   it('国民年金: 台帳の月額と付加の月額が ⑭ の保険料に効く', async () => {
     await mount(TaxPage);
     await waitForText(text, '⑭ 国民年金保険料の試算');

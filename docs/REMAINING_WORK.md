@@ -106,7 +106,15 @@
   `sicknessAllowance.ts`: 標準報酬月額の平均 ÷ 30 (10 円未満四捨五入) × 2/3 (1 円未満四捨五入)・待期 3 日・
   休んだ日の給与は差だけ・加入 12 か月未満は全被保険者の平均 (協会けんぽ・支給開始日が令和7年4月1日以降 32 万円・台帳 `sickness.shortTenureCap`)
   と比べて低いほう。協会けんぽ「傷病手当金」の頁で確かめた。残した物: 通算 1 年 6 か月の上限 (日数で数えない)・
-  健康保険組合の付加給付・出産手当金。
+  健康保険組合の付加給付・~~出産手当金~~ (2026-12-21 に足した —— 下の行)。
+- 2026-12-21 · 税務ページに **⑯-2 出産手当金の試算** を足した (利用者の答え「進めて」)。
+  `maternityAllowance.ts`: 1 日あたりは傷病手当金と同じ計算 (共有の `healthBenefitDaily`)・期間は出産日 (遅れたら予定日) 以前 42 日
+  (多胎 98 日) + 遅れた日数 + 産後 56 日・休んだ日の給与は差だけ・加入 12 か月未満は台帳 `sickness.shortTenureCap` と比べて低いほう。
+  協会けんぽ「出産手当金」の頁で確かめた (計算例 170,000 円 → 1 日 3,780 円)。残した物: 予定日より早く生まれた・途中で出勤した日を
+  日付で数えること (画面は「その期間ずっと休んだ」として数え、そう断る)・健康保険組合の付加給付。
+  ★ **スマホ版 (LITE) の天井を 4,000,000 → 4,200,000 B へ上げた** (利用者の判断「上限を 4.2MB に上げる」)。
+  main の LITE は 3,999,883 B で残り 117 B しかなく、この欄 (約 5.2 KB) で 4,005,090 B になり CI が落ちた。
+  警告線も 85% (3,570,000 B) へ揃えた (`.github/workflows/ci.yml`)。手元で組んでいたのに大きさを見ずに push した —— 次は LITE の大きさも見る。
 - 2026-12-19 · 税務ページに **⑰ 社会保険料を誰が払うか** を足した (利用者の依頼「会社負担分、個人負担分、個人事業者負担分を
   個別に整理して動く様にして」)。⑬ ⑭ ⑮ の結果を `socialInsuranceBurden.ts` の `burdenViews` が「会社負担 / 個人負担 (会社員・役員) /
   個人事業者負担」の 3 つに並べ、ボタンで内訳を切り替える。計算はしない (同じ数を 2 か所で計算しない)。読めない入力の立場は理由を言う。
@@ -22416,14 +22424,14 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 309 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 311 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
 | `src/shared/funding.ts` | 13 |
 | `src/renderer/data/investments.ts` | 10 |
+| `src/renderer/pages/TaxPage.tsx` | 10 |
 | `src/shared/taxDeductions.ts` | 9 |
-| `src/renderer/pages/TaxPage.tsx` | 8 |
 | `src/main/clients/stocks.ts` | 7 |
 | `src/renderer/data/stocksAnalysisWeb.ts` | 7 |
 | `src/renderer/pages/DocstudioPage.tsx` | 7 |
@@ -35105,7 +35113,7 @@ src/shared/ のモジュール                                        138
 「読んだ結果」か `未読 (…)` のどちらかで、読んでいない物に「対称だろう」とは書かない。
 
 <!-- shared-judgement-census:begin — scripts/shared-judgement-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/shared-judgement-census.cjs。npm run lint:shared-judgement は check だけ) -->
-shared **217** モジュール / 両ビルドが import **120** / うち否定で答えられる **59**（うち未読 **0**）。これは分母であって欠陥の一覧ではない。
+shared **218** モジュール / 両ビルドが import **120** / うち否定で答えられる **59**（うち未読 **0**）。これは分母であって欠陥の一覧ではない。
 
 | shared モジュール | main | renderer | 判定 |
 | --- | ---: | ---: | --- |

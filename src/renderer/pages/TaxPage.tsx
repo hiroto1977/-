@@ -140,6 +140,7 @@ import {
 } from '../../shared/taxSocialInsurance';
 import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
 import { SICKNESS_WAITING_DAYS, sicknessAllowance } from '../../shared/sicknessAllowance';
+import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance } from '../../shared/maternityAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
@@ -719,6 +720,30 @@ export function TaxPage() {
     } as const;
   }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, params]);
 
+  // --- ⑯-2 出産手当金 (健康保険・2026-12-21) ---
+  const [matMonthlyStr, setMatMonthlyStr] = useState('300000');
+  const [matLateStr, setMatLateStr] = useState('0');
+  const [matPayStr, setMatPayStr] = useState('0');
+  const [matMultiple, setMatMultiple] = useState(false);
+  const [matShort, setMatShort] = useState(false);
+  const mat = useMemo(() => {
+    const late = readNumber(matLateStr) ?? 0;
+    if (!Number.isInteger(late) || late < 0 || late > 60) {
+      return { error: '予定日より遅れた日数は 0 から 60 の整数で入力してください。' } as const;
+    }
+    const monthly = num(matMonthlyStr);
+    return {
+      result: maternityAllowance({
+        averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
+        shortTenure: matShort,
+        shortTenureCap: params['sickness.shortTenureCap'],
+        multiple: matMultiple,
+        lateDays: late,
+        dailyPay: num(matPayStr),
+      }),
+    } as const;
+  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, params]);
+
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
   const ctDefaults = useMemo<Required<TaxPageInputs>>(
@@ -1179,6 +1204,9 @@ export function TaxPage() {
       ['other-income', sickMonthlyStr, { label: '⑯ 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', sickDaysStr, { label: '⑯ 連続して休んだ日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 548 }],
       ['other-income', sickPayStr, { label: '⑯ 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', matMonthlyStr, { label: '⑯-2 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', matLateStr, { label: '⑯-2 予定日より遅れた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 60 }],
+      ['other-income', matPayStr, { label: '⑯-2 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1244,6 +1272,9 @@ export function TaxPage() {
     sickMonthlyStr,
     sickDaysStr,
     sickPayStr,
+    matMonthlyStr,
+    matLateStr,
+    matPayStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -2094,6 +2125,58 @@ export function TaxPage() {
                 加入して 12 か月未満なら、全被保険者の平均 {jpy(params['sickness.shortTenureCap'])} (協会けんぽ・支給開始日が令和7年4月1日以降) と比べて低いほうを使います
                 (設定の「数値パラメータ」の「傷病手当金」で変えられます)。
                 ※ 健康保険組合は独自の上乗せがあることがあります。支給の可否と額は加入している健康保険が決めます。
+              </div>
+            </div>
+          )}
+        </Section>
+
+        <Section title="⑯-2 出産手当金の試算 (会社員・役員の健康保険)" count={4}>
+          <div style={{ fontSize: 11, color: 'var(--text-mute)', marginBottom: 12, lineHeight: 1.6 }}>
+            出産のために会社を休み給与が出ないとき、健康保険から出るお金です (国民健康保険には原則としてありません)。
+            1 日あたりの額は傷病手当金と同じ計算です (直近 12 か月の標準報酬月額の平均 ÷ 30 × 2/3)。
+            出産日 (予定日より後に生まれたら予定日) 以前 {MATERNITY_PRENATAL_DAYS} 日 (多胎妊娠は {MATERNITY_PRENATAL_DAYS_MULTIPLE} 日) から、
+            出産の翌日以後 {MATERNITY_POSTNATAL_DAYS} 日目までが対象です。予定日より遅れた日数も出ます。休んだ日に給与が出ていれば、その差だけが出ます。
+          </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              休む前の月給 (報酬月額・円)
+              <input type="text" inputMode="decimal" value={matMonthlyStr} onChange={(e) => setMatMonthlyStr(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              予定日より遅れた日数 (日)
+              <input type="text" inputMode="numeric" value={matLateStr} onChange={(e) => setMatLateStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              休んだ日に出た給与 (1 日・円)
+              <input type="text" inputMode="decimal" value={matPayStr} onChange={(e) => setMatPayStr(e.target.value)} style={{ ...inputStyle, width: 140 }} />
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={matMultiple} onChange={(e) => setMatMultiple(e.target.checked)} />
+              多胎妊娠 (双子など)
+            </label>
+            <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
+              <input type="checkbox" checked={matShort} onChange={(e) => setMatShort(e.target.checked)} />
+              加入して 12 か月未満
+            </label>
+          </div>
+          {'error' in mat ? (
+            <div data-tax-maternity-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
+              {mat.error} 出産手当金は計算していません。
+            </div>
+          ) : (
+            <div data-tax-maternity>
+              <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                <Stat label="標準報酬日額" value={jpy(mat.result.standardDaily)} />
+                <Stat label="1 日あたりの支給額" value={jpy(mat.result.payablePerDay)} />
+                <Stat label="支給する日数" value={`${mat.result.paidDays} 日 (産前 ${mat.result.prenatalDays} 日・産後 ${mat.result.postnatalDays} 日)`} />
+                <Stat label="出産手当金 (合計)" value={jpy(mat.result.total)} positive />
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                月給を健康保険の等級表に当てた標準報酬月額 {jpy(mat.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。
+                その期間をずっと休んだものとして数えています。予定日より早く生まれた・途中で出勤した日は、実際に休んだ日だけが対象です。
+                加入して 12 か月未満なら、全被保険者の平均 {jpy(params['sickness.shortTenureCap'])} と比べて低いほうを使います
+                (設定の「数値パラメータ」の「傷病手当金」で変えられます)。
+                ※ 概算です。支給の可否と額は加入している健康保険 (協会けんぽ・健康保険組合) が決めます。
               </div>
             </div>
           )}

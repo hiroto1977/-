@@ -54,6 +54,15 @@ export interface SicknessAllowanceResult {
   readonly total: number;
 }
 
+/**
+ * 標準報酬月額 (の平均) から、健康保険の手当の 1 日あたりの額を出す —— 傷病手当金と出産手当金で同じ計算
+ * (協会けんぽ: 30 分の 1 を 10 円未満四捨五入 = 標準報酬日額・その 3 分の 2 を 1 円未満四捨五入)。
+ */
+export function healthBenefitDaily(baseMonthly: number): { readonly standardDaily: number; readonly daily: number } {
+  const standardDaily = Math.round(baseMonthly / 30 / 10) * 10;
+  return { standardDaily, daily: Math.round((standardDaily * 2) / 3) };
+}
+
 function assertNonNeg(name: string, v: number): void {
   if (!Number.isFinite(v) || v < 0) {
     throw new Error(`sicknessAllowance: ${name} must be a finite number >= 0, got ${v}`);
@@ -78,8 +87,7 @@ export function sicknessAllowance(input: SicknessAllowanceInput): SicknessAllowa
     throw new Error(`sicknessAllowance: absentDays must be an integer >= 0, got ${absentDays}`);
   }
   const baseMonthly = shortTenure ? Math.min(averageStandardMonthly, shortTenureCap) : averageStandardMonthly;
-  const standardDaily = Math.round(baseMonthly / 30 / 10) * 10;
-  const daily = Math.round((standardDaily * 2) / 3);
+  const { standardDaily, daily } = healthBenefitDaily(baseMonthly);
   const payablePerDay = Math.max(daily - dailyPay, 0);
   const paidDays = Math.max(absentDays - SICKNESS_WAITING_DAYS, 0);
   return { baseMonthly, standardDaily, daily, payablePerDay, paidDays, total: payablePerDay * paidDays };
