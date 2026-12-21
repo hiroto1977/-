@@ -118,7 +118,7 @@ jobs:
             node scripts/lint-malware.cjs --artifact "$f"
           done
 
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5 (threat: T-057)
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5 (threat: T-057)
         with:
           path: _site
           # v4 から dotfile (`.nojekyll`) を既定で落とす —— 公開する木を今までと同じに保つ。

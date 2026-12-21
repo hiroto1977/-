@@ -222,7 +222,7 @@ jobs:
           node scripts/lint-sample-data.cjs --artifact dist/index.html dist/assets/*.js
 
       - name: Upload to GitHub Release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           # タグ push なら ref_name がタグ。手動起動なら入力値を使い、タグが
           # 無ければこのランの SHA に新規作成される。
