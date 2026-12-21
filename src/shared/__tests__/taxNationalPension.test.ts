@@ -2,6 +2,9 @@ import { describe, it, expect } from 'vitest';
 import {
   NATIONAL_PENSION_MONTHLY,
   ADDITIONAL_PENSION_MONTHLY,
+  NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT,
+  NATIONAL_PENSION_MONTHLY_R9,
+  NATIONAL_PENSION_PREPAY_R8,
   paymentRatio,
   nationalPensionPremium,
   type ExemptionLevel,
@@ -247,3 +250,32 @@ describe('nationalPensionPremium — exemption の入力検証', () => {
     );
   });
 });
+
+describe('前納 (まとめ払い) の表 —— 令和8年度の日本年金機構の公表額 (2026-12-21)', () => {
+  it('★ どの行も「毎月納めた場合の合計 − 前納額 = 割引額」が成り立つ', () => {
+    for (const r of NATIONAL_PENSION_PREPAY_R8) {
+      expect(r.monthlyTotal - r.prepaid, `${r.period} ${r.method}`).toBe(r.discount);
+    }
+  });
+
+  it('毎月納めた場合の合計は月額から導ける (6 か月・1 年・2 年)', () => {
+    const totals = new Map(NATIONAL_PENSION_PREPAY_R8.map((r) => [r.period, r.monthlyTotal]));
+    expect(totals.get('6 か月')).toBe(NATIONAL_PENSION_MONTHLY * 6);
+    expect(totals.get('1 年')).toBe(NATIONAL_PENSION_MONTHLY * 12);
+    expect(totals.get('2 年')).toBe(NATIONAL_PENSION_MONTHLY * 12 + NATIONAL_PENSION_MONTHLY_R9 * 12);
+  });
+
+  it('公表額そのもの (現金 1 年 211,220 円 / 口座振替 2 年 417,150 円 ほか) と、口座振替のほうが割引が大きいこと', () => {
+    expect(NATIONAL_PENSION_PREPAY_R8.map((r) => [r.period, r.method, r.prepaid, r.discount])).toEqual([
+      ['6 か月', '現金・クレジットカード', 106_650, 870],
+      ['6 か月', '口座振替', 106_300, 1_220],
+      ['1 年', '現金・クレジットカード', 211_220, 3_820],
+      ['1 年', '口座振替', 210_530, 4_510],
+      ['2 年', '現金・クレジットカード', 418_510, 16_010],
+      ['2 年', '口座振替', 417_150, 17_370],
+    ]);
+    expect(NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT).toBe(60);
+    expect(NATIONAL_PENSION_MONTHLY_R9).toBe(18_290);
+  });
+});
+

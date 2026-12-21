@@ -13,7 +13,10 @@
  * - 定額保険料: 全被保険者が納める月額の基本保険料。免除区分に応じて納付割合が下がる。
  * - 付加保険料: 任意加入の上乗せ (付加年金)。免除の影響を受けず、加入時のみ月額で課される。
  *
- * **本モジュールでは扱わない**: 前納割引 (まとめ払い割引)・追納時の加算額・当期
+ * 前納 (まとめ払い) の割引は、日本年金機構が公表する令和8年度の額を `NATIONAL_PENSION_PREPAY_R8` に
+ * 表として持つ (計算で導かない —— 割引の額は機構が月ごとの複利で決めて公表するため)。
+ *
+ * **本モジュールでは扱わない**: 追納時の加算額・当期
  * 納付額を超える将来分。学生納付特例・納付猶予は当期納付額 0 として扱う (将来追納
  * は可能だが本モジュールは当期納付額のみ算定)。
  */
@@ -38,6 +41,41 @@ export const NATIONAL_PENSION_MONTHLY = 17_920;
  * 付加保険料は定額で、定額保険料の免除区分の影響を受けない。
  */
 export const ADDITIONAL_PENSION_MONTHLY = 400;
+
+/** 前納 (まとめ払い) の 1 行。 */
+export interface NationalPensionPrepayRow {
+  /** まとめて納める期間 (表に出す名前)。 */
+  readonly period: '6 か月' | '1 年' | '2 年';
+  /** 納め方。 */
+  readonly method: '現金・クレジットカード' | '口座振替';
+  /** 毎月納めた場合の合計 (円)。 */
+  readonly monthlyTotal: number;
+  /** 前納額 (円)。 */
+  readonly prepaid: number;
+  /** 割引額 (円) = 毎月納めた場合の合計 − 前納額。 */
+  readonly discount: number;
+}
+
+/**
+ * 令和8年度の前納の額 (日本年金機構「国民年金保険料の前納」・2026-12-21 に確かめた)。
+ * 6 か月は令和8年10月分〜令和9年3月分、1 年は令和8年4月分〜令和9年3月分、
+ * 2 年は令和8年4月分〜令和10年3月分 (令和9年度の月額 18,290 円で数えた合計と比べる)。
+ * 口座振替の「当月末振替 (早割)」は毎月 60 円の割引 (`NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT`)。
+ */
+export const NATIONAL_PENSION_PREPAY_R8: readonly NationalPensionPrepayRow[] = [
+  { period: '6 か月', method: '現金・クレジットカード', monthlyTotal: 107_520, prepaid: 106_650, discount: 870 },
+  { period: '6 か月', method: '口座振替', monthlyTotal: 107_520, prepaid: 106_300, discount: 1_220 },
+  { period: '1 年', method: '現金・クレジットカード', monthlyTotal: 215_040, prepaid: 211_220, discount: 3_820 },
+  { period: '1 年', method: '口座振替', monthlyTotal: 215_040, prepaid: 210_530, discount: 4_510 },
+  { period: '2 年', method: '現金・クレジットカード', monthlyTotal: 434_520, prepaid: 418_510, discount: 16_010 },
+  { period: '2 年', method: '口座振替', monthlyTotal: 434_520, prepaid: 417_150, discount: 17_370 },
+];
+
+/** 2 年前納の比べる額に使う、令和9年度の月額 (円・日本年金機構の公表額)。 */
+export const NATIONAL_PENSION_MONTHLY_R9 = 18_290;
+
+/** 口座振替の当月末振替 (早割) で 1 か月あたり安くなる額 (円・令和8年度)。 */
+export const NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT = 60;
 
 
 /**
