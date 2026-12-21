@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseAmountJa, parseCalcQuery, runCalcQuery, formatCalcAnswer } from '../chatCalc';
+import { DEFAULT_WELFARE_RATES } from '../../../shared/welfareScheme';
 
 describe('parseAmountJa', () => {
   it('parses 万 notation, plain yen, commas, decimals, and full-width digits', () => {
@@ -125,5 +126,24 @@ describe('formatCalcAnswer', () => {
     const text = formatCalcAnswer(runCalcQuery({ kind: 'required-gross', amount: 440_000 }, 2026));
     expect(text).toContain('手取り ¥440,000/月 に必要な額面');
     expect(text).toContain('¥580,718');
+  });
+});
+
+describe('runCalcQuery —— 社会保険の料率 (設定の数値パラメータ · 2026-12-20)', () => {
+  const RAISED = { ...DEFAULT_WELFARE_RATES, social: { ...DEFAULT_WELFARE_RATES.social, pensionRate: 0.1 } };
+
+  it('★ 既定の率を明示しても省略したときと同じ', () => {
+    const q = parseCalcQuery('額面30万の手取りは？')!;
+    expect(runCalcQuery(q, 2026, DEFAULT_WELFARE_RATES)).toEqual(runCalcQuery(q, 2026));
+  });
+
+  it('★ 順算も逆算も、渡した率で答えが変わる', () => {
+    const take = parseCalcQuery('額面30万の手取りは？')!;
+    expect(runCalcQuery(take, 2026, RAISED).comp.takeHome).toBeLessThan(runCalcQuery(take, 2026).comp.takeHome);
+    const req = parseCalcQuery('手取り30万に必要な額面は？')!;
+    const a = runCalcQuery(req, 2026);
+    const b = runCalcQuery(req, 2026, RAISED);
+    expect(b.comp.gross).toBeGreaterThan(a.comp.gross);
+    expect(b.reached).toBe(true);
   });
 });

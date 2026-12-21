@@ -16,6 +16,8 @@ import { TeamPage } from '../TeamPage';
 import { RealEstatePage } from '../RealEstatePage';
 import { annualSocialInsuranceSplit, calcEmployerCost, DEFAULT_EMPLOYER_ONLY_RATES } from '../../../shared/payroll';
 import { TaxPage } from '../TaxPage';
+import { ChatbotWidget } from '../../components/ChatbotWidget';
+import { formatCalcAnswer, parseCalcQuery, runCalcQuery } from '../../data/chatCalc';
 import { EmotionsPage } from '../EmotionsPage';
 import { DocstudioPage } from '../DocstudioPage';
 import { MutualFundsPage } from '../MutualFundsPage';
@@ -609,6 +611,33 @@ describe('税 — 消費税率', () => {
     expect(want.diff.employeeSocialInsurance).not.toBe(base.diff.employeeSocialInsurance);
     await waitForText(text, `会社の総コスト 削減${jpyWhole(want.diff.companyTotalCost)}`);
     expect(statValue('本人 社保 削減')).toBe(jpyWhole(want.diff.employeeSocialInsurance));
+  });
+
+  it('社会保険: 台帳の料率が AI コンシェルジュの手取り計算に効く (2026-12-20)', async () => {
+    if (!('scrollTo' in Element.prototype)) (Element.prototype as unknown as Record<string, unknown>).scrollTo = () => {};
+    await seed({ 'socialInsurance.pensionRate': 0.1 });
+    await mount(ChatbotWidget);
+    const fab = container.querySelector('button')!;
+    await act(async () => { fab.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="チャット入力"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      setter.call(input, '額面30万の手取りは？');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const send = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '送信')!;
+    await act(async () => { send.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    const q = parseCalcQuery('額面30万の手取りは？')!;
+    const year = new Date().getFullYear();
+    const raised = runCalcQuery(q, year, {
+      social: { ...DEFAULT_SOCIAL_INSURANCE_RATES, pensionRate: 0.1 },
+      employer: DEFAULT_EMPLOYER_ONLY_RATES,
+    });
+    const base = runCalcQuery(q, year);
+    expect(raised.comp.takeHome).not.toBe(base.comp.takeHome);
+    const line = formatCalcAnswer(raised).split('\n')[0]!;
+    await waitForText(text, line);
+    expect(text()).not.toContain(formatCalcAnswer(base).split('\n')[0]!);
   });
 
   it('傷病手当金: 台帳の加入 12 か月未満の上限が ⑯ に効く (2026-12-19)', async () => {
