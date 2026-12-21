@@ -1652,7 +1652,7 @@ npm run lint:regex         # 正規表現の破滅的バックトラック (ReDo
                            #   台帳の形と「引いている上限が実物の最大か」は
                            #   `regexPolynomialLedger.test.ts` が毎回の npm test で見る
 npm run lint:parameter-prose # 画面が刷る数字と、計算に使う数字の出所が同じか
-                           #   (`parameters.ts` の台帳で上書きできる 131 の定数について、
+                           #   (`parameters.ts` の台帳で上書きできる 132 の定数について、
                            #   renderer が既定定数を**直接**刷っていないか。上書きすると
                            #   「効いているのに画面が古い数字で説明する」形になる。
                            #   倒し込み (`??` / 既定引数 / `=== 既定`) は規則の外・

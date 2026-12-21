@@ -184,7 +184,7 @@ import {
   PENSION_BONUS_CAP_PER_PAYMENT,
   PENSION_RATE,
 } from '../taxSocialInsurance';
-import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, DEFAULT_NHI_REDUCTION, NHI_BASIC_DEDUCTION } from '../taxNationalHealthInsurance';
+import { DEFAULT_NHI_CAPS, DEFAULT_NHI_RATES, DEFAULT_NHI_REDUCTION, NHI_BASIC_DEDUCTION, NHI_PENSION_SPECIAL_DEDUCTION } from '../taxNationalHealthInsurance';
 import { ADDITIONAL_PENSION_MONTHLY, NATIONAL_PENSION_MONTHLY } from '../taxNationalPension';
 import { SICKNESS_SHORT_TENURE_CAP } from '../sicknessAllowance';
 import { DEFAULT_EFFECTIVE_TAX_RATE } from '../funding';
@@ -359,6 +359,7 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'nhi.reductionEarnerAdd': DEFAULT_NHI_REDUCTION.earnerAdd,
   'nhi.reductionFivePerMemberLimit': DEFAULT_NHI_REDUCTION.fivePerMember,
   'nhi.reductionTwoPerMemberLimit': DEFAULT_NHI_REDUCTION.twoPerMember,
+  'nhi.pensionSpecialDeduction': NHI_PENSION_SPECIAL_DEDUCTION,
   'nationalPension.monthly': NATIONAL_PENSION_MONTHLY,
   'nationalPension.additionalMonthly': ADDITIONAL_PENSION_MONTHLY,
   'sickness.shortTenureCap': SICKNESS_SHORT_TENURE_CAP,
@@ -1114,6 +1115,7 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['nhi.reductionEarnerAdd', '円', 1, 0, 10_000_000, true, 'law'],
       ['nhi.reductionFivePerMemberLimit', '円', 1, 0, 10_000_000, true, 'law'],
       ['nhi.reductionTwoPerMemberLimit', '円', 1, 0, 10_000_000, true, 'law'],
+      ['nhi.pensionSpecialDeduction', '円', 1, 0, 10_000_000, true, 'law'],
       ['nationalPension.monthly', '円', 1, 0, 100_000, true, 'law'],
       ['nationalPension.additionalMonthly', '円', 1, 0, 10_000, true, 'law'],
       ['sickness.shortTenureCap', '円', 1, 0, 10_000_000, true, 'reference'],
