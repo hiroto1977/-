@@ -78,7 +78,11 @@
   基準の 4 項目は台帳 (`nhi.reduction*`) に載せ、5 割 ≦ 2 割の順序を `PARAMETER_ORDERS` が見る。
   画面 ⑬ に「給与・年金をもらう人の数」と「低所得の世帯の軽減」の札を足した。
   判定所得は総所得金額等をそのまま使う (65 歳以上の公的年金の特別控除 15 万円・国保に入っていない世帯主の所得は扱わない)。
-  残した物: 未就学児の均等割 5 割軽減・平等割の欄・65 歳以上の年金の特別控除。
+  残した物: ~~未就学児の均等割 5 割軽減~~ (2026-12-21 に足した —— 次の行)・平等割の欄・65 歳以上の年金の特別控除。
+- 2026-12-21 · ⑬ 国民健康保険料に **未就学児の均等割 5 割軽減** を足した (利用者の依頼「終わったらマージして進めて」)。
+  `preschoolChildren` (0 以上 `childrenUnder18` 以下) を渡すと、医療分と後期高齢者支援金分の均等割をその人数ぶん半分にする
+  (`componentPremium` の `halfMembers`)。7/5/2 割軽減の世帯は軽減後の均等割をさらに半分 (未就学児は 8.5 / 7.5 / 6 割の減額)。
+  大阪市・横浜市・世田谷区の公表資料で確かめた。画面 ⑬ に「うち小学校に入る前 (人)」の欄を足した。
 - 2026-12-19 · 税務ページに **⑮ 社会保険料・厚生年金の試算 (会社員・役員)** を足した (利用者の依頼「社会保険料と厚生年金も入れて」)。
   ⑬ 国保・⑭ 国民年金 (自営業) の隣に置き、月給・賞与 (1 回・回数)・40〜64 歳・役員の印から、本人負担と会社負担を年額で出す
   (`payroll.ts` の `annualSocialInsuranceSplit`)。本人負担は ② の精密概算と同じ `calcSocialInsuranceWithBonus` (料率は台帳)。
@@ -22429,12 +22433,12 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 312 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 313 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
 | `src/shared/funding.ts` | 13 |
-| `src/renderer/pages/TaxPage.tsx` | 11 |
+| `src/renderer/pages/TaxPage.tsx` | 12 |
 | `src/renderer/data/investments.ts` | 10 |
 | `src/shared/taxDeductions.ts` | 9 |
 | `src/main/clients/stocks.ts` | 7 |

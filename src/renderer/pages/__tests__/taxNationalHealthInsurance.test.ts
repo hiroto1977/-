@@ -147,6 +147,27 @@ describe('税務ページ ⑬ 国民健康保険料', () => {
     expect(stat('医療分')).toBe(jpy(noKids.medical));
   });
 
+  it('★ 小学校に入る前の子は、医療分と支援金分の均等割が半分になる (2026-12-21)', async () => {
+    await mount();
+    await type('国保の加入者数 (人)', '3');
+    await type('うち 18 歳未満 (人)', '2');
+    await type('うち小学校に入る前 (人)', '1');
+    const want = nationalHealthInsurance({ totalIncome: 4_000_000, members: 3, childrenUnder18: 2, preschoolChildren: 1 });
+    const noPreschool = nationalHealthInsurance({ totalIncome: 4_000_000, members: 3, childrenUnder18: 2 });
+    expect(want.medical).toBeLessThan(noPreschool.medical);
+    await waitForText(section, jpy(want.total));
+    expect(stat('医療分')).toBe(jpy(want.medical));
+    expect(stat('後期高齢者支援金分')).toBe(jpy(want.support));
+    expect(stat('子ども・子育て支援金分')).toBe(jpy(noPreschool.childSupport));
+  });
+
+  it('対照: 小学校に入る前の人数が 18 歳未満の人数を超えると計算せずに理由を言う', async () => {
+    await mount();
+    await type('うち小学校に入る前 (人)', '1');
+    await waitForText(text, 'うち小学校に入る前の人数は、0 から 18 歳未満の人数までの整数で入力してください。');
+    expect(container.querySelector('[data-tax-nhi]')).toBeNull();
+  });
+
   it('18 歳未満が加入者数を超えると計算せずに理由を言う', async () => {
     await mount();
     await type('うち 18 歳未満 (人)', '2');
