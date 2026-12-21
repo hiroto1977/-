@@ -356,6 +356,7 @@
     "src/shared/serviceAdvisor.ts",
     "src/shared/serviceId.ts",
     "src/shared/shigyoTypes.ts",
+    "src/shared/maternityAllowance.ts",
     "src/shared/sicknessAllowance.ts",
     "src/shared/socialInsuranceBurden.ts",
     "src/renderer/data/agentMemory.ts",
