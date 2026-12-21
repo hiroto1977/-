@@ -20,9 +20,10 @@
  * この賦課基準額に各区分の所得割率を乗じて求める。
  *
  * 低所得世帯の軽減 (7/5/2 割) は `nhiReductionRatio` で判定し、均等割と平等割に
- * 当てる (所得割は軽減しない)。判定には総所得金額等をそのまま使う ——
- * 実際の軽減判定所得は 65 歳以上の公的年金所得から 15 万円を引く・国保に入って
- * いない世帯主の所得も含めるなど、市区町村がもう少し細かく扱う。
+ * 当てる (所得割は軽減しない)。判定所得は総所得金額等から、65 歳以上の人の公的年金等に係る
+ * 所得を 1 人あたり最大 15 万円引いた額 (`over65PensionIncomes` で渡す · 2026-12-21 に広島市・
+ * 世田谷区・大阪市の公表資料で確かめた)。国保に入っていない世帯主の所得を含めるなど、
+ * 市区町村がもう少し細かく扱う部分は扱わない。
  *
  * 未就学児の均等割の軽減 (2022 年度から・国の制度で一律): 未就学児にかかる医療分と後期高齢者支援金分の
  * 均等割を 5 割軽減する。7/5/2 割軽減の世帯は、軽減後の均等割をさらに 5 割軽減する
@@ -72,6 +73,44 @@ export const NHI_REDUCTION_EARNER_ADD = 100_000;
 export const NHI_REDUCTION_FIVE_PER_MEMBER = 310_000;
 /** 2 割軽減の、被保険者 1 人あたりに足す額 (円・令和8年度)。 */
 export const NHI_REDUCTION_TWO_PER_MEMBER = 570_000;
+
+/**
+ * 軽減判定で 65 歳以上の人の公的年金等に係る所得から引く額 (1 人あたりの上限・円)。
+ * 設定画面の数値パラメータ (`nhi.pensionSpecialDeduction`) から上書きできる。
+ */
+export const NHI_PENSION_SPECIAL_DEDUCTION = 150_000;
+
+/**
+ * 軽減判定に使う所得 = 総所得金額等 − Σ min(65 歳以上の人ごとの公的年金所得, 引く額の上限)。
+ * 年金所得は総所得金額等の一部なので、合計が総所得金額等を超えたら throw (読み違いを黙って 0 にしない)。
+ */
+export function nhiJudgmentIncome(
+  totalIncome: number,
+  over65PensionIncomes: readonly number[],
+  specialDeduction: number = NHI_PENSION_SPECIAL_DEDUCTION,
+): number {
+  if (!Number.isFinite(totalIncome) || totalIncome < 0) {
+    throw new Error(`nhiJudgmentIncome: totalIncome must be a finite number >= 0, got ${totalIncome}`);
+  }
+  if (!Number.isFinite(specialDeduction) || specialDeduction < 0) {
+    throw new Error(`nhiJudgmentIncome: specialDeduction must be a finite number >= 0, got ${specialDeduction}`);
+  }
+  let pensionSum = 0;
+  let deducted = 0;
+  for (const p of over65PensionIncomes) {
+    if (!Number.isFinite(p) || p < 0) {
+      throw new Error(`nhiJudgmentIncome: over65PensionIncomes must be finite numbers >= 0, got ${p}`);
+    }
+    pensionSum += p;
+    deducted += Math.min(p, specialDeduction);
+  }
+  if (pensionSum > totalIncome) {
+    throw new Error(
+      `nhiJudgmentIncome: over65PensionIncomes (${pensionSum}) must not exceed totalIncome (${totalIncome})`,
+    );
+  }
+  return totalIncome - deducted;
+}
 
 /** 軽減判定の基準額。設定画面の数値パラメータから上書きできる。 */
 export interface NhiReductionThresholds {
@@ -352,6 +391,10 @@ export interface NationalHealthInsuranceInput {
   readonly formerMembers?: number;
   /** 軽減判定の基準額。省略時 `DEFAULT_NHI_REDUCTION`。 */
   readonly reductionThresholds?: NhiReductionThresholds;
+  /** 65 歳以上の人ごとの公的年金等に係る所得 (軽減判定でだけ引く)。省略時なし。 */
+  readonly over65PensionIncomes?: readonly number[];
+  /** 軽減判定で年金所得から引く 1 人あたりの上限。省略時 `NHI_PENSION_SPECIAL_DEDUCTION`。 */
+  readonly pensionSpecialDeduction?: number;
 }
 
 /** 国民健康保険料の内訳 (円/年)。 */
@@ -400,13 +443,15 @@ export function nationalHealthInsurance(
     earners = 0,
     formerMembers = 0,
     reductionThresholds = DEFAULT_NHI_REDUCTION,
+    over65PensionIncomes = [],
+    pensionSpecialDeduction = NHI_PENSION_SPECIAL_DEDUCTION,
   } = input;
   // assessmentBase が totalIncome・basicDeduction の負/非有限を throw する。
   const base = assessmentBase(totalIncome, basicDeduction);
   // 判定は常に行い (入力の検査を省かない)、当てるかどうかだけを切り替える。
   // 加入者数 (1 以上の整数) は判定の側が検める —— 同じ検査を 2 度書かない。
   const judged = nhiReductionRatio({
-    judgmentIncome: totalIncome,
+    judgmentIncome: nhiJudgmentIncome(totalIncome, over65PensionIncomes, pensionSpecialDeduction),
     members,
     formerMembers,
     earners,

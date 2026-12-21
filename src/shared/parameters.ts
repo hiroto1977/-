@@ -151,6 +151,7 @@ import {
   DEFAULT_NHI_CAPS,
   DEFAULT_NHI_RATES,
   DEFAULT_NHI_REDUCTION,
+  NHI_PENSION_SPECIAL_DEDUCTION,
   NHI_BASIC_DEDUCTION,
   type NhiCaps,
   type NhiRates,
@@ -776,6 +777,11 @@ export function parameterDefinitions() {
     id: 'nhi.reductionTwoPerMemberLimit', feature: '国民健康保険', label: '2 割軽減の被保険者 1 人あたりの額', unit: '円',
     defaultValue: DEFAULT_NHI_REDUCTION.twoPerMember, min: 0, max: 10_000_000, integer: true, kind: 'law',
     source: '国民健康保険法施行令 (令和8年度 57 万円)', note: '毎年度改定される',
+  },
+  {
+    id: 'nhi.pensionSpecialDeduction', feature: '国民健康保険', label: '軽減判定で 65 歳以上の年金所得から引く額 (1 人あたり)', unit: '円',
+    defaultValue: NHI_PENSION_SPECIAL_DEDUCTION, min: 0, max: 10_000_000, integer: true, kind: 'law',
+    source: '国民健康保険法施行令 (15 万円)', note: '公的年金等に係る所得がそれより少なければ、その所得まで',
   },
   {
     id: 'nationalPension.monthly', feature: '国民年金', label: '国民年金保険料 (定額・月額)', unit: '円',

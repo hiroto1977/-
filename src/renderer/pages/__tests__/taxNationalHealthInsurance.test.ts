@@ -168,6 +168,24 @@ describe('税務ページ ⑬ 国民健康保険料', () => {
     expect(container.querySelector('[data-tax-nhi]')).toBeNull();
   });
 
+  it('★ 65 歳以上の人の年金所得を入れると、軽減の判定で 15 万円まで引く (55 万円・1 人: 5 割 → 7 割)', async () => {
+    await mount();
+    await type('総所得金額等 (年・円)', '550000');
+    await waitForText(() => stat('低所得の世帯の軽減'), '5割');
+    await type('65 歳以上の人の年金所得 (1 人目・円・任意)', '550000');
+    await waitForText(() => stat('低所得の世帯の軽減'), '7割');
+    const want = nationalHealthInsurance({ totalIncome: 550_000, members: 1, over65PensionIncomes: [550_000] });
+    expect(stat('国民健康保険料 (年額)')).toBe(jpy(want.total));
+  });
+
+  it('対照: 年金所得の合計が総所得金額等を超えると計算せずに理由を言う', async () => {
+    await mount();
+    await type('総所得金額等 (年・円)', '100000');
+    await type('65 歳以上の人の年金所得 (1 人目・円・任意)', '200000');
+    await waitForText(text, '65 歳以上の人の年金所得の合計が、総所得金額等を超えています');
+    expect(container.querySelector('[data-tax-nhi]')).toBeNull();
+  });
+
   it('18 歳未満が加入者数を超えると計算せずに理由を言う', async () => {
     await mount();
     await type('うち 18 歳未満 (人)', '2');

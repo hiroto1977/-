@@ -9,6 +9,8 @@ import {
   DEFAULT_NHI_CAPS,
   assessmentBase,
   componentPremium,
+  nhiJudgmentIncome,
+  NHI_PENSION_SPECIAL_DEDUCTION,
   nationalHealthInsurance,
   nhiReductionRatio,
   DEFAULT_NHI_REDUCTION,
@@ -348,6 +350,35 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     expect(() => componentPremium({ base: 0, members: 2, halfMembers: 0.5, rate, cap: 1e9 })).toThrow(/halfMembers/);
   });
 
+  it('★ 軽減判定では 65 歳以上の人の年金所得から 1 人あたり最大 15 万円を引く (2026-12-21)', () => {
+    expect(NHI_PENSION_SPECIAL_DEDUCTION).toBe(150_000);
+    // 総所得 55 万・1 人: そのままなら 5 割 (43 万 < 55 万 ≦ 74 万)
+    expect(nationalHealthInsurance({ totalIncome: 550_000, members: 1 }).reduction).toBe(5);
+    // 全部が 65 歳以上の年金所得なら判定所得 40 万 → 7 割
+    expect(nationalHealthInsurance({ totalIncome: 550_000, members: 1, over65PensionIncomes: [550_000] }).reduction).toBe(7);
+    // 引くのは判定だけ —— 所得割の元 (賦課基準額) は変わらない
+    const a = nationalHealthInsurance({ totalIncome: 550_000, members: 1, lowIncomeReduction: false });
+    const b = nationalHealthInsurance({ totalIncome: 550_000, members: 1, lowIncomeReduction: false, over65PensionIncomes: [550_000] });
+    expect(b).toEqual(a);
+  });
+
+  it('nhiJudgmentIncome: 1 人ずつ min(年金所得, 上限) を引く', () => {
+    expect(nhiJudgmentIncome(1_000_000, [])).toBe(1_000_000);
+    expect(nhiJudgmentIncome(1_000_000, [100_000, 300_000])).toBe(1_000_000 - 100_000 - 150_000);
+    expect(nhiJudgmentIncome(1_000_000, [300_000], 200_000)).toBe(800_000);
+    expect(nhiJudgmentIncome(300_000, [300_000])).toBe(150_000);
+    expect(() => nhiJudgmentIncome(100_000, [200_000])).toThrow(/must not exceed totalIncome/);
+    expect(() => nhiJudgmentIncome(100_000, [-1])).toThrow(/over65PensionIncomes/);
+    expect(() => nhiJudgmentIncome(100_000, [Number.NaN])).toThrow(/over65PensionIncomes/);
+    expect(() => nhiJudgmentIncome(-1, [])).toThrow(/totalIncome must be a finite number >= 0/);
+    expect(() => nhiJudgmentIncome(Number.NaN, [])).toThrow(/totalIncome must be a finite number >= 0/);
+    expect(() => nhiJudgmentIncome(100_000, [], -1)).toThrow(/specialDeduction/);
+    // 境界の 0 はどれも通る (0 は読める値)
+    expect(nhiJudgmentIncome(0, [])).toBe(0);
+    expect(nhiJudgmentIncome(100_000, [0])).toBe(100_000);
+    expect(nhiJudgmentIncome(100_000, [50_000], 0)).toBe(100_000);
+  });
+
   it('childrenUnder18 が加入者数を超えると throw', () => {
     expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 3 })).toThrow(
       /childrenUnder18 must be an integer in \[0, members\]/,
@@ -359,7 +390,9 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
   });
 
   it('childrenUnder18 が負・非整数だと throw', () => {
-    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: -1 })).toThrow(/childrenUnder18/);
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: -1 })).toThrow(
+      /childrenUnder18 must be an integer in \[0, members\]/,
+    );
     expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 0.5 })).toThrow(/childrenUnder18/);
   });
 

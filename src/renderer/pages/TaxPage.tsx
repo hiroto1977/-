@@ -597,6 +597,9 @@ export function TaxPage() {
   const [nhiMembersStr, setNhiMembersStr] = useState('1');
   const [nhiKidsStr, setNhiKidsStr] = useState('0');
   const [nhiPreschoolStr, setNhiPreschoolStr] = useState('0');
+  // 2026-12-21: 軽減判定で 65 歳以上の人の年金所得から 1 人あたり最大 15 万円を引く (2 人まで入れられる)。
+  const [nhiPension1Str, setNhiPension1Str] = useState('');
+  const [nhiPension2Str, setNhiPension2Str] = useState('');
   const [nhiEarnersStr, setNhiEarnersStr] = useState('0');
   const [nhiAge40, setNhiAge40] = useState(false);
   const nhi = useMemo(() => {
@@ -618,6 +621,12 @@ export function TaxPage() {
     }
     const basicDeduction = params['nhi.basicDeduction'];
     const totalIncome = num(nhiIncomeStr);
+    const over65PensionIncomes = [nhiPension1Str, nhiPension2Str]
+      .filter((v) => v.trim() !== '')
+      .map((v) => num(v));
+    if (over65PensionIncomes.reduce((a, b) => a + b, 0) > totalIncome) {
+      return { error: '65 歳以上の人の年金所得の合計が、総所得金額等を超えています (年金所得は総所得金額等の一部です)。' } as const;
+    }
     return {
       base: assessmentBase(totalIncome, basicDeduction),
       result: nationalHealthInsurance({
@@ -631,9 +640,11 @@ export function TaxPage() {
         basicDeduction,
         earners,
         reductionThresholds: nhiReductionThresholds(params),
+        over65PensionIncomes,
+        pensionSpecialDeduction: params['nhi.pensionSpecialDeduction'],
       }),
     } as const;
-  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiPreschoolStr, nhiEarnersStr, nhiAge40, params]);
+  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiPreschoolStr, nhiEarnersStr, nhiAge40, nhiPension1Str, nhiPension2Str, params]);
 
   // --- ⑭ 国民年金保険料 (第1号被保険者) ---
   // 月額と付加の月額は台帳 (設定の数値パラメータ「国民年金」) から読む。既定は令和8年度。
@@ -1222,6 +1233,8 @@ export function TaxPage() {
       ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
       ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', nhiPreschoolStr, { label: '⑬ うち小学校に入る前 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
+      ['other-income', nhiPension1Str, { label: '⑬ 65 歳以上の人の年金所得 (1 人目・円・任意)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', nhiPension2Str, { label: '⑬ 65 歳以上の人の年金所得 (2 人目・円・任意)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', nhiEarnersStr, { label: '⑬ 給与・年金をもらう人の数 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', siMonthlyStr, { label: '⑮ 月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', siBonusStr, { label: '⑮ 賞与 (1 回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1291,6 +1304,8 @@ export function TaxPage() {
     nhiMembersStr,
     nhiKidsStr,
     nhiPreschoolStr,
+    nhiPension1Str,
+    nhiPension2Str,
     nhiEarnersStr,
     npMonthsStr,
     siMonthlyStr,
@@ -1914,6 +1929,7 @@ export function TaxPage() {
             それぞれ「(総所得金額等 − 基礎控除) × 所得割率 + 均等割 × 人数」で、上限 (賦課限度額) で頭打ちします。
             18 歳以下 (高校生まで) の人は子ども・子育て支援金分の均等割が 0 円です。
             小学校に入る前の子は、医療分と後期高齢者支援金分の均等割が半分になります (所得が少ない世帯は、軽くなった後の額をさらに半分)。
+            軽くなるかの判定では、65 歳以上の人の公的年金の所得から 1 人あたり {jpy(params['nhi.pensionSpecialDeduction'])} まで引きます (保険料の計算そのものには引きません)。
             所得が少ない世帯は、均等割が 7 割・5 割・2 割軽くなります (所得割は軽くなりません)。
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
@@ -1932,6 +1948,14 @@ export function TaxPage() {
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               うち小学校に入る前 (人)
               <input type="text" inputMode="numeric" value={nhiPreschoolStr} onChange={(e) => setNhiPreschoolStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              65 歳以上の人の年金所得 (1 人目・円・任意)
+              <input type="text" inputMode="decimal" value={nhiPension1Str} onChange={(e) => setNhiPension1Str(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              65 歳以上の人の年金所得 (2 人目・円・任意)
+              <input type="text" inputMode="decimal" value={nhiPension2Str} onChange={(e) => setNhiPension2Str(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               給与・年金をもらう人の数 (人)

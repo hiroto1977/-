@@ -761,6 +761,23 @@ describe('税 — 消費税率', () => {
     );
   });
 
+  it('国民健康保険: 台帳の 65 歳以上の年金所得から引く額が ⑬ の軽減の判定と説明に効く (2026-12-21)', async () => {
+    // 総所得 55 万・全部が 65 歳以上の年金所得: 既定 (15 万) なら判定所得 40 万 → 7 割。
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    await typeIntoLabeled('総所得金額等 (年・円)', '550000');
+    await typeIntoLabeled('65 歳以上の人の年金所得 (1 人目・円・任意)', '550000');
+    await waitForText(text, '低所得の世帯の軽減7割');
+    await unmount();
+    // 引く額を 5 万にすると判定所得 50 万 → 5 割。
+    await seed({ 'nhi.pensionSpecialDeduction': 50_000 });
+    await mount(TaxPage);
+    await waitForText(text, `1 人あたり ${jpy(50_000)} まで引きます`);
+    await typeIntoLabeled('総所得金額等 (年・円)', '550000');
+    await typeIntoLabeled('65 歳以上の人の年金所得 (1 人目・円・任意)', '550000');
+    await waitForText(text, '低所得の世帯の軽減5割');
+  });
+
   it('所得控除・税額控除: 人的控除差の底が調整控除に、配当割の源泉率が控除額と文言に効く', async () => {
     // 調整控除は課税所得 200 万以下で min(人的控除差, 課税所得) × 5%。既定の年収 600 万では
     // 課税所得が 200 万を超えて下限 2,500 円に張り付き、差を変えても動かない — 年収 300 万にして見る。
