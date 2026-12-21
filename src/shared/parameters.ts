@@ -154,6 +154,7 @@ import {
   NHI_PENSION_SPECIAL_DEDUCTION,
   NHI_BASIC_DEDUCTION,
   type NhiCaps,
+  type NhiComponentRate,
   type NhiRates,
   type NhiReductionThresholds,
 } from './taxNationalHealthInsurance';
@@ -730,6 +731,21 @@ export function parameterDefinitions() {
     id: 'nhi.carePerCapita', feature: '国民健康保険', label: '介護分 (40〜64 歳)の均等割 (1 人)', unit: '円',
     defaultValue: DEFAULT_NHI_RATES.care.perCapita, min: 0, max: 1_000_000, integer: true, kind: 'reference',
     source: '特別区長会 令和8年度 特別区の基準保険料率', note: '自分の市区町村の均等割に置き換える',
+  },
+  {
+    id: 'nhi.medicalPerHousehold', feature: '国民健康保険', label: '医療分の平等割 (1 世帯)', unit: '円',
+    defaultValue: 0, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区は平等割を採らない (0)', note: '平等割を採る市区町村なら、その額を入れる',
+  },
+  {
+    id: 'nhi.supportPerHousehold', feature: '国民健康保険', label: '後期高齢者支援金分の平等割 (1 世帯)', unit: '円',
+    defaultValue: 0, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区は平等割を採らない (0)', note: '平等割を採る市区町村なら、その額を入れる',
+  },
+  {
+    id: 'nhi.carePerHousehold', feature: '国民健康保険', label: '介護分 (40〜64 歳)の平等割 (1 世帯)', unit: '円',
+    defaultValue: 0, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区は平等割を採らない (0)', note: '平等割を採る市区町村なら、その額を入れる',
   },
   {
     id: 'nhi.careCap', feature: '国民健康保険', label: '介護分 (40〜64 歳)の賦課限度額', unit: '円',
@@ -1437,11 +1453,19 @@ export function emotionThresholds(v: ParameterValues): EmotionThresholds {
 }
 
 /** 国民健康保険の料率 (`nationalHealthInsurance` の `rates`)。 */
+/**
+ * 平等割は採る市区町村だけが持つ (特別区は 0)。0 のときは欄を持たせない —— モジュールの既定
+ * (`DEFAULT_NHI_RATES` は平等割を持たない) と同じ形のまま返す。
+ */
+function withHousehold(rate: NhiComponentRate, perHousehold: number): NhiComponentRate {
+  return perHousehold > 0 ? { ...rate, perHousehold } : rate;
+}
+
 export function nhiRates(v: ParameterValues): NhiRates {
   return {
-    medical: { incomeRate: v['nhi.medicalIncomeRate'], perCapita: v['nhi.medicalPerCapita'] },
-    support: { incomeRate: v['nhi.supportIncomeRate'], perCapita: v['nhi.supportPerCapita'] },
-    care: { incomeRate: v['nhi.careIncomeRate'], perCapita: v['nhi.carePerCapita'] },
+    medical: withHousehold({ incomeRate: v['nhi.medicalIncomeRate'], perCapita: v['nhi.medicalPerCapita'] }, v['nhi.medicalPerHousehold']),
+    support: withHousehold({ incomeRate: v['nhi.supportIncomeRate'], perCapita: v['nhi.supportPerCapita'] }, v['nhi.supportPerHousehold']),
+    care: withHousehold({ incomeRate: v['nhi.careIncomeRate'], perCapita: v['nhi.carePerCapita'] }, v['nhi.carePerHousehold']),
     childSupport: { incomeRate: v['nhi.childSupportIncomeRate'], perCapita: v['nhi.childSupportPerCapita'] },
   };
 }

@@ -379,6 +379,28 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     expect(nhiJudgmentIncome(100_000, [50_000], 0)).toBe(100_000);
   });
 
+  it('★ 平等割は 1 世帯に 1 回・軽減の割合で減り、未就学児の半分には掛からない (2026-12-21)', () => {
+    const withHousehold = {
+      ...DEFAULT_NHI_RATES,
+      medical: { ...DEFAULT_NHI_RATES.medical, perHousehold: 30_000 },
+    };
+    const none = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, lowIncomeReduction: false });
+    const with3 = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, lowIncomeReduction: false, rates: withHousehold });
+    // 加入者が 3 人でも平等割は 30,000 円の 1 回だけ
+    expect(with3.medical - none.medical).toBe(30_000);
+    // 7 割軽減の世帯では平等割も 3 割に (30,000 × 0.3 = 9,000)
+    const low = nationalHealthInsurance({ totalIncome: 300_000, members: 1, rates: withHousehold });
+    const lowNone = nationalHealthInsurance({ totalIncome: 300_000, members: 1 });
+    expect(low.reduction).toBe(7);
+    expect(low.medical - lowNone.medical).toBe(9_000);
+    // 未就学児の半分は均等割だけ —— 平等割の差は変わらない
+    const pre = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, childrenUnder18: 1, preschoolChildren: 1, lowIncomeReduction: false });
+    const preWith = nationalHealthInsurance({
+      totalIncome: 2_000_000, members: 3, childrenUnder18: 1, preschoolChildren: 1, lowIncomeReduction: false, rates: withHousehold,
+    });
+    expect(preWith.medical - pre.medical).toBe(30_000);
+  });
+
   it('childrenUnder18 が加入者数を超えると throw', () => {
     expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 3 })).toThrow(
       /childrenUnder18 must be an integer in \[0, members\]/,
