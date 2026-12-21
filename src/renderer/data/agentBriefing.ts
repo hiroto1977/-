@@ -13,6 +13,7 @@
  *
  * 純関数で、IO は持たない (読み取りは `ChatbotWidget` がする)。
  */
+import { guideDateLine, type GuideDate } from './agentGuide';
 import { deadlineDaysText, type Deadline } from './deadlineCalendar';
 
 /** 返事に付ける札。 */
@@ -41,6 +42,8 @@ export interface BriefingInput {
   readonly calendarNote: string | null;
   /** 覚えていることの件数 (読めなかったら `null`)。 */
   readonly memoryCount: number | null;
+  /** 覚えていることに書いてある近い日付 (`guideDates` の結果 · 2026-12-21)。 */
+  readonly memoryDates: readonly GuideDate[];
 }
 
 /** 知らせる段階に入っていて、まだ済んでいない期限 (近い順のまま)。 */
@@ -71,6 +74,7 @@ export function briefingText(input: BriefingInput): string {
       if (rest > 0) lines.push(`ほか ${rest} 件 —— 「経営サマリー」の画面の「期限のカレンダー」に全部並びます。`);
     }
   }
+  if (input.memoryDates.length > 0) lines.push('覚えていることの近い日付:', ...input.memoryDates.map(guideDateLine));
   if (input.memoryCount === null) {
     lines.push('覚えていることは読めませんでした。');
   } else if (input.memoryCount > 0) {

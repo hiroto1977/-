@@ -50,6 +50,17 @@ import {
   type MemoryCommand,
 } from '../data/agentMemory';
 import { AGENT_BRIEFING_LABEL, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import {
+  AGENT_GUIDE_LABEL,
+  guideDates,
+  guideOpenedText,
+  guideOpenPhrase,
+  guideScreenFor,
+  guideScreens,
+  guideText,
+  isGuideCommand,
+  type GuideScreen,
+} from '../data/agentGuide';
 import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
@@ -107,6 +118,9 @@ interface ChatMessage {
   readonly text: string;
   readonly routedThrough?: string;
 }
+
+/** 記憶を読めなかったときの文 (「何も覚えていない」とは言わない)。 */
+const MEMORY_UNREADABLE = '⚠ この端末の記憶を読めませんでした。保管庫がロックされていないか確かめて、もう一度話しかけてください。';
 
 const HISTORY_KEY = 'chatbot-history';
 const REQUESTS_KEY = 'chatbot-requests';
@@ -466,6 +480,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   /* ゴールコーチ (聞き取り → 逆算 → 毎日のタスク)。状態は端末に残し、利用者に見えるのは会話だけ。 */
   const [coach, setCoach] = useState<CoachState | null>(coachLoad.state);
   const [coachChips, setCoachChips] = useState<readonly string[]>([]);
+  /* 覚えたことからの案内で勧めた画面を開くボタン (次に話しかけるまで出す)。 */
+  const [guided, setGuided] = useState<readonly GuideScreen[]>([]);
   /* 覚えたことを AI へ渡すかを尋ねている間の質問と、並べた記憶 (段 3 · 選ぶまで送らない)。 */
   const [pendingShare, setPendingShare] = useState<{ readonly text: string; readonly memories: readonly string[] } | null>(null);
   const [pendingIntent, setPendingIntent] = useState<VoiceIntent | null>(null);
@@ -590,7 +606,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const handleMemory = async (cmd: MemoryCommand, confirmingForgetAll: boolean): Promise<string> => {
     if (cmd.op === 'unclear') return `🧠 ${cmd.hint}`;
     const rows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
-    if (rows === null) return '⚠ この端末の記憶を読めませんでした。保管庫がロックされていないか確かめて、もう一度話しかけてください。';
+    if (rows === null) return MEMORY_UNREADABLE;
     const ordered = orderMemories(rows);
     try {
       if (cmd.op === 'list') return formatMemoryList(ordered.map((r) => r.data));
@@ -655,6 +671,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
     setInput('');
     append({ role: 'user', text });
+    const guidedScreen = guideScreenFor(text, guided);
+    setGuided([]);
 
     // 覚えたことを送るかを尋ねていたら、その答え (2026-12-20 · 段 3)。ほかの言葉なら、尋ねていた質問は送らない。
     const share = pendingShare;
@@ -670,7 +688,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
 
     // パーソナルエージェントの記憶 (2026-12-20)。「覚えて」「何を覚えてる？」「N 番を忘れて」の言い回しのときだけ答え、
     // それ以外は今までの経路 (コーチ・操作・計算・数字・案内) へ渡す。**危機・他害の言葉は先に寄り添いへ** (下の replyTo)。
-    const memoryCommand = detectCrisis(text) || detectHarmToOthers(text) ? null : parseMemoryCommand(text);
+    const guiding = isGuideCommand(text);
+    const memoryCommand = guiding || detectCrisis(text) || detectHarmToOthers(text) ? null : parseMemoryCommand(text);
     const confirmingForgetAll = pendingForgetAll;
     setPendingForgetAll(false);
     if (memoryCommand !== null) {
@@ -682,6 +701,26 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       });
       setBusy(false);
       append({ role: 'bot', text: answer, routedThrough: AGENT_MEMORY_LABEL });
+      return;
+    }
+
+    // 覚えたことからの案内 (2026-12-21)。「おすすめは？」「覚えたことから案内して」のときだけ —— 近い日付と関係しそうな
+    // 画面を端末の中で選ぶ (AI へは送らない)。
+    if (guidedScreen !== null) {
+      append({ role: 'bot', text: guideOpenedText(guidedScreen), routedThrough: AGENT_GUIDE_LABEL });
+      navigateTo(guidedScreen.id, guidedScreen.viewKey === null ? undefined : { view: guidedScreen.viewKey });
+      return;
+    }
+    if (guiding) {
+      const rows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
+      if (rows === null) {
+        append({ role: 'bot', text: MEMORY_UNREADABLE, routedThrough: AGENT_GUIDE_LABEL });
+        return;
+      }
+      const data = orderMemories(rows).map((r) => r.data);
+      const screens = guideScreens(data, APP_KNOWLEDGE, preferred);
+      append({ role: 'bot', text: guideText(data.length, guideDates(data, localIsoDate()), screens), routedThrough: AGENT_GUIDE_LABEL });
+      setGuided(screens);
       return;
     }
 
@@ -698,6 +737,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
           calendarChosen: loaded.settings.entity !== null,
           calendarNote: loaded.note,
           memoryCount: rows === null ? null : rows.length,
+          memoryDates: rows === null ? [] : guideDates(orderMemories(rows).map((r) => r.data), today),
         }),
         routedThrough: AGENT_BRIEFING_LABEL,
       });
@@ -996,7 +1036,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       </div>
 
       <div className="concierge-chips">
-        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : coachChips.length > 0 ? coachChips : suggestions).map((s) => (
+        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 ? guided.map(guideOpenPhrase) : coachChips.length > 0 ? coachChips : suggestions).map((s) => (
           <button key={s} type="button" onClick={() => void send(s)}>
             {s}
           </button>
