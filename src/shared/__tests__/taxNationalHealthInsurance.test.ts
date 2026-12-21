@@ -299,6 +299,55 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     expect(d.childSupport).toBe(4_500);
   });
 
+  it('★ 未就学児は医療分と支援金分の均等割が半分 (2026-12-21)', () => {
+    // 3 人のうち 2 人が 18 歳未満・そのうち 1 人が未就学児 (軽減なし)
+    //   医療分   117,907 + 47,600 × 2.5 = 236,907 → 236,900
+    //   支援金分  43,960 + 17,600 × 2.5 =  87,960 →  87,900
+    //   子ども分は今までどおり 6,100 (18 歳未満はもともと 0)
+    const r = nationalHealthInsurance({
+      totalIncome: 2_000_000,
+      members: 3,
+      childrenUnder18: 2,
+      preschoolChildren: 1,
+      lowIncomeReduction: false,
+    });
+    expect(r).toEqual({ medical: 236_900, support: 87_900, care: 0, childSupport: 6_100, total: 330_900, reduction: 0 });
+  });
+
+  it('★ 7 割軽減の世帯は、軽減後の均等割をさらに半分 (未就学児は 8.5 割の減額・横浜市の説明と一致)', () => {
+    // 総所得 30 万・2 人 (1 人が未就学児): 7 割軽減 → 均等割 47,600 × 0.3 = 14,280
+    //   医療分 = 14,280 × 1 + 14,280 × 0.5 = 21,420 → 21,400 (未就学児の分は 47,600 × 0.15 = 7,140 = 8.5 割の減額)
+    const r = nationalHealthInsurance({ totalIncome: 300_000, members: 2, childrenUnder18: 1, preschoolChildren: 1 });
+    expect(r.reduction).toBe(7);
+    expect(r.medical).toBe(21_400);
+    // 支援金分 17,600 × 0.3 = 5,280 → 5,280 × 1.5 = 7,920 → 7,900
+    expect(r.support).toBe(7_900);
+  });
+
+  it('preschoolChildren は 0 から childrenUnder18 までの整数', () => {
+    expect(() =>
+      nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 1, preschoolChildren: 2 }),
+    ).toThrow(/preschoolChildren must be an integer in \[0, childrenUnder18\]/);
+    expect(() =>
+      nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 1, preschoolChildren: -1 }),
+    ).toThrow(/preschoolChildren/);
+    expect(() =>
+      nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 1, preschoolChildren: 0.5 }),
+    ).toThrow(/preschoolChildren/);
+    expect(() =>
+      nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 1, preschoolChildren: 1 }),
+    ).not.toThrow();
+  });
+
+  it('componentPremium の halfMembers は 0 から members までの整数', () => {
+    const rate = { incomeRate: 0, perCapita: 1_000 };
+    expect(componentPremium({ base: 0, members: 2, halfMembers: 1, rate, cap: 1e9 })).toBe(1_500);
+    expect(componentPremium({ base: 0, members: 2, halfMembers: 2, rate, cap: 1e9 })).toBe(1_000);
+    expect(() => componentPremium({ base: 0, members: 2, halfMembers: 3, rate, cap: 1e9 })).toThrow(/halfMembers/);
+    expect(() => componentPremium({ base: 0, members: 2, halfMembers: -1, rate, cap: 1e9 })).toThrow(/halfMembers/);
+    expect(() => componentPremium({ base: 0, members: 2, halfMembers: 0.5, rate, cap: 1e9 })).toThrow(/halfMembers/);
+  });
+
   it('childrenUnder18 が加入者数を超えると throw', () => {
     expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 3 })).toThrow(
       /childrenUnder18 must be an integer in \[0, members\]/,

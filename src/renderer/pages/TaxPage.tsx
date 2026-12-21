@@ -596,6 +596,7 @@ export function TaxPage() {
   const [nhiIncomeStr, setNhiIncomeStr] = useState('4000000');
   const [nhiMembersStr, setNhiMembersStr] = useState('1');
   const [nhiKidsStr, setNhiKidsStr] = useState('0');
+  const [nhiPreschoolStr, setNhiPreschoolStr] = useState('0');
   const [nhiEarnersStr, setNhiEarnersStr] = useState('0');
   const [nhiAge40, setNhiAge40] = useState(false);
   const nhi = useMemo(() => {
@@ -606,6 +607,10 @@ export function TaxPage() {
     const kids = readNumber(nhiKidsStr) ?? 0;
     if (!Number.isInteger(kids) || kids < 0 || kids > members) {
       return { error: 'うち 18 歳未満の人数は、0 から加入者数までの整数で入力してください。' } as const;
+    }
+    const preschool = readNumber(nhiPreschoolStr) ?? 0;
+    if (!Number.isInteger(preschool) || preschool < 0 || preschool > kids) {
+      return { error: 'うち小学校に入る前の人数は、0 から 18 歳未満の人数までの整数で入力してください。' } as const;
     }
     const earners = readNumber(nhiEarnersStr) ?? 0;
     if (!Number.isInteger(earners) || earners < 0) {
@@ -619,6 +624,7 @@ export function TaxPage() {
         totalIncome,
         members,
         childrenUnder18: kids,
+        preschoolChildren: preschool,
         age40to64: nhiAge40,
         rates: nhiRates(params),
         caps: nhiCaps(params),
@@ -627,7 +633,7 @@ export function TaxPage() {
         reductionThresholds: nhiReductionThresholds(params),
       }),
     } as const;
-  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiEarnersStr, nhiAge40, params]);
+  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiPreschoolStr, nhiEarnersStr, nhiAge40, params]);
 
   // --- ⑭ 国民年金保険料 (第1号被保険者) ---
   // 月額と付加の月額は台帳 (設定の数値パラメータ「国民年金」) から読む。既定は令和8年度。
@@ -1215,6 +1221,7 @@ export function TaxPage() {
       ['other-income', nhiIncomeStr, { label: '⑬ 総所得金額等 (年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', nhiMembersStr, { label: '⑬ 国保の加入者数 (人)', kind: 'people', min: 1, max: 20 }],
       ['other-income', nhiKidsStr, { label: '⑬ うち 18 歳未満 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
+      ['other-income', nhiPreschoolStr, { label: '⑬ うち小学校に入る前 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', nhiEarnersStr, { label: '⑬ 給与・年金をもらう人の数 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', siMonthlyStr, { label: '⑮ 月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', siBonusStr, { label: '⑮ 賞与 (1 回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1283,6 +1290,7 @@ export function TaxPage() {
     nhiIncomeStr,
     nhiMembersStr,
     nhiKidsStr,
+    nhiPreschoolStr,
     nhiEarnersStr,
     npMonthsStr,
     siMonthlyStr,
@@ -1905,6 +1913,7 @@ export function TaxPage() {
             <strong>医療分・後期高齢者支援金分・子ども・子育て支援金分</strong> (令和8年度から) と、40〜64 歳の人は<strong>介護分</strong>を足します。
             それぞれ「(総所得金額等 − 基礎控除) × 所得割率 + 均等割 × 人数」で、上限 (賦課限度額) で頭打ちします。
             18 歳以下 (高校生まで) の人は子ども・子育て支援金分の均等割が 0 円です。
+            小学校に入る前の子は、医療分と後期高齢者支援金分の均等割が半分になります (所得が少ない世帯は、軽くなった後の額をさらに半分)。
             所得が少ない世帯は、均等割が 7 割・5 割・2 割軽くなります (所得割は軽くなりません)。
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
@@ -1919,6 +1928,10 @@ export function TaxPage() {
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               うち 18 歳未満 (人)
               <input type="text" inputMode="numeric" value={nhiKidsStr} onChange={(e) => setNhiKidsStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              うち小学校に入る前 (人)
+              <input type="text" inputMode="numeric" value={nhiPreschoolStr} onChange={(e) => setNhiPreschoolStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               給与・年金をもらう人の数 (人)

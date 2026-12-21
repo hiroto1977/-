@@ -24,7 +24,12 @@
  * 実際の軽減判定所得は 65 歳以上の公的年金所得から 15 万円を引く・国保に入って
  * いない世帯主の所得も含めるなど、市区町村がもう少し細かく扱う。
  *
- * **本モジュールでは扱わない**: 未就学児の均等割の軽減・旧被扶養者減免・
+ * 未就学児の均等割の軽減 (2022 年度から・国の制度で一律): 未就学児にかかる医療分と後期高齢者支援金分の
+ * 均等割を 5 割軽減する。7/5/2 割軽減の世帯は、軽減後の均等割をさらに 5 割軽減する
+ * (2026-12-21 に大阪市・横浜市・世田谷区の公表資料で確かめた —— 横浜市: 7 割軽減の世帯で 8.5 割、
+ * 5 割で 7.5 割、2 割で 6 割の減額)。`preschoolChildren` で渡す。
+ *
+ * **本モジュールでは扱わない**: 旧被扶養者減免・
  * 産前産後減免・非自発的失業者軽減などの各種減免措置。これらを適用すると
  * 実額はここでの概算より低くなる。
  */
@@ -259,6 +264,10 @@ export interface ComponentPremiumInput {
   readonly base: number;
   /** 均等割を課す人数 (0 以上の整数)。 */
   readonly members: number;
+  /**
+   * そのうち均等割を半分にする人数 (未就学児の均等割の 5 割軽減・0 以上 `members` 以下の整数)。省略時 0。
+   */
+  readonly halfMembers?: number;
   /** この区分の料率設定。 */
   readonly rate: NhiComponentRate;
   /** この区分の賦課限度額 (円)。 */
@@ -280,12 +289,15 @@ export interface ComponentPremiumInput {
  * @param input 賦課基準額・加入者数・料率・限度額。
  */
 export function componentPremium(input: ComponentPremiumInput): number {
-  const { base, members, rate, cap } = input;
+  const { base, members, halfMembers = 0, rate, cap } = input;
   if (!Number.isFinite(base) || base < 0) {
     throw new Error(`componentPremium: base must be a finite number >= 0, got ${base}`);
   }
   if (!Number.isInteger(members) || members < 0) {
     throw new Error(`componentPremium: members must be an integer >= 0, got ${members}`);
+  }
+  if (!Number.isInteger(halfMembers) || halfMembers < 0 || halfMembers > members) {
+    throw new Error(`componentPremium: halfMembers must be an integer in [0, members], got ${halfMembers}`);
   }
   if (!Number.isFinite(rate.incomeRate) || rate.incomeRate < 0) {
     throw new Error(`componentPremium: incomeRate must be a finite number >= 0, got ${rate.incomeRate}`);
@@ -301,7 +313,7 @@ export function componentPremium(input: ComponentPremiumInput): number {
     throw new Error(`componentPremium: cap must be a finite number >= 0, got ${cap}`);
   }
   const incomeLevy = base * rate.incomeRate;
-  const perCapitaLevy = rate.perCapita * members;
+  const perCapitaLevy = rate.perCapita * (members - halfMembers / 2);
   const total = incomeLevy + perCapitaLevy + perHousehold;
   const capped = Math.min(total, cap);
   // 100 円未満を切り捨てる (自治体の調定額の端数処理に倣う)。
@@ -321,6 +333,11 @@ export interface NationalHealthInsuranceInput {
    * 子ども・子育て支援金分の均等割だけが全額軽減される。省略時 0。
    */
   readonly childrenUnder18?: number;
+  /**
+   * そのうち小学校に入る前の人数 (0 以上 `childrenUnder18` 以下の整数)。医療分と後期高齢者支援金分の
+   * 均等割を 5 割軽減する (7/5/2 割軽減の後に)。省略時 0。
+   */
+  readonly preschoolChildren?: number;
   /** 料率設定。省略時 `DEFAULT_NHI_RATES`。 */
   readonly rates?: NhiRates;
   /** 賦課限度額。省略時 `DEFAULT_NHI_CAPS`。 */
@@ -375,6 +392,7 @@ export function nationalHealthInsurance(
     members,
     age40to64 = false,
     childrenUnder18 = 0,
+    preschoolChildren = 0,
     rates = DEFAULT_NHI_RATES,
     caps = DEFAULT_NHI_CAPS,
     basicDeduction = NHI_BASIC_DEDUCTION,
@@ -399,9 +417,15 @@ export function nationalHealthInsurance(
       `nationalHealthInsurance: childrenUnder18 must be an integer in [0, members], got ${childrenUnder18}`,
     );
   }
+  if (!Number.isInteger(preschoolChildren) || preschoolChildren < 0 || preschoolChildren > childrenUnder18) {
+    throw new Error(
+      `nationalHealthInsurance: preschoolChildren must be an integer in [0, childrenUnder18], got ${preschoolChildren}`,
+    );
+  }
   const reduction: NhiReduction = lowIncomeReduction ? judged : 0;
-  const medical = componentPremium({ base, members, rate: reducedRate(rates.medical, reduction), cap: caps.medical });
-  const support = componentPremium({ base, members, rate: reducedRate(rates.support, reduction), cap: caps.support });
+  const halfMembers = preschoolChildren;
+  const medical = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.medical, reduction), cap: caps.medical });
+  const support = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.support, reduction), cap: caps.support });
   const care = age40to64
     ? componentPremium({ base, members, rate: reducedRate(rates.care, reduction), cap: caps.care })
     : 0;
