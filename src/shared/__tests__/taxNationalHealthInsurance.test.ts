@@ -370,8 +370,13 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     expect(() => nhiJudgmentIncome(100_000, [200_000])).toThrow(/must not exceed totalIncome/);
     expect(() => nhiJudgmentIncome(100_000, [-1])).toThrow(/over65PensionIncomes/);
     expect(() => nhiJudgmentIncome(100_000, [Number.NaN])).toThrow(/over65PensionIncomes/);
-    expect(() => nhiJudgmentIncome(-1, [])).toThrow(/totalIncome/);
+    expect(() => nhiJudgmentIncome(-1, [])).toThrow(/totalIncome must be a finite number >= 0/);
+    expect(() => nhiJudgmentIncome(Number.NaN, [])).toThrow(/totalIncome must be a finite number >= 0/);
     expect(() => nhiJudgmentIncome(100_000, [], -1)).toThrow(/specialDeduction/);
+    // 境界の 0 はどれも通る (0 は読める値)
+    expect(nhiJudgmentIncome(0, [])).toBe(0);
+    expect(nhiJudgmentIncome(100_000, [0])).toBe(100_000);
+    expect(nhiJudgmentIncome(100_000, [50_000], 0)).toBe(100_000);
   });
 
   it('childrenUnder18 が加入者数を超えると throw', () => {
@@ -385,7 +390,9 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
   });
 
   it('childrenUnder18 が負・非整数だと throw', () => {
-    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: -1 })).toThrow(/childrenUnder18/);
+    expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: -1 })).toThrow(
+      /childrenUnder18 must be an integer in \[0, members\]/,
+    );
     expect(() => nationalHealthInsurance({ totalIncome: 1_000_000, members: 2, childrenUnder18: 0.5 })).toThrow(/childrenUnder18/);
   });
 
