@@ -77,6 +77,11 @@ const ALLOWED = [
     name: 'RADAR_AXIS_BANDS',
     why: '上書きされた帯が退化 (good === bad) しているときの倒し込み。三項なので ?? の形に書けない',
   },
+  {
+    file: 'src/renderer/pages/TaxPage.tsx',
+    name: 'NATIONAL_PENSION_MONTHLY',
+    why: '前納の表は令和8年度の公表額で、その年度の月額とだけ合う。有効値がその月額と違うときに「表は令和8年度の額」と断るために、年度の月額そのものと比べて刷る (2026-12-21)',
+  },
 ];
 
 /** 台帳が import している定数名 = 利用者が上書きできる値の裏づけ。 */
