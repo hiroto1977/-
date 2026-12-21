@@ -63,10 +63,10 @@ interface DateRule {
   readonly hits: (iso: string) => boolean;
 }
 
-/** 日 (1〜31) と、その月の最後の日。 */
+/** 日 (1〜31) と、次の日の日 (月末なら 1)。 */
 const dayOf = (iso: string): number => Number(iso.slice(8));
-const lastDayOf = (iso: string): number => new Date(Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)), 0)).getUTCDate();
-const isMonthEnd = (iso: string): boolean => dayOf(iso) === lastDayOf(iso);
+const nextDayOf = (iso: string): number => dayOf(addIsoDays(iso, 1)!);
+const isMonthEnd = (iso: string): boolean => nextDayOf(iso) === 1;
 
 /** 曜日は UTC で読む (日付だけの値なので、端末の時間帯で前の日にずらさない)。 */
 const WEEKDAYS = '日月火水木金土';
@@ -98,8 +98,8 @@ function dateRules(t: string): readonly DateRule[] {
   ]
     .map((m) => Number(m[1]))
     .filter((day) => day <= 31)
-    // 31 日が無い月は月末に当てる。
-    .map((day) => soon((iso) => dayOf(iso) === Math.min(day, lastDayOf(iso))));
+    // その日が無い月 (2 月の 31 日) は月末に当てる —— 今日から次の日の手前までに入るか。
+    .map((day) => soon((iso) => dayOf(iso) <= day && (day < nextDayOf(iso) || isMonthEnd(iso))));
   const monthEnds = [...t.matchAll(/(?<!\d)(\d{1,2})?月末/gu)].map((m) =>
     soon((iso) => isMonthEnd(iso) && (m[1] === undefined || iso.slice(5, 7) === pad(m[1]))),
   );

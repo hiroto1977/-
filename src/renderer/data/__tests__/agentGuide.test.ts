@@ -8,6 +8,7 @@ import {
   GUIDE_WINDOW_DAYS,
   MAX_GUIDE_DATES,
   MAX_GUIDE_SCREENS,
+  MIN_GUIDE_SCORE,
   guideDateLine,
   guideDates,
   guideOpenPhrase,
@@ -153,6 +154,7 @@ describe('guideScreens —— 関係しそうな画面', () => {
   });
 
   it('点の下限ちょうどは勧め、1 語が説明に在るだけ (4 点) は勧めない', () => {
+    expect(MIN_GUIDE_SCORE).toBe(12);
     const base = { ...four[0]!, label: '別の名', description: '' };
     const twelve = { ...base, views: [{ key: 'v', label: '面の名', keywords: [] }] } as unknown as (typeof four)[0];
     expect(guideScreens(rows('面の名'), [twelve], []).map((s) => s.inner)).toEqual(['面の名']);
