@@ -28,6 +28,8 @@ import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
 import { coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
+import { useParameters } from '../data/parameterOverrides';
+import { employerOnlyRates, socialInsuranceRates } from '../../shared/parameters';
 import { answerDataQuestion, parseDataQuestion, type DataSnapshot } from '../data/chatData';
 import { readCollectionNow, readRecordsNow } from '../data/readCollectionNow';
 import { getRecordStore } from '../data/store';
@@ -423,6 +425,12 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const [open, setOpen] = useState(false);
   // よく使う画面 (お気に入り → 最近開いた画面)。場所の案内で同じ点の候補が並んだとき、こちらを先にする。
   const shell = useShell();
+  // 手取り計算は設定の社会保険料率で答える (2026-12-20 —— 給与デザインの画面と同じ率)。
+  const { values: parameterValues } = useParameters();
+  const welfareRates = useMemo(
+    () => ({ social: socialInsuranceRates(parameterValues), employer: employerOnlyRates(parameterValues) }),
+    [parameterValues],
+  );
   const preferred = useMemo(
     () => [...shell.favorites, ...shell.recents].map((s) => s.id),
     [shell.favorites, shell.recents],
@@ -654,7 +662,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     if (share !== null && (text === MEMORY_SHARE_YES || text === MEMORY_SHARE_NO)) {
       const note = await askLlm(share.text, text === MEMORY_SHARE_YES ? share.memories : []);
       if (note !== null) {
-        const fallback = replyTo(share.text, { ...CHAT_CONTEXT, preferred });
+        const fallback = replyTo(share.text, { ...CHAT_CONTEXT, preferred, rates: welfareRates });
         append({ role: 'bot', text: fallback.text + note, routedThrough: fallback.routedThrough });
       }
       return;
@@ -734,7 +742,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       }
     }
 
-    const reply: ChatReply = replyTo(text, { ...CHAT_CONTEXT, preferred });
+    const reply: ChatReply = replyTo(text, { ...CHAT_CONTEXT, preferred, rates: welfareRates });
 
     // 記録できなかったら、**その返事に足す** (別の場所に出すと、言い切った文と
     // 離れてしまう)。返事の文面は `data/chatbot.ts` が持つので、ここでは足すだけ。

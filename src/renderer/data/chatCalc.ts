@@ -11,7 +11,7 @@
  * 扶養なし・40歳未満 (介護保険なし)・基礎控除のみの簡略モデル (welfareScheme 準拠)。
  */
 
-import { monthlyCompensation, solveGrossForTakeHomeChecked } from '../../shared/welfareScheme';
+import { DEFAULT_WELFARE_RATES, monthlyCompensation, solveGrossForTakeHomeChecked, type WelfareRates } from '../../shared/welfareScheme';
 import type { MonthlyCompensation } from '../../shared/welfareScheme';
 import { jpyWhole } from '../../shared/formatters';
 
@@ -174,20 +174,25 @@ export function parseCalcQuery(text: string): CalcQuery | null {
  * `taxYear` を受けるのは検査のため。基礎控除の段階が年分で変わるので、
  * 既定 (現在の年) のままだと**暦が変わった日に検査が落ちる** — しかも
  * 落ちるのは 2028 年の元日で、そのとき理由を思い出せる人はいない。
+ * `rates` は社会保険の料率 (設定の数値パラメータ · 2026-12-20 —— それまで既定の率で計算していた)。
  */
-export function runCalcQuery(query: CalcQuery, taxYear = new Date().getFullYear()): CalcAnswer {
+export function runCalcQuery(
+  query: CalcQuery,
+  taxYear = new Date().getFullYear(),
+  rates: WelfareRates = DEFAULT_WELFARE_RATES,
+): CalcAnswer {
   if (query.kind === 'required-gross') {
     // **届いたかを一緒に受け取る。** 目標が高すぎると探索上限に張り付いた額面が
     // 返り、その額面では目標手取りが出ない (パス 103)。
-    const solved = solveGrossForTakeHomeChecked(query.amount, false, undefined, taxYear);
+    const solved = solveGrossForTakeHomeChecked(query.amount, false, undefined, taxYear, rates);
     return {
       query,
-      comp: monthlyCompensation(solved.gross, false, undefined, taxYear),
+      comp: monthlyCompensation(solved.gross, false, undefined, taxYear, rates),
       reached: solved.reached,
     };
   }
   // 順算は何も解いていないので「届かなかった」は起きない。
-  return { query, comp: monthlyCompensation(query.amount, false, undefined, taxYear), reached: true };
+  return { query, comp: monthlyCompensation(query.amount, false, undefined, taxYear, rates), reached: true };
 }
 
 /**

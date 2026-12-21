@@ -100,7 +100,8 @@
   ~~残した物: 福利厚生の試算 (`welfareScheme.ts`) は本人負担・会社負担とも令和8年度の既定の率のまま (設定を読まない)。~~ **2026-12-20 に直した** ——
   `calcMonthlySocialInsurance` が料率を受け、`WelfareSchemeInput.rates` (`WelfareRates` = 折半の率 + 会社だけの率) が逆算と試算の全部へ通る。
   画面 (`WelfareSchemeCard`) は `useParameters` から渡す (`parameterWiring.test.ts` が上書きで画面が動くことを留める)。
-  まだ: AI コンシェルジュの手取りの計算 (`chatCalc.ts`) は既定の率のまま。
+  AI コンシェルジュの手取りの計算 (`chatCalc.ts` の `runCalcQuery`) も 2026-12-20 に同じ率を受けるようにした (`ChatContext.rates`・
+  コンシェルジュが `useParameters` から渡す。`parameterWiring.test.ts` が上書きで答えが動くことを留める)。
 - 2026-12-19 · 税務ページに **⑯ 傷病手当金の試算** を足した (利用者の依頼「傷病手当てもたして」)。
   `sicknessAllowance.ts`: 標準報酬月額の平均 ÷ 30 (10 円未満四捨五入) × 2/3 (1 円未満四捨五入)・待期 3 日・
   休んだ日の給与は差だけ・加入 12 か月未満は全被保険者の平均 (協会けんぽ・支給開始日が令和7年4月1日以降 32 万円・台帳 `sickness.shortTenureCap`)

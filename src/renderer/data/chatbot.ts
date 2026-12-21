@@ -31,6 +31,7 @@ import {
 import { asksWhere, findInApp, whereAnswer, type KnowledgeEntry } from './appKnowledge';
 import { routeTopic, routeTopicScored, routeLabel, orgSummaryLine, type OrgIndex } from './chatOrg';
 import { parseCalcQuery, runCalcQuery, formatCalcAnswer } from './chatCalc';
+import type { WelfareRates } from '../../shared/welfareScheme';
 import { counsel, detectCrisis, detectHarmToOthers, detectDestructiveUrge } from './counseling';
 
 /** チャットボットが知っているサービス 1 件 (SERVICES から注入)。 */
@@ -49,6 +50,8 @@ export interface ChatContext {
   readonly knowledge?: readonly KnowledgeEntry[];
   /** よく使う画面 (お気に入り・最近開いた画面)。同じ点で割れた候補のうち、これを先にする。 */
   readonly preferred?: readonly ServiceId[];
+  /** 手取り計算に使う社会保険の料率 (設定の数値パラメータ)。渡さなければ既定の率。 */
+  readonly rates?: WelfareRates;
 }
 
 /** 返答の種別。 */
@@ -280,7 +283,7 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
   // 金額付きなら計算を優先する (金額なしの「手取り機能が欲しい」は要望のまま)。
   const calcQuery = parseCalcQuery(text);
   if (calcQuery !== null) {
-    const answer = runCalcQuery(calcQuery);
+    const answer = runCalcQuery(calcQuery, undefined, ctx.rates);
     return {
       kind: 'calc',
       text: formatCalcAnswer(answer),
