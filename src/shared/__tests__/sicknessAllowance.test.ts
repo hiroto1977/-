@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SICKNESS_SHORT_TENURE_CAP, SICKNESS_WAITING_DAYS, sicknessAllowance } from '../sicknessAllowance';
+import { SICKNESS_SHORT_TENURE_CAP, SICKNESS_WAITING_DAYS, sicknessAllowance, sicknessPeriodDays, SICKNESS_PERIOD_MONTHS } from '../sicknessAllowance';
 
 describe('sicknessAllowance — 傷病手当金 (協会けんぽの計算)', () => {
   it('協会けんぽの例: 平均 17 万円 → 標準報酬日額 5,670 円 → 1 日 3,780 円', () => {
@@ -12,7 +12,7 @@ describe('sicknessAllowance — 傷病手当金 (協会けんぽの計算)', () 
 
   it('平均 30 万円・30 日休む → 1 日 6,667 円 × 27 日 = 180,009 円', () => {
     const r = sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30 });
-    expect(r).toEqual({ baseMonthly: 300_000, standardDaily: 10_000, daily: 6_667, payablePerDay: 6_667, paidDays: 27, total: 180_009 });
+    expect(r).toEqual({ baseMonthly: 300_000, standardDaily: 10_000, daily: 6_667, payablePerDay: 6_667, paidDays: 27, overLimitDays: 0, total: 180_009 });
   });
 
   it('待期は 3 日 (4 日目から支給)', () => {
@@ -62,5 +62,45 @@ describe('sicknessAllowance — 傷病手当金 (協会けんぽの計算)', () 
     expect(() => sicknessAllowance({ averageStandardMonthly: 1, dailyPay: Number.POSITIVE_INFINITY, absentDays: 4 })).toThrow(/dailyPay/);
     expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: -1 })).toThrow(/absentDays/);
     expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: 1.5 })).toThrow(/absentDays/);
+  });
+
+  it('★ 通算 1 年 6 か月の上限: 残りの日数で止め、止めた日数を返す (2026-12-21)', () => {
+    // 30 日休む = 27 日分。残り 9 日なら 9 日だけ・18 日は上限で支給しない
+    const r = sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30, remainingDays: 9 });
+    expect(r.paidDays).toBe(9);
+    expect(r.overLimitDays).toBe(18);
+    expect(r.total).toBe(6_667 * 9);
+    // 残りが足りれば今までどおり
+    const full = sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30, remainingDays: 27 });
+    expect(full.paidDays).toBe(27);
+    expect(full.overLimitDays).toBe(0);
+    // 渡さなければ上限を掛けない
+    expect(sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30 }).overLimitDays).toBe(0);
+    expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: 4, remainingDays: -1 })).toThrow(/remainingDays/);
+    expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: 4, remainingDays: 1.5 })).toThrow(/remainingDays/);
+  });
+});
+
+describe('sicknessPeriodDays (通算 1 年 6 か月の上限の日数)', () => {
+  it('★ 厚生労働省 Q&A の例: 支給開始日 2022-03-04 → 2023-09-03 まで = 549 日', () => {
+    expect(sicknessPeriodDays('2022-03-04')).toBe(549);
+    expect(sicknessPeriodDays('2020-07-02')).toBe(549);
+    expect(SICKNESS_PERIOD_MONTHS).toBe(18);
+  });
+
+  it('18 か月後に同じ日が無ければ、その月の末日まで (8 月 31 日開始 → 2 月末)', () => {
+    // 2024-08-31 → 2026-02-28 まで = 365 + 182
+    expect(sicknessPeriodDays('2024-08-31')).toBe(547);
+    // 12 月をまたぐ: 2025-01-01 → 2026-06-30 まで = 365 + 181
+    expect(sicknessPeriodDays('2025-01-01')).toBe(546);
+    // 年末: 2024-12-31 → 2026-06-30 まで
+    expect(sicknessPeriodDays('2024-12-31')).toBe(547);
+  });
+
+  it('読めない日付は null', () => {
+    expect(sicknessPeriodDays('2025-02-30')).toBeNull();
+    expect(sicknessPeriodDays('2025-02')).toBeNull();
+    expect(sicknessPeriodDays('x')).toBeNull();
+    expect(sicknessPeriodDays(20250101)).toBeNull();
   });
 });

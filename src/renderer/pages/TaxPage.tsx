@@ -139,7 +139,7 @@ import {
   PENSION_MONTHLY_CAP,
 } from '../../shared/taxSocialInsurance';
 import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
-import { SICKNESS_WAITING_DAYS, sicknessAllowance } from '../../shared/sicknessAllowance';
+import { SICKNESS_WAITING_DAYS, sicknessAllowance, sicknessPeriodDays } from '../../shared/sicknessAllowance';
 import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance } from '../../shared/maternityAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
@@ -703,22 +703,40 @@ export function TaxPage() {
   const [sickDaysStr, setSickDaysStr] = useState('30');
   const [sickPayStr, setSickPayStr] = useState('0');
   const [sickShort, setSickShort] = useState(false);
+  // 2026-12-21: 通算 1 年 6 か月の上限。支給開始日が無ければ上限の日数が決まらないので掛けない (画面がそう言う)。
+  const [sickStart, setSickStart] = useState('');
+  const [sickUsedStr, setSickUsedStr] = useState('0');
   const sick = useMemo(() => {
     const days = readNumber(sickDaysStr) ?? 0;
     if (!Number.isInteger(days) || days < 0 || days > 548) {
       return { error: '休んだ日数は 0 から 548 の整数で入力してください。' } as const;
     }
+    const used = readNumber(sickUsedStr) ?? 0;
+    if (!Number.isInteger(used) || used < 0) {
+      return { error: 'すでに受けた日数は 0 以上の整数で入力してください。' } as const;
+    }
+    let limit: { readonly periodDays: number; readonly remaining: number } | null = null;
+    if (sickStart.trim() !== '') {
+      const periodDays = sicknessPeriodDays(sickStart.trim());
+      if (periodDays === null) return { error: '支給開始日は YYYY-MM-DD の暦にある日付で入力してください。' } as const;
+      if (used > periodDays) {
+        return { error: `すでに受けた日数が 1 年 6 か月の上限 ${periodDays} 日を超えています。` } as const;
+      }
+      limit = { periodDays, remaining: periodDays - used };
+    }
     const monthly = num(sickMonthlyStr);
     return {
+      limit,
       result: sicknessAllowance({
         averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
         shortTenure: sickShort,
         shortTenureCap: params['sickness.shortTenureCap'],
         absentDays: days,
         dailyPay: num(sickPayStr),
+        remainingDays: limit?.remaining,
       }),
     } as const;
-  }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, params]);
+  }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, sickStart, sickUsedStr, params]);
 
   // --- ⑯-2 出産手当金 (健康保険・2026-12-21) ---
   const [matMonthlyStr, setMatMonthlyStr] = useState('300000');
@@ -1204,6 +1222,7 @@ export function TaxPage() {
       ['other-income', sickMonthlyStr, { label: '⑯ 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', sickDaysStr, { label: '⑯ 連続して休んだ日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 548 }],
       ['other-income', sickPayStr, { label: '⑯ 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', sickUsedStr, { label: '⑯ 同じ病気・けがですでに受けた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 549 }],
       ['other-income', matMonthlyStr, { label: '⑯-2 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', matLateStr, { label: '⑯-2 予定日より遅れた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 60 }],
       ['other-income', matPayStr, { label: '⑯-2 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1272,6 +1291,7 @@ export function TaxPage() {
     sickMonthlyStr,
     sickDaysStr,
     sickPayStr,
+    sickUsedStr,
     matMonthlyStr,
     matLateStr,
     matPayStr,
@@ -2107,6 +2127,14 @@ export function TaxPage() {
               <input type="checkbox" checked={sickShort} onChange={(e) => setSickShort(e.target.checked)} />
               加入して 12 か月未満
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              支給開始日 (休んで 4 日目・任意)
+              <input type="date" value={sickStart} onChange={(e) => setSickStart(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              同じ病気・けがですでに受けた日数 (日)
+              <input type="text" inputMode="numeric" value={sickUsedStr} onChange={(e) => setSickUsedStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
           </div>
           {'error' in sick ? (
             <div data-tax-sick-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
@@ -2119,6 +2147,12 @@ export function TaxPage() {
                 <Stat label="1 日あたりの支給額" value={jpy(sick.result.payablePerDay)} />
                 <Stat label="支給する日数" value={`${sick.result.paidDays} 日`} />
                 <Stat label="傷病手当金 (合計)" value={jpy(sick.result.total)} positive />
+              </div>
+              <div data-tax-sick-limit style={{ fontSize: 12, color: 'var(--text)', marginTop: 8, lineHeight: 1.6 }}>
+                {sick.limit === null
+                  ? '支給開始日を入れると、通算 1 年 6 か月の上限 (日数) で止めて計算します。'
+                  : `通算 1 年 6 か月の上限は ${sick.limit.periodDays} 日です (支給開始日から暦で数えた日数)。残りは ${sick.limit.remaining} 日です。`}
+                {sick.result.overLimitDays > 0 && ` 上限を超える ${sick.result.overLimitDays} 日分は支給されません。`}
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
                 月給を健康保険の等級表に当てた標準報酬月額 {jpy(sick.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。

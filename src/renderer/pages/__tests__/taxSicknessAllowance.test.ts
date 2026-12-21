@@ -148,4 +148,25 @@ describe('税務ページ ⑯ 傷病手当金', () => {
     expect(container.querySelector('[data-tax-sick-refused]')?.textContent).toContain('傷病手当金は計算していません');
     expect(container.querySelector('[data-tax-sick]')).toBeNull();
   });
+
+  it('★ 通算 1 年 6 か月の上限: 支給開始日と受けた日数で、残りの日数だけ出す (2026-12-21)', async () => {
+    await mount();
+    expect(container.querySelector('[data-tax-sick-limit]')?.textContent).toContain('支給開始日を入れると');
+    await type('支給開始日 (休んで 4 日目・任意)', '2022-03-04');
+    await type('同じ病気・けがですでに受けた日数 (日)', '540');
+    // 上限 549 日・残り 9 日 → 27 日のうち 9 日だけ
+    await waitForText(section, '残りは 9 日です');
+    expect(section()).toContain('上限は 549 日です');
+    expect(section()).toContain('上限を超える 18 日分は支給されません');
+    expect(stat('支給する日数')).toBe('9 日');
+    expect(stat('傷病手当金 (合計)')).toBe(jpy(6_667 * 9));
+  });
+
+  it('対照: 受けた日数が上限を超えていれば計算せずに理由を言う', async () => {
+    await mount();
+    await type('支給開始日 (休んで 4 日目・任意)', '2022-03-04');
+    await type('同じ病気・けがですでに受けた日数 (日)', '550');
+    await waitForText(text, '1 年 6 か月の上限 549 日を超えています');
+    expect(container.querySelector('[data-tax-sick]')).toBeNull();
+  });
 });
