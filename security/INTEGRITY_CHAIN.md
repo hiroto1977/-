@@ -4,9 +4,9 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 605
+- ブロック数: 606
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `57ff2907cf68214de15358999cfb0b7610e5433dba178bde6d76cd190d725e9f`
+- 末尾(tip)ハッシュ: `a4cd37471d1100f78f667fc51ae301f8818d4cbcadaf402f2c1eb0ab55bfd843`
 - 保護対象: 226 ファイル
 
 ## ブロック
@@ -618,6 +618,7 @@
 | 602 | `5c19568fcd7bc4f1` | `cce8caed58cdbd46` | `728141aee6fcc00d` | update integrity-chain.cjs,LockScreen.tsx,browserPasswordSave.ts |
 | 603 | `7971d1d3663a2716` | `728141aee6fcc00d` | `2e87a0d40c53ae4d` | update browserPasswordSave.ts |
 | 604 | `47ec19f3f6623950` | `2e87a0d40c53ae4d` | `57ff2907cf68214d` | update build-landing.cjs |
+| 605 | `700bfef3708a3795` | `57ff2907cf68214d` | `a4cd37471d1100f7` | update ci.yml |
 
 ## 保護対象ファイル
 

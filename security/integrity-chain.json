@@ -5069,6 +5069,14 @@
       "leafCount": 226,
       "note": "update build-landing.cjs",
       "hash": "57ff2907cf68214de15358999cfb0b7610e5433dba178bde6d76cd190d725e9f"
+    },
+    {
+      "index": 605,
+      "prevHash": "57ff2907cf68214de15358999cfb0b7610e5433dba178bde6d76cd190d725e9f",
+      "merkleRoot": "700bfef3708a3795365ca3cc44fff4367e921cf5fc5123efd52a7f0502ce57da",
+      "leafCount": 226,
+      "note": "update ci.yml",
+      "hash": "a4cd37471d1100f78f667fc51ae301f8818d4cbcadaf402f2c1eb0ab55bfd843"
     }
   ],
   "tipManifest": {
@@ -5082,7 +5090,7 @@
     ".cursor/rules/20-gates.mdc": "821205069a9f0fae121e92be6826342bce6e765a34bea95c7ebc36c57b234da4",
     ".cursor/rules/30-conventions.mdc": "ecc268597f19300ff8c9e574d25ae92f34f6ddb9ec13776fb5162c32f6c0ba50",
     ".github/dependabot.yml": "5fb436726dc2b51f99162653885c40cafae5d57d6deb0f4f5b5449e6b202493f",
-    ".github/workflows/ci.yml": "85d6ba441aee881a4aec5e49b985d9afac1362ead36f60f577746a7381ce618a",
+    ".github/workflows/ci.yml": "567cdbe1e21ad262e10fbcbf5393ecab4dadd449e4da3c0125b24bf8d05f458c",
     ".github/workflows/dependency-audit.yml": "469d4d0f395b3054db58e2691dea9337481029711b3e82e516f2e5e48f7be3e4",
     ".github/workflows/e2e.yml": "37fcc7977ebb6940142559a7fcc2d7b555810e9ed2f97166021a61ae94d24720",
     ".github/workflows/gateway-browser.yml": "8f9014cdfb6c740a40943a924b258fad342fc36d96f99b14edf3dce142480c22",
