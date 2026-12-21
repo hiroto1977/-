@@ -8,6 +8,7 @@ import {
   MATERNITY_PRENATAL_DAYS,
   MATERNITY_PRENATAL_DAYS_MULTIPLE,
   maternityAllowance,
+  maternityPrenatalPlan,
 } from '../maternityAllowance';
 import { SICKNESS_SHORT_TENURE_CAP, healthBenefitDaily } from '../sicknessAllowance';
 
@@ -64,3 +65,61 @@ describe('maternityAllowance', () => {
     expect(healthBenefitDaily(300_000)).toEqual({ standardDaily: 10_000, daily: 6_667 });
   });
 });
+
+describe('日付から数える (maternityPrenatalPlan · 2026-12-21)', () => {
+  it('★ 予定日だけ: 予定日以前 42 日 (初日は 41 日前)', () => {
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30' })).toEqual({
+      lateDays: 0, windowStart: '2026-05-20', windowEnd: '2026-06-30', windowDays: 42, offDays: 42,
+    });
+  });
+
+  it('★ 予定日より 5 日遅れ: 初日は予定日から数え、遅れた 5 日を足す', () => {
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', birthDate: '2026-07-05' })).toEqual({
+      lateDays: 5, windowStart: '2026-05-20', windowEnd: '2026-07-05', windowDays: 47, offDays: 47,
+    });
+  });
+
+  it('予定日より早く生まれたら、出産日以前 42 日 (遅れは 0)', () => {
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', birthDate: '2026-06-20' })).toEqual({
+      lateDays: 0, windowStart: '2026-05-10', windowEnd: '2026-06-20', windowDays: 42, offDays: 42,
+    });
+  });
+
+  it('★ 休み始めた日から数える (期間の途中なら残りだけ・期間より前ならぜんぶ・後なら 0)', () => {
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-06-10' })?.offDays).toBe(21);
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-05-20' })?.offDays).toBe(42);
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-05-01' })?.offDays).toBe(42);
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-06-30' })?.offDays).toBe(1);
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-07-10' })?.offDays).toBe(0);
+  });
+
+  it('多胎は 98 日', () => {
+    const p = maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-04-01', multiple: true });
+    expect(p?.windowStart).toBe('2026-03-25');
+    expect(p?.windowDays).toBe(98);
+    expect(p?.offDays).toBe(91);
+  });
+
+  it('読めない日付は null', () => {
+    expect(maternityPrenatalPlan({ dueDate: '2026-02-30' })).toBeNull();
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', birthDate: 'x' })).toBeNull();
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-13-01' })).toBeNull();
+    // 予定日が読めないのに出産日は読める・休み始めた日が月だけ —— どちらも数えない
+    expect(maternityPrenatalPlan({ dueDate: '2026-02-30', birthDate: '2026-07-05' })).toBeNull();
+    expect(maternityPrenatalPlan({ dueDate: '2026-06-30', leaveStart: '2026-06' })).toBeNull();
+  });
+
+  it('★ prenatalOffDays を渡すと、産前はその日数だけ支給する (0 から期間の日数まで)', () => {
+    const r = maternityAllowance({ averageStandardMonthly: 300_000, prenatalOffDays: 21 });
+    expect(r.prenatalDays).toBe(21);
+    expect(r.paidDays).toBe(21 + 56);
+    expect(r.total).toBe(6_667 * 77);
+    expect(maternityAllowance({ averageStandardMonthly: 300_000, lateDays: 5, prenatalOffDays: 47 }).prenatalDays).toBe(47);
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, prenatalOffDays: 43 })).toThrow(/prenatalOffDays must be an integer in \[0, 42\]/);
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, prenatalOffDays: -1 })).toThrow(/prenatalOffDays/);
+    // 境界の 0 (産前は 1 日も休まなかった) は通る
+    expect(maternityAllowance({ averageStandardMonthly: 300_000, prenatalOffDays: 0 }).paidDays).toBe(56);
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, prenatalOffDays: 1.5 })).toThrow(/prenatalOffDays/);
+  });
+});
+

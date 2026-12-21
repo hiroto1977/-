@@ -147,7 +147,7 @@ import {
 } from '../../shared/taxSocialInsurance';
 import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
 import { SICKNESS_WAITING_DAYS, sicknessAllowance, sicknessPeriodDays } from '../../shared/sicknessAllowance';
-import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance } from '../../shared/maternityAllowance';
+import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance, maternityPrenatalPlan, type MaternityPrenatalPlan } from '../../shared/maternityAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
@@ -768,13 +768,35 @@ export function TaxPage() {
   const [matPayStr, setMatPayStr] = useState('0');
   const [matMultiple, setMatMultiple] = useState(false);
   const [matShort, setMatShort] = useState(false);
+  // 2026-12-21: 日付から数える (任意)。予定日があれば、遅れた日数と産前に実際に休んだ日数を日付から出す。
+  const [matDue, setMatDue] = useState('');
+  const [matBirth, setMatBirth] = useState('');
+  const [matLeave, setMatLeave] = useState('');
   const mat = useMemo(() => {
-    const late = readNumber(matLateStr) ?? 0;
+    let late = readNumber(matLateStr) ?? 0;
     if (!Number.isInteger(late) || late < 0 || late > 60) {
       return { error: '予定日より遅れた日数は 0 から 60 の整数で入力してください。' } as const;
     }
+    const due = matDue.trim();
+    const birth = matBirth.trim();
+    const leave = matLeave.trim();
+    let plan: MaternityPrenatalPlan | null = null;
+    if (due === '' && (birth !== '' || leave !== '')) {
+      return { error: '出産日・休み始めた日から数えるには、出産予定日も入れてください。' } as const;
+    }
+    if (due !== '') {
+      plan = maternityPrenatalPlan({
+        dueDate: due,
+        ...(birth !== '' ? { birthDate: birth } : {}),
+        ...(leave !== '' ? { leaveStart: leave } : {}),
+        multiple: matMultiple,
+      });
+      if (plan === null) return { error: '日付は YYYY-MM-DD の暦にある日付で入力してください。' } as const;
+      late = plan.lateDays;
+    }
     const monthly = num(matMonthlyStr);
     return {
+      plan,
       result: maternityAllowance({
         averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
         shortTenure: matShort,
@@ -782,9 +804,10 @@ export function TaxPage() {
         multiple: matMultiple,
         lateDays: late,
         dailyPay: num(matPayStr),
+        ...(plan !== null ? { prenatalOffDays: plan.offDays } : {}),
       }),
     } as const;
-  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, params]);
+  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, matDue, matBirth, matLeave, params]);
 
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
@@ -2275,6 +2298,18 @@ export function TaxPage() {
               <input type="checkbox" checked={matShort} onChange={(e) => setMatShort(e.target.checked)} />
               加入して 12 か月未満
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              出産予定日 (任意)
+              <input type="date" value={matDue} onChange={(e) => setMatDue(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              出産日 (任意)
+              <input type="date" value={matBirth} onChange={(e) => setMatBirth(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              産前に休み始めた日 (任意)
+              <input type="date" value={matLeave} onChange={(e) => setMatLeave(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
           </div>
           {'error' in mat ? (
             <div data-tax-maternity-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
@@ -2287,6 +2322,11 @@ export function TaxPage() {
                 <Stat label="1 日あたりの支給額" value={jpy(mat.result.payablePerDay)} />
                 <Stat label="支給する日数" value={`${mat.result.paidDays} 日 (産前 ${mat.result.prenatalDays} 日・産後 ${mat.result.postnatalDays} 日)`} />
                 <Stat label="出産手当金 (合計)" value={jpy(mat.result.total)} positive />
+              </div>
+              <div data-tax-maternity-dates style={{ fontSize: 12, color: 'var(--text)', marginTop: 8, lineHeight: 1.6 }}>
+                {mat.plan === null
+                  ? '出産予定日を入れると、日付から遅れた日数と産前に休んだ日数を数えます。'
+                  : `日付から数えました: 産前の期間は ${mat.plan.windowStart} から ${mat.plan.windowEnd} まで (${mat.plan.windowDays} 日・予定日より遅れた ${mat.plan.lateDays} 日を含む)。そのうち休んだのは ${mat.plan.offDays} 日です。`}
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
                 月給を健康保険の等級表に当てた標準報酬月額 {jpy(mat.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。

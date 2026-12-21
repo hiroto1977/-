@@ -170,4 +170,26 @@ describe('税務ページ ⑯-2 出産手当金', () => {
     // ⑯ (傷病手当金) は巻き込まれない
     expect(container.querySelector('[data-tax-sick]')).not.toBeNull();
   });
+
+  it('★ 日付から数える: 予定日 6/30・出産日 7/5・6/10 から休み → 産前 26 日 (遅れ 5 日を含む) + 産後 56 日 (2026-12-21)', async () => {
+    await mount();
+    const dates = (): string => container.querySelector('[data-tax-maternity-dates]')?.textContent ?? '';
+    expect(dates()).toContain('出産予定日を入れると');
+    await type('出産予定日 (任意)', '2026-06-30');
+    await type('出産日 (任意)', '2026-07-05');
+    await type('産前に休み始めた日 (任意)', '2026-06-10');
+    // 産前の期間 5/20〜7/5 (47 日)。6/10〜7/5 の 26 日を休んだ
+    await waitForText(dates, 'そのうち休んだのは 26 日です');
+    expect(dates()).toContain('2026-05-20 から 2026-07-05 まで (47 日・予定日より遅れた 5 日を含む)');
+    expect(stat('支給する日数')).toBe('82 日 (産前 26 日・産後 56 日)');
+    expect(stat('出産手当金 (合計)')).toBe(jpy(6_667 * 82));
+  });
+
+  it('対照: 出産予定日なしで出産日だけを入れたら計算せずに理由を言う', async () => {
+    await mount();
+    await type('出産日 (任意)', '2026-07-05');
+    await waitForText(text, '出産予定日も入れてください');
+    expect(container.querySelector('[data-tax-maternity]')).toBeNull();
+  });
 });
+
