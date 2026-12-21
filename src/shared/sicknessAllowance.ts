@@ -12,8 +12,16 @@
  * 3. その 3 分の 2 を、1 円未満を四捨五入する (1 日あたりの支給額)。
  * 4. 連続して 3 日休んだ後 (待期)、4 日目から支給する。休んだ日に給与が出ていれば、
  *    支給額との差だけを支給する (給与のほうが多ければ支給しない)。
- * 支給期間は支給開始日から通算して 1 年 6 か月 (本モジュールでは日数の上限を掛けない)。
+ * 支給期間は支給開始日から通算して 1 年 6 か月 (2022-01-01 から通算化・2026-12-21 に厚生労働省の Q&A で確かめた):
+ * 支給開始日から暦に従って 1 年 6 か月を数えた日数 (例: 支給開始日 2022-03-04 → 2023-09-03 まで = 549 日) が、
+ * 同じ病気・けがで受けられる日数の上限になる。途中で出勤して支給されなかった日は数えない (後ろへ繰り越す)。
+ * `sicknessPeriodDays` がその日数を出し、`remainingDays` (上限 − すでに受けた日数) を渡すと支給する日数をそこで止める。
  */
+
+import { parseIsoDate, utcMsFromParts } from './isoDate';
+
+/** 支給期間の長さ (月) —— 支給開始日から通算して 1 年 6 か月。 */
+export const SICKNESS_PERIOD_MONTHS = 18;
 
 /** 待期期間 (連続して休んだ最初の日数・この間は支給しない)。 */
 export const SICKNESS_WAITING_DAYS = 3;
@@ -36,6 +44,11 @@ export interface SicknessAllowanceInput {
   readonly absentDays: number;
   /** 休んだ日に出た給与 (1 日あたり・円)。省略時 0。 */
   readonly dailyPay?: number;
+  /**
+   * 1 年 6 か月の上限のうち、まだ受けられる日数 (0 以上の整数)。省略時は上限を掛けない
+   * (支給開始日が分からないと上限の日数が決まらないため)。
+   */
+  readonly remainingDays?: number;
 }
 
 /** 傷病手当金の内訳。 */
@@ -48,8 +61,10 @@ export interface SicknessAllowanceResult {
   readonly daily: number;
   /** 給与との差を引いた後の 1 日あたりの支給額。 */
   readonly payablePerDay: number;
-  /** 支給する日数 (休んだ日数 − 待期 3 日)。 */
+  /** 支給する日数 (休んだ日数 − 待期 3 日。`remainingDays` を渡したらそこで止める)。 */
   readonly paidDays: number;
+  /** 1 年 6 か月の上限で支給しない日数 (`remainingDays` を渡さなければ 0)。 */
+  readonly overLimitDays: number;
   /** 支給額の合計。 */
   readonly total: number;
 }
@@ -79,6 +94,7 @@ export function sicknessAllowance(input: SicknessAllowanceInput): SicknessAllowa
     shortTenureCap = SICKNESS_SHORT_TENURE_CAP,
     absentDays,
     dailyPay = 0,
+    remainingDays,
   } = input;
   assertNonNeg('averageStandardMonthly', averageStandardMonthly);
   assertNonNeg('shortTenureCap', shortTenureCap);
@@ -89,6 +105,38 @@ export function sicknessAllowance(input: SicknessAllowanceInput): SicknessAllowa
   const baseMonthly = shortTenure ? Math.min(averageStandardMonthly, shortTenureCap) : averageStandardMonthly;
   const { standardDaily, daily } = healthBenefitDaily(baseMonthly);
   const payablePerDay = Math.max(daily - dailyPay, 0);
-  const paidDays = Math.max(absentDays - SICKNESS_WAITING_DAYS, 0);
-  return { baseMonthly, standardDaily, daily, payablePerDay, paidDays, total: payablePerDay * paidDays };
+  if (remainingDays !== undefined && (!Number.isInteger(remainingDays) || remainingDays < 0)) {
+    throw new Error(`sicknessAllowance: remainingDays must be an integer >= 0, got ${remainingDays}`);
+  }
+  const eligibleDays = Math.max(absentDays - SICKNESS_WAITING_DAYS, 0);
+  const paidDays = remainingDays === undefined ? eligibleDays : Math.min(eligibleDays, remainingDays);
+  return {
+    baseMonthly,
+    standardDaily,
+    daily,
+    payablePerDay,
+    paidDays,
+    overLimitDays: eligibleDays - paidDays,
+    total: payablePerDay * paidDays,
+  };
+}
+
+/**
+ * 支給開始日 (`YYYY-MM-DD`) から通算 1 年 6 か月の上限の日数を出す。読めない日付は `null`。
+ *
+ * 暦に従って数える: 18 か月後の同じ日の前日まで (民法143条2項)。その月に同じ日が無ければ
+ * (例: 8 月 31 日開始 → 2 月) その月の末日まで。例: 2022-03-04 → 2023-09-03 まで = 549 日
+ * (厚生労働省 Q&A の例と一致)。
+ */
+export function sicknessPeriodDays(startIso: unknown): number | null {
+  const start = parseIsoDate(startIso);
+  if (start === null || start.day === null) return null;
+  const monthIndex = start.month - 1 + SICKNESS_PERIOD_MONTHS;
+  const year = start.year + Math.floor(monthIndex / 12);
+  const month = (monthIndex % 12) + 1;
+  // その月の末日 = 翌月 1 日の 1 日前 (`utcMsFromParts` に 0 日や 13 月を渡さない —— isoDate.ts の注記)。
+  const lastMs = utcMsFromParts(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1, 1) - 86_400_000;
+  const lastDay = new Date(lastMs).getUTCDate();
+  const endMs = start.day <= lastDay ? utcMsFromParts(year, month, start.day) - 86_400_000 : lastMs;
+  return Math.round((endMs - utcMsFromParts(start.year, start.month, start.day)) / 86_400_000) + 1;
 }
