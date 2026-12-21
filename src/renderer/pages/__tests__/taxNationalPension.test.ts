@@ -147,6 +147,20 @@ describe('税務ページ ⑭ 国民年金保険料', () => {
     expect(stat('付加保険料')).toBe(jpy(2_400));
   });
 
+  it('★ 免除なしなら前納 (まとめ払い) の表が 6 行出る・免除があれば出さない (2026-12-21)', async () => {
+    await mount();
+    const rows = () => Array.from(container.querySelectorAll('[data-tax-np-prepay-row]')).map((r) => r.textContent ?? '');
+    expect(rows()).toHaveLength(6);
+    expect(rows()[2]).toContain('1 年');
+    expect(rows()[2]).toContain(jpy(211_220));
+    expect(rows()[2]).toContain(jpy(3_820));
+    expect(rows()[5]).toContain(jpy(417_150));
+    expect(container.querySelector('[data-tax-np-prepay]')?.textContent).toContain(`毎月 ${jpy(60)} 安くなります`);
+    await chooseExemption('half');
+    await waitForText(() => container.querySelector('[data-tax-np]')?.textContent ?? '', jpy(8_960 * 12));
+    expect(container.querySelector('[data-tax-np-prepay]')).toBeNull();
+  });
+
   it('月数が 13 なら計算せずに理由を言う', async () => {
     await mount();
     await type('納める月数 (か月)', '13');

@@ -101,7 +101,14 @@ import { calcCasualIncome } from '../../shared/taxCasual';
 import { calcCapitalGainsTax, resolveAcquisitionCost, type CapitalAssetKind } from '../../shared/taxCapitalGains';
 import { calcPublicPensionIncome } from '../../shared/taxPublicPension';
 import { assessmentBase, nationalHealthInsurance } from '../../shared/taxNationalHealthInsurance';
-import { nationalPensionPremium, type ExemptionLevel } from '../../shared/taxNationalPension';
+import {
+  NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT,
+  NATIONAL_PENSION_MONTHLY,
+  NATIONAL_PENSION_MONTHLY_R9,
+  NATIONAL_PENSION_PREPAY_R8,
+  nationalPensionPremium,
+  type ExemptionLevel,
+} from '../../shared/taxNationalPension';
 import {
   DEEMED_PURCHASE_RATES,
   TWENTY_PERCENT_MEASURE_END,
@@ -2035,8 +2042,46 @@ export function TaxPage() {
               <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
                 1 か月 {jpy(np.result.basePremium / np.result.months)} × {np.result.months} か月。
                 全額免除・学生納付特例・納付猶予の期間は、後から 10 年以内なら追納できます (追納すると年金額に反映)。
-                国民年金基金に入っている人は付加保険料を納められません。※ 前納 (まとめ払い) の割引は入っていません。正確な額は日本年金機構に確認してください。
+                国民年金基金に入っている人は付加保険料を納められません。※ 上の額は毎月納めた場合です (まとめ払いの割引は下の表)。正確な額は日本年金機構に確認してください。
               </div>
+              {npExemption === 'none' && (
+                <div data-tax-np-prepay style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text)', fontWeight: 600, marginBottom: 4 }}>
+                    まとめて納めると安くなります (前納・令和8年度・日本年金機構の公表額)
+                  </div>
+                  {params['nationalPension.monthly'] !== NATIONAL_PENSION_MONTHLY && (
+                    <div style={{ fontSize: 11, color: 'var(--warning)', marginBottom: 4 }}>
+                      月額を設定で {jpy(params['nationalPension.monthly'])} に変えています。この表は令和8年度の月額 {jpy(NATIONAL_PENSION_MONTHLY)} での公表額です。
+                    </div>
+                  )}
+                  <div style={{ overflowX: 'auto' }}>
+                    <table style={{ fontSize: 12, borderCollapse: 'collapse' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ textAlign: 'left', padding: '2px 8px' }}>期間</th>
+                          <th style={{ textAlign: 'left', padding: '2px 8px' }}>納め方</th>
+                          <th style={{ textAlign: 'right', padding: '2px 8px' }}>前納額</th>
+                          <th style={{ textAlign: 'right', padding: '2px 8px' }}>割引額</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {NATIONAL_PENSION_PREPAY_R8.map((r) => (
+                          <tr key={`${r.period}-${r.method}`} data-tax-np-prepay-row>
+                            <td style={{ padding: '2px 8px' }}>{r.period}</td>
+                            <td style={{ padding: '2px 8px' }}>{r.method}</td>
+                            <td style={{ padding: '2px 8px', textAlign: 'right' }}>{jpy(r.prepaid)}</td>
+                            <td style={{ padding: '2px 8px', textAlign: 'right' }}>{jpy(r.discount)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 4, lineHeight: 1.6 }}>
+                    口座振替で当月末に引き落とす「早割」は毎月 {jpy(NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT)} 安くなります。
+                    2 年前納は令和9年度の月額 ({jpy(NATIONAL_PENSION_MONTHLY_R9)}) で数えた合計と比べた割引です。申し込みの期限は日本年金機構の案内を確かめてください。
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </Section>
