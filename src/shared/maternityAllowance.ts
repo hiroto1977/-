@@ -17,7 +17,7 @@
  * `maternityPrenatalPlan` が出産予定日・出産日・休み始めた日から、遅れた日数と産前に実際に休んだ日数を数え
  * (2026-12-21)、`prenatalOffDays` で渡すとその日数で支給する。途中で出勤した日は数えない (利用者が引く)。
  */
-import { addIsoDays, isoDaysBetween, parseIsoDate } from './isoDate';
+import { addIsoDays, isoDaysBetween } from './isoDate';
 import { SICKNESS_SHORT_TENURE_CAP, healthBenefitDaily } from './sicknessAllowance';
 
 /** 出産日以前の期間 (単胎)。 */
@@ -144,14 +144,15 @@ export function maternityPrenatalPlan(input: {
   if (diff === null) return null;
   const lateDays = Math.max(diff, 0);
   const days = multiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS;
-  const windowStart = addIsoDays(diff > 0 ? dueDate : birthDate, -(days - 1));
-  if (windowStart === null) return null;
   const windowDays = days + lateDays;
+  // 初日 = 出産日の (期間の日数 − 1) 日前。遅れたときは予定日の 41 日前と同じ日になる (分岐を持たない)。
+  const windowStart = addIsoDays(birthDate, -(windowDays - 1));
+  // Stryker disable next-line ConditionalExpression: diff が読めた (= 2 つの日付が暦にある) なら windowStart は必ず作れる。型を絞るためだけの門。
+  if (windowStart === null) return null;
   let offDays = windowDays;
   if (input.leaveStart !== undefined) {
-    const p = parseIsoDate(input.leaveStart);
-    if (p === null || p.day === null) return null;
-    const fromStart = isoDaysBetween(windowStart, input.leaveStart) as number;
+    const fromStart = isoDaysBetween(windowStart, input.leaveStart);
+    if (fromStart === null) return null;
     offDays = Math.min(windowDays, Math.max(windowDays - Math.max(fromStart, 0), 0));
   }
   return { lateDays, windowStart, windowEnd: birthDate, windowDays, offDays };
