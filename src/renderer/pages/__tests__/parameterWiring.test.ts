@@ -761,6 +761,17 @@ describe('税 — 消費税率', () => {
     );
   });
 
+  it('国民健康保険: 台帳の平等割が ⑬ の医療分・支援金分・介護分に 1 世帯 1 回ずつ足される (2026-12-21)', async () => {
+    // 既定 (総所得 400 万・1 人) に平等割を入れる。軽減なしの世帯なので満額が足される。
+    await seed({ 'nhi.medicalPerHousehold': 30_000, 'nhi.supportPerHousehold': 10_000, 'nhi.carePerHousehold': 5_000 });
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    const base = nationalHealthInsurance({ totalIncome: 4_000_000, members: 1 });
+    await waitForText(() => statValue('医療分'), jpy(base.medical + 30_000));
+    expect(statValue('後期高齢者支援金分')).toBe(jpy(base.support + 10_000));
+    expect(statValue('介護分 (40〜64 歳)')).toBe(jpy(0)); // 40〜64 歳が居なければ介護分そのものが無い
+  });
+
   it('国民健康保険: 台帳の 65 歳以上の年金所得から引く額が ⑬ の軽減の判定と説明に効く (2026-12-21)', async () => {
     // 総所得 55 万・全部が 65 歳以上の年金所得: 既定 (15 万) なら判定所得 40 万 → 7 割。
     await mount(TaxPage);
