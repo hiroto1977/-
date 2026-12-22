@@ -2,7 +2,7 @@
  * パーソナルエージェントの**今日の用事** (2026-12-20 · 段 2 · 利用者の依頼「出来る事を崩さずにパーソナル AI エージェント
  * として機能するような仕組みを構築して」)。
  *
- * AI コンシェルジュに「おはよう」「今日の用事」と話しかけると、近い期限 (`deadlineCalendar.ts` が暦から数えた物) と、
+ * AI コンシェルジュに「おはよう」「今日の用事」と話しかけると、ホームの「今やること」(2026-12-22 から) と、近い期限 (`deadlineCalendar.ts` が暦から数えた物) と、
  * 覚えていることの件数 (段 1 · `agentMemory.ts`) を 1 つの返事にまとめて言う。
  *
  * - **網へ出さない**。読むのは端末の小さな設定 (期限のカレンダー) と記録の保管層の件数だけで、AI へは送らない。
@@ -13,8 +13,10 @@
  *
  * 純関数で、IO は持たない (読み取りは `ChatbotWidget` がする)。
  */
-import { guideDateLine, type GuideDate } from './agentGuide';
+import { guideDateLine, type GuideDate, type GuideScreen } from './agentGuide';
 import { deadlineDaysText, type Deadline } from './deadlineCalendar';
+import { NEXT_ACTION_LEVEL_LABEL, type NextAction, type NextActions } from './nextActions';
+import type { ServiceId } from '../../shared/serviceId';
 
 /** 返事に付ける札。 */
 export const AGENT_BRIEFING_LABEL = 'パーソナルエージェント · 今日の用事 (この端末の中だけ)';
@@ -44,6 +46,18 @@ export interface BriefingInput {
   readonly memoryCount: number | null;
   /** 覚えていることに書いてある近い日付 (`guideDates` の結果 · 2026-12-21)。 */
   readonly memoryDates: readonly GuideDate[];
+  /** ホームの「今やること」と同じ一覧 (`readNextActionsNow` の結果 · 2026-12-22)。記録を読めなかったら `null`。 */
+  readonly nextActions: NextActions | null;
+  /** 画面の名前を引く (`SERVICES` のラベル)。 */
+  readonly labelOf: (id: ServiceId) => string;
+}
+
+/**
+ * 返事に並べる「今やること」。期限の用事は上の「近い期限」が全部並べているので外す
+ * (同じ期限を 1 つの返事で 2 度言わない)。
+ */
+export function briefingActions(n: NextActions): readonly NextAction[] {
+  return n.actions.filter((a) => !a.id.startsWith('deadline-'));
 }
 
 /** 知らせる段階に入っていて、まだ済んでいない期限 (近い順のまま)。 */
@@ -54,6 +68,16 @@ export function dueDeadlines(deadlines: readonly Deadline[]): readonly Deadline[
 /** 期限 1 件の行。 */
 export function briefingDeadlineLine(d: Deadline): string {
   return `・${d.title} —— ${d.date} (${deadlineDaysText(d.daysLeft)})`;
+}
+
+/** 並べた用事の画面を開くボタン (同じ画面は 1 つ・先に並ぶ用事の面を開く)。押した後の扱いは案内 (`agentGuide.ts`) と同じ。 */
+export function briefingScreens(n: NextActions, labelOf: (id: ServiceId) => string): readonly GuideScreen[] {
+  const out: GuideScreen[] = [];
+  for (const a of briefingActions(n)) {
+    if (out.some((s) => s.id === a.target)) continue;
+    out.push({ memory: a.title, id: a.target, label: labelOf(a.target), inner: null, viewKey: a.view ?? null });
+  }
+  return out;
 }
 
 /** 「今日の用事」の返事。 */
@@ -80,6 +104,19 @@ export function briefingText(input: BriefingInput): string {
   } else if (input.memoryCount > 0) {
     lines.push(`覚えていることが ${input.memoryCount} 件あります (「何を覚えてる？」で見られます)。`);
   }
-  lines.push('売上の記録や点検などのほかの用事は、「ホーム」の画面の「今やること」に並びます。');
+  if (input.nextActions === null) {
+    lines.push('⚠ 「今やること」は、記録を読めなかったので並べられませんでした。「ホーム」の画面で確かめてください。');
+  } else {
+    const actions = briefingActions(input.nextActions);
+    if (actions.length === 0) {
+      lines.push('ほかに、今すぐやることは見つかりませんでした。');
+    } else {
+      lines.push('今やること (下のボタンで画面を開けます):');
+      for (const a of actions) lines.push(`・[${NEXT_ACTION_LEVEL_LABEL[a.level]}] ${a.title} → ${input.labelOf(a.target)}`);
+    }
+    const { hidden } = input.nextActions;
+    if (hidden > 0) lines.push(`ほかに ${hidden} 件あります (上の用事が片付くと出ます)。`);
+    lines.push('理由と進め方は、「ホーム」の画面の「今やること」に並びます。');
+  }
   return lines.join('\n');
 }

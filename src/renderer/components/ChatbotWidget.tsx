@@ -21,6 +21,7 @@ import { arrayOf, chatMessages, isRecord, storedLabel, type ChatFieldReaders } f
 import { classifyActionResult } from '../data/actionOutcome';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SERVICES } from '../services';
+import type { ServiceId } from '../../shared/serviceId';
 import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
 import { useShell } from '../shellContext';
@@ -49,7 +50,8 @@ import {
   rememberedText,
   type MemoryCommand,
 } from '../data/agentMemory';
-import { AGENT_BRIEFING_LABEL, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import { AGENT_BRIEFING_LABEL, briefingScreens, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import { readNextActionsNow } from '../data/nextActionSources';
 import {
   AGENT_GUIDE_LABEL,
   guideDates,
@@ -119,6 +121,9 @@ interface ChatMessage {
   readonly text: string;
   readonly routedThrough?: string;
 }
+
+/** 画面の名前 (`SERVICES` のラベル)。 */
+const serviceLabel = (id: ServiceId): string => SERVICES.find((s) => s.id === id)?.label ?? id;
 
 /** 記憶を読めなかったときの文 (「何も覚えていない」とは言わない)。 */
 const MEMORY_UNREADABLE = '⚠ この端末の記憶を読めませんでした。保管庫がロックされていないか確かめて、もう一度話しかけてください。';
@@ -726,11 +731,14 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     }
 
     // 今日の用事 (2026-12-20 · 段 2)。「おはよう」「今日の用事」のときだけ —— 直す前は「うまく解釈できませんでした」と
-    // 答えていた言い回しなので、ほかの働きは変わらない。期限は端末の小さな設定から数え、記憶は件数だけ読む (網へ出ない)。
+    // 答えていた言い回しなので、ほかの働きは変わらない。期限は端末の小さな設定から数え、用事はホームの「今やること」と同じ
+    // 組み立てで保管層から読む (2026-12-22)。どれも端末の中で読むだけ (網へ出ない)。
     if (isBriefingCommand(text)) {
       const today = localIsoDate();
       const loaded = loadDeadlineSettings();
-      const rows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
+      setBusy(true);
+      const [rows, actions] = await Promise.all([readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION), readNextActionsNow(today)]);
+      setBusy(false);
       append({
         role: 'bot',
         text: briefingText({
@@ -739,9 +747,12 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
           calendarNote: loaded.note,
           memoryCount: rows === null ? null : rows.length,
           memoryDates: rows === null ? [] : guideDates(orderMemories(rows).map((r) => r.data), today),
+          nextActions: actions,
+          labelOf: serviceLabel,
         }),
         routedThrough: AGENT_BRIEFING_LABEL,
       });
+      if (actions !== null) setGuided(briefingScreens(actions, serviceLabel));
       return;
     }
 
