@@ -598,6 +598,11 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'コンシェルジュへの発話を「(数字の問い) を #channel に送って」に読む (2026-12-20 · 段 4)。数は読まず、何も保存しない —— '
       + '数字は端末の記録から `answerDataQuestion` が調べ、送るのは確認の窓で「実行」を押したときだけ',
   },
+  parseBriefingSendCommand: {
+    kind: 'not-typed',
+    why: 'コンシェルジュへの発話を「(期限 / 今やること / 今日の用事) を #channel に送って」に読む (2026-12-22)。数は読まず、何も保存しない —— '
+      + '送る文は端末の記録と期限の設定から組み、送るのは確認の窓で「実行」を押したときだけ',
+  },
   parseJsonText: { kind: 'not-typed', why: '第三者の本文を JSON として読む (文言は定数・パス 311)' },
   parseNumericInput: { kind: 'numbers', why: '受給判定の画面の読み手 (保存しない) —— 年齢・経営年数ほか' },
   parseAmountInput: { kind: 'numbers', why: '税・手当の画面の読み手 (保存しない) —— 課税所得・額面年収ほか' },

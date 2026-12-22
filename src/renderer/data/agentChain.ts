@@ -31,25 +31,41 @@ export interface DataSendCommand {
   readonly channel: string;
 }
 
+/** 「〜を #channel に送って」の、結びより前 (送ると言われた物) と送り先。 */
+export interface SendPhrase {
+  readonly head: string;
+  /** 送り先のチャンネル (`#` つき)。 */
+  readonly channel: string;
+}
+
 /**
- * 「(数字の問い) を #channel に送って」を読む。そうでなければ `null` (今までの経路へ渡す)。
- * 数字の問いは、結びを外した残りを `parseDataQuestion` に問いとして渡して読む
- * (「売上」だけでも「最後の月の売上は？」と読む —— 送ると言われた物を調べる)。
+ * 「〜を #channel に送って」を読む。引用が在る・送り先が 1 つに決まらないなら `null` (今までの経路へ渡す)。
+ * 数字を送る形 (下) と、用事を送る形 (`agentBriefingSend.ts`) が同じこの 1 つを通る。
  */
-export function parseDataSendCommand(raw: string): DataSendCommand | null {
+export function parseSendPhrase(raw: string): SendPhrase | null {
   const tail = SEND_TAIL.exec(raw);
   if (tail === null) return null;
   if (quotedSpan(raw) !== null) return null;
   const channels = channelTokens(raw);
   if (channels.length !== 1) return null;
-  // 結びより前だけを問いとして読む (送り先の名前 —— 「#売上」ほか —— を話題に数えない)。前後の空白は問いの読み方に効かない。
-  const head = raw.slice(0, tail.index);
-  const question = parseDataQuestion(`${head}？`);
-  return question === null ? null : { question, channel: channels[0]! };
+  // 結びより前だけを読む (送り先の名前 —— 「#売上」ほか —— を話題に数えない)。
+  return { head: raw.slice(0, tail.index), channel: channels[0]! };
+}
+
+/**
+ * 「(数字の問い) を #channel に送って」を読む。そうでなければ `null` (今までの経路へ渡す)。
+ * 数字の問いは、結びを外した残りを `parseDataQuestion` に問いとして渡して読む
+ * (「売上」だけでも「最後の月の売上は？」と読む —— 送ると言われた物を調べる)。前後の空白は問いの読み方に効かない。
+ */
+export function parseDataSendCommand(raw: string): DataSendCommand | null {
+  const phrase = parseSendPhrase(raw);
+  if (phrase === null) return null;
+  const question = parseDataQuestion(`${phrase.head}？`);
+  return question === null ? null : { question, channel: phrase.channel };
 }
 
 /** 送る意図 (確認の窓へ渡す)。本文は調べた答えそのもの。 */
-export function dataSendIntent(cmd: DataSendCommand, answerText: string): VoiceIntent {
+export function dataSendIntent(cmd: Pick<DataSendCommand, 'channel'>, answerText: string): VoiceIntent {
   // 確信度は 1 —— 言い回しは結びの形で読み、送り先は 1 つだけのときにしか組まない (推測で埋めない)。
   return { kind: 'action', serviceId: 'slack', action: 'send-message', params: { channel: cmd.channel, text: answerText }, confidence: 1 };
 }
