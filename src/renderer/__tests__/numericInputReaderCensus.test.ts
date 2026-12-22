@@ -190,6 +190,8 @@ const READER_LEDGER: Readonly<Record<string, string>> = {
   readNumber: 'inputGuards が re-export する readNumeric そのもの',
   readNumberOr0: 'inputGuards.readNumberOr0 → readNumeric ?? 0',
   readNumberOrNull: 'inputGuards.readNumberOrNull → readNumeric',
+  readTopUpPercent:
+    'TaxPage の健康保険組合の上乗せの欄 (2026-12-22)。readNumber を読み、空欄 = 上乗せなし (null)・読めない / 範囲の外 = undefined を分けるだけ',
   reNum: 'RealEstatePage の別名 = readNumberOr0 → readNumeric',
   reNumOrNull: 'RealEstatePage の別名 = readNumberOrNull → readNumeric',
 };

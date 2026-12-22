@@ -191,5 +191,27 @@ describe('税務ページ ⑯-2 出産手当金', () => {
     await waitForText(text, '出産予定日も入れてください');
     expect(container.querySelector('[data-tax-maternity]')).toBeNull();
   });
-});
 
+  it('★ 健康保険組合の上乗せ: 率を入れたときだけ計算し、法定の合計は変えない (2026-12-22)', async () => {
+    await mount();
+    const box = () => container.querySelector('[data-tax-maternity-topup]');
+    const LABEL = '健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)';
+    expect(box()).toBeNull();
+    await type(LABEL, '85');
+    await waitForText(section, '上乗せ込みの合計');
+    expect(stat('組合の上乗せ (1 日)')).toBe(jpy(1_833));
+    expect(stat('組合の上乗せ (合計)')).toBe(jpy(1_833 * 98));
+    expect(stat('出産手当金 (合計)')).toBe(jpy(6_667 * 98));
+    expect(stat('上乗せ込みの合計')).toBe(jpy(8_500 * 98));
+    expect(box()?.textContent).toContain('組合ごとに違います');
+    expect(box()?.textContent).not.toContain('上回る分がありません');
+    await type(LABEL, '60');
+    await waitForText(section, '上回る分がありません');
+    expect(stat('上乗せ込みの合計')).toBe(jpy(6_667 * 98));
+    for (const bad of ['0', '101', 'abc']) {
+      await type(LABEL, bad);
+      await waitForText(text, '0 より大きく 100 以下で入力してください');
+      expect(container.querySelector('[data-tax-maternity]')).toBeNull();
+    }
+  });
+});

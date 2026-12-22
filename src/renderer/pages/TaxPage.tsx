@@ -152,7 +152,7 @@ import {
   PENSION_MONTHLY_CAP,
 } from '../../shared/taxSocialInsurance';
 import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
-import { SICKNESS_WAITING_DAYS, sicknessAllowance, sicknessPeriodDays } from '../../shared/sicknessAllowance';
+import { SICKNESS_WAITING_DAYS, healthFundTopUp, sicknessAllowance, sicknessPeriodDays } from '../../shared/sicknessAllowance';
 import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance, maternityPrenatalPlan, type MaternityPrenatalPlan } from '../../shared/maternityAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
@@ -191,6 +191,18 @@ const OFFICIAL_TOOLS: { label: string; url: string; note: string }[] = [
   { label: '国税庁 年末調整の計算', url: 'https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/gensen/annai/nencho_keisan/index.htm', note: '年末調整の公式手順' },
   { label: '弥生 確定申告お役立ち試算', url: 'https://www.yayoi-kk.co.jp/shinkoku/oyakudachi/simulation/', note: '会計ソフト連携の試算' },
 ];
+
+/** 健康保険組合の上乗せの欄の読み (空なら上乗せなし = `null`・読めなければ `undefined`)。 */
+function readTopUpPercent(raw: string): number | null | undefined {
+  if (raw.trim() === '') return null;
+  const v = readNumber(raw);
+  return v !== null && v > 0 && v <= 100 ? v : undefined;
+}
+
+const TOP_UP_ERROR = '健康保険組合の上乗せは、合わせて標準報酬日額の何 % かを 0 より大きく 100 以下で入力してください。' as const;
+
+const TOP_UP_NOTE =
+  '上乗せの有無・率・期間は組合ごとに違います。給与の引き方や端数も違うことがあるので、正確な額は自分の組合に確かめてください。';
 
 /** ⑬ の「平等割の軽減」の札。 */
 const NHI_RELIEF_LABEL: Readonly<Record<NhiHouseholdRelief, string>> = { none: 'なし', half: '半額', quarter: '4分の1引き' };
@@ -751,6 +763,8 @@ export function TaxPage() {
   // 2026-12-21: 通算 1 年 6 か月の上限。支給開始日が無ければ上限の日数が決まらないので掛けない (画面がそう言う)。
   const [sickStart, setSickStart] = useState('');
   const [sickUsedStr, setSickUsedStr] = useState('0');
+  // 2026-12-22: 健康保険組合の上乗せ (率は組合ごと。空なら計算しない)。
+  const [sickTopUpStr, setSickTopUpStr] = useState('');
   const sick = useMemo(() => {
     const days = readNumber(sickDaysStr) ?? 0;
     if (!Number.isInteger(days) || days < 0 || days > 548) {
@@ -769,19 +783,21 @@ export function TaxPage() {
       }
       limit = { periodDays, remaining: periodDays - used };
     }
+    const percent = readTopUpPercent(sickTopUpStr);
+    if (percent === undefined) return { error: TOP_UP_ERROR } as const;
     const monthly = num(sickMonthlyStr);
-    return {
-      limit,
-      result: sicknessAllowance({
-        averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
-        shortTenure: sickShort,
-        shortTenureCap: params['sickness.shortTenureCap'],
-        absentDays: days,
-        dailyPay: num(sickPayStr),
-        remainingDays: limit?.remaining,
-      }),
-    } as const;
-  }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, sickStart, sickUsedStr, params]);
+    const dailyPay = num(sickPayStr);
+    const result = sicknessAllowance({
+      averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
+      shortTenure: sickShort,
+      shortTenureCap: params['sickness.shortTenureCap'],
+      absentDays: days,
+      dailyPay,
+      remainingDays: limit?.remaining,
+    });
+    const topUp = percent === null ? null : healthFundTopUp({ standardDaily: result.standardDaily, daily: result.daily, dailyPay, paidDays: result.paidDays, totalPercent: percent });
+    return { limit, result, topUp } as const;
+  }, [sickMonthlyStr, sickDaysStr, sickPayStr, sickShort, sickStart, sickUsedStr, sickTopUpStr, params]);
 
   // --- ⑯-2 出産手当金 (健康保険・2026-12-21) ---
   const [matMonthlyStr, setMatMonthlyStr] = useState('300000');
@@ -793,6 +809,7 @@ export function TaxPage() {
   const [matDue, setMatDue] = useState('');
   const [matBirth, setMatBirth] = useState('');
   const [matLeave, setMatLeave] = useState('');
+  const [matTopUpStr, setMatTopUpStr] = useState('');
   const mat = useMemo(() => {
     let late = readNumber(matLateStr) ?? 0;
     if (!Number.isInteger(late) || late < 0 || late > 60) {
@@ -815,20 +832,22 @@ export function TaxPage() {
       if (plan === null) return { error: '日付は YYYY-MM-DD の暦にある日付で入力してください。' } as const;
       late = plan.lateDays;
     }
+    const percent = readTopUpPercent(matTopUpStr);
+    if (percent === undefined) return { error: TOP_UP_ERROR } as const;
     const monthly = num(matMonthlyStr);
-    return {
-      plan,
-      result: maternityAllowance({
-        averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
-        shortTenure: matShort,
-        shortTenureCap: params['sickness.shortTenureCap'],
-        multiple: matMultiple,
-        lateDays: late,
-        dailyPay: num(matPayStr),
-        ...(plan !== null ? { prenatalOffDays: plan.offDays } : {}),
-      }),
-    } as const;
-  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, matDue, matBirth, matLeave, params]);
+    const dailyPay = num(matPayStr);
+    const result = maternityAllowance({
+      averageStandardMonthly: monthly > 0 ? resolveHealthStandardMonthly(monthly) : 0,
+      shortTenure: matShort,
+      shortTenureCap: params['sickness.shortTenureCap'],
+      multiple: matMultiple,
+      lateDays: late,
+      dailyPay,
+      ...(plan !== null ? { prenatalOffDays: plan.offDays } : {}),
+    });
+    const topUp = percent === null ? null : healthFundTopUp({ standardDaily: result.standardDaily, daily: result.daily, dailyPay, paidDays: result.paidDays, totalPercent: percent });
+    return { plan, result, topUp } as const;
+  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, matDue, matBirth, matLeave, matTopUpStr, params]);
 
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
@@ -1295,9 +1314,11 @@ export function TaxPage() {
       ['other-income', sickDaysStr, { label: '⑯ 連続して休んだ日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 548 }],
       ['other-income', sickPayStr, { label: '⑯ 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', sickUsedStr, { label: '⑯ 同じ病気・けがですでに受けた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 549 }],
+      ['other-income', sickTopUpStr, { label: '⑯ 健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)', kind: 'percent', allowEmpty: true, max: 100 }],
       ['other-income', matMonthlyStr, { label: '⑯-2 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', matLateStr, { label: '⑯-2 予定日より遅れた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 60 }],
       ['other-income', matPayStr, { label: '⑯-2 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', matTopUpStr, { label: '⑯-2 健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)', kind: 'percent', allowEmpty: true, max: 100 }],
       ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
       ['consumption', ctSalesStr, { label: '⑩ 課税売上 標準10% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['consumption', ctReducedSalesStr, { label: '⑩ 課税売上 軽減8% (税抜・年・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1368,9 +1389,11 @@ export function TaxPage() {
     sickDaysStr,
     sickPayStr,
     sickUsedStr,
+    sickTopUpStr,
     matMonthlyStr,
     matLateStr,
     matPayStr,
+    matTopUpStr,
     ctSalesStr,
     ctReducedSalesStr,
     ctPurchaseStr,
@@ -2286,6 +2309,10 @@ export function TaxPage() {
               同じ病気・けがですでに受けた日数 (日)
               <input type="text" inputMode="numeric" value={sickUsedStr} onChange={(e) => setSickUsedStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)
+              <input type="text" inputMode="decimal" value={sickTopUpStr} onChange={(e) => setSickTopUpStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+            </label>
           </div>
           {'error' in sick ? (
             <div data-tax-sick-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
@@ -2299,6 +2326,19 @@ export function TaxPage() {
                 <Stat label="支給する日数" value={`${sick.result.paidDays} 日`} />
                 <Stat label="傷病手当金 (合計)" value={jpy(sick.result.total)} positive />
               </div>
+              {sick.topUp !== null && (
+                <div data-tax-sick-topup style={{ marginTop: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                    <Stat label="組合の上乗せ (1 日)" value={jpy(sick.topUp.perDay)} />
+                    <Stat label="組合の上乗せ (合計)" value={jpy(sick.topUp.total)} />
+                    <Stat label="上乗せ込みの合計" value={jpy(sick.result.total + sick.topUp.total)} positive />
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                    {sick.topUp.perDay === 0 && '入れた率では、傷病手当金の額を上回る分がありません (法定の額は標準報酬日額の約 66.7% です)。'}
+                    {TOP_UP_NOTE}
+                  </div>
+                </div>
+              )}
               <div data-tax-sick-limit style={{ fontSize: 12, color: 'var(--text)', marginTop: 8, lineHeight: 1.6 }}>
                 {sick.limit === null
                   ? '支給開始日を入れると、通算 1 年 6 か月の上限 (日数) で止めて計算します。'
@@ -2309,7 +2349,8 @@ export function TaxPage() {
                 月給を健康保険の等級表に当てた標準報酬月額 {jpy(sick.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。
                 加入して 12 か月未満なら、全被保険者の平均 {jpy(params['sickness.shortTenureCap'])} (協会けんぽ・支給開始日が令和7年4月1日以降) と比べて低いほうを使います
                 (設定の「数値パラメータ」の「傷病手当金」で変えられます)。
-                ※ 健康保険組合は独自の上乗せがあることがあります。支給の可否と額は加入している健康保険が決めます。
+                ※ 健康保険組合に独自の上乗せがあれば、上の「健康保険組合の上乗せ」に率を入れると足して計算します (1 年 6 か月より後に続く延長の上乗せは入っていません)。
+                支給の可否と額は加入している健康保険が決めます。
               </div>
             </div>
           )}
@@ -2355,6 +2396,10 @@ export function TaxPage() {
               産前に休み始めた日 (任意)
               <input type="date" value={matLeave} onChange={(e) => setMatLeave(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)
+              <input type="text" inputMode="decimal" value={matTopUpStr} onChange={(e) => setMatTopUpStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
+            </label>
           </div>
           {'error' in mat ? (
             <div data-tax-maternity-refused role="alert" style={{ fontSize: 12, color: 'var(--danger)' }}>
@@ -2368,6 +2413,19 @@ export function TaxPage() {
                 <Stat label="支給する日数" value={`${mat.result.paidDays} 日 (産前 ${mat.result.prenatalDays} 日・産後 ${mat.result.postnatalDays} 日)`} />
                 <Stat label="出産手当金 (合計)" value={jpy(mat.result.total)} positive />
               </div>
+              {mat.topUp !== null && (
+                <div data-tax-maternity-topup style={{ marginTop: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
+                    <Stat label="組合の上乗せ (1 日)" value={jpy(mat.topUp.perDay)} />
+                    <Stat label="組合の上乗せ (合計)" value={jpy(mat.topUp.total)} />
+                    <Stat label="上乗せ込みの合計" value={jpy(mat.result.total + mat.topUp.total)} positive />
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
+                    {mat.topUp.perDay === 0 && '入れた率では、出産手当金の額を上回る分がありません (法定の額は標準報酬日額の約 66.7% です)。'}
+                    {TOP_UP_NOTE}
+                  </div>
+                </div>
+              )}
               <div data-tax-maternity-dates style={{ fontSize: 12, color: 'var(--text)', marginTop: 8, lineHeight: 1.6 }}>
                 {mat.plan === null
                   ? '出産予定日を入れると、日付から遅れた日数と産前に休んだ日数を数えます。'
