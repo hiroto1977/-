@@ -76,6 +76,8 @@ describe('sicknessAllowance — 傷病手当金 (協会けんぽの計算)', () 
     expect(full.overLimitDays).toBe(0);
     // 渡さなければ上限を掛けない
     expect(sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30 }).overLimitDays).toBe(0);
+    // 残り 0 日は正しい入力 (もう受けられない) なので断らず、0 日ぶんとして返す
+    expect(sicknessAllowance({ averageStandardMonthly: 300_000, absentDays: 30, remainingDays: 0 })).toMatchObject({ paidDays: 0, total: 0 });
     expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: 4, remainingDays: -1 })).toThrow(/remainingDays/);
     expect(() => sicknessAllowance({ averageStandardMonthly: 1, absentDays: 4, remainingDays: 1.5 })).toThrow(/remainingDays/);
   });
@@ -95,6 +97,13 @@ describe('sicknessPeriodDays (通算 1 年 6 か月の上限の日数)', () => {
     expect(sicknessPeriodDays('2025-01-01')).toBe(546);
     // 年末: 2024-12-31 → 2026-06-30 まで
     expect(sicknessPeriodDays('2024-12-31')).toBe(547);
+  });
+
+  it('18 か月後が 12 月になる開始日と、開始日が 18 か月後の月の末日と同じ日のとき (2026-12-22)', () => {
+    // 2025-06-10 → 2026-12-09 まで
+    expect(sicknessPeriodDays('2025-06-10')).toBe(548);
+    // 2025-03-30 → 9 月は 30 日まで。同じ日が在るので、その前日の 2026-09-29 まで
+    expect(sicknessPeriodDays('2025-03-30')).toBe(549);
   });
 
   it('読めない日付は null', () => {
