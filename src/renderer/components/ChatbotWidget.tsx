@@ -64,6 +64,7 @@ import {
   type GuideScreen,
 } from '../data/agentGuide';
 import { coachMemoryHint } from '../data/agentCoach';
+import { briefingSendBody, parseBriefingSendCommand } from '../data/agentBriefingSend';
 import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
@@ -665,6 +666,18 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     return llm !== null ? `\n\n${llm.refusal}${dropped}` : '';
   };
 
+  /** 調べた文を Slack へ送る確認を出す (送るのは確認の「実行」だけ)。送れない形 (天井ほか) なら、文を見せて理由を言う。 */
+  const offerSend = (body: string, note: string, channel: string) => {
+    const intent = dataSendIntent({ channel }, body);
+    const refusal = voiceWriteRefusal(intent.serviceId, intent.action, intent.params);
+    if (refusal !== null) {
+      append({ role: 'bot', text: `${body}\n\n⚠ ${voiceWriteRefusalMessage('スラック', intent.action ?? '', refusal)}`, routedThrough: AGENT_CHAIN_LABEL });
+      return;
+    }
+    append({ role: 'bot', text: dataSendLeadText(body, channel) + (note === '' ? '' : `\n${note}`), routedThrough: AGENT_CHAIN_LABEL });
+    setPendingIntent(intent);
+  };
+
   const send = async (raw: string) => {
     const text = raw.trim();
     if (!text || busy) return;
@@ -763,15 +776,26 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       setBusy(true);
       const snapshot = await readDataSnapshot();
       setBusy(false);
-      const answer = answerDataQuestion(dataSend.question, snapshot);
-      const intent = dataSendIntent(dataSend, answer.text);
-      const refusal = voiceWriteRefusal(intent.serviceId, intent.action, intent.params);
-      if (refusal !== null) {
-        append({ role: 'bot', text: `${answer.text}\n\n⚠ ${voiceWriteRefusalMessage('スラック', intent.action ?? '', refusal)}`, routedThrough: AGENT_CHAIN_LABEL });
-        return;
-      }
-      append({ role: 'bot', text: dataSendLeadText(answer.text, dataSend.channel), routedThrough: AGENT_CHAIN_LABEL });
-      setPendingIntent(intent);
+      offerSend(answerDataQuestion(dataSend.question, snapshot).text, '', dataSend.channel);
+      return;
+    }
+
+    // 用事を送る (2026-12-22)。「今日の用事 / 期限 / 今やることを #general に送って」—— 「おはよう」と同じ読みから送る文を組み、
+    // 上と同じ確認の窓へ渡す (押すまで送らない)。覚えていることと守りの用事は送る文に入れない。
+    const briefingSend = detectCrisis(text) || detectHarmToOthers(text) ? null : parseBriefingSendCommand(text);
+    if (briefingSend !== null) {
+      const today = localIsoDate();
+      const loaded = loadDeadlineSettings();
+      setBusy(true);
+      const actions = await readNextActionsNow(today);
+      setBusy(false);
+      const body = briefingSendBody(
+        briefingSend.topic,
+        { deadlines: upcomingDeadlines(loaded.settings, today), calendarChosen: loaded.settings.entity !== null, calendarNote: loaded.note, nextActions: actions },
+        today,
+      );
+      if ('refusal' in body) append({ role: 'bot', text: `⚠ ${body.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
+      else offerSend(body.text, body.note, briefingSend.channel);
       return;
     }
 

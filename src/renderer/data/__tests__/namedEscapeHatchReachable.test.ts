@@ -267,6 +267,12 @@ const LEDGER: readonly Row[] = [
     why: '**記録ではなく期限の設定と「今やること」についての文** (2026-12-20 · 段 2) —— 会話に期限を選ぶ口は無いので、期限のカレンダーが在る「経営サマリー」の画面と、ほかの用事が並ぶ「ホーム」の画面を名乗る。',
   },
   {
+    fn: 'briefingSendBody',
+    file: 'src/renderer/data/agentBriefingSend.ts',
+    kinds: ['other-screen'],
+    why: '**記録ではなく期限の設定についての文** (2026-12-22) —— 会話で期限を Slack へ送ろうとして、まだ期限を数えていないとき、期限のカレンダーが在る「経営サマリー」の画面を名乗る。',
+  },
+  {
     fn: 'TEMPLATE_AFTER_SAVE',
     file: 'src/renderer/data/templateGuide.ts',
     kinds: ['other-screen'],

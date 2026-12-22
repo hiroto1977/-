@@ -6,12 +6,17 @@
  * (やめれば 1 回も送らない) を見る。
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChatbotWidget } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
 import { AGENT_CHAIN_LABEL } from '../../data/agentChain';
+import { SECURITY_ACTION_IDS } from '../../data/agentBriefingSend';
+import { AGENT_MEMORY_COLLECTION } from '../../data/agentMemory';
+import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
+import { readNextActionsNow } from '../../data/nextActionSources';
+import { localIsoDate } from '../../../shared/localDate';
 import { SALES_COLLECTION } from '../../data/sales';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
@@ -122,6 +127,47 @@ describe('AI コンシェルジュ — 調べて送る (段 4 · 送る前に確
   it('対照: 送ると言わない数字の問いは、今までどおり答えるだけで確認を出さない', async () => {
     const el = await ask('売上の合計は？');
     await waitForText(() => el.textContent ?? '', '120,000');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+});
+
+describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前に確認)', () => {
+  beforeEach(async () => {
+    await getRecordStore().insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'harassment', receivedAt: '2026-12-01' });
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, { text: '秘密の覚え書き', savedAt: '2026-12-01' });
+  });
+
+  it('★ 今日の用事を見せて確認し、「実行」を押したときだけ見せた文を送る。守りの用事と覚えたことは入れない', async () => {
+    const el = await ask('今日の用事を Slack の #general に送って');
+    await waitForText(() => el.textContent ?? '', 'この内容を Slack の #general に送ります');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.querySelector('[data-write-preview]')?.textContent ?? '').toContain('カスハラの疑い');
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('slack/send-message') ? 'sent' : ''), 'sent');
+    const sent = String(sentPayloads[0]!.text);
+    expect(sentPayloads[0]!.channel).toBe('#general');
+    expect(sent).toContain('カスハラの疑いがある苦情が 1 件');
+    expect(el.textContent ?? '').toContain(sent.split('\n').at(-1)!);
+    const guards = (await readNextActionsNow(localIsoDate()))!.actions.filter((a) => SECURITY_ACTION_IDS.includes(a.id));
+    expect(guards.length).toBeGreaterThan(0);
+    for (const g of guards) expect(sent).not.toContain(g.title);
+    expect(sent).not.toContain('覚え書き');
+  });
+
+  it('★ 記録を読めなければ、確認も出さず送らない', async () => {
+    const spy = vi.spyOn(getRecordStore(), 'list').mockRejectedValue(new Error('locked'));
+    const el = await ask('今やることを #general に送って');
+    await waitForText(() => el.textContent ?? '', '記録を読めませんでした');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+    spy.mockRestore();
+  });
+
+  it('期限を数えていなければ、選ぶ場所を言って送らない', async () => {
+    const el = await ask('期限を #general に送って');
+    await waitForText(() => el.textContent ?? '', '期限はまだ数えていません');
     expect(el.querySelector('[role="alertdialog"]')).toBeNull();
     expect(invoked).toEqual([]);
   });
