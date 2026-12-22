@@ -20,7 +20,7 @@
 import { MAX_BRIEFING_DEADLINES, briefingActions, briefingDeadlineLine, dueDeadlines, type BriefingInput } from './agentBriefing';
 import { parseSendPhrase } from './agentChain';
 import { NEXT_ACTION_LEVEL_LABEL } from './nextActions';
-import { quotedSpan, type VoiceIntent } from './voiceCommand';
+import { type VoiceIntent } from './voiceCommand';
 
 /** 送る物 (期限だけ・今やることだけ・両方)。 */
 export type BriefingSendTopic = 'deadlines' | 'actions' | 'both';
@@ -62,9 +62,9 @@ const DRAFT_PHRASE =
 /**
  * 「(期限 / 今やること / 今日の用事) を (アドレス) 宛のメールの下書きにして」を読む。そうでなければ `null`。
  * 宛先は**この発話に書かれた 1 つだけ** —— 無い・2 つ以上なら、推測せずに言い方を案内する。
+ * 引用 (「…」) の在る発話は、話題の言い回しに字の並びごと一致しないので拾わない。
  */
 export function parseBriefingDraftCommand(raw: string): BriefingDraftCommand | null {
-  if (quotedSpan(raw) !== null) return null;
   // 全角の英数字と「＠」「！」を半角へ (スマホの日本語入力でよく混ざる)。
   const text = raw.normalize('NFKC');
   const addresses = text.match(ADDRESS) ?? [];
