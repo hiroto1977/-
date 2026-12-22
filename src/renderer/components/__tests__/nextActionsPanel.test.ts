@@ -12,7 +12,8 @@ import { NextActionsPanel } from '../NextActionsPanel';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
-import { waitForElement } from '../../__tests__/jsdomWait';
+import { settleUntil, waitForElement } from '../../__tests__/jsdomWait';
+import { readNextActionsNow } from '../../data/nextActionSources';
 import { onNavigate, takeNavigationIntent } from '../../navigate';
 import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
 import { KPI_ACTUALS_COLLECTION } from '../../data/kpiActuals';
@@ -42,6 +43,7 @@ beforeAll(() => {
 
 let container: HTMLDivElement;
 let root: Root | null = null;
+let mountedOn: string | null = null;
 
 beforeEach(async () => {
   await resetRecordStore();
@@ -51,13 +53,35 @@ beforeEach(async () => {
   document.body.appendChild(container);
 });
 
+/**
+ * ★ どの場面でも、AI コンシェルジュの「おはよう」(`readNextActionsNow`) が**画面と同じ一覧**を読むこと (2026-12-22)。
+ * 画面は購読・あちらは保管層の読み直しなので、集める記録が 1 つでも食い違うとここが場面ごとに鳴る。
+ */
 afterEach(async () => {
+  if (mountedOn !== null) {
+    const read = await readNextActionsNow(mountedOn);
+    const wanted = JSON.stringify(read?.actions.map((a) => [a.id, a.level, a.title, a.why]));
+    await settleUntil(
+      () =>
+        JSON.stringify(
+          [...container.querySelectorAll('[data-next-action]')].map((e) => [
+            e.getAttribute('data-next-action'),
+            e.getAttribute('data-next-level'),
+            e.querySelector('strong')?.textContent,
+            e.querySelector('.home-next-body p')?.textContent,
+          ]),
+        ) === wanted,
+      `画面と「おはよう」が同じ一覧 (${wanted})`,
+    );
+  }
+  mountedOn = null;
   await act(async () => root?.unmount());
   root = null;
   container.remove();
 });
 
 async function mount(today: string): Promise<void> {
+  mountedOn = today;
   root = createRoot(container);
   await act(async () => {
     root!.render(createElement(NextActionsPanel, { today }));

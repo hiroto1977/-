@@ -245,9 +245,9 @@ const SITES: readonly Site[] = [
     why: '欄の元になる最新。collection は呼び手が渡す (呼び口は下の `useLatestForm` の行が数える)。',
   },
   {
-    file: 'src/renderer/components/NextActionsPanel.tsx', fn: 'NextActionsPanel', callee: L, arg: null, kind: 'adopts',
+    file: 'src/renderer/data/nextActionSources.ts', fn: 'nextActionsFrom', callee: L, arg: null, kind: 'adopts',
     constant: 'HIGHLIGHT_SETTINGS_COLLECTION',
-    why: 'ホームの「今やること」が、連続下落を知らせ始める期数を経営サマリーと同じ保存値から読む (読みだけ —— 欄は持たない)。',
+    why: '「今やること」の組み立て (ホームと AI コンシェルジュ) が、連続下落を知らせ始める期数を経営サマリーと同じ保存値から読む (読みだけ —— 欄は持たない)。',
   },
   {
     file: 'src/renderer/pages/DocstudioPage.tsx', fn: 'DocstudioPage', callee: L, arg: null, kind: 'adopts',

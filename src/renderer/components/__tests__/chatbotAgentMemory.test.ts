@@ -14,6 +14,9 @@ import { getRecordStore } from '../../data/store';
 import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
 import { AGENT_BRIEFING_LABEL } from '../../data/agentBriefing';
 import { AGENT_GUIDE_LABEL } from '../../data/agentGuide';
+import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
+import { readNextActionsNow } from '../../data/nextActionSources';
+import { SERVICES } from '../../services';
 import { localIsoDate } from '../../../shared/localDate';
 import { DEADLINE_SETTINGS_KEY } from '../../data/deadlineStore';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
@@ -333,6 +336,37 @@ describe('AI コンシェルジュ — 覚えたことをゴールコーチに�
     const el = await ask('目標を決めたい');
     await waitForText(() => el.textContent ?? '', '経営者・事業主');
     expect(el.textContent ?? '').not.toContain('覚えていることからの候補');
+    spy.mockRestore();
+  });
+});
+
+describe('AI コンシェルジュ — 「おはよう」に今やることを並べる (2026-12-22)', () => {
+  it('★ ホームと同じ用事を画面の名前つきで並べ、ボタンでその画面を開く。網へ出ない', async () => {
+    await getRecordStore().insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'harassment', receivedAt: '2026-12-01' });
+    const el = await ask('おはよう');
+    await waitForText(() => el.textContent ?? '', '今やること (下のボタンで画面を開けます):');
+    const want = await readNextActionsNow(localIsoDate());
+    const label = (id: string): string => SERVICES.find((s) => s.id === id)!.label;
+    expect(want!.actions[0]!.id).toBe('claims-harassment');
+    for (const a of want!.actions.filter((x) => !x.id.startsWith('deadline-'))) expect(el.textContent ?? '').toContain(`${a.title} → ${label(a.target)}`);
+
+    const opened: unknown[] = [];
+    const listen = (e: Event): void => { opened.push((e as CustomEvent).detail); };
+    window.addEventListener('servicehub:navigate', listen);
+    const target = want!.actions[0]!.target;
+    const chip = await waitForElement(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === `${label(target)}を開いて`) ?? null, '用事の画面のボタン');
+    await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await waitForText(() => el.textContent ?? '', 'を開きます。');
+    window.removeEventListener('servicehub:navigate', listen);
+    expect(opened).toEqual([target]);
+    expect(invoked).toEqual([]);
+  });
+
+  it('記録を読めなければ「やることは無い」と言わない', async () => {
+    const spy = vi.spyOn(getRecordStore(), 'list').mockRejectedValue(new Error('locked'));
+    const el = await ask('おはよう');
+    await waitForText(() => el.textContent ?? '', '記録を読めなかったので並べられませんでした');
+    expect(el.textContent ?? '').not.toContain('今すぐやることは見つかりませんでした');
     spy.mockRestore();
   });
 });

@@ -1,39 +1,24 @@
 /**
  * 今やること (ホームの先頭 · 2026-12-09)。
  *
- * 別々の画面の状態を集めて `data/nextActions.ts` へ渡し、返った一覧を並べるだけの部品
+ * 別々の画面の状態を購読して `data/nextActionSources.ts` (AI コンシェルジュの「おはよう」と同じ組み立て) へ渡し、返った一覧を並べるだけの部品
  * (判定と文はあちらが持つ —— `.tsx` は変異検査の外なので、ここに判定を書かない)。
  * 読むだけで、どの記録も書き換えない。保管層が答えるまでは何も出さない
  * (答える前の空の一覧で「やることは無い」と言わないため)。
  */
-import { loadDailyCheckRest } from '../data/dailyCheckRestStore';
 import { useMemo, useSyncExternalStore } from 'react';
-import { isoMonthOf } from '../../shared/isoDate';
-import { buildDbSecurityReport } from '../../shared/dbSecurityPosture';
-import { grossProfitGoalProgress } from '../../shared/grossProfitGoal';
-import { grossProfitGoalParams, hydroponicsProductionParams } from '../../shared/parameters';
 import type { ServiceId } from '../../shared/serviceId';
-import { assignmentLoad, WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
-import { dailyCheckGap, DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION, type CheckItem, type CheckLog } from '../data/dailyChecks';
-import { currentDbSecurityInputs } from '../data/dbPosture';
-import { deadlineAlert, upcomingDeadlines } from '../data/deadlineCalendar';
-import { goalPlanRatios, hydroponicsCapacityFrom } from '../data/goalPlan';
-import { loadGoalPlan } from '../data/goalPlanStore';
-import { loadDeadlineSettings } from '../data/deadlineStore';
+import { WORK_ASSIGNMENTS_COLLECTION, type WorkAssignment } from '../../shared/workAssignment';
+import { DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION, type CheckItem, type CheckLog } from '../data/dailyChecks';
 import { HIGHLIGHT_SETTINGS_COLLECTION, type HighlightSettings } from '../data/highlightSettings';
 import {
-  cropListFromRecords,
-  economicsFromSetup,
   HYDROPONIC_CROPS_COLLECTION,
   HYDROPONICS_COLLECTION,
   type HydroponicCropListRecord,
   type HydroponicsSetup,
 } from '../data/hydroponicsSetup';
 import { KPI_IMPROVEMENT_COLLECTION, type ImprovementRecord } from '../data/kpiImprovementStore';
-import { latestRecord } from '../data/latestRecord';
-import { DEFAULT_HIGHLIGHT_THRESHOLDS } from '../data/managementHighlights';
 import { MEMBERS_COLLECTION, type Member } from '../data/members';
-import { mentorRoster } from '../data/mentorRoster';
 import {
   NEXT_ACTION_LEVEL_LABEL,
   nextActionKind,
@@ -41,19 +26,17 @@ import {
   nextActionsKindNote,
   NEXT_ACTIONS_EMPTY_NOTE,
   NEXT_ACTIONS_SCOPE_NOTE,
-  nextActions,
   nextActionsHiddenNote,
   nextActionsSummary,
 } from '../data/nextActions';
-import { improvementWait, openConsultations, salesRecordGap, weeklyNumbersGap } from '../data/openLoops';
+import { nextActionsFrom } from '../data/nextActionSources';
 import { useParameters } from '../data/parameterOverrides';
 import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from '../data/shigyoDirectory';
-import { computeTrendAlerts } from '../data/trendAlerts';
 import { useCollection } from '../data/useCollection';
 import { useMonthClose } from '../data/useMonthClose';
 import { WATCH_WEEKLY_COLLECTION, type WatchWeekEntry } from '../data/watchWeekly';
 import { navigateTo } from '../navigate';
-import { FOOD_PERMITS_COLLECTION, foodPermitAlert, type FoodPermit } from '../data/foodBusiness';
+import { FOOD_PERMITS_COLLECTION, type FoodPermit } from '../data/foodBusiness';
 import { isAutoLockActive, subscribeAutoLockActive } from '../security/autoLock';
 import { SERVICES } from '../services';
 
@@ -68,7 +51,6 @@ export function NextActionsPanel({ today }: { today: string }) {
   const weekly = useCollection<WatchWeekEntry>(WATCH_WEEKLY_COLLECTION);
   const members = useCollection<Member>(MEMBERS_COLLECTION);
   const assignments = useCollection<WorkAssignment>(WORK_ASSIGNMENTS_COLLECTION);
-  // 水耕栽培の試算は経営サマリーと同じ 2 つ (最新の設定・品目の一覧) から組む。
   const hydroSetup = useCollection<HydroponicsSetup>(HYDROPONICS_COLLECTION);
   const hydroCrops = useCollection<HydroponicCropListRecord>(HYDROPONIC_CROPS_COLLECTION);
   const foodPermits = useCollection<FoodPermit>(FOOD_PERMITS_COLLECTION);
@@ -78,33 +60,29 @@ export function NextActionsPanel({ today }: { today: string }) {
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
 
-  const result = useMemo(() => {
-    const rows = kpiRows;
-    const setup = latestRecord(hydroSetup.records)?.data ?? null;
-    const economics = economicsFromSetup(setup, cropListFromRecords(hydroCrops.records), hydroponicsProductionParams(values));
-    return nextActions({
-      claimRows,
-      securityChecks: buildDbSecurityReport(currentDbSecurityInputs()).actionable,
-      // 開業前の見込みは端末の小さな設定 (同期で読める)。目標の枠と同じ物を渡す。
-      goal: grossProfitGoalProgress(rows, today, null, grossProfitGoalParams(values), goalPlanRatios(loadGoalPlan().plan)),
-      trend: computeTrendAlerts(rows),
-      declineWarnStreak: (latestRecord(thresholds.records)?.data ?? DEFAULT_HIGHLIGHT_THRESHOLDS).declineWarnStreak,
-      monthClose: close,
-      consultations: openConsultations(consultations.records.map((r) => r.data), today),
-      improvement: improvementWait(improvement.records, rows, isoMonthOf(today) ?? ''),
-      // 期限のカレンダーの設定は端末の小さな設定 (同期で読める)。この部品が描かれるたびに読み直す。
-      deadline: deadlineAlert(upcomingDeadlines(loadDeadlineSettings().settings, today)),
-      weeklyNumbers: weeklyNumbersGap(weekly.records.map((r) => r.data), today),
-      salesGap: salesRecordGap(salesRows, today),
-      // チームの画面と同じ集計 (名簿・法定労働時間の設定も同じ物を渡す)。
-      assignments: assignmentLoad(assignments.records.map((r) => r.data), mentorRoster(members.records), values['team.weeklyStatutoryHours']),
-      hydroponics: hydroponicsCapacityFrom(setup, economics),
-      foodPermit: foodPermitAlert(foodPermits.records.map((r) => r.data), today),
-      // 定休日は端末の小さな設定 (同期で読める)。その曜日は「今日の点検がまだ」を出さない。
-      dailyCheck: dailyCheckGap(checkItems.records.map((r) => r.data), checkLogs.records.map((r) => r.data), today, loadDailyCheckRest().rest.closedWeekdays),
-    });
+  const result = useMemo(
+    () =>
+      nextActionsFrom(
+        { close, kpiRows, claimRows, salesRows },
+        {
+          thresholds: thresholds.records,
+          consultations: consultations.records,
+          improvement: improvement.records,
+          weekly: weekly.records,
+          members: members.records,
+          assignments: assignments.records,
+          hydroSetup: hydroSetup.records,
+          hydroCrops: hydroCrops.records,
+          foodPermits: foodPermits.records,
+          checkItems: checkItems.records,
+          checkLogs: checkLogs.records,
+        },
+        values,
+        today,
+      ),
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-  }, [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive]);
+    [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive],
+  );
 
   if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading || checkItems.loading || checkLogs.loading) return null;
 

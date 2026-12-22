@@ -15,6 +15,7 @@ import { KPI_ACTUALS_COLLECTION, readableKpiRows, type KpiActual } from './kpiAc
 import { monthClose, type MonthClose } from './monthClose';
 import { SALES_COLLECTION, type SalesEntry } from './sales';
 import { previousMonth } from './salesTrend';
+import type { StoredRecord } from './store';
 import { useCollection } from './useCollection';
 
 export interface UseMonthClose {
@@ -36,27 +37,37 @@ function lastCopyDate(): string | null {
   return at === null ? null : localIsoDate(at);
 }
 
+/** 締めへ渡す記録 (保管層の行のまま)。 */
+export interface MonthCloseRecords {
+  readonly sales: readonly StoredRecord<SalesEntry>[];
+  readonly kpi: readonly StoredRecord<KpiActual>[];
+  readonly balanceSheets: readonly StoredRecord<BalanceSheet>[];
+  readonly claims: readonly StoredRecord<ClaimCase>[];
+}
+
+/** 集めた記録から先月の締めを組む —— 画面 (下の hook) と AI コンシェルジュ (`nextActionSources.ts`) が同じ 1 つを通る。 */
+export function monthCloseFrom(records: MonthCloseRecords, today: string): Omit<UseMonthClose, 'loading'> {
+  const kpiRows = readableKpiRows(records.kpi.map((r) => r.data)).rows;
+  const claimRows = records.claims.map((r) => r.data);
+  const salesRows = records.sales.map((r) => r.data);
+  const month = previousMonth(isoMonthOf(today) ?? '');
+  const close =
+    month === null
+      ? null
+      : monthClose({ month, sales: salesRows, kpi: kpiRows, balanceSheets: records.balanceSheets.map((r) => r.data), claimRows, lastCopyDate: lastCopyDate() });
+  return { close, kpiRows, claimRows, salesRows };
+}
+
 export function useMonthClose(today: string): UseMonthClose {
   const sales = useCollection<SalesEntry>(SALES_COLLECTION);
   const kpi = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
   const balanceSheets = useCollection<BalanceSheet>(BALANCE_SHEET_COLLECTION);
   const claims = useCollection<ClaimCase>(CLAIM_CASES_COLLECTION);
 
-  const kpiRows = useMemo(() => readableKpiRows(kpi.records.map((r) => r.data)).rows, [kpi.records]);
-  const claimRows = useMemo(() => claims.records.map((r) => r.data), [claims.records]);
-  const salesRows = useMemo(() => sales.records.map((r) => r.data), [sales.records]);
-  const close = useMemo(() => {
-    const month = previousMonth(isoMonthOf(today) ?? '');
-    if (month === null) return null;
-    return monthClose({
-      month,
-      sales: salesRows,
-      kpi: kpiRows,
-      balanceSheets: balanceSheets.records.map((r) => r.data),
-      claimRows,
-      lastCopyDate: lastCopyDate(),
-    });
-  }, [today, salesRows, kpiRows, balanceSheets.records, claimRows]);
+  const collected = useMemo(
+    () => monthCloseFrom({ sales: sales.records, kpi: kpi.records, balanceSheets: balanceSheets.records, claims: claims.records }, today),
+    [sales.records, kpi.records, balanceSheets.records, claims.records, today],
+  );
 
-  return { close, loading: sales.loading || kpi.loading || balanceSheets.loading || claims.loading, kpiRows, claimRows, salesRows };
+  return { ...collected, loading: sales.loading || kpi.loading || balanceSheets.loading || claims.loading };
 }
