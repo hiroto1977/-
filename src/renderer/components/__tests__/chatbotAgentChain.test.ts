@@ -171,4 +171,29 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     expect(el.querySelector('[role="alertdialog"]')).toBeNull();
     expect(invoked).toEqual([]);
   });
+
+  it('★ メールの下書き: 宛先・件名・本文を日本語の名前で見せ、「実行」を押したときだけ下書きを作る', async () => {
+    const el = await ask('今日の用事を taro@example.com 宛のメールの下書きにして');
+    await waitForText(() => el.textContent ?? '', 'メールは送りません');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.textContent ?? '').toContain('「ジーメール」で 「メールの下書きの作成」を実行しますか？');
+    const rows = Array.from(dialog.querySelectorAll('[data-write-preview] li')).map((li) => li.textContent ?? '');
+    expect(rows[0]).toBe('宛先: taro@example.com');
+    expect(rows[1]).toBe(`件名: 今日の用事 (${localIsoDate()})`);
+    expect(rows[2]).toContain('本文: 今やること');
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('gmail/create-draft') ? 'made' : ''), 'made');
+    expect(invoked).toEqual(['gmail/create-draft']);
+    expect(sentPayloads[0]!.to).toBe('taro@example.com');
+    expect(String(sentPayloads[0]!.body)).toContain('カスハラの疑いがある苦情が 1 件');
+    expect(String(sentPayloads[0]!.body)).not.toContain('覚え書き');
+  });
+
+  it('★ メールの宛先が無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('今日の用事をメールの下書きにして');
+    await waitForText(() => el.textContent ?? '', '宛先のメールアドレスを 1 つだけ書いてください');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
 });

@@ -598,6 +598,11 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'コンシェルジュへの発話を「(数字の問い) を #channel に送って」に読む (2026-12-20 · 段 4)。数は読まず、何も保存しない —— '
       + '数字は端末の記録から `answerDataQuestion` が調べ、送るのは確認の窓で「実行」を押したときだけ',
   },
+  parseBriefingDraftCommand: {
+    kind: 'not-typed',
+    why: 'コンシェルジュへの発話を「(期限 / 今やること / 今日の用事) を (アドレス) 宛のメールの下書きにして」に読む (2026-12-22)。数は読まず、'
+      + '何も保存しない —— 下書きを作るのは確認の窓で「実行」を押したときだけ',
+  },
   parseBriefingSendCommand: {
     kind: 'not-typed',
     why: 'コンシェルジュへの発話を「(期限 / 今やること / 今日の用事) を #channel に送って」に読む (2026-12-22)。数は読まず、何も保存しない —— '

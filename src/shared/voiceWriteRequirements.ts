@@ -61,6 +61,7 @@ import { MAX_RECORD_NOTE_CHARS } from './recordEntryLimits';
 import {
   CALENDAR_EVENT_FIELDS,
   GITHUB_ISSUE_FIELDS,
+  GMAIL_DRAFT_FIELDS,
   SLACK_MESSAGE_FIELDS,
   checkWriteFields,
   describeWriteFieldFailure,
@@ -72,6 +73,8 @@ import {
 export interface VoiceWriteRequirement {
   readonly serviceId: string;
   readonly action: string;
+  /** 利用者に見せる操作の名前 (日本語)。確認の窓と断りの文が読む (`voiceWriteActionLabel`)。 */
+  readonly label: string;
   /**
    * 欄の台帳 (必須・天井・改行・選択肢)。外へ書く 3 つは `writeFieldLimits.ts` の台帳
    * そのもの (main の中継が読む物と同じ 1 つ)、`record-entry` は `note` の 1 欄。
@@ -99,20 +102,23 @@ export const RECORD_ENTRY_NOTE_FIELDS: Readonly<Record<string, WriteFieldRule>> 
 function requirement(
   serviceId: string,
   action: string,
+  label: string,
   fields: Readonly<Record<string, WriteFieldRule>>,
   screenInput: boolean,
 ): VoiceWriteRequirement {
   // 必須欄は**書く欄の台帳**から導く —— 写すと片方だけ動く
   // (パス 110 で台帳を作った時に、ここの手書きを導出へ替えた)。
-  return { serviceId, action, fields, required: requiredWriteFields(fields), screenInput };
+  return { serviceId, action, label, fields, required: requiredWriteFields(fields), screenInput };
 }
 
 export const VOICE_WRITE_REQUIREMENTS: readonly VoiceWriteRequirement[] = [
-  requirement('slack', 'send-message', SLACK_MESSAGE_FIELDS, true),
-  requirement('github', 'create-issue', GITHUB_ISSUE_FIELDS, true),
-  requirement('calendar', 'create-event', CALENDAR_EVENT_FIELDS, true),
-  requirement('real-estate', 'record-entry', RECORD_ENTRY_NOTE_FIELDS, true),
-  requirement('mutual-funds', 'record-entry', RECORD_ENTRY_NOTE_FIELDS, true),
+  requirement('slack', 'send-message', 'メッセージの送信', SLACK_MESSAGE_FIELDS, true),
+  requirement('github', 'create-issue', '課題の作成', GITHUB_ISSUE_FIELDS, true),
+  requirement('calendar', 'create-event', '予定の作成', CALENDAR_EVENT_FIELDS, true),
+  // 音声の解析器はこの操作を組まない —— 組むのはコンシェルジュの「用事をメールの下書きに」だけ (`agentBriefingSend.ts`)。
+  requirement('gmail', 'create-draft', 'メールの下書きの作成', GMAIL_DRAFT_FIELDS, true),
+  requirement('real-estate', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),
+  requirement('mutual-funds', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),
 ];
 
 export function voiceWriteRequirement(
@@ -122,6 +128,16 @@ export function voiceWriteRequirement(
   // `undefined` の門は置かない —— 台帳の行は両方の欄を文字列で持つので、どちらかが `undefined` なら
   // `find` は何にも当たらず `null` になる (門は等価変異で、形ごと消した · 法則 115)。
   return VOICE_WRITE_REQUIREMENTS.find((r) => r.serviceId === serviceId && r.action === action) ?? null;
+}
+
+/** 操作の日本語の名前。台帳に無い操作は、その綴りのまま (名前を作らない)。 */
+export function voiceWriteActionLabel(serviceId: string | undefined, action: string | undefined): string {
+  return voiceWriteRequirement(serviceId, action)?.label ?? action ?? '';
+}
+
+/** 確認に出す欄の日本語の名前。 */
+export function voiceWriteFieldName(field: string): string {
+  return FIELD_PHRASES[field]?.name ?? field;
 }
 
 /** 実行を断る理由。`null` は「実行してよい」。 */
@@ -223,6 +239,14 @@ export const FIELD_PHRASES: Readonly<Record<string, { readonly name: string; rea
   // 予定の開始・終了は音声では取らない (日付を推測しない) —— 作法は無く、画面で入力する。
   start: { name: '開始日時', how: '' },
   end: { name: '終了日時', how: '' },
+  // 下書きは、コンシェルジュに用事を頼む形 (「今日の用事を a@example.com 宛のメールの下書きにして」) でだけ組む。
+  to: { name: '宛先', how: '' },
+  subject: { name: '件名', how: '' },
+  // 任意の欄。足りないと名指しされることは無いが、確認の窓には名前が出る。
+  body: { name: '本文', how: '' },
+  description: { name: '説明', how: '' },
+  location: { name: '場所', how: '' },
+  timeZone: { name: '時間帯', how: '' },
 };
 
 /**

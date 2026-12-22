@@ -32,7 +32,7 @@ import {
 import { VoiceEgressNotice } from './VoiceEgressNotice';
 import {
   MAX_VOICE_PREVIEW_CHARS,
-  voiceWritePreview,
+voiceWriteActionLabel, voiceWriteFieldName, voiceWritePreview,
   voiceWriteRefusal,
   voiceWriteRefusalMessage,
 } from '../../shared/voiceWriteRequirements';
@@ -46,7 +46,7 @@ function describeIntent(intent: VoiceIntent): string {
     case 'navigate':
       return `${svc} を開く`;
     case 'action':
-      return `${svc} で「${intent.action ?? ''}」を実行`;
+      return `${svc} で「${voiceWriteActionLabel(intent.serviceId, intent.action)}」を実行`;
     case 'query':
       return `${svc} の情報を確認`;
     default:
@@ -313,7 +313,7 @@ export function VoiceCommandBar() {
               <strong style={{ color: 'var(--warn)' }}>実行しません:</strong>{' '}
               {voiceWriteRefusalMessage(
                 serviceLabel(state.intent?.serviceId),
-                state.intent?.action ?? '',
+                voiceWriteActionLabel(state.intent?.serviceId, state.intent?.action),
                 refusal,
               )}
               {state.intent?.serviceId !== undefined && (
@@ -336,7 +336,7 @@ export function VoiceCommandBar() {
           {state.phase === 'awaiting-confirmation' && refusal === null && (
             <span className="voice-confirm" role="alertdialog" aria-label="実行確認" ref={confirmRef} onKeyDown={confirmKeys.onKeyDown}>
               <strong style={{ color: 'var(--danger)' }}>確認:</strong>{' '}
-              「{serviceLabel(state.intent?.serviceId)}」で「{state.intent?.action ?? ''}」を実行しますか？
+              「{serviceLabel(state.intent?.serviceId)}」で「{voiceWriteActionLabel(state.intent?.serviceId, state.intent?.action)}」を実行しますか？
               {/*
                 何を送るかは操作子より前に見せる (パス 507・法則 egress-notice-before-send)。
                 欄の順と値の切り方は shared の 1 つ (`voiceWritePreview`) が決める。
@@ -344,7 +344,7 @@ export function VoiceCommandBar() {
               <ul className="voice-confirm-preview" aria-label="送る内容" data-write-preview>
                 {voiceWritePreview(state.intent?.serviceId, state.intent?.action, state.intent?.params).map((row) => (
                   <li key={row.field}>
-                    <code>{row.field}</code>: {row.value}
+                    {voiceWriteFieldName(row.field)}: {row.value}
                     {row.truncated && <span className="voice-confirm-truncated">（先頭 {MAX_VOICE_PREVIEW_CHARS} 字・全文を送ります）</span>}
                   </li>
                 ))}

@@ -155,12 +155,12 @@ describe('コンシェルジュ — 引用と #channel を持つ発話は確認�
     await ask(dialog, SLACK_QUOTED);
     const confirm = await waitForElement(() => confirmOf(dialog), '実行確認');
     expect(confirm.textContent, 'サービス名と action を名乗っていない').toContain('「スラック」で');
-    expect(confirm.textContent).toContain('「send-message」');
+    expect(confirm.textContent).toContain('「メッセージの送信」');
     const rows = previewRows(confirm);
     expect(rows, '送る内容が 2 欄並んでいない').toHaveLength(2);
-    expect(rows[0]).toContain('channel');
+    expect(rows[0]).toContain('チャンネル');
     expect(rows[0]).toContain('#general');
-    expect(rows[1]).toContain('text');
+    expect(rows[1]).toContain('本文');
     expect(rows[1]).toContain('こんにちは');
     expect(previewPrecedesButtons(confirm), '送る内容が操作子の後ろに在る').toBe(true);
     expect(invoked, '確認の前に invoke している').toEqual([]);
@@ -257,10 +257,10 @@ describe('音声コマンド — 引用を持つ発話は確認へ届く (mock �
       '実行確認',
     );
     expect(confirm.textContent).toContain('「不動産投資」');
-    expect(confirm.textContent).toContain('「record-entry」');
+    expect(confirm.textContent).toContain('「記録の追加」');
     const rows = previewRows(confirm);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toContain('note');
+    expect(rows[0]).toContain('記録する内容');
     expect(rows[0]).toContain('物件Aの内見');
     expect(previewPrecedesButtons(confirm), '送る内容が操作子の後ろに在る').toBe(true);
     expect(container.querySelector('[data-voice-cannot-run]'), '届いたのに断っている').toBeNull();

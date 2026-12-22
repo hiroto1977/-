@@ -64,7 +64,7 @@ import {
   type GuideScreen,
 } from '../data/agentGuide';
 import { coachMemoryHint } from '../data/agentCoach';
-import { briefingSendBody, parseBriefingSendCommand } from '../data/agentBriefingSend';
+import { briefingDraftIntent, briefingDraftLeadText, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand } from '../data/agentBriefingSend';
 import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
@@ -87,6 +87,8 @@ import { org as registryOrg, teams as registryTeams } from '../../../orchestrati
 import { writeLocalJson, type LocalWriteResult } from '../data/localWrite';
 import {
   MAX_VOICE_PREVIEW_CHARS,
+  voiceWriteActionLabel,
+  voiceWriteFieldName,
   voiceWritePreview,
   voiceWriteRefusal,
   voiceWriteRefusalMessage,
@@ -666,15 +668,14 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     return llm !== null ? `\n\n${llm.refusal}${dropped}` : '';
   };
 
-  /** 調べた文を Slack へ送る確認を出す (送るのは確認の「実行」だけ)。送れない形 (天井ほか) なら、文を見せて理由を言う。 */
-  const offerSend = (body: string, note: string, channel: string) => {
-    const intent = dataSendIntent({ channel }, body);
+  /** 外へ書く確認を出す (書くのは確認の「実行」だけ)。書けない形 (天井ほか) なら、文を見せて理由を言う。 */
+  const offerWrite = (intent: VoiceIntent, body: string, lead: string) => {
     const refusal = voiceWriteRefusal(intent.serviceId, intent.action, intent.params);
     if (refusal !== null) {
-      append({ role: 'bot', text: `${body}\n\n⚠ ${voiceWriteRefusalMessage('スラック', intent.action ?? '', refusal)}`, routedThrough: AGENT_CHAIN_LABEL });
+      append({ role: 'bot', text: `${body}\n\n⚠ ${voiceWriteRefusalMessage(SERVICES.find((sv) => sv.id === intent.serviceId)?.label ?? '', voiceWriteActionLabel(intent.serviceId, intent.action), refusal)}`, routedThrough: AGENT_CHAIN_LABEL });
       return;
     }
-    append({ role: 'bot', text: dataSendLeadText(body, channel) + (note === '' ? '' : `\n${note}`), routedThrough: AGENT_CHAIN_LABEL });
+    append({ role: 'bot', text: lead, routedThrough: AGENT_CHAIN_LABEL });
     setPendingIntent(intent);
   };
 
@@ -776,26 +777,40 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       setBusy(true);
       const snapshot = await readDataSnapshot();
       setBusy(false);
-      offerSend(answerDataQuestion(dataSend.question, snapshot).text, '', dataSend.channel);
+      const answer = answerDataQuestion(dataSend.question, snapshot).text;
+      offerWrite(dataSendIntent(dataSend, answer), answer, dataSendLeadText(answer, dataSend.channel));
       return;
     }
 
     // 用事を送る (2026-12-22)。「今日の用事 / 期限 / 今やることを #general に送って」—— 「おはよう」と同じ読みから送る文を組み、
     // 上と同じ確認の窓へ渡す (押すまで送らない)。覚えていることと守りの用事は送る文に入れない。
-    const briefingSend = detectCrisis(text) || detectHarmToOthers(text) ? null : parseBriefingSendCommand(text);
-    if (briefingSend !== null) {
+    // 「今日の用事を (アドレス) 宛のメールの下書きにして」は、同じ文を下書きにする (メールは送らない)。
+    const risky = detectCrisis(text) || detectHarmToOthers(text);
+    const briefingSend = risky ? null : parseBriefingSendCommand(text);
+    const briefingDraft = risky ? null : parseBriefingDraftCommand(text);
+    if (briefingDraft !== null && 'refusal' in briefingDraft) {
+      append({ role: 'bot', text: `⚠ ${briefingDraft.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
+      return;
+    }
+    const briefing = briefingSend ?? briefingDraft;
+    if (briefing !== null) {
       const today = localIsoDate();
       const loaded = loadDeadlineSettings();
       setBusy(true);
       const actions = await readNextActionsNow(today);
       setBusy(false);
       const body = briefingSendBody(
-        briefingSend.topic,
+        briefing.topic,
         { deadlines: upcomingDeadlines(loaded.settings, today), calendarChosen: loaded.settings.entity !== null, calendarNote: loaded.note, nextActions: actions },
         today,
       );
-      if ('refusal' in body) append({ role: 'bot', text: `⚠ ${body.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
-      else offerSend(body.text, body.note, briefingSend.channel);
+      if ('refusal' in body) {
+        append({ role: 'bot', text: `⚠ ${body.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
+        return;
+      }
+      const note = body.note === '' ? '' : `\n${body.note}`;
+      if ('to' in briefing) offerWrite(briefingDraftIntent(briefing, body.text, today), body.text, briefingDraftLeadText(body.text, briefing.to) + note);
+      else offerWrite(dataSendIntent(briefing, body.text), body.text, dataSendLeadText(body.text, briefing.channel) + note);
       return;
     }
 
@@ -879,7 +894,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
           ?? reply.intent.serviceId ?? '（サービス未特定）';
         append({
           role: 'bot',
-          text: `⚠ ${voiceWriteRefusalMessage(label, reply.intent.action ?? '', refusal)}`,
+          text: `⚠ ${voiceWriteRefusalMessage(label, voiceWriteActionLabel(reply.intent.serviceId, reply.intent.action), refusal)}`,
         });
         if (reply.navigateTo) navigateTo(reply.navigateTo);
         return;
@@ -1042,7 +1057,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
           <div role="alertdialog" aria-label="実行確認" className="concierge-confirm" ref={pendingRef} onKeyDown={pendingKeys.onKeyDown}>
             <strong>確認:</strong>{' '}
             「{SERVICES.find((sv) => sv.id === pendingIntent.serviceId)?.label ?? pendingIntent.serviceId ?? '（サービス未特定）'}」で
-            「{pendingIntent.action ?? ''}」を実行しますか？
+            「{voiceWriteActionLabel(pendingIntent.serviceId, pendingIntent.action)}」を実行しますか？
             {/*
               何を送るかは操作子より前に見せる (パス 507・法則 egress-notice-before-send)。
               欄の順と値の切り方は shared の 1 つ (`voiceWritePreview`) が決める —— 音声の確認と同じ物。
@@ -1050,7 +1065,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
             <ul className="concierge-confirm-preview" aria-label="送る内容" data-write-preview>
               {voiceWritePreview(pendingIntent.serviceId, pendingIntent.action, pendingIntent.params).map((row) => (
                 <li key={row.field}>
-                  <code>{row.field}</code>: {row.value}
+                  {voiceWriteFieldName(row.field)}: {row.value}
                   {row.truncated && <span className="concierge-confirm-truncated">（先頭 {MAX_VOICE_PREVIEW_CHARS} 字・全文を送ります）</span>}
                 </li>
               ))}

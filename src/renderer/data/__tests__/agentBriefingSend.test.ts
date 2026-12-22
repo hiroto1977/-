@@ -3,7 +3,7 @@
  * 欠けたまま送らないことを見る。
  */
 import { describe, expect, it } from 'vitest';
-import { SECURITY_ACTION_IDS, briefingSendBody, parseBriefingSendCommand, type BriefingSendInput } from '../agentBriefingSend';
+import { SECURITY_ACTION_IDS, briefingDraftIntent, briefingDraftLeadText, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand, type BriefingSendInput } from '../agentBriefingSend';
 import { MAX_BRIEFING_DEADLINES, briefingDeadlineLine, dueDeadlines } from '../agentBriefing';
 import { parseDataSendCommand } from '../agentChain';
 import { EMPTY_DEADLINE_SETTINGS, sanitizeDeadlineSettings, upcomingDeadlines, type Deadline } from '../deadlineCalendar';
@@ -97,5 +97,52 @@ describe('briefingSendBody —— 送る文', () => {
     });
     expect(briefingSendBody('both', input(none), TODAY)).toEqual({ text: `今やること (${TODAY} 時点):\n・[早めに] 売上の記録が止まっています`, note: `期限はまだ数えていないので入っていません。${GUARD}` });
     expect(briefingSendBody('actions', input(none), TODAY)).toMatchObject({ note: GUARD });
+  });
+});
+
+describe('parseBriefingDraftCommand —— メールの下書き', () => {
+  const TO = 'taro.yamada+biz@mail.example.co.jp';
+  it.each([
+    [`今日の用事を ${TO} 宛のメールの下書きにして`, 'both'],
+    [`今日の用事を${TO}宛てのメールの下書きにしてください。`, 'both'],
+    [`今日の用事をまとめて ${TO} あてにメールの下書きを作って`, 'both'],
+    [`今日の用事の一覧を ${TO} にメールして`, 'both'],
+    [`今日の用事をメールで ${TO} に送って`, 'both'],
+    [`${TO} 宛に今日の用事のメールの下書きを作成して`, 'both'],
+    [`${TO} に期限をメールで送信して!`, 'deadlines'],
+    [`今月の締切は ${TO} へ Gmail の下書きとして書いて下さい`, 'deadlines'],
+    [`今やることを ${TO} 宛てにジーメールで送って`, 'actions'],
+    ['今日の用事を ｔａｒｏ．ｙａｍａｄａ＋ｂｉｚ＠ｍａｉｌ．ｅｘａｍｐｌｅ．ｃｏ．ｊｐ 宛のメールの下書きにして！', 'both'],
+  ])('「%s」', (raw, topic) => {
+    expect(parseBriefingDraftCommand(raw)).toEqual({ topic, to: TO });
+    expect(parseBriefingSendCommand(raw)).toBeNull();
+  });
+
+  it.each([
+    `「今日の用事」を ${TO} 宛のメールの下書きにして`, `会議の期限を ${TO} 宛のメールの下書きにして`, `今日の用事を ${TO} 宛のメールの下書きにしてから寝る`,
+    `昨日、今日の用事を ${TO} にメールして`, `今日の用事を ${TO} に送って`, '今日の用事', 'メールの下書きを作って', '今日の用事を #general に送って', 'おはよう',
+  ])('「%s」は拾わない', (raw) => {
+    expect(parseBriefingDraftCommand(raw)).toBeNull();
+  });
+
+  it('★ 宛先が無い・2 つ以上なら、推測せずに言い方を案内する', () => {
+    expect(parseBriefingDraftCommand('今日の用事をメールの下書きにして')).toEqual({
+      refusal: '宛先のメールアドレスを 1 つだけ書いてください (見つかりませんでした)。例: 今日の用事を name@example.com 宛のメールの下書きにして',
+    });
+    expect(parseBriefingDraftCommand('期限を a@example.com と b@example.com にメールして')).toEqual({
+      refusal: '宛先のメールアドレスを 1 つだけ書いてください (2 つ書かれています)。例: 期限を name@example.com 宛のメールの下書きにして',
+    });
+    expect(parseBriefingDraftCommand('今やることをメールして')).toMatchObject({ refusal: expect.stringContaining('例: 今やることを name@example.com 宛') as string });
+    // 案内の例は、そのまま言えば通る。
+    expect(parseBriefingDraftCommand('今日の用事を name@example.com 宛のメールの下書きにして')).toEqual({ topic: 'both', to: 'name@example.com' });
+  });
+
+  it('下書きの意図と案内: 件名に日付を付け、メールは送らないと言う', () => {
+    expect(briefingDraftIntent({ topic: 'deadlines', to: TO }, '本文です', TODAY)).toEqual({
+      kind: 'action', serviceId: 'gmail', action: 'create-draft', params: { to: TO, subject: `期限 (${TODAY})`, body: '本文です' }, confidence: 1,
+    });
+    expect(briefingDraftLeadText('本文です', TO)).toBe(
+      `本文です\n\n✉️ この内容で ${TO} 宛のメールの下書きを Gmail に作ります (メールは送りません)。下の確認で中身を見て、「実行」を押したときだけ作ります。送るときは、Gmail で下書きを開いて自分で送ってください。`,
+    );
   });
 });

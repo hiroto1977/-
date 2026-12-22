@@ -34,6 +34,8 @@ import {
   MAX_VOICE_PREVIEW_CHARS,
   RECORD_ENTRY_NOTE_FIELDS,
   VOICE_WRITE_REQUIREMENTS,
+  voiceWriteActionLabel,
+  voiceWriteFieldName,
   voiceWritePreview,
   voiceWriteRefusal,
   voiceWriteRefusalMessage,
@@ -86,8 +88,12 @@ describe('台帳と許可表が食い違わない (どちらの向きにも)', (
 
   it('★ 台帳の項目はすべて音声から呼べる (古い項目が残っていない)', () => {
     const allowed = new Set(voiceActionPairs().map(([s, a]) => `${s}/${a}`));
+    // 音声の解析器が組まず、コンシェルジュの頼み方だけが組む操作 (組む所の原文も確かめる)。
+    const CONCIERGE_ONLY: Record<string, string> = { 'gmail/create-draft': 'renderer/data/agentBriefingSend.ts' };
     for (const r of VOICE_WRITE_REQUIREMENTS) {
-      expect(allowed.has(`${r.serviceId}/${r.action}`), `${r.serviceId}/${r.action} は音声から呼べない`).toBe(true);
+      const key = `${r.serviceId}/${r.action}`;
+      expect(allowed.has(key), `${key} は音声から呼べない`).toBe(CONCIERGE_ONLY[key] === undefined);
+      if (CONCIERGE_ONLY[key] !== undefined) expect(read(CONCIERGE_ONLY[key])).toContain(`serviceId: '${r.serviceId}', action: '${r.action}'`);
     }
   });
 });
@@ -101,9 +107,10 @@ describe('台帳の必須項目が実装と一致する', () => {
       'slack/send-message': 'SLACK_MESSAGE_FIELDS',
       'github/create-issue': 'GITHUB_ISSUE_FIELDS',
       'calendar/create-event': 'CALENDAR_EVENT_FIELDS',
+      'gmail/create-draft': 'GMAIL_DRAFT_FIELDS',
     };
     // 共有の中継の置き場 (service id と file 名が違う物だけ)。
-    const SHARED_API_FILE: Record<string, string> = { calendar: 'google' };
+    const SHARED_API_FILE: Record<string, string> = { calendar: 'google', gmail: 'google' };
     for (const r of VOICE_WRITE_REQUIREMENTS) {
       const ledger = LEDGER[`${r.serviceId}/${r.action}`];
       if (ledger !== undefined) {
@@ -150,6 +157,7 @@ describe('台帳の必須項目が実装と一致する', () => {
       ['slack', 'SlackPage.tsx'],
       ['github', 'GithubPage.tsx'],
       ['calendar', 'CalendarPage.tsx'],
+      ['gmail', 'GmailPage.tsx'],
     ] as const) {
       const req = VOICE_WRITE_REQUIREMENTS.find((r) => r.serviceId === id);
       expect(req?.screenInput, `${id} の screenInput`).toBe(true);
@@ -221,11 +229,10 @@ describe('断りの文面', () => {
   });
 
   it('★ FIELD_PHRASES は台帳の欄と両方向に一致する (欄の無い行も、台帳に無い行も無い)', () => {
-    // 必須の欄だけが「足りない」と名指しされうる (任意の欄 —— GitHub の body など —— は名前が要らない)。
-    const required = new Set(VOICE_WRITE_REQUIREMENTS.flatMap((r) => r.required));
+    // 必須の欄は「足りない」と名指しされ、任意の欄も確認の窓に名前が出る —— だから全部に日本語の名前が要る (2026-12-22)。
     const ledger = new Set(VOICE_WRITE_REQUIREMENTS.flatMap((r) => Object.keys(r.fields)));
-    for (const key of required) {
-      expect(FIELD_PHRASES[key], `必須の欄「${key}」に日本語の名前が無い`).toBeDefined();
+    for (const key of ledger) {
+      expect(FIELD_PHRASES[key], `欄「${key}」に日本語の名前が無い`).toBeDefined();
     }
     for (const key of Object.keys(FIELD_PHRASES)) {
       expect(ledger.has(key), `FIELD_PHRASES の「${key}」は台帳のどの欄にも無い`).toBe(true);
@@ -235,6 +242,22 @@ describe('断りの文面', () => {
       expect(p.name, `「${key}」の名前が空`).not.toBe('');
       expect(p.name, `「${key}」の名前が英字だけ`).not.toMatch(/^[A-Za-z ]+$/);
     }
+  });
+
+  it('★ 確認に出す操作と欄の名前は日本語。台帳に無い物は名前を作らず、綴りのまま (2026-12-22)', () => {
+    expect(VOICE_WRITE_REQUIREMENTS.map((r) => [`${r.serviceId}/${r.action}`, voiceWriteActionLabel(r.serviceId, r.action)])).toEqual([
+      ['slack/send-message', 'メッセージの送信'],
+      ['github/create-issue', '課題の作成'],
+      ['calendar/create-event', '予定の作成'],
+      ['gmail/create-draft', 'メールの下書きの作成'],
+      ['real-estate/record-entry', '記録の追加'],
+      ['mutual-funds/record-entry', '記録の追加'],
+    ]);
+    expect(voiceWriteActionLabel('slack', 'delete')).toBe('delete');
+    expect(voiceWriteActionLabel(undefined, undefined)).toBe('');
+    expect(['to', 'subject', 'body', 'description', 'location', 'timeZone', 'channel'].map(voiceWriteFieldName)).toEqual(['宛先', '件名', '本文', '説明', '場所', '時間帯', 'チャンネル']);
+    expect(voiceWriteFieldName('unknown')).toBe('unknown');
+    for (const key of ['to', 'subject', 'body', 'description', 'location', 'timeZone']) expect(FIELD_PHRASES[key]!.how).toBe('');
   });
 
   it('★ 本文・件名・記録の内容は「」で囲んで言う作法を述べる (言えば通る道を示す)', () => {
