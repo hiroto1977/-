@@ -175,7 +175,7 @@ export function maternityPrenatalPlan(input: {
  * 読めない日付と、出産日以前の復帰は `null`。
  */
 export function maternityPostnatalOffDays(birthDate: string, returnDate: string): number | null {
-  const fromBirth = isoDaysBetween(birthDate, returnDate);
-  if (fromBirth === null || fromBirth < 1) return null;
-  return Math.min(fromBirth - 1, MATERNITY_POSTNATAL_DAYS);
+  // 読めない日付は NaN にして、下の比べで一緒に落とす。
+  const fromBirth = isoDaysBetween(birthDate, returnDate) ?? Number.NaN;
+  return fromBirth >= 1 ? Math.min(fromBirth - 1, MATERNITY_POSTNATAL_DAYS) : null;
 }
