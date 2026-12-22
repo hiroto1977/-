@@ -772,6 +772,34 @@ describe('税 — 消費税率', () => {
     expect(statValue('介護分 (40〜64 歳)')).toBe(jpy(0)); // 40〜64 歳が居なければ介護分そのものが無い
   });
 
+  it('国民健康保険: 台帳の子ども・子育て支援金分の平等割が ⑬ に 1 世帯 1 回だけ足される (2026-12-22)', async () => {
+    await seed({ 'nhi.childSupportPerHousehold': 2_000 });
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    const base = nationalHealthInsurance({ totalIncome: 4_000_000, members: 1 });
+    await waitForText(() => statValue('子ども・子育て支援金分'), jpy(base.childSupport + 2_000));
+  });
+
+  it('国民健康保険: 家族が後期高齢者医療へ移った 1 人の世帯は、台帳の平等割が半額・4 分の 1 引きになる (2026-12-22)', async () => {
+    await seed({ 'nhi.medicalPerHousehold': 30_000 });
+    await mount(TaxPage);
+    await waitForText(text, '⑬ 国民健康保険料の試算');
+    const base = nationalHealthInsurance({ totalIncome: 4_000_000, members: 1 }).medical;
+    await waitForText(() => statValue('医療分'), jpy(base + 30_000));
+    expect(statValue('平等割の軽減')).toBe('なし');
+    await typeIntoLabeled('後期高齢者医療へ移った家族 (人)', '1');
+    await waitForText(() => statValue('医療分'), jpy(base + 15_000));
+    expect(statValue('平等割の軽減')).toBe('半額');
+    expect(document.querySelector('[data-tax-nhi-no-household]')).toBeNull();
+    const phase = document.querySelector<HTMLSelectElement>('[data-tax-nhi-phase]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(phase, 'next3');
+      phase.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForText(() => statValue('平等割の軽減'), '4分の1引き');
+    expect(statValue('医療分')).toBe(jpy(Math.floor((base + 22_500) / 100) * 100));
+  });
+
   it('国民健康保険: 台帳の 65 歳以上の年金所得から引く額が ⑬ の軽減の判定と説明に効く (2026-12-21)', async () => {
     // 総所得 55 万・全部が 65 歳以上の年金所得: 既定 (15 万) なら判定所得 40 万 → 7 割。
     await mount(TaxPage);

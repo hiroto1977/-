@@ -12,7 +12,7 @@
  * - 医療分 (基礎賦課額): 所得割 + 均等割 (+ 平等割)、限度額 67 万円。
  * - 後期高齢者支援金分: 所得割 + 均等割 (+ 平等割)、限度額 26 万円。
  * - 介護分 (40〜64 歳のみ): 所得割 + 均等割 (+ 平等割)、限度額 17 万円。
- * - 子ども・子育て支援金分 (令和8年度から): 所得割 + 均等割、限度額 3 万円。
+ * - 子ども・子育て支援金分 (令和8年度から): 所得割 + 均等割 (+ 平等割)、限度額 3 万円。
  *   18 歳到達年度の末日 (3 月 31 日) までの加入者は、この区分の均等割が全額軽減
  *   (0 円) になる (国の制度で一律)。その分は 18 歳以上の均等割に上乗せされる。
  *
@@ -29,6 +29,11 @@
  * 均等割を 5 割軽減する。7/5/2 割軽減の世帯は、軽減後の均等割をさらに 5 割軽減する
  * (2026-12-21 に大阪市・横浜市・世田谷区の公表資料で確かめた —— 横浜市: 7 割軽減の世帯で 8.5 割、
  * 5 割で 7.5 割、2 割で 6 割の減額)。`preschoolChildren` で渡す。
+ *
+ * 平等割の軽減 (特定世帯 · 2026-12-22 に足した): 家族が国保から後期高齢者医療へ移り、国保に残るのが 1 人だけに
+ * なった世帯は、平等割が 5 年間は半額 (特定世帯)、その次の 3 年間は 4 分の 1 引き (特定継続世帯) になる。
+ * 対象は介護分を除く 3 区分で、減らした後の平等割に 7/5/2 割軽減を当てる。北名古屋市・岩出市 (区分と年数) と
+ * 小松島市 (重なるときの順) の公表資料の内容を検索の要約で確かめた (ページの本文はこの環境から開けていない)。
  *
  * **本モジュールでは扱わない**: 旧被扶養者減免・
  * 産前産後減免・非自発的失業者軽減などの各種減免措置。これらを適用すると
@@ -192,15 +197,31 @@ export function nhiReductionRatio(input: NhiReductionInput): NhiReduction {
   return 0;
 }
 
+/** 後期高齢者医療へ移ってからの期間 (平等割の軽減は最初の 5 年と、次の 3 年だけ)。 */
+export type NhiTransferPhase = 'first5' | 'next3' | 'over8';
+
+/** 平等割の軽減: なし / 半額 (特定世帯) / 4 分の 1 引き (特定継続世帯)。 */
+export type NhiHouseholdRelief = 'none' | 'half' | 'quarter';
+
+const RELIEF_BY_PHASE: Readonly<Record<NhiTransferPhase, NhiHouseholdRelief>> = { first5: 'half', next3: 'quarter', over8: 'none' };
+
+/** 平等割を 4 分のいくつ残すか。 */
+const HOUSEHOLD_QUARTERS: Readonly<Record<NhiHouseholdRelief, number>> = { none: 4, half: 2, quarter: 3 };
+
+/** 平等割の軽減の判定。国保に残るのが 1 人だけで、後期高齢者医療へ移った家族がいる世帯が対象。 */
+export function nhiHouseholdRelief(members: number, formerMembers: number, phase: NhiTransferPhase): NhiHouseholdRelief {
+  return members === 1 && formerMembers > 0 ? RELIEF_BY_PHASE[phase] : 'none';
+}
+
 /** 軽減の割合に応じて、均等割と平等割だけを減らした料率を返す (所得割はそのまま)。 */
-function reducedRate(rate: NhiComponentRate, reduction: NhiReduction): NhiComponentRate {
+function reducedRate(rate: NhiComponentRate, reduction: NhiReduction, relief: NhiHouseholdRelief): NhiComponentRate {
   // 10 分の 1 単位の整数で掛ける (0.3 などの小数を経由すると 14,279.99… になる)。
   // 軽減なし (keep = 10) も同じ式を通す (分岐を置くと答えの変わらない変異が残る)。
   const keep = 10 - reduction;
   return {
     incomeRate: rate.incomeRate,
     perCapita: (rate.perCapita * keep) / 10,
-    perHousehold: ((rate.perHousehold ?? 0) * keep) / 10,
+    perHousehold: ((rate.perHousehold ?? 0) * HOUSEHOLD_QUARTERS[relief] * keep) / 40,
   };
 }
 
@@ -387,8 +408,10 @@ export interface NationalHealthInsuranceInput {
   readonly lowIncomeReduction?: boolean;
   /** 給与所得者等の数 (軽減判定に使う。0 以上の整数)。省略時 0。 */
   readonly earners?: number;
-  /** 後期高齢者医療へ移った同じ世帯の人数 (軽減判定に使う)。省略時 0。 */
+  /** 後期高齢者医療へ移った同じ世帯の人数 (軽減判定と、平等割の軽減に使う)。省略時 0。 */
   readonly formerMembers?: number;
+  /** 移ってからの期間 (平等割の軽減にだけ使う)。省略時は最初の 5 年。 */
+  readonly transferPhase?: NhiTransferPhase;
   /** 軽減判定の基準額。省略時 `DEFAULT_NHI_REDUCTION`。 */
   readonly reductionThresholds?: NhiReductionThresholds;
   /** 65 歳以上の人ごとの公的年金等に係る所得 (軽減判定でだけ引く)。省略時なし。 */
@@ -411,6 +434,8 @@ export interface NationalHealthInsuranceBreakdown {
   readonly total: number;
   /** 当てた低所得世帯の軽減の割合 (割。0 は軽減なし)。 */
   readonly reduction: NhiReduction;
+  /** 当てた平等割の軽減 (特定世帯・特定継続世帯)。 */
+  readonly householdRelief: NhiHouseholdRelief;
 }
 
 /**
@@ -442,6 +467,7 @@ export function nationalHealthInsurance(
     lowIncomeReduction = true,
     earners = 0,
     formerMembers = 0,
+    transferPhase = 'first5',
     reductionThresholds = DEFAULT_NHI_REDUCTION,
     over65PensionIncomes = [],
     pensionSpecialDeduction = NHI_PENSION_SPECIAL_DEDUCTION,
@@ -469,15 +495,16 @@ export function nationalHealthInsurance(
   }
   const reduction: NhiReduction = lowIncomeReduction ? judged : 0;
   const halfMembers = preschoolChildren;
-  const medical = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.medical, reduction), cap: caps.medical });
-  const support = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.support, reduction), cap: caps.support });
+  const householdRelief = nhiHouseholdRelief(members, formerMembers, transferPhase);
+  const medical = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.medical, reduction, householdRelief), cap: caps.medical });
+  const support = componentPremium({ base, members, halfMembers, rate: reducedRate(rates.support, reduction, householdRelief), cap: caps.support });
   const care = age40to64
-    ? componentPremium({ base, members, rate: reducedRate(rates.care, reduction), cap: caps.care })
+    ? componentPremium({ base, members, rate: reducedRate(rates.care, reduction, 'none'), cap: caps.care })
     : 0;
   const childSupport = componentPremium({
     base,
     members: members - childrenUnder18,
-    rate: reducedRate(rates.childSupport, reduction),
+    rate: reducedRate(rates.childSupport, reduction, householdRelief),
     cap: caps.childSupport,
   });
   return {
@@ -487,5 +514,6 @@ export function nationalHealthInsurance(
     childSupport,
     total: yen(medical + support + care + childSupport),
     reduction,
+    householdRelief,
   };
 }

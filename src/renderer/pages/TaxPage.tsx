@@ -100,7 +100,13 @@ import { calcRetirementTax } from '../../shared/taxRetirement';
 import { calcCasualIncome } from '../../shared/taxCasual';
 import { calcCapitalGainsTax, resolveAcquisitionCost, type CapitalAssetKind } from '../../shared/taxCapitalGains';
 import { calcPublicPensionIncome } from '../../shared/taxPublicPension';
-import { assessmentBase, nationalHealthInsurance } from '../../shared/taxNationalHealthInsurance';
+import {
+  assessmentBase,
+  nationalHealthInsurance,
+  type NhiComponentRate,
+  type NhiHouseholdRelief,
+  type NhiTransferPhase,
+} from '../../shared/taxNationalHealthInsurance';
 import {
   NATIONAL_PENSION_EARLY_DEBIT_DISCOUNT,
   NATIONAL_PENSION_MONTHLY,
@@ -185,6 +191,9 @@ const OFFICIAL_TOOLS: { label: string; url: string; note: string }[] = [
   { label: '国税庁 年末調整の計算', url: 'https://www.nta.go.jp/taxes/tetsuzuki/shinsei/annai/gensen/annai/nencho_keisan/index.htm', note: '年末調整の公式手順' },
   { label: '弥生 確定申告お役立ち試算', url: 'https://www.yayoi-kk.co.jp/shinkoku/oyakudachi/simulation/', note: '会計ソフト連携の試算' },
 ];
+
+/** ⑬ の「平等割の軽減」の札。 */
+const NHI_RELIEF_LABEL: Readonly<Record<NhiHouseholdRelief, string>> = { none: 'なし', half: '半額', quarter: '4分の1引き' };
 
 const inputStyle: React.CSSProperties = {
   padding: '6px 10px',
@@ -609,6 +618,9 @@ export function TaxPage() {
   const [nhiPension2Str, setNhiPension2Str] = useState('');
   const [nhiEarnersStr, setNhiEarnersStr] = useState('0');
   const [nhiAge40, setNhiAge40] = useState(false);
+  // 2026-12-22: 国保から後期高齢者医療へ移った家族 (軽減判定の人数と、平等割の軽減 = 特定世帯に使う)。
+  const [nhiFormerStr, setNhiFormerStr] = useState('0');
+  const [nhiPhase, setNhiPhase] = useState<NhiTransferPhase>('first5');
   const nhi = useMemo(() => {
     const members = readNumber(nhiMembersStr);
     if (members === null || !Number.isInteger(members) || members < 1) {
@@ -625,6 +637,10 @@ export function TaxPage() {
     const earners = readNumber(nhiEarnersStr) ?? 0;
     if (!Number.isInteger(earners) || earners < 0) {
       return { error: '給与・年金をもらう人の数は 0 以上の整数で入力してください。' } as const;
+    }
+    const former = readNumber(nhiFormerStr) ?? 0;
+    if (!Number.isInteger(former) || former < 0) {
+      return { error: '後期高齢者医療へ移った家族の人数は 0 以上の整数で入力してください。' } as const;
     }
     const basicDeduction = params['nhi.basicDeduction'];
     const totalIncome = num(nhiIncomeStr);
@@ -646,12 +662,17 @@ export function TaxPage() {
         caps: nhiCaps(params),
         basicDeduction,
         earners,
+        formerMembers: former,
+        transferPhase: nhiPhase,
         reductionThresholds: nhiReductionThresholds(params),
         over65PensionIncomes,
         pensionSpecialDeduction: params['nhi.pensionSpecialDeduction'],
       }),
     } as const;
-  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiPreschoolStr, nhiEarnersStr, nhiAge40, nhiPension1Str, nhiPension2Str, params]);
+  }, [nhiIncomeStr, nhiMembersStr, nhiKidsStr, nhiPreschoolStr, nhiEarnersStr, nhiAge40, nhiFormerStr, nhiPhase, nhiPension1Str, nhiPension2Str, params]);
+  // 移った時期を聞くのは、平等割の軽減が決まる世帯 (国保に残るのが 1 人で、移った家族がいる) だけ。
+  const nhiAsksPhase = readNumber(nhiMembersStr) === 1 && num(nhiFormerStr) > 0;
+  const nhiHasHousehold = Object.values(nhiRates(params)).some((r: NhiComponentRate) => r.perHousehold !== undefined);
 
   // --- ⑭ 国民年金保険料 (第1号被保険者) ---
   // 月額と付加の月額は台帳 (設定の数値パラメータ「国民年金」) から読む。既定は令和8年度。
@@ -1265,6 +1286,7 @@ export function TaxPage() {
       ['other-income', nhiPreschoolStr, { label: '⑬ うち小学校に入る前 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', nhiPension1Str, { label: '⑬ 65 歳以上の人の年金所得 (1 人目・円・任意)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', nhiPension2Str, { label: '⑬ 65 歳以上の人の年金所得 (2 人目・円・任意)', kind: 'money', allowEmpty: true, allowZero: true }],
+      ['other-income', nhiFormerStr, { label: '⑬ 後期高齢者医療へ移った家族 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', nhiEarnersStr, { label: '⑬ 給与・年金をもらう人の数 (人)', kind: 'people', allowEmpty: true, allowZero: true, max: 20 }],
       ['other-income', siMonthlyStr, { label: '⑮ 月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', siBonusStr, { label: '⑮ 賞与 (1 回・円)', kind: 'money', allowEmpty: true, allowZero: true }],
@@ -1337,6 +1359,7 @@ export function TaxPage() {
     nhiPension1Str,
     nhiPension2Str,
     nhiEarnersStr,
+    nhiFormerStr,
     npMonthsStr,
     siMonthlyStr,
     siBonusStr,
@@ -1961,7 +1984,8 @@ export function TaxPage() {
             18 歳以下 (高校生まで) の人は子ども・子育て支援金分の均等割が 0 円です。
             小学校に入る前の子は、医療分と後期高齢者支援金分の均等割が半分になります (所得が少ない世帯は、軽くなった後の額をさらに半分)。
             軽くなるかの判定では、65 歳以上の人の公的年金の所得から 1 人あたり {jpy(params['nhi.pensionSpecialDeduction'])} まで引きます (保険料の計算そのものには引きません)。
-            所得が少ない世帯は、均等割が 7 割・5 割・2 割軽くなります (所得割は軽くなりません)。
+            所得が少ない世帯は、均等割と平等割が 7 割・5 割・2 割軽くなります (所得割は軽くなりません)。
+            家族が国保から後期高齢者医療 (75 歳から) へ移り、国保に残るのが 1 人だけの世帯は、平等割が最初の 5 年は半額、次の 3 年は 4 分の 1 引きになります (介護分を除く)。
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'flex-end' }}>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1992,6 +2016,20 @@ export function TaxPage() {
               給与・年金をもらう人の数 (人)
               <input type="text" inputMode="numeric" value={nhiEarnersStr} onChange={(e) => setNhiEarnersStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
             </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              後期高齢者医療へ移った家族 (人)
+              <input type="text" inputMode="numeric" value={nhiFormerStr} onChange={(e) => setNhiFormerStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            {nhiAsksPhase && (
+              <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+                移ってからの期間
+                <select data-tax-nhi-phase value={nhiPhase} onChange={(e) => setNhiPhase(e.target.value as NhiTransferPhase)} style={{ ...inputStyle, width: 180 }}>
+                  <option value="first5">5 年目まで</option>
+                  <option value="next3">6 年目から 8 年目</option>
+                  <option value="over8">9 年目から</option>
+                </select>
+              </label>
+            )}
             <label style={{ fontSize: 12, color: 'var(--text)', display: 'flex', minHeight: 24, alignItems: 'center', gap: 4 }}>
               <input type="checkbox" checked={nhiAge40} onChange={(e) => setNhiAge40(e.target.checked)} />
               40〜64 歳の人がいる (介護分)
@@ -2009,6 +2047,7 @@ export function TaxPage() {
                 <Stat label="介護分 (40〜64 歳)" value={jpy(nhi.result.care)} />
                 <Stat label="子ども・子育て支援金分" value={jpy(nhi.result.childSupport)} />
                 <Stat label="低所得の世帯の軽減" value={nhi.result.reduction === 0 ? 'なし' : `${nhi.result.reduction}割`} />
+                <Stat label="平等割の軽減" value={NHI_RELIEF_LABEL[nhi.result.householdRelief]} />
                 <Stat label="国民健康保険料 (年額)" value={jpy(nhi.result.total)} positive />
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
@@ -2017,7 +2056,13 @@ export function TaxPage() {
                 設定の「数値パラメータ」の「国民健康保険」で自分の市区町村の料率に変えられます。
                 軽減は 7 割 = 総所得金額等が {jpy(params['nhi.reductionBase'])} 以下、5 割 = {jpy(params['nhi.reductionBase'])} + {jpy(params['nhi.reductionFivePerMemberLimit'])} × 人数 以下、2 割 = {jpy(params['nhi.reductionBase'])} + {jpy(params['nhi.reductionTwoPerMemberLimit'])} × 人数 以下で判定します
                 (給与・年金をもらう人が 2 人以上なら、2 人目から 1 人 {jpy(params['nhi.reductionEarnerAdd'])} を足す)。所得を申告していないと軽減されません。
-                ※ 65 歳以上の年金の特別控除・未就学児の均等割の軽減・平等割は入っていません。正確な額は市区町村に確認してください。
+                {nhi.result.householdRelief !== 'none' && !nhiHasHousehold && (
+                  <span data-tax-nhi-no-household>
+                    今の料率には平等割が無いので、平等割の軽減で額は変わりません。平等割のある市区町村なら、設定の「数値パラメータ」で額を入れてください。
+                  </span>
+                )}
+                世帯主が変わると、平等割の軽減が途中で終わることがあります。
+                ※ 会社都合などで辞めた人の軽減・産前産後の免除・会社の保険の扶養だった人の減免は入っていません。正確な額は市区町村に確認してください。
               </div>
             </div>
           )}

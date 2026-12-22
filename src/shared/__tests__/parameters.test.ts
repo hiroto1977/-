@@ -353,6 +353,7 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'nhi.medicalPerHousehold': 0,
   'nhi.supportPerHousehold': 0,
   'nhi.carePerHousehold': 0,
+  'nhi.childSupportPerHousehold': 0,
   'nhi.careCap': DEFAULT_NHI_CAPS.care,
   'nhi.childSupportIncomeRate': DEFAULT_NHI_RATES.childSupport.incomeRate,
   'nhi.childSupportPerCapita': DEFAULT_NHI_RATES.childSupport.perCapita,
@@ -717,12 +718,12 @@ describe('機能ごとの取り出し口', () => {
     });
     expect(nhiCaps(v)).toEqual({ medical: 10, support: 20, care: 30, childSupport: 40 });
     // 平等割 (2026-12-21): 0 のままなら欄を持たせず、入れた区分にだけ届く。
-    const h = resolveParameters({ 'nhi.medicalPerHousehold': 11, 'nhi.supportPerHousehold': 22, 'nhi.carePerHousehold': 33 });
+    const h = resolveParameters({ 'nhi.medicalPerHousehold': 11, 'nhi.supportPerHousehold': 22, 'nhi.carePerHousehold': 33, 'nhi.childSupportPerHousehold': 44 });
     expect(nhiRates(h)).toEqual({
       medical: { ...DEFAULT_NHI_RATES.medical, perHousehold: 11 },
       support: { ...DEFAULT_NHI_RATES.support, perHousehold: 22 },
       care: { ...DEFAULT_NHI_RATES.care, perHousehold: 33 },
-      childSupport: DEFAULT_NHI_RATES.childSupport,
+      childSupport: { ...DEFAULT_NHI_RATES.childSupport, perHousehold: 44 },
     });
     expect(nhiRates(resolveParameters({ 'nhi.supportPerHousehold': 5 })).medical).not.toHaveProperty('perHousehold');
     expect(nhiReductionThresholds(DEFAULT_PARAMETER_VALUES)).toEqual(DEFAULT_NHI_REDUCTION);
@@ -1121,6 +1122,7 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['nhi.medicalPerHousehold', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.supportPerHousehold', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.carePerHousehold', '円', 1, 0, 1_000_000, true, 'reference'],
+      ['nhi.childSupportPerHousehold', '円', 1, 0, 1_000_000, true, 'reference'],
       ['nhi.careCap', '円', 1, 0, 10_000_000, true, 'law'],
       ['nhi.childSupportIncomeRate', '%', 100, 0, 0.5, false, 'reference'],
       ['nhi.childSupportPerCapita', '円', 1, 0, 1_000_000, true, 'reference'],

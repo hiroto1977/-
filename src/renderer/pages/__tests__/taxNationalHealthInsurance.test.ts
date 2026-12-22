@@ -232,4 +232,24 @@ describe('税務ページ ⑬ 国民健康保険料', () => {
     await waitForText(text, '加入者数は 1 以上の整数で入力してください。');
     expect(container.querySelector('[data-tax-nhi]')).toBeNull();
   });
+
+  it('★ 後期高齢者医療へ移った家族: 期間を聞くのは国保に 1 人だけ残る世帯だけ・平等割の無い料率なら額は変わらないと言う', async () => {
+    await mount();
+    const phase = () => container.querySelector('[data-tax-nhi-phase]');
+    expect(phase()).toBeNull();
+    await type('後期高齢者医療へ移った家族 (人)', '1');
+    expect(phase()).not.toBeNull();
+    expect(stat('平等割の軽減')).toBe('半額');
+    expect(stat('国民健康保険料 (年額)')).toBe(jpy(444_700));
+    expect(section()).toContain('平等割の軽減で額は変わりません');
+    await type('国保の加入者数 (人)', '2');
+    expect(phase()).toBeNull();
+    expect(stat('平等割の軽減')).toBe('なし');
+    expect(section()).not.toContain('平等割の軽減で額は変わりません');
+    // 注意書きは、入っている軽減を「入っていない」と言わない。
+    expect(section()).toContain('産前産後の免除');
+    expect(section()).not.toContain('未就学児の均等割の軽減・平等割は入っていません');
+    await type('後期高齢者医療へ移った家族 (人)', '1.5');
+    expect(text()).toContain('後期高齢者医療へ移った家族の人数は 0 以上の整数で入力してください。');
+  });
 });
