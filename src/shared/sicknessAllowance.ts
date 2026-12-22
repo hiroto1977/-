@@ -169,7 +169,8 @@ export function sicknessPeriodDays(startIso: unknown): number | null {
   const year = start.year + Math.floor(monthIndex / 12);
   const month = (monthIndex % 12) + 1;
   // その月の末日 = 翌月 1 日の 1 日前 (`utcMsFromParts` に 0 日や 13 月を渡さない —— isoDate.ts の注記)。
-  const lastMs = utcMsFromParts(start.year + Math.floor((monthIndex + 1) / 12), ((monthIndex + 1) % 12) + 1, 1) - 86_400_000;
+  // 12 月は同じ年の 1 月 1 日から引くが、日は 31 で同じ。12 月に無い日は無いので `lastMs` そのものは使わない。
+  const lastMs = utcMsFromParts(year, (month % 12) + 1, 1) - 86_400_000;
   const lastDay = new Date(lastMs).getUTCDate();
   const endMs = start.day <= lastDay ? utcMsFromParts(year, month, start.day) - 86_400_000 : lastMs;
   return Math.round((endMs - utcMsFromParts(start.year, start.month, start.day)) / 86_400_000) + 1;
