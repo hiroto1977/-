@@ -7,7 +7,9 @@ import {
   MATERNITY_POSTNATAL_DAYS,
   MATERNITY_PRENATAL_DAYS,
   MATERNITY_PRENATAL_DAYS_MULTIPLE,
+  MATERNITY_NO_WORK_DAYS,
   maternityAllowance,
+  maternityPostnatalOffDays,
   maternityPrenatalPlan,
 } from '../maternityAllowance';
 import { SICKNESS_SHORT_TENURE_CAP, healthBenefitDaily } from '../sicknessAllowance';
@@ -123,3 +125,38 @@ describe('日付から数える (maternityPrenatalPlan · 2026-12-21)', () => {
   });
 });
 
+
+describe('早い復帰と途中の出勤 (2026-12-22)', () => {
+  it('★ 産後に休んだ日数は、出産の翌日から復帰の前日まで (最大 56 日)', () => {
+    // 7/5 出産 → 8/17 復帰: 7/6〜8/16 の 42 日 (6 週間)
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-08-17')).toBe(MATERNITY_NO_WORK_DAYS);
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-08-31')).toBe(56);
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-08-30')).toBe(55);
+    expect(maternityPostnatalOffDays('2026-07-05', '2027-01-01')).toBe(56);
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-07-06')).toBe(0);
+  });
+
+  it('出産日以前の復帰と読めない日付は null', () => {
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-07-05')).toBeNull();
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-07-01')).toBeNull();
+    expect(maternityPostnatalOffDays('2026-07-05', '2026-02-30')).toBeNull();
+    expect(maternityPostnatalOffDays('x', '2026-07-05')).toBeNull();
+  });
+
+  it('★ 産後に休んだ日数と、途中で出勤した日数だけ支給する日数が減る', () => {
+    const r = maternityAllowance({ averageStandardMonthly: 300_000, postnatalOffDays: 42, workedDays: 3 });
+    expect(r).toMatchObject({ prenatalDays: 42, postnatalDays: 42, workedDays: 3, paidDays: 81, total: 6_667 * 81 });
+    expect(maternityAllowance({ averageStandardMonthly: 300_000 }).workedDays).toBe(0);
+    // 全部の日に出勤した・産後は 1 日も休まなかった —— 境目は通る
+    expect(maternityAllowance({ averageStandardMonthly: 300_000, workedDays: 98 }).total).toBe(0);
+    expect(maternityAllowance({ averageStandardMonthly: 300_000, postnatalOffDays: 0 }).paidDays).toBe(42);
+  });
+
+  it('範囲の外と整数でない日数は投げる', () => {
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, postnatalOffDays: 57 })).toThrow(new Error('maternityAllowance: postnatalOffDays must be an integer in [0, 56], got 57'));
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, postnatalOffDays: -1 })).toThrow(/postnatalOffDays/);
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, workedDays: 99 })).toThrow(new Error('maternityAllowance: workedDays must be an integer in [0, 98], got 99'));
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, prenatalOffDays: 10, postnatalOffDays: 42, workedDays: 53 })).toThrow(/\[0, 52\]/);
+    expect(() => maternityAllowance({ averageStandardMonthly: 1, workedDays: 1.5 })).toThrow(/workedDays/);
+  });
+});

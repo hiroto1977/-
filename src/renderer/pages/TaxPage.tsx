@@ -153,7 +153,7 @@ import {
 } from '../../shared/taxSocialInsurance';
 import { annualSocialInsuranceSplit, WORKERS_ACCIDENT_INDUSTRIES } from '../../shared/payroll';
 import { SICKNESS_WAITING_DAYS, healthFundTopUp, sicknessAllowance, sicknessPeriodDays } from '../../shared/sicknessAllowance';
-import { MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance, maternityPrenatalPlan, type MaternityPrenatalPlan } from '../../shared/maternityAllowance';
+import { MATERNITY_NO_WORK_DAYS, MATERNITY_POSTNATAL_DAYS, MATERNITY_PRENATAL_DAYS, MATERNITY_PRENATAL_DAYS_MULTIPLE, maternityAllowance, maternityPostnatalOffDays, maternityPrenatalPlan, type MaternityPrenatalPlan } from '../../shared/maternityAllowance';
 import { burdenViews, type BurdenKey } from '../../shared/socialInsuranceBurden';
 import { calcFurusatoBreakdown, furusatoOneStopEligibility } from '../../shared/taxFurusato';
 import { compareDividendMethods, withholdingTotalRate, type DividendMethod } from '../../shared/taxDividend';
@@ -809,6 +809,9 @@ export function TaxPage() {
   const [matDue, setMatDue] = useState('');
   const [matBirth, setMatBirth] = useState('');
   const [matLeave, setMatLeave] = useState('');
+  // 2026-12-22: 産後に早く復帰した日と、途中で出勤した日数 (どちらも任意)。
+  const [matReturn, setMatReturn] = useState('');
+  const [matWorkedStr, setMatWorkedStr] = useState('0');
   const [matTopUpStr, setMatTopUpStr] = useState('');
   const mat = useMemo(() => {
     let late = readNumber(matLateStr) ?? 0;
@@ -818,9 +821,11 @@ export function TaxPage() {
     const due = matDue.trim();
     const birth = matBirth.trim();
     const leave = matLeave.trim();
+    const back = matReturn.trim();
     let plan: MaternityPrenatalPlan | null = null;
-    if (due === '' && (birth !== '' || leave !== '')) {
-      return { error: '出産日・休み始めた日から数えるには、出産予定日も入れてください。' } as const;
+    let postnatalOffDays = MATERNITY_POSTNATAL_DAYS;
+    if (due === '' && (birth !== '' || leave !== '' || back !== '')) {
+      return { error: '出産日・休み始めた日・復帰した日から数えるには、出産予定日も入れてください。' } as const;
     }
     if (due !== '') {
       plan = maternityPrenatalPlan({
@@ -831,6 +836,16 @@ export function TaxPage() {
       });
       if (plan === null) return { error: '日付は YYYY-MM-DD の暦にある日付で入力してください。' } as const;
       late = plan.lateDays;
+      if (back !== '') {
+        const off = maternityPostnatalOffDays(plan.windowEnd, back);
+        if (off === null) return { error: '産後に復帰した日は、出産日 (まだなら予定日) より後の暦にある日付で入力してください。' } as const;
+        postnatalOffDays = off;
+      }
+    }
+    const offDays = (plan?.offDays ?? (matMultiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS) + late) + postnatalOffDays;
+    const workedDays = readNumber(matWorkedStr) ?? 0;
+    if (!Number.isInteger(workedDays) || workedDays < 0 || workedDays > offDays) {
+      return { error: `途中で出勤した日数は 0 から ${offDays} (休んだ期間の日数) の整数で入力してください。` } as const;
     }
     const percent = readTopUpPercent(matTopUpStr);
     if (percent === undefined) return { error: TOP_UP_ERROR } as const;
@@ -844,10 +859,12 @@ export function TaxPage() {
       lateDays: late,
       dailyPay,
       ...(plan !== null ? { prenatalOffDays: plan.offDays } : {}),
+      postnatalOffDays,
+      workedDays,
     });
     const topUp = percent === null ? null : healthFundTopUp({ standardDaily: result.standardDaily, daily: result.daily, dailyPay, paidDays: result.paidDays, totalPercent: percent });
     return { plan, result, topUp } as const;
-  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, matDue, matBirth, matLeave, matTopUpStr, params]);
+  }, [matMonthlyStr, matLateStr, matPayStr, matMultiple, matShort, matDue, matBirth, matLeave, matReturn, matWorkedStr, matTopUpStr, params]);
 
   // --- ⑩ 消費税の納付方式の比較 (本則/簡易/2割特例) ---
   // 2026-12-18: 欄はこの端末に残す (`consumptionInputs.ts`)。初めの値は見本の値で、保存値があればそれを使う。
@@ -1317,6 +1334,7 @@ export function TaxPage() {
       ['other-income', sickTopUpStr, { label: '⑯ 健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)', kind: 'percent', allowEmpty: true, max: 100 }],
       ['other-income', matMonthlyStr, { label: '⑯-2 休む前の月給 (報酬月額・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', matLateStr, { label: '⑯-2 予定日より遅れた日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 60 }],
+      ['other-income', matWorkedStr, { label: '⑯-2 途中で出勤した日数 (日)', kind: 'days', allowEmpty: true, allowZero: true, max: 214 }],
       ['other-income', matPayStr, { label: '⑯-2 休んだ日に出た給与 (1 日・円)', kind: 'money', allowEmpty: true, allowZero: true }],
       ['other-income', matTopUpStr, { label: '⑯-2 健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)', kind: 'percent', allowEmpty: true, max: 100 }],
       ['other-income', npMonthsStr, { label: '⑭ 納める月数 (か月)', kind: 'months', min: 1, max: 12 }],
@@ -1393,6 +1411,7 @@ export function TaxPage() {
     matMonthlyStr,
     matLateStr,
     matPayStr,
+    matWorkedStr,
     matTopUpStr,
     ctSalesStr,
     ctReducedSalesStr,
@@ -2397,6 +2416,14 @@ export function TaxPage() {
               <input type="date" value={matLeave} onChange={(e) => setMatLeave(e.target.value)} style={{ ...inputStyle, width: 160 }} />
             </label>
             <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              産後に復帰した日 (任意)
+              <input type="date" value={matReturn} onChange={(e) => setMatReturn(e.target.value)} style={{ ...inputStyle, width: 160 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              途中で出勤した日数 (日)
+              <input type="text" inputMode="numeric" value={matWorkedStr} onChange={(e) => setMatWorkedStr(e.target.value)} style={{ ...inputStyle, width: 100 }} />
+            </label>
+            <label style={{ fontSize: 11, color: 'var(--text-mute)', display: 'flex', flexDirection: 'column', gap: 2 }}>
               健康保険組合の上乗せ: 合わせて標準報酬日額の何 % (任意)
               <input type="text" inputMode="decimal" value={matTopUpStr} onChange={(e) => setMatTopUpStr(e.target.value)} style={{ ...inputStyle, width: 120 }} />
             </label>
@@ -2410,7 +2437,7 @@ export function TaxPage() {
               <div style={{ display: 'grid', gridTemplateColumns: wrapColumns(2, 200), gap: 12 }}>
                 <Stat label="標準報酬日額" value={jpy(mat.result.standardDaily)} />
                 <Stat label="1 日あたりの支給額" value={jpy(mat.result.payablePerDay)} />
-                <Stat label="支給する日数" value={`${mat.result.paidDays} 日 (産前 ${mat.result.prenatalDays} 日・産後 ${mat.result.postnatalDays} 日)`} />
+                <Stat label="支給する日数" value={`${mat.result.paidDays} 日 (産前 ${mat.result.prenatalDays} 日・産後 ${mat.result.postnatalDays} 日${mat.result.workedDays > 0 ? `・出勤した ${mat.result.workedDays} 日を引く` : ''})`} />
                 <Stat label="出産手当金 (合計)" value={jpy(mat.result.total)} positive />
               </div>
               {mat.topUp !== null && (
@@ -2431,9 +2458,17 @@ export function TaxPage() {
                   ? '出産予定日を入れると、日付から遅れた日数と産前に休んだ日数を数えます。'
                   : `日付から数えました: 産前の期間は ${mat.plan.windowStart} から ${mat.plan.windowEnd} まで (${mat.plan.windowDays} 日・予定日より遅れた ${mat.plan.lateDays} 日を含む)。そのうち休んだのは ${mat.plan.offDays} 日です。`}
               </div>
+              {mat.result.postnatalDays < MATERNITY_POSTNATAL_DAYS && (
+                <div data-tax-maternity-return style={{ fontSize: 12, color: 'var(--text)', marginTop: 8, lineHeight: 1.6 }}>
+                  産後は復帰の前日までの {mat.result.postnatalDays} 日で計算しました。
+                  {mat.result.postnatalDays < MATERNITY_NO_WORK_DAYS
+                    ? `会社に雇われている人は、産後 ${MATERNITY_NO_WORK_DAYS / 7} 週間は本人が望んでも働けません (労働基準法65条)。復帰した日を確かめてください。`
+                    : `会社に雇われている人が産後 ${MATERNITY_POSTNATAL_DAYS / 7} 週間より前に働くには、本人の希望と、支障がないという医師の判断が要ります (労働基準法65条)。`}
+                </div>
+              )}
               <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 8, lineHeight: 1.6 }}>
                 月給を健康保険の等級表に当てた標準報酬月額 {jpy(mat.result.baseMonthly)} で計算しています (直近 12 か月同じ月給だった場合)。
-                その期間をずっと休んだものとして数えています。予定日より早く生まれた・途中で出勤した日は、実際に休んだ日だけが対象です。
+                実際に休んだ日だけが対象です。早く復帰した日や途中で出勤した日は上の欄に入れてください (空ならずっと休んだものとして数えます)。
                 加入して 12 か月未満なら、全被保険者の平均 {jpy(params['sickness.shortTenureCap'])} と比べて低いほうを使います
                 (設定の「数値パラメータ」の「傷病手当金」で変えられます)。
                 ※ 概算です。支給の可否と額は加入している健康保険 (協会けんぽ・健康保険組合) が決めます。
