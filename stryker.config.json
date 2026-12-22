@@ -363,6 +363,7 @@
     "src/renderer/data/agentBriefing.ts",
     "src/renderer/data/agentGuide.ts",
     "src/renderer/data/agentCoach.ts",
+    "src/renderer/data/goalCoachOptions.ts",
     "src/renderer/data/agentMemoryShare.ts",
     "src/renderer/data/agentChain.ts",
     "src/renderer/data/agentBriefingSend.ts",

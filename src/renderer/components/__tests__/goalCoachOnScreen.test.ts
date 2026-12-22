@@ -74,6 +74,26 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     expect(saved).toContain('月の売上を 100 万円にする');
   });
 
+  it('★ 「なぜ」「測り方」「障害」は、出た候補のボタンを押すだけで答えられる (2026-12-22)', async () => {
+    const el = await open();
+    const press = async (label: string): Promise<void> => {
+      const chip = await waitForElement(
+        () => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => b.textContent === label) ?? null,
+        `候補のボタン「${label}」`,
+      );
+      await act(async () => { chip.click(); });
+    };
+    for (const line of ['目標を決めたい', '1', '月の売上を 100 万円にする']) await say(el, line);
+    await waitForText(() => el.textContent ?? '', '下のボタンから選ぶか、自分の言葉で答えてください。');
+    await press('家族と過ごす時間を増やせる');
+    for (const line of ['半年後', '1時間']) await say(el, line);
+    await press('目標の「100 万円」に届いたか');
+    await press('任せられる人がいない');
+    await waitForText(() => el.textContent ?? '', '期限から逆算して計画を作りました');
+    const answers = (JSON.parse(localStorage.getItem(COACH_STATE_KEY) ?? 'null') as { answers: Record<string, string> }).answers;
+    expect(answers).toMatchObject({ why: '家族と過ごす時間を増やせる', measure: '目標の「100 万円」に届いたか', blocker: '任せられる人がいない' });
+  });
+
   it('★ 「コーチをやめる」で預かった目標を端末から消す', async () => {
     const el = await open();
     await say(el, '目標を決めたい');
