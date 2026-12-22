@@ -13,6 +13,8 @@ import { ChatbotWidget } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
 import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
 import { AGENT_BRIEFING_LABEL } from '../../data/agentBriefing';
+import { AGENT_GUIDE_LABEL } from '../../data/agentGuide';
+import { localIsoDate } from '../../../shared/localDate';
 import { DEADLINE_SETTINGS_KEY } from '../../data/deadlineStore';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
@@ -265,5 +267,49 @@ describe('AI コンシェルジュ — 覚えたことを AI へ渡す (段 3 ·
     await waitForText(() => el.textContent ?? '', 'LLM の答え');
     expect(sentPrompts[0]).not.toContain('参考 —— 利用者が覚えておくよう頼んだこと');
     expect(el.textContent ?? '').not.toContain('関係しそうな覚えたこと');
+  });
+});
+
+describe('AI コンシェルジュ — 覚えたことからの案内 (2026-12-21)', () => {
+  it('★ 「おすすめは？」で近い日付と画面を並べ、ボタンでその画面を開く。網へ出ない', async () => {
+    const today = localIsoDate();
+    const [, m, d] = today.split('-').map(Number);
+    const el = await ask(`覚えて: 消費税の書類を ${m}月${d}日に出す`);
+    await waitForText(() => el.textContent ?? '', '覚えました');
+    await say(el, 'おすすめは？');
+    await waitForText(() => el.textContent ?? '', '覚えていることからの案内です');
+    const t = el.textContent ?? '';
+    expect(t).toContain(`—— ${today} (今日)`);
+    expect(t).toContain(AGENT_GUIDE_LABEL);
+
+    const opened: unknown[] = [];
+    const listen = (e: Event): void => { opened.push((e as CustomEvent).detail); };
+    window.addEventListener('servicehub:navigate', listen);
+    const chip = await waitForElement(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === '税務試算を開いて') ?? null, '勧めた画面のボタン');
+    await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await waitForText(() => el.textContent ?? '', 'を開きます。');
+    window.removeEventListener('servicehub:navigate', listen);
+    expect(JSON.stringify(opened)).toContain('"tax"');
+    // 次に話しかけたら、勧めたボタンは下げる。
+    expect(Array.from(el.querySelectorAll('button')).some((b) => b.textContent === '税務試算を開いて')).toBe(false);
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 「おはよう」にも、覚えたことの近い日付を添える', async () => {
+    const [, m, d] = localIsoDate().split('-').map(Number);
+    const el = await ask(`覚えて: 棚卸は ${m}月${d}日`);
+    await waitForText(() => el.textContent ?? '', '覚えました');
+    await say(el, 'おはよう');
+    await waitForText(() => el.textContent ?? '', '覚えていることの近い日付:');
+    expect(el.textContent ?? '').toContain('(今日)');
+    expect(invoked).toEqual([]);
+  });
+
+  it('記憶を読めなければ「何も覚えていない」とは言わない', async () => {
+    const spy = vi.spyOn(getRecordStore(), 'list').mockRejectedValue(new Error('locked'));
+    const el = await ask('おすすめは？');
+    await waitForText(() => el.textContent ?? '', 'この端末の記憶を読めませんでした');
+    expect(el.textContent ?? '').not.toContain('まだ何も覚えていない');
+    spy.mockRestore();
   });
 });
