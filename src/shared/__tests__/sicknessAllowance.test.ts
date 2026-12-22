@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SICKNESS_SHORT_TENURE_CAP, SICKNESS_WAITING_DAYS, sicknessAllowance, sicknessPeriodDays, SICKNESS_PERIOD_MONTHS } from '../sicknessAllowance';
+import { SICKNESS_SHORT_TENURE_CAP, SICKNESS_WAITING_DAYS, healthFundTopUp, sicknessAllowance, sicknessPeriodDays, SICKNESS_PERIOD_MONTHS } from '../sicknessAllowance';
 
 describe('sicknessAllowance — 傷病手当金 (協会けんぽの計算)', () => {
   it('協会けんぽの例: 平均 17 万円 → 標準報酬日額 5,670 円 → 1 日 3,780 円', () => {
@@ -102,5 +102,37 @@ describe('sicknessPeriodDays (通算 1 年 6 か月の上限の日数)', () => {
     expect(sicknessPeriodDays('2025-02')).toBeNull();
     expect(sicknessPeriodDays('x')).toBeNull();
     expect(sicknessPeriodDays(20250101)).toBeNull();
+  });
+});
+
+describe('healthFundTopUp —— 健康保険組合の上乗せ (2026-12-22)', () => {
+  const base = { standardDaily: 10_000, daily: 6_667, dailyPay: 0, paidDays: 27, totalPercent: 85 };
+
+  it('★ 合わせて 85% なら、1 日 8,500 − 6,667 = 1,833 円を日数ぶん', () => {
+    expect(healthFundTopUp(base)).toEqual({ perDay: 1_833, total: 1_833 * 27 });
+    expect(healthFundTopUp({ ...base, totalPercent: 100 })).toEqual({ perDay: 3_333, total: 3_333 * 27 });
+    // 1 円未満は四捨五入: 11,330 × 85% = 9,630.5 → 9,631
+    expect(healthFundTopUp({ ...base, standardDaily: 11_330, daily: 7_553, paidDays: 1 }).perDay).toBe(9_631 - 7_553);
+  });
+
+  it('合わせた率が法定より低ければ上乗せは 0 (法定の額は減らない)', () => {
+    expect(healthFundTopUp({ ...base, totalPercent: 50 })).toEqual({ perDay: 0, total: 0 });
+  });
+
+  it('給与が出た日は「合わせた額 − 給与」。給与が合わせた額を超えれば 0', () => {
+    expect(healthFundTopUp({ ...base, dailyPay: 2_000 }).perDay).toBe(1_833);
+    // 給与 8,000: 法定は 0・合わせた額 8,500 − 8,000 = 500
+    expect(healthFundTopUp({ ...base, dailyPay: 8_000 }).perDay).toBe(500);
+    expect(healthFundTopUp({ ...base, dailyPay: 9_000 })).toEqual({ perDay: 0, total: 0 });
+  });
+
+  it('読めない値・範囲の外の率は断る', () => {
+    for (const key of ['standardDaily', 'daily', 'dailyPay', 'paidDays', 'totalPercent'] as const) {
+      for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+        expect(() => healthFundTopUp({ ...base, [key]: bad })).toThrow(new Error(`healthFundTopUp: ${key} must be a finite number >= 0, got ${bad}`));
+      }
+    }
+    for (const bad of [0, 100.1]) expect(() => healthFundTopUp({ ...base, totalPercent: bad })).toThrow(new Error(`healthFundTopUp: totalPercent must be in (0, 100], got ${bad}`));
+    expect(healthFundTopUp({ standardDaily: 0, daily: 0, dailyPay: 0, paidDays: 0, totalPercent: 85 })).toEqual({ perDay: 0, total: 0 });
   });
 });

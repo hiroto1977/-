@@ -78,6 +78,40 @@ export function healthBenefitDaily(baseMonthly: number): { readonly standardDail
   return { standardDaily, daily: Math.round((standardDaily * 2) / 3) };
 }
 
+/** `healthFundTopUp` の入力。 */
+export interface HealthFundTopUpInput {
+  /** 標準報酬日額 (`healthBenefitDaily` の `standardDaily`)。 */
+  readonly standardDaily: number;
+  /** 法定の 1 日あたりの額 (給与を引く前)。 */
+  readonly daily: number;
+  /** 休んだ日に出た給与 (1 日あたり・円)。 */
+  readonly dailyPay: number;
+  /** 支給する日数。 */
+  readonly paidDays: number;
+  /** 健康保険組合の「法定と合わせて標準報酬日額の何 %」(0 より大きく 100 以下)。 */
+  readonly totalPercent: number;
+}
+
+/**
+ * 健康保険組合の上乗せ (付加給付・付加金) を概算する (2026-12-22 · 傷病手当金と出産手当金で同じ計算)。
+ *
+ * 上乗せの有無・率・期間は組合の規約で決まり、全国で共通の値は無い —— だから率の既定は持たず、利用者が自分の組合の
+ * 「合わせて標準報酬日額の何 %」を入れたときだけ計算する。合わせた額 (1 円未満四捨五入) が法定の額より低ければ上乗せは 0。
+ * 給与が出た日は「合わせた額 − 給与」とする (給与の引き方と端数も組合ごとに違いうるので、画面でそう断る)。
+ */
+export function healthFundTopUp(input: HealthFundTopUpInput): { readonly perDay: number; readonly total: number } {
+  const { standardDaily, daily, dailyPay, paidDays, totalPercent } = input;
+  for (const [k, v] of Object.entries(input)) {
+    if (!Number.isFinite(v) || v < 0) throw new Error(`healthFundTopUp: ${k} must be a finite number >= 0, got ${v}`);
+  }
+  if (totalPercent === 0 || totalPercent > 100) {
+    throw new Error(`healthFundTopUp: totalPercent must be in (0, 100], got ${totalPercent}`);
+  }
+  const combined = Math.max(Math.round((standardDaily * totalPercent) / 100), daily);
+  const perDay = Math.max(combined - dailyPay, 0) - Math.max(daily - dailyPay, 0);
+  return { perDay, total: perDay * paidDays };
+}
+
 function assertNonNeg(name: string, v: number): void {
   if (!Number.isFinite(v) || v < 0) {
     throw new Error(`sicknessAllowance: ${name} must be a finite number >= 0, got ${v}`);
