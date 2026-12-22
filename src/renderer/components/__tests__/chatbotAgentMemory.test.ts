@@ -313,3 +313,26 @@ describe('AI コンシェルジュ — 覚えたことからの案内 (2026-12-2
     spy.mockRestore();
   });
 });
+
+describe('AI コンシェルジュ — 覚えたことをゴールコーチに寄せる (2026-12-22)', () => {
+  it('★ 立場の候補を出し、ボタンを押すとその立場で進む。網へ出ない', async () => {
+    const el = await ask('覚えて: 私は会社員');
+    await waitForText(() => el.textContent ?? '', '覚えました');
+    await say(el, '目標を決めたい');
+    await waitForText(() => el.textContent ?? '', '「私は会社員」 → 4. 会社員');
+    // 覚えたことの候補は、コーチの今までのボタンより前に並ぶ。
+    const chip = await waitForElement(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === '4') ?? null, '候補のボタン');
+    expect(Array.from(el.querySelectorAll('button')).filter((b) => /^[1-4]$/u.test(b.textContent ?? '')).map((b) => b.textContent)).toEqual(['4', '1', '2', '3']);
+    await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    await waitForText(() => el.textContent ?? '', '「会社員」で進めます');
+    expect(invoked).toEqual([]);
+  });
+
+  it('記憶を読めなくても、コーチは今までどおり進む', async () => {
+    const spy = vi.spyOn(getRecordStore(), 'list').mockRejectedValue(new Error('locked'));
+    const el = await ask('目標を決めたい');
+    await waitForText(() => el.textContent ?? '', '経営者・事業主');
+    expect(el.textContent ?? '').not.toContain('覚えていることからの候補');
+    spy.mockRestore();
+  });
+});

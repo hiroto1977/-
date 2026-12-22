@@ -61,6 +61,7 @@ import {
   isGuideCommand,
   type GuideScreen,
 } from '../data/agentGuide';
+import { coachMemoryHint } from '../data/agentCoach';
 import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
@@ -770,14 +771,17 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       if (t !== null) {
         const saved = saveCoachState(t.state);
         setCoach(t.state);
-        setCoachChips(t.state === null ? [] : t.suggestions);
+        // 覚えたことから、答えの候補と今日の予定の手がかりを添える (2026-12-22)。読めなければ何も添えず、コーチは今までどおり。
+        const memoryRows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
+        const hint = coachMemoryHint(coach, t.state, t.text, memoryRows === null ? [] : orderMemories(memoryRows).map((r) => r.data), localIsoDate());
+        setCoachChips(t.state === null ? [] : [...new Set([...hint.chips, ...t.suggestions])]);
         // 保存できなかったら、**その返事に足す** (翌日の予定が消えるので黙らない)。
         const storeWarn = saved.ok ? '' : `\n\n⚠ ${saved.message}`;
         // 計画が出た瞬間 (確認・開始) にだけ、関連する画面を会話の中で案内する (探させない)。
         const entered = t.state !== null && t.state.phase !== coach?.phase && (t.state.phase === 'review' || t.state.phase === 'active');
         const labels = t.relatedServices.map((id) => SERVICES.find((sv) => sv.id === id)?.label).filter((l): l is string => l !== undefined);
         const relatedNote = entered && labels.length > 0 ? `\n\n💡 関連する画面: ${labels.join(' / ')}（「${labels[0]}を開いて」と話しかければ開きます）` : '';
-        append({ role: 'bot', text: t.text + relatedNote + storeWarn, routedThrough: t.state?.persona == null ? 'ゴールコーチ' : `ゴールコーチ · ${personaOf(t.state.persona).label}` });
+        append({ role: 'bot', text: t.text + hint.note + relatedNote + storeWarn, routedThrough: t.state?.persona == null ? 'ゴールコーチ' : `ゴールコーチ · ${personaOf(t.state.persona).label}` });
         return;
       }
     }

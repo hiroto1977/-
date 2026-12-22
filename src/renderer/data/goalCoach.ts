@@ -337,10 +337,14 @@ export function detectPersona(text: string): PersonaId | null {
     const p = PERSONAS[Number(num[1]) - 1];
     if (p !== undefined) return p.id;
   }
+  // いちばん長く合った語で決める (同じ長さなら表の順)。先に合った物を取ると「会社員」が「会社」で経営者になる (2026-12-22)。
+  let best: { readonly id: PersonaId; readonly length: number } | null = null;
   for (const p of PERSONAS) {
-    if (p.markers.some((m) => t.includes(fold(m)))) return p.id;
+    for (const m of p.markers) {
+      if (t.includes(fold(m)) && (best === null || m.length > best.length)) best = { id: p.id, length: m.length };
+    }
   }
-  return null;
+  return best?.id ?? null;
 }
 
 const KANJI_DIGITS: Readonly<Record<string, number>> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
