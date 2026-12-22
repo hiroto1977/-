@@ -59,8 +59,9 @@ export type BriefingDraftCommand = { readonly topic: BriefingSendTopic; readonly
  */
 export function parseBriefingDraftCommand(raw: string): BriefingDraftCommand | null {
   const phrase = parseDraftPhrase(raw);
-  const topic = phrase === null ? null : topicOf(phrase.head);
-  if (phrase === null || topic === null) return null;
+  if (phrase === null) return null;
+  const topic = topicOf(phrase.head);
+  if (topic === null) return null;
   return phrase.to === null ? { refusal: draftAddressRefusal(phrase.found, BRIEFING_SUBJECT[topic]) } : { topic, to: phrase.to };
 }
 
