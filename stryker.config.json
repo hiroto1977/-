@@ -362,6 +362,7 @@
     "src/renderer/data/agentMemory.ts",
     "src/renderer/data/agentBriefing.ts",
     "src/renderer/data/agentGuide.ts",
+    "src/renderer/data/agentCoach.ts",
     "src/renderer/data/agentMemoryShare.ts",
     "src/renderer/data/agentChain.ts",
     "src/shared/storageDurability.ts",

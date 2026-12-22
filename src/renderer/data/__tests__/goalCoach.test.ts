@@ -112,6 +112,14 @@ describe('ゴールコーチ: ペルソナ', () => {
     expect(detectPersona('NISA を始めたい')).toBe('investor');
     expect(detectPersona('受験生')).toBe('student');
   });
+  it('★ いちばん長く合った語で決める (「会社員」を「会社」で経営者にしない)', () => {
+    expect(detectPersona('会社員')).toBe('employee');
+    expect(detectPersona('私は会社員です')).toBe('employee');
+    expect(detectPersona('個人事業主')).toBe('freelancer');
+    expect(detectPersona('会社をやっています')).toBe('owner');
+    // 自分の名前を答えたら、必ず自分になる。
+    for (const p of PERSONAS) expect(detectPersona(p.label), p.label).toBe(p.id);
+  });
   it('読めなければ null (推測しない)・範囲外の番号も null', () => {
     expect(detectPersona('うーん')).toBeNull();
     expect(detectPersona('0')).toBeNull();
