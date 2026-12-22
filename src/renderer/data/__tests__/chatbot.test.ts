@@ -272,7 +272,7 @@ describe('replyTo — 文面のうち機能になっている部分', () => {
 
   it('実行する操作名を本文に出す（何をするのか分かるように）', () => {
     const r = replyTo('githubでissueを作って', CTX);
-    expect(r.text).toContain('create-issue');
+    expect(r.text).toContain('「課題の作成」');
     expect(r.text).toContain('GitHub');
   });
 

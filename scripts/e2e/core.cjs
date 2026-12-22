@@ -6160,9 +6160,9 @@ async function openedSuite(browser) {
       };
     });
     ok(
-      !!preview.rows && preview.rows.length === 2 && preview.rows[0].includes('channel') && preview.rows[0].includes('#general')
-        && preview.rows[1].includes('text') && preview.rows[1].includes('テスト') && preview.beforeButtons,
-      `opened[${label}]: ★ 確認は送る欄と値 (channel / text) を操作子より前に並べる (${JSON.stringify(preview)})`,
+      !!preview.rows && preview.rows.length === 2 && preview.rows[0].includes('チャンネル') && preview.rows[0].includes('#general')
+        && preview.rows[1].includes('本文') && preview.rows[1].includes('テスト') && preview.beforeButtons,
+      `opened[${label}]: ★ 確認は送る欄と値 (チャンネル / 本文) を操作子より前に並べる (${JSON.stringify(preview)})`,
     );
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('[role="alertdialog"]'), undefined, { timeout: 5000 });

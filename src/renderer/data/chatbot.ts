@@ -19,6 +19,7 @@
  * I/O (画面遷移・serviceHub.invoke・永続化) は UI 側 (ChatbotWidget) の責務。
  */
 
+import { voiceWriteActionLabel } from '../../shared/voiceWriteRequirements';
 import type { ServiceId } from '../../shared/serviceId';
 import {
   normalizeUtterance,
@@ -268,7 +269,7 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
       kind: 'action',
       text:
         // Stryker disable StringLiteral: 案内文 (確認を促す一文と操作名は検査で固定済み)
-        `🛠 ${service.label} で「${routed.action ?? ''}」を実行します。` +
+        `🛠 ${service.label} で「${voiceWriteActionLabel(service.id, routed.action)}」を実行します。` +
         (needs ? '\n⚠ 書き込み操作のため、実行前に確認してください。' : ''),
         // Stryker restore StringLiteral
       navigateTo: service.id,
@@ -348,7 +349,7 @@ export function replyTo(text: string, ctx: ChatContext): ChatReply {
         `・サービスの説明 —「◯◯って何？」\n` +
         `・画面の場所 —「カカオはどこ？」(画面の中の面まで行き方を言い、その画面を開きます)\n` +
         `・あなたのことを覚える —「「朝は 9 時から作業する」と覚えて」「何を覚えてる？」「A社について覚えてる？」「2 番を忘れて」(この端末の中だけ。AI へは、自由な質問に関係しそうなときだけ中身を見せて尋ね、選んだときだけ送ります)\n` +
-        `・調べて送る —「今月の売上を Slack の #general に送って」で数字を調べ、「今日の用事を #general に送って」で用事をまとめ、送る中身を見せてから確認して送ります\n` +
+        `・調べて送る —「今月の売上を Slack の #general に送って」で数字を調べ、「今日の用事を #general に送って」で用事をまとめ (「(アドレス) 宛のメールの下書きにして」なら下書きに)、送る中身を見せてから確認して送ります\n` +
         `・今日の用事 —「おはよう」「今日の用事」で、近い期限・今やること・覚えていることの件数を言い、その画面をボタンで開けます (この端末の中だけ)\n` +
         `・覚えたことからの案内 —「おすすめは？」で、覚えたことに書いてある近い日付と、関係しそうな画面を案内します (この端末の中だけ)\n` +
         `・組織の状態 —「体制を教えて」\n` +
