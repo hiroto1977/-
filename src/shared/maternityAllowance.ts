@@ -15,7 +15,12 @@
  *
  * 本モジュールは既定で「その期間はずっと休み、給与は 1 日あたり同じ額」として数える。日付が分かれば
  * `maternityPrenatalPlan` が出産予定日・出産日・休み始めた日から、遅れた日数と産前に実際に休んだ日数を数え
- * (2026-12-21)、`prenatalOffDays` で渡すとその日数で支給する。途中で出勤した日は数えない (利用者が引く)。
+ * (2026-12-21)、`prenatalOffDays` で渡すとその日数で支給する。産後に 56 日より早く復帰したら `maternityPostnatalOffDays` が
+ * 休んだ日数を数え (`postnatalOffDays`)、途中で出勤した日は `workedDays` で引く (2026-12-22)。
+ *
+ * 産後 8 週間は、本人が望んでも就業させてはならない。ただし 6 週間を過ぎた後は、本人が請求し医師が支障ないと
+ * 認めた業務に就ける (労働基準法65条 · `complianceKnowledge.ts`)。会社の役員のように労働基準法の外の加入者もいるので、
+ * 6 週間より早い復帰でも計算はし、画面が決まりを述べる。
  */
 import { addIsoDays, isoDaysBetween } from './isoDate';
 import { SICKNESS_SHORT_TENURE_CAP, healthBenefitDaily } from './sicknessAllowance';
@@ -26,6 +31,8 @@ export const MATERNITY_PRENATAL_DAYS = 42;
 export const MATERNITY_PRENATAL_DAYS_MULTIPLE = 98;
 /** 出産の翌日以後の期間。 */
 export const MATERNITY_POSTNATAL_DAYS = 56;
+/** 産後、本人が望んでも就業できない日数 (6 週間 · 労働基準法65条)。 */
+export const MATERNITY_NO_WORK_DAYS = 42;
 
 /** `maternityAllowance` の入力。 */
 export interface MaternityAllowanceInput {
@@ -46,6 +53,10 @@ export interface MaternityAllowanceInput {
    * 日付から数えるなら `maternityPrenatalPlan` の `offDays`。
    */
   readonly prenatalOffDays?: number;
+  /** 産後に実際に休んだ日数 (0 以上 56 以下の整数)。省略時は 56。日付から数えるなら `maternityPostnatalOffDays`。 */
+  readonly postnatalOffDays?: number;
+  /** 休んだ期間の途中で出勤した日数 (0 以上、休んだ日数以下の整数)。省略時 0。 */
+  readonly workedDays?: number;
 }
 
 /** 出産手当金の内訳。 */
@@ -60,12 +71,20 @@ export interface MaternityAllowanceResult {
   readonly payablePerDay: number;
   /** 出産日以前の日数 (42 か 98 と、遅れた日数)。 */
   readonly prenatalDays: number;
-  /** 出産の翌日以後の日数 (56)。 */
+  /** 出産の翌日以後の日数 (56。早く復帰したらその前日まで)。 */
   readonly postnatalDays: number;
-  /** 支給する日数の合計。 */
+  /** 途中で出勤した日数 (支給しない)。 */
+  readonly workedDays: number;
+  /** 支給する日数の合計 (産前 + 産後 − 途中で出勤した日数)。 */
   readonly paidDays: number;
   /** 支給額の合計。 */
   readonly total: number;
+}
+
+function assertDaysWithin(name: string, v: number, max: number): void {
+  if (!Number.isInteger(v) || v < 0 || v > max) {
+    throw new Error(`maternityAllowance: ${name} must be an integer in [0, ${max}], got ${v}`);
+  }
 }
 
 function assertNonNeg(name: string, v: number): void {
@@ -96,19 +115,12 @@ export function maternityAllowance(input: MaternityAllowanceInput): MaternityAll
   const { standardDaily, daily } = healthBenefitDaily(baseMonthly);
   const payablePerDay = Math.max(daily - dailyPay, 0);
   const prenatalWindow = (multiple ? MATERNITY_PRENATAL_DAYS_MULTIPLE : MATERNITY_PRENATAL_DAYS) + lateDays;
-  const { prenatalOffDays } = input;
-  if (
-    prenatalOffDays !== undefined &&
-    (!Number.isInteger(prenatalOffDays) || prenatalOffDays < 0 || prenatalOffDays > prenatalWindow)
-  ) {
-    throw new Error(
-      `maternityAllowance: prenatalOffDays must be an integer in [0, ${prenatalWindow}], got ${prenatalOffDays}`,
-    );
-  }
-  const prenatalDays = prenatalOffDays ?? prenatalWindow;
-  const postnatalDays = MATERNITY_POSTNATAL_DAYS;
-  const paidDays = prenatalDays + postnatalDays;
-  return { baseMonthly, standardDaily, daily, payablePerDay, prenatalDays, postnatalDays, paidDays, total: payablePerDay * paidDays };
+  const { prenatalOffDays: prenatalDays = prenatalWindow, postnatalOffDays: postnatalDays = MATERNITY_POSTNATAL_DAYS, workedDays = 0 } = input;
+  assertDaysWithin('prenatalOffDays', prenatalDays, prenatalWindow);
+  assertDaysWithin('postnatalOffDays', postnatalDays, MATERNITY_POSTNATAL_DAYS);
+  assertDaysWithin('workedDays', workedDays, prenatalDays + postnatalDays);
+  const paidDays = prenatalDays + postnatalDays - workedDays;
+  return { baseMonthly, standardDaily, daily, payablePerDay, prenatalDays, postnatalDays, workedDays, paidDays, total: payablePerDay * paidDays };
 }
 
 /** `maternityPrenatalPlan` の答え。 */
@@ -158,3 +170,12 @@ export function maternityPrenatalPlan(input: {
   return { lateDays, windowStart, windowEnd: birthDate, windowDays, offDays };
 }
 
+/**
+ * 産後に休んだ日数を、出産日と復帰した日から数える (出産の翌日から復帰の前日まで・最大 56 日)。
+ * 読めない日付と、出産日以前の復帰は `null`。
+ */
+export function maternityPostnatalOffDays(birthDate: string, returnDate: string): number | null {
+  const fromBirth = isoDaysBetween(birthDate, returnDate);
+  if (fromBirth === null || fromBirth < 1) return null;
+  return Math.min(fromBirth - 1, MATERNITY_POSTNATAL_DAYS);
+}

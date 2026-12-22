@@ -192,6 +192,43 @@ describe('税務ページ ⑯-2 出産手当金', () => {
     expect(container.querySelector('[data-tax-maternity]')).toBeNull();
   });
 
+  it('★ 産後に早く復帰した日と、途中で出勤した日数を引く (2026-12-22)', async () => {
+    await mount();
+    const note = (): string => container.querySelector('[data-tax-maternity-return]')?.textContent ?? '';
+    expect(note()).toBe('');
+    await type('途中で出勤した日数 (日)', '3');
+    await waitForText(section, '出勤した 3 日を引く');
+    expect(stat('支給する日数')).toBe('95 日 (産前 42 日・産後 56 日・出勤した 3 日を引く)');
+    expect(stat('出産手当金 (合計)')).toBe(jpy(6_667 * 95));
+    await type('出産予定日 (任意)', '2026-06-30');
+    await type('出産日 (任意)', '2026-07-05');
+    // 7/6〜8/16 の 42 日 (6 週間) を休んで復帰
+    await type('産後に復帰した日 (任意)', '2026-08-17');
+    await waitForText(note, '復帰の前日までの 42 日');
+    expect(note()).toContain('医師の判断が要ります');
+    expect(stat('支給する日数')).toBe('86 日 (産前 47 日・産後 42 日・出勤した 3 日を引く)');
+    expect(stat('出産手当金 (合計)')).toBe(jpy(6_667 * 86));
+    // 6 週間より前の復帰は、計算はするが決まりを言う
+    await type('産後に復帰した日 (任意)', '2026-08-16');
+    await waitForText(note, '復帰の前日までの 41 日');
+    expect(note()).toContain('産後 6 週間は本人が望んでも働けません');
+  });
+
+  it('対照: 復帰した日が出産日以前・予定日なし・出勤した日数が多すぎれば計算せずに理由を言う', async () => {
+    await mount();
+    await type('産後に復帰した日 (任意)', '2026-08-17');
+    await waitForText(text, '復帰した日から数えるには、出産予定日も入れてください');
+    await type('出産予定日 (任意)', '2026-08-17');
+    await waitForText(text, '産後に復帰した日は、出産日 (まだなら予定日) より後');
+    await type('産後に復帰した日 (任意)', '');
+    await type('途中で出勤した日数 (日)', '99');
+    await waitForText(text, '途中で出勤した日数は 0 から 98 (休んだ期間の日数) の整数');
+    expect(container.querySelector('[data-tax-maternity]')).toBeNull();
+    await type('途中で出勤した日数 (日)', '98');
+    await waitForText(section, '出勤した 98 日を引く');
+    expect(stat('出産手当金 (合計)')).toBe(jpy(0));
+  });
+
   it('★ 健康保険組合の上乗せ: 率を入れたときだけ計算し、法定の合計は変えない (2026-12-22)', async () => {
     await mount();
     const box = () => container.querySelector('[data-tax-maternity-topup]');
