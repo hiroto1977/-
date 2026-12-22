@@ -539,6 +539,8 @@ const COMPARISON_GUARD_EXEMPT: Readonly<Record<string, string>> = {
     'count は保管層から読んだ行の配列の長さだけが入る (呼び手は ChatbotWidget の 1 か所)。非有限が届く道が無い',
   'src/renderer/data/agentGuide.ts::guideText':
     'memoryCount は保管層から読んだ行の配列の長さだけが入る (呼び手は ChatbotWidget の 1 か所)。非有限が届く道が無い',
+  'src/shared/taxNationalHealthInsurance.ts::nhiHouseholdRelief':
+    'members / formerMembers は nationalHealthInsurance の中で、先に呼ぶ nhiReductionRatio が整数であることを検めた値だけが入る。直に呼ぶ出荷コードは無い',
   'src/renderer/data/agentChain.ts::draftAddressRefusal':
     'found は発話から拾ったアドレスの配列の長さだけが入る (呼び手は数字と用事の下書きの 2 か所)。非有限が届く道が無い',
   'src/renderer/components/ChatbotWidget.tsx::requestsClearedMessage':

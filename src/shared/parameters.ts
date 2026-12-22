@@ -748,6 +748,11 @@ export function parameterDefinitions() {
     source: '特別区は平等割を採らない (0)', note: '平等割を採る市区町村なら、その額を入れる',
   },
   {
+    id: 'nhi.childSupportPerHousehold', feature: '国民健康保険', label: '子ども・子育て支援金分の平等割 (1 世帯)', unit: '円',
+    defaultValue: 0, min: 0, max: 1_000_000, integer: true, kind: 'reference',
+    source: '特別区は平等割を採らない (0)', note: '平等割を採る市区町村なら、その額を入れる',
+  },
+  {
     id: 'nhi.careCap', feature: '国民健康保険', label: '介護分 (40〜64 歳)の賦課限度額', unit: '円',
     defaultValue: DEFAULT_NHI_CAPS.care, min: 0, max: 10_000_000, integer: true, kind: 'law',
     source: '国民健康保険法施行令 (令和8年度)',
@@ -1466,7 +1471,7 @@ export function nhiRates(v: ParameterValues): NhiRates {
     medical: withHousehold({ incomeRate: v['nhi.medicalIncomeRate'], perCapita: v['nhi.medicalPerCapita'] }, v['nhi.medicalPerHousehold']),
     support: withHousehold({ incomeRate: v['nhi.supportIncomeRate'], perCapita: v['nhi.supportPerCapita'] }, v['nhi.supportPerHousehold']),
     care: withHousehold({ incomeRate: v['nhi.careIncomeRate'], perCapita: v['nhi.carePerCapita'] }, v['nhi.carePerHousehold']),
-    childSupport: { incomeRate: v['nhi.childSupportIncomeRate'], perCapita: v['nhi.childSupportPerCapita'] },
+    childSupport: withHousehold({ incomeRate: v['nhi.childSupportIncomeRate'], perCapita: v['nhi.childSupportPerCapita'] }, v['nhi.childSupportPerHousehold']),
   };
 }
 

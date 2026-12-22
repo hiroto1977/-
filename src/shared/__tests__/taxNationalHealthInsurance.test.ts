@@ -18,6 +18,7 @@ import {
   NHI_REDUCTION_EARNER_ADD,
   NHI_REDUCTION_FIVE_PER_MEMBER,
   NHI_REDUCTION_TWO_PER_MEMBER,
+  type NationalHealthInsuranceInput,
   type NhiComponentRate,
 } from '../taxNationalHealthInsurance';
 
@@ -224,13 +225,13 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
       care: 111_800,
       childSupport: 12_300,
       total: 588_200,
-      reduction: 0,
+      reduction: 0, householdRelief: 'none',
     });
   });
 
   it('40 歳未満 (age40to64 省略) は介護分 0', () => {
     const r = nationalHealthInsurance({ totalIncome: 4_300_000, members: 1 });
-    expect(r).toEqual({ medical: 338_200, support: 125_900, care: 0, childSupport: 12_300, total: 476_400, reduction: 0 });
+    expect(r).toEqual({ medical: 338_200, support: 125_900, care: 0, childSupport: 12_300, total: 476_400, reduction: 0, householdRelief: 'none' });
   });
 
   it('age40to64=false を明示しても介護分 0', () => {
@@ -245,13 +246,13 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
   //   子ども分   4,239 +  1,873 × 3 =   9,858 →   9,800
   it('複数加入者では均等割が人数倍になる', () => {
     const r = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, lowIncomeReduction: false });
-    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 9_800, total: 367_200, reduction: 0 });
+    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 9_800, total: 367_200, reduction: 0, householdRelief: 'none' });
   });
 
   it('18 歳未満の加入者は子ども・子育て支援金分の均等割だけが 0 になる', () => {
     // 3 人のうち 2 人が 18 歳未満: 子ども分 = 4,239 + 1,873 × 1 = 6,112 → 6,100
     const r = nationalHealthInsurance({ totalIncome: 2_000_000, members: 3, childrenUnder18: 2, lowIncomeReduction: false });
-    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 6_100, total: 363_500, reduction: 0 });
+    expect(r).toEqual({ medical: 260_700, support: 96_700, care: 0, childSupport: 6_100, total: 363_500, reduction: 0, householdRelief: 'none' });
   });
 
   it('加入者が全員 18 歳未満なら子ども・子育て支援金分は所得割だけ', () => {
@@ -263,7 +264,7 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
   it('総所得が基礎控除以下なら賦課基準額 0 で均等割のみ', () => {
     // 子ども分 1,873 → 1,800
     const r = nationalHealthInsurance({ totalIncome: 300_000, members: 1, lowIncomeReduction: false });
-    expect(r).toEqual({ medical: 47_600, support: 17_600, care: 0, childSupport: 1_800, total: 67_000, reduction: 0 });
+    expect(r).toEqual({ medical: 47_600, support: 17_600, care: 0, childSupport: 1_800, total: 67_000, reduction: 0, householdRelief: 'none' });
   });
 
   it('高所得では各区分が賦課限度額で頭打ちする (合計 113 万円)', () => {
@@ -285,7 +286,7 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     // base = 1,000,000 - 430,000 = 570,000
     // medical 57,000 / support 28,500 / care 11,400 / childSupport 5,700
     const r = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1, age40to64: true, rates });
-    expect(r).toEqual({ medical: 57_000, support: 28_500, care: 11_400, childSupport: 5_700, total: 102_600, reduction: 2 });
+    expect(r).toEqual({ medical: 57_000, support: 28_500, care: 11_400, childSupport: 5_700, total: 102_600, reduction: 2, householdRelief: 'none' });
   });
 
   it('既定の限度額は 4 つの定数そのもの', () => {
@@ -295,7 +296,7 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
   it('限度額と基礎控除を渡すと、それで頭打ち・控除する (区分ごとに取り違えない)', () => {
     const caps = { medical: 1_000, support: 2_000, care: 3_000, childSupport: 4_000 };
     const r = nationalHealthInsurance({ totalIncome: 50_000_000, members: 1, age40to64: true, caps });
-    expect(r).toEqual({ medical: 1_000, support: 2_000, care: 3_000, childSupport: 4_000, total: 10_000, reduction: 0 });
+    expect(r).toEqual({ medical: 1_000, support: 2_000, care: 3_000, childSupport: 4_000, total: 10_000, reduction: 0, householdRelief: 'none' });
     // 基礎控除 0: 子ども分 1,000,000 × 0.27% = 2,700 + 1,873 = 4,573 → 4,500
     const d = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1, basicDeduction: 0, lowIncomeReduction: false });
     expect(d.childSupport).toBe(4_500);
@@ -313,7 +314,7 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
       preschoolChildren: 1,
       lowIncomeReduction: false,
     });
-    expect(r).toEqual({ medical: 236_900, support: 87_900, care: 0, childSupport: 6_100, total: 330_900, reduction: 0 });
+    expect(r).toEqual({ medical: 236_900, support: 87_900, care: 0, childSupport: 6_100, total: 330_900, reduction: 0, householdRelief: 'none' });
   });
 
   it('★ 7 割軽減の世帯は、軽減後の均等割をさらに半分 (未就学児は 8.5 割の減額・横浜市の説明と一致)', () => {
@@ -377,6 +378,29 @@ describe('nationalHealthInsurance — 4 区分合算 (令和8年度 特別区の
     expect(nhiJudgmentIncome(0, [])).toBe(0);
     expect(nhiJudgmentIncome(100_000, [0])).toBe(100_000);
     expect(nhiJudgmentIncome(100_000, [50_000], 0)).toBe(100_000);
+  });
+
+  it('★ 平等割の軽減 (特定世帯): 5 年は半額・次の 3 年は 4 分の 1 引き・介護分は対象外・7 割軽減は減らした後の額に掛かる (2026-12-22)', () => {
+    const ph = 30_000;
+    const zero = { incomeRate: 0, perCapita: 0, perHousehold: ph };
+    const rates = { medical: zero, support: zero, care: zero, childSupport: zero };
+    const run = (o: Partial<NationalHealthInsuranceInput>) =>
+      nationalHealthInsurance({ totalIncome: 9_000_000, members: 1, age40to64: true, formerMembers: 1, rates, ...o });
+    // 移った家族がいる 1 人の世帯 (既定は最初の 5 年)
+    expect(run({})).toEqual({ medical: 15_000, support: 15_000, care: 30_000, childSupport: 15_000, total: 75_000, reduction: 0, householdRelief: 'half' });
+    expect(run({ transferPhase: 'next3' })).toMatchObject({ medical: 22_500, support: 22_500, care: 30_000, childSupport: 22_500, householdRelief: 'quarter' });
+    expect(run({ transferPhase: 'over8' })).toMatchObject({ medical: 30_000, childSupport: 30_000, householdRelief: 'none' });
+    // 移った家族がいない・国保に 2 人残る世帯は対象外
+    expect(run({ formerMembers: 0 })).toMatchObject({ medical: 30_000, householdRelief: 'none' });
+    expect(run({ members: 2 })).toMatchObject({ medical: 30_000, householdRelief: 'none' });
+    // 7 割軽減と重なる: 30,000 → 半額 15,000 → 3 割の 4,500 (介護分は 30,000 の 3 割 = 9,000)
+    expect(run({ totalIncome: 0 })).toMatchObject({ medical: 4_500, support: 4_500, care: 9_000, childSupport: 4_500, reduction: 7 });
+    // 鞍手町の公表額と同じ形: 23,100 円の 4 分の 3 = 17,325 円 (100 円未満は区分の合計で切り捨て)
+    const town = { ...zero, perHousehold: 23_100 };
+    expect(run({ transferPhase: 'next3', rates: { ...rates, medical: town } }).medical).toBe(17_300);
+    // 移った人は 5 割・2 割の判定の人数にも数える (1 + 1 = 2 人)
+    expect(run({ totalIncome: 430_000 + 310_000 * 2 }).reduction).toBe(5);
+    expect(run({ totalIncome: 430_000 + 310_000 * 2, formerMembers: 0 }).reduction).toBe(0);
   });
 
   it('★ 平等割は 1 世帯に 1 回・軽減の割合で減り、未就学児の半分には掛からない (2026-12-21)', () => {
@@ -527,7 +551,7 @@ describe('nationalHealthInsurance — 低所得世帯の軽減を均等割と平
   it('7 割軽減: 均等割が 3 割だけになる (40 万円・1 人)', () => {
     // 賦課基準額 0。医療 47,600×3/10 = 14,280 → 14,200 / 支援 5,280 → 5,200 / 子ども 561.9 → 500
     const r = nationalHealthInsurance({ totalIncome: 400_000, members: 1 });
-    expect(r).toEqual({ medical: 14_200, support: 5_200, care: 0, childSupport: 500, total: 19_900, reduction: 7 });
+    expect(r).toEqual({ medical: 14_200, support: 5_200, care: 0, childSupport: 500, total: 19_900, reduction: 7, householdRelief: 'none' });
   });
 
   it('5 割軽減 (74 万円・1 人・介護分あり): 所得割はそのまま、均等割だけ半分', () => {
@@ -537,7 +561,7 @@ describe('nationalHealthInsurance — 低所得世帯の軽減を均等割と平
     //   介護  7,533 +  8,900 = 16,433 → 16,400
     //   子ども  837 +    936.5 = 1,773.5 → 1,700
     const r = nationalHealthInsurance({ totalIncome: 740_000, members: 1, age40to64: true });
-    expect(r).toEqual({ medical: 47_000, support: 17_400, care: 16_400, childSupport: 1_700, total: 82_500, reduction: 5 });
+    expect(r).toEqual({ medical: 47_000, support: 17_400, care: 16_400, childSupport: 1_700, total: 82_500, reduction: 5, householdRelief: 'none' });
   });
 
   it('2 割軽減 (100 万円・1 人)', () => {
@@ -546,7 +570,7 @@ describe('nationalHealthInsurance — 低所得世帯の軽減を均等割と平
     //   支援 15,960 + 14,080 = 30,040 → 30,000
     //   子ども 1,539 + 1,498.4 = 3,037.4 → 3,000
     const r = nationalHealthInsurance({ totalIncome: 1_000_000, members: 1 });
-    expect(r).toEqual({ medical: 80_800, support: 30_000, care: 0, childSupport: 3_000, total: 113_800, reduction: 2 });
+    expect(r).toEqual({ medical: 80_800, support: 30_000, care: 0, childSupport: 3_000, total: 113_800, reduction: 2, householdRelief: 'none' });
   });
 
   it('基準を 1 円超えると軽減なし (100 万 1 円・1 人)', () => {
@@ -558,7 +582,7 @@ describe('nationalHealthInsurance — 低所得世帯の軽減を均等割と平
 
   it('lowIncomeReduction=false なら当てない (それでも判定の入力は検める)', () => {
     const r = nationalHealthInsurance({ totalIncome: 400_000, members: 1, lowIncomeReduction: false });
-    expect(r).toEqual({ medical: 47_600, support: 17_600, care: 0, childSupport: 1_800, total: 67_000, reduction: 0 });
+    expect(r).toEqual({ medical: 47_600, support: 17_600, care: 0, childSupport: 1_800, total: 67_000, reduction: 0, householdRelief: 'none' });
     expect(() => nationalHealthInsurance({ totalIncome: 400_000, members: 1, lowIncomeReduction: false, earners: -1 })).toThrow(/earners/);
   });
 
