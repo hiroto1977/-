@@ -89,7 +89,7 @@ describe('台帳と許可表が食い違わない (どちらの向きにも)', (
   it('★ 台帳の項目はすべて音声から呼べる (古い項目が残っていない)', () => {
     const allowed = new Set(voiceActionPairs().map(([s, a]) => `${s}/${a}`));
     // 音声の解析器が組まず、コンシェルジュの頼み方だけが組む操作 (組む所の原文も確かめる)。
-    const CONCIERGE_ONLY: Record<string, string> = { 'gmail/create-draft': 'renderer/data/agentBriefingSend.ts' };
+    const CONCIERGE_ONLY: Record<string, string> = { 'gmail/create-draft': 'renderer/data/agentChain.ts' };
     for (const r of VOICE_WRITE_REQUIREMENTS) {
       const key = `${r.serviceId}/${r.action}`;
       expect(allowed.has(key), `${key} は音声から呼べない`).toBe(CONCIERGE_ONLY[key] === undefined);

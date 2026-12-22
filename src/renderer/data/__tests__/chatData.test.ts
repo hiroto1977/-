@@ -5,7 +5,7 @@
  * 出て、読めなかったことと 0 件を混ぜないか。
  */
 import { describe, expect, it } from 'vitest';
-import { answerDataQuestion, monthLabel, parseDataQuestion, type DataSnapshot } from '../chatData';
+import { answerDataQuestion, isPlainDataPhrase, monthLabel, parseDataQuestion, type DataQuestion, type DataSnapshot } from '../chatData';
 import type { Member } from '../members';
 import { summarizeSales, type SalesEntry } from '../sales';
 import type { KpiActual } from '../kpiActuals';
@@ -243,5 +243,38 @@ describe('現預金と人数 (2026-11-23)', () => {
     expect(answerDataQuestion({ topic: 'members', span: 'latest' }, { ...base, members: null }).text).toBe(
       '⚠ この端末に保存したチームのメンバーを読めませんでした。記録が 0 件という意味ではありません。画面を開き直してから、もう一度聞いてください。',
     );
+  });
+});
+
+describe('数字を答えたか・数字の名前だけか (2026-12-22 · 外へ送る文の関門)', () => {
+  const base: DataSnapshot = { sales: [], kpi: [], balanceSheets: [], members: [], today: TODAY };
+  const known = (topic: DataQuestion['topic'], snap: Partial<DataSnapshot>, span: DataQuestion['span'] = 'latest') =>
+    answerDataQuestion({ topic, span }, { ...base, ...snap }).known;
+  const sheet = (data: Record<string, unknown>) => [{ id: 'bs', data: { asOf: '2026-10-31', ...data }, createdAt: 1 }];
+
+  it('★ known は数字を言ったときだけ true (記録なし・その期間に無い・未入力・読めない は false)', () => {
+    expect(known('sales', { sales: [sale('2026-11-01', 1)] })).toBe(true);
+    expect(known('sales', {})).toBe(false);
+    expect(known('sales', { sales: null })).toBe(false);
+    expect(known('sales', { sales: [sale('2026-01-01', 1)] }, 'this-month')).toBe(false);
+    expect(known('profit', { kpi: [kpi('2026-10', 1, 0, 0)] })).toBe(true);
+    expect(known('profit', {})).toBe(false);
+    expect(known('profit', { kpi: null })).toBe(false);
+    expect(known('profit', { kpi: [kpi('2026-01', 1, 0, 0)] }, 'this-month')).toBe(false);
+    expect(known('cash', { balanceSheets: sheet({ cash: 0 }) })).toBe(true);
+    expect(known('cash', { balanceSheets: sheet({}) })).toBe(false);
+    expect(known('cash', {})).toBe(false);
+    expect(known('cash', { balanceSheets: null })).toBe(false);
+    expect(known('members', { members: [{ name: 'Aさん', email: 'a@example.com', role: 'owner' }] })).toBe(true);
+    expect(known('members', {})).toBe(false);
+    expect(known('members', { members: null })).toBe(false);
+  });
+
+  it.each(['売上', '今月の売上', '売上高の合計', '先月の営業利益', '純利益', '現預金', '手元資金の額', '社員の人数', '受注件数', '今年分の売上はいくら'])('「%s」は数字の名前だけ', (text) => {
+    expect(isPlainDataPhrase(text)).toBe(true);
+  });
+
+  it.each(['売上についての相談', '売上が落ちた理由', '社員の健康診断', '今日の用事', '現金の動き'])('「%s」は別の用件が混ざる', (text) => {
+    expect(isPlainDataPhrase(text)).toBe(false);
   });
 });

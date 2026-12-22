@@ -115,7 +115,7 @@ export const VOICE_WRITE_REQUIREMENTS: readonly VoiceWriteRequirement[] = [
   requirement('slack', 'send-message', 'メッセージの送信', SLACK_MESSAGE_FIELDS, true),
   requirement('github', 'create-issue', '課題の作成', GITHUB_ISSUE_FIELDS, true),
   requirement('calendar', 'create-event', '予定の作成', CALENDAR_EVENT_FIELDS, true),
-  // 音声の解析器はこの操作を組まない —— 組むのはコンシェルジュの「用事をメールの下書きに」だけ (`agentBriefingSend.ts`)。
+  // 音声の解析器はこの操作を組まない —— 組むのはコンシェルジュの「〜をメールの下書きにして」だけ (`agentChain.ts` の `mailDraftIntent`)。
   requirement('gmail', 'create-draft', 'メールの下書きの作成', GMAIL_DRAFT_FIELDS, true),
   requirement('real-estate', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),
   requirement('mutual-funds', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),

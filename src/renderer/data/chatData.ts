@@ -62,6 +62,8 @@ export interface DataAnswer {
   readonly text: string;
   /** 詳しく見る画面。**勝手には開かない** —— 開くのは利用者がそう言ったとき。 */
   readonly screen: ServiceId;
+  /** 聞かれた数字を答えたか。`false` は、記録が無い・読めないので数字を言っていない (外の人へ送る文にしない)。 */
+  readonly known: boolean;
 }
 
 // --- 発話を問いに読む --------------------------------------------------------
@@ -114,6 +116,23 @@ export function parseDataQuestion(raw: string): DataQuestion | null {
   // 問いの印も期間の語も無い (「利益」の 1 語だけ) なら問いとは読まない。
   if (found === undefined && !hasAny(text, QUESTION_WORDS)) return null;
   return { topic, span };
+}
+
+/** 数字の頼みを飾る語 (話題・期間・問いの語を除いた残りに在ってよい字)。 */
+const PLAIN_LEFTOVER = /^(?:営業|純|[のはが高額数件分])*$/u;
+
+/** 除く語。表の順のまま除く —— どの表も、長い語 (「現預金」) がそれを含む短い語 (「預金」) より先に在る。 */
+const PLAIN_WORDS: readonly string[] = [
+  ...PROFIT_WORDS, ...SALES_WORDS, ...CASH_WORDS, ...MEMBER_WORDS, ...QUESTION_WORDS, ...SPAN_WORDS.flatMap(([, words]) => words),
+];
+
+/**
+ * 空白の無い言い回しが、数字の名前だけでできているか (「今月の売上」「社員の人数の合計」)。
+ * 「今月の売上についての相談」のように別の用件が混ざれば `false` —— メールは自由な用件でも頼まれるので、
+ * 話題の語を含むだけで数字の頼みと読まない。
+ */
+export function isPlainDataPhrase(phrase: string): boolean {
+  return PLAIN_LEFTOVER.test(PLAIN_WORDS.reduce((rest, word) => rest.replaceAll(word, ''), phrase));
 }
 
 // --- 記録から答えを組む ------------------------------------------------------
@@ -184,7 +203,7 @@ const UNREADABLE = (what: string): string =>
   `⚠ この端末に保存した${what}を読めませんでした。記録が 0 件という意味ではありません。画面を開き直してから、もう一度聞いてください。`;
 
 function answerSales(span: DataSpan, rows: readonly SalesEntry[] | null, today: string): DataAnswer {
-  const base = { topic: 'sales' as const, screen: 'sales' as ServiceId };
+  const base = { topic: 'sales' as const, screen: 'sales' as ServiceId, known: false };
   if (rows === null) return { ...base, text: UNREADABLE('販売記録') };
   const readable = readableSalesRows(rows);
   if (readable.rows.length === 0) {
@@ -208,12 +227,13 @@ function answerSales(span: DataSpan, rows: readonly SalesEntry[] | null, today: 
   const orders = inSpan.reduce((s, e) => s + e.orders, 0);
   return {
     ...base,
+    known: true,
     text: `📊 ${filter.label}の売上は ${jpy(amount)}（記録 ${inSpan.length} 件・注文 ${orders} 件）です。${dropped}`,
   };
 }
 
 function answerProfit(span: DataSpan, rows: readonly KpiActual[] | null, today: string): DataAnswer {
-  const base = { topic: 'profit' as const, screen: 'kpi' as ServiceId };
+  const base = { topic: 'profit' as const, screen: 'kpi' as ServiceId, known: false };
   if (rows === null) return { ...base, text: UNREADABLE('実績 (KPI) の記録') };
   const readable = readableKpiRows(rows);
   if (readable.rows.length === 0) {
@@ -237,6 +257,7 @@ function answerProfit(span: DataSpan, rows: readonly KpiActual[] | null, today: 
   const verdict = op < 0 ? '赤字です' : op > 0 ? '黒字です' : '収支はちょうど 0 円です';
   return {
     ...base,
+    known: true,
     text: `📈 ${filter.label}の営業利益は ${jpy(op)} で、${verdict}（売上 ${jpy(f.revenue)}）。${dropped}`,
   };
 }
@@ -246,7 +267,7 @@ function answerProfit(span: DataSpan, rows: readonly KpiActual[] | null, today: 
  * 「現在」として使う控え (基準日の新しい物) の値を、その基準日つきで言う。
  */
 function answerCash(rows: DataSnapshot['balanceSheets']): DataAnswer {
-  const base = { topic: 'cash' as const, screen: 'kpi' as ServiceId };
+  const base = { topic: 'cash' as const, screen: 'kpi' as ServiceId, known: false };
   if (rows === null) return { ...base, text: UNREADABLE('貸借対照表') };
   const current = currentBalanceSheet(rows);
   if (current === null) {
@@ -259,16 +280,16 @@ function answerCash(rows: DataSnapshot['balanceSheets']): DataAnswer {
     const why = unreadableBalanceSheetField('cash', bs.unreadableFields) ? '数として読めません' : 'まだ入力されていません';
     return { ...base, text: `💴 ${when}では、現預金が${why}。「経営指標・損益分岐点」の画面の貸借対照表で入れると答えられます。` };
   }
-  return { ...base, text: `💴 手元の現預金は ${jpy(bs.cash)} です（${when}）。` };
+  return { ...base, known: true, text: `💴 手元の現預金は ${jpy(bs.cash)} です（${when}）。` };
 }
 
 /** チームの人数と、そのうちのオーナーの数。 */
 function answerMembers(rows: readonly Member[] | null): DataAnswer {
-  const base = { topic: 'members' as const, screen: 'team' as ServiceId };
+  const base = { topic: 'members' as const, screen: 'team' as ServiceId, known: false };
   if (rows === null) return { ...base, text: UNREADABLE('チームのメンバー') };
   if (rows.length === 0) {
     return { ...base, text: '👥 チームのメンバーはまだ登録されていません。「チーム管理」の画面で招待すると答えられます。' };
   }
   const owners = rows.filter((m) => m.role === 'owner').length;
-  return { ...base, text: `👥 チームのメンバーは ${rows.length} 人です（うちオーナー ${owners} 人）。` };
+  return { ...base, known: true, text: `👥 チームのメンバーは ${rows.length} 人です（うちオーナー ${owners} 人）。` };
 }

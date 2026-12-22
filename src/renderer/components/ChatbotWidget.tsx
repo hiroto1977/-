@@ -64,8 +64,17 @@ import {
   type GuideScreen,
 } from '../data/agentGuide';
 import { coachMemoryHint } from '../data/agentCoach';
-import { briefingDraftIntent, briefingDraftLeadText, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand } from '../data/agentBriefingSend';
-import { AGENT_CHAIN_LABEL, dataSendIntent, dataSendLeadText, parseDataSendCommand } from '../data/agentChain';
+import { briefingDraftIntent, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand } from '../data/agentBriefingSend';
+import {
+  AGENT_CHAIN_LABEL,
+  dataDraftIntent,
+  dataNotSentText,
+  dataSendIntent,
+  dataSendLeadText,
+  mailDraftLeadText,
+  parseDataDraftCommand,
+  parseDataSendCommand,
+} from '../data/agentChain';
 import {
   MEMORY_DROPPED_NOTE,
   MEMORY_SHARE_NO,
@@ -772,28 +781,32 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
 
     // 調べて送る (2026-12-20 · 段 4)。「今月の売上を Slack の #general に送って」—— 数字は端末の記録から調べ (読むだけ)、
     // 送るのは確認の窓で「実行」を押したときだけ (外へ送る手順は 1 つずつ確認を取る)。危機・他害の言葉は先に寄り添いへ。
-    const dataSend = detectCrisis(text) || detectHarmToOthers(text) ? null : parseDataSendCommand(text);
-    if (dataSend !== null) {
+    // 「(アドレス) 宛のメールの下書きにして」なら、同じ答えを下書きにする (メールは送らない · 2026-12-22)。
+    const risky = detectCrisis(text) || detectHarmToOthers(text);
+    const dataDraft = risky ? null : parseDataDraftCommand(text);
+    const briefingDraft = risky ? null : parseBriefingDraftCommand(text);
+    for (const draft of [dataDraft, briefingDraft]) {
+      if (draft === null || !('refusal' in draft)) continue;
+      append({ role: 'bot', text: `⚠ ${draft.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
+      return;
+    }
+    const dataWrite = risky ? null : (parseDataSendCommand(text) ?? dataDraft);
+    if (dataWrite !== null && 'question' in dataWrite) {
       setBusy(true);
       const snapshot = await readDataSnapshot();
       setBusy(false);
-      const answer = answerDataQuestion(dataSend.question, snapshot).text;
-      offerWrite(dataSendIntent(dataSend, answer), answer, dataSendLeadText(answer, dataSend.channel));
+      const answer = answerDataQuestion(dataWrite.question, snapshot);
+      if (!answer.known) append({ role: 'bot', text: dataNotSentText(answer), routedThrough: AGENT_CHAIN_LABEL });
+      else if ('to' in dataWrite) offerWrite(dataDraftIntent(dataWrite, answer.text, snapshot.today), answer.text, mailDraftLeadText(answer.text, dataWrite.to));
+      else offerWrite(dataSendIntent(dataWrite, answer.text), answer.text, dataSendLeadText(answer.text, dataWrite.channel));
       return;
     }
 
     // 用事を送る (2026-12-22)。「今日の用事 / 期限 / 今やることを #general に送って」—— 「おはよう」と同じ読みから送る文を組み、
     // 上と同じ確認の窓へ渡す (押すまで送らない)。覚えていることと守りの用事は送る文に入れない。
     // 「今日の用事を (アドレス) 宛のメールの下書きにして」は、同じ文を下書きにする (メールは送らない)。
-    const risky = detectCrisis(text) || detectHarmToOthers(text);
-    const briefingSend = risky ? null : parseBriefingSendCommand(text);
-    const briefingDraft = risky ? null : parseBriefingDraftCommand(text);
-    if (briefingDraft !== null && 'refusal' in briefingDraft) {
-      append({ role: 'bot', text: `⚠ ${briefingDraft.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
-      return;
-    }
-    const briefing = briefingSend ?? briefingDraft;
-    if (briefing !== null) {
+    const briefing = risky ? null : (parseBriefingSendCommand(text) ?? briefingDraft);
+    if (briefing !== null && 'topic' in briefing) {
       const today = localIsoDate();
       const loaded = loadDeadlineSettings();
       setBusy(true);
@@ -809,7 +822,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         return;
       }
       const note = body.note === '' ? '' : `\n${body.note}`;
-      if ('to' in briefing) offerWrite(briefingDraftIntent(briefing, body.text, today), body.text, briefingDraftLeadText(body.text, briefing.to) + note);
+      if ('to' in briefing) offerWrite(briefingDraftIntent(briefing, body.text, today), body.text, mailDraftLeadText(body.text, briefing.to) + note);
       else offerWrite(dataSendIntent(briefing, body.text), body.text, dataSendLeadText(body.text, briefing.channel) + note);
       return;
     }

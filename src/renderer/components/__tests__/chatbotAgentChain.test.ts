@@ -124,6 +124,35 @@ describe('AI コンシェルジュ — 調べて送る (段 4 · 送る前に確
     expect(invoked).toEqual([]);
   });
 
+  it('★ 数字をメールの下書きにする。「実行」を押したときだけ、見せた答えで作る', async () => {
+    const el = await ask('売上の合計を keiri@example.com 宛のメールの下書きにして');
+    await waitForText(() => el.textContent ?? '', 'メールは送りません');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.querySelector('[data-write-preview]')?.textContent ?? '').toContain(`件名: 売上 (${localIsoDate()})`);
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('gmail/create-draft') ? 'made' : ''), 'made');
+    expect(sentPayloads[0]!.to).toBe('keiri@example.com');
+    expect(String(sentPayloads[0]!.body)).toContain('120,000');
+  });
+
+  it('★ 数字の宛先が無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('売上の合計をメールの下書きにして');
+    await waitForText(() => el.textContent ?? '', '宛先のメールアドレスを 1 つだけ書いてください');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
+  it.each(['社員の人数を #general に送って', '社員の人数を keiri@example.com 宛のメールの下書きにして'])(
+    '★ 記録が無くて数字を答えられなければ、お断りの文を外へ送らない (%s)',
+    async (text) => {
+      const el = await ask(text);
+      await waitForText(() => el.textContent ?? '', '送る数字が無いので、送る文は作っていません');
+      expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+      expect(invoked).toEqual([]);
+    },
+  );
+
   it('対照: 送ると言わない数字の問いは、今までどおり答えるだけで確認を出さない', async () => {
     const el = await ask('売上の合計は？');
     await waitForText(() => el.textContent ?? '', '120,000');

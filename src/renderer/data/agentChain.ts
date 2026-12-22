@@ -12,9 +12,12 @@
  *   引用 (「…」) が在る発話は、利用者が送る文を自分で書いた形なので、今までの経路 (その文を送る) に任せる。
  * - 数字の問いの読み方は `chatData.ts` の 1 つ (写さない)。
  *
+ * 「今月の売上を name@example.com 宛のメールの下書きにして」なら、同じ答えを Gmail の**下書き**にする (2026-12-22)。
+ * メールは送らない。用事の下書き (`agentBriefingSend.ts`) も、宛先の読み方と意図の組み方はここの 1 つを通る。
+ *
  * 純関数で、IO は持たない (読み取りと確認は `ChatbotWidget` がする)。
  */
-import { parseDataQuestion, type DataQuestion } from './chatData';
+import { isPlainDataPhrase, parseDataQuestion, type DataAnswer, type DataQuestion, type DataTopic } from './chatData';
 import { channelTokens, quotedSpan, type VoiceIntent } from './voiceCommand';
 
 /** 返事に付ける札。 */
@@ -73,4 +76,73 @@ export function dataSendIntent(cmd: Pick<DataSendCommand, 'channel'>, answerText
 /** 調べた答えに添える、送る前の案内。 */
 export function dataSendLeadText(answerText: string, channel: string): string {
   return `${answerText}\n\n📤 この内容を Slack の ${channel} に送ります。下の確認で送る中身を見て、「実行」を押したときだけ送ります。`;
+}
+
+/** 数字を答えられなかったとき、お断りの文を外の人へ送らない (その文に、送らない理由を添えて利用者にだけ見せる)。 */
+export function dataNotSentText(answer: Pick<DataAnswer, 'text'>): string {
+  return `${answer.text}\n\n送る数字が無いので、送る文は作っていません。`;
+}
+
+// --- メールの下書き ----------------------------------------------------------
+
+/** 発話の中のメールアドレス (英数字の並びだけ。日本語の字が続いても巻き込まない)。 */
+const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
+
+/** アドレスと空白を除いた残り —— 「(宛に) 今日の用事を (宛の) メールの下書きにして」。 */
+const DRAFT_PHRASE =
+  /^(?:宛て?|あて)?(?:に|へ|の)?(.+?)[をはの](?:まとめて)?[と、,]*(?:宛て?|あて)?(?:に|へ|の)?(?:gmail|ジーメール|メール)(?:の)?(?:下書き)?(?:に|を|で|として)?[と、,]*(?:宛て?|あて)?(?:に|へ)?(?:して|作って|作成して|送って|送信して|書いて)(?:ください|下さい)?[。.!]*$/iu;
+
+/** 読み取った「〜を (アドレス) 宛のメールの下書きにして」。 */
+export interface DraftPhrase {
+  /** 下書きにすると言われた物 (空白なし)。 */
+  readonly head: string;
+  /** 宛先。発話に書かれたアドレスが 1 つのときだけ (無い・2 つ以上なら `null` —— どれへ送るか決めない)。 */
+  readonly to: string | null;
+  /** 発話に書かれていたアドレスの数。 */
+  readonly found: number;
+}
+
+/** 「〜を (アドレス) 宛のメールの下書きにして」を読む。そうでなければ `null`。 */
+export function parseDraftPhrase(raw: string): DraftPhrase | null {
+  // 全角の英数字と「＠」「！」を半角へ (スマホの日本語入力でよく混ざる)。
+  const text = raw.normalize('NFKC');
+  const addresses = text.match(ADDRESS) ?? [];
+  const phrase = DRAFT_PHRASE.exec(text.replace(ADDRESS, '').replace(/\s/gu, ''));
+  if (phrase === null) return null;
+  return { head: phrase[1]!, to: addresses.length === 1 ? addresses[0]! : null, found: addresses.length };
+}
+
+/** 宛先が 1 つに決まらないときの案内。`what` は例に出す物の名前。 */
+export function draftAddressRefusal(found: number, what: string): string {
+  return `宛先のメールアドレスを 1 つだけ書いてください (${found === 0 ? '見つかりませんでした' : `${found} つ書かれています`})。例: ${what}を name@example.com 宛のメールの下書きにして`;
+}
+
+/** 下書きを作る意図 (確認の窓へ渡す)。 */
+export function mailDraftIntent(to: string, subject: string, body: string): VoiceIntent {
+  return { kind: 'action', serviceId: 'gmail', action: 'create-draft', params: { to, subject, body }, confidence: 1 };
+}
+
+/** 下書きを作る前の案内。 */
+export function mailDraftLeadText(body: string, to: string): string {
+  return `${body}\n\n✉️ この内容で ${to} 宛のメールの下書きを Gmail に作ります (メールは送りません)。下の確認で中身を見て、「実行」を押したときだけ作ります。送るときは、Gmail で下書きを開いて自分で送ってください。`;
+}
+
+/** 数字の答えをメールの下書きにする頼み。 */
+export type DataDraftCommand = { readonly question: DataQuestion; readonly to: string } | { readonly refusal: string };
+
+/** 下書きの件名 (この後ろに日付が付く)。 */
+const DATA_SUBJECT: Readonly<Record<DataTopic, string>> = { sales: '売上', profit: '営業利益', cash: '手元の現預金', members: 'チームの人数' };
+
+/** 「(数字の名前) を (アドレス) 宛のメールの下書きにして」を読む。別の用件が混ざる形は読まない。 */
+export function parseDataDraftCommand(raw: string): DataDraftCommand | null {
+  const phrase = parseDraftPhrase(raw);
+  if (phrase === null || !isPlainDataPhrase(phrase.head)) return null;
+  const question = parseDataQuestion(`${phrase.head}？`);
+  if (question === null) return null;
+  return phrase.to === null ? { refusal: draftAddressRefusal(phrase.found, phrase.head) } : { question, to: phrase.to };
+}
+
+/** 数字の答えを下書きにする意図。 */
+export function dataDraftIntent(cmd: { readonly question: DataQuestion; readonly to: string }, body: string, today: string): VoiceIntent {
+  return mailDraftIntent(cmd.to, `${DATA_SUBJECT[cmd.question.topic]} (${today})`, body);
 }
