@@ -3,7 +3,7 @@
  * 欠けたまま送らないことを見る。
  */
 import { describe, expect, it } from 'vitest';
-import { SECURITY_ACTION_IDS, briefingDraftIntent, briefingDraftLeadText, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand, type BriefingSendInput } from '../agentBriefingSend';
+import { SECURITY_ACTION_IDS, briefingDraftIntent, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand, type BriefingSendInput } from '../agentBriefingSend';
 import { MAX_BRIEFING_DEADLINES, briefingDeadlineLine, dueDeadlines } from '../agentBriefing';
 import { parseDataSendCommand } from '../agentChain';
 import { EMPTY_DEADLINE_SETTINGS, sanitizeDeadlineSettings, upcomingDeadlines, type Deadline } from '../deadlineCalendar';
@@ -137,12 +137,9 @@ describe('parseBriefingDraftCommand —— メールの下書き', () => {
     expect(parseBriefingDraftCommand('今日の用事を name@example.com 宛のメールの下書きにして')).toEqual({ topic: 'both', to: 'name@example.com' });
   });
 
-  it('下書きの意図と案内: 件名に日付を付け、メールは送らないと言う', () => {
+  it('下書きの意図: 件名に日付を付ける', () => {
     expect(briefingDraftIntent({ topic: 'deadlines', to: TO }, '本文です', TODAY)).toEqual({
       kind: 'action', serviceId: 'gmail', action: 'create-draft', params: { to: TO, subject: `期限 (${TODAY})`, body: '本文です' }, confidence: 1,
     });
-    expect(briefingDraftLeadText('本文です', TO)).toBe(
-      `本文です\n\n✉️ この内容で ${TO} 宛のメールの下書きを Gmail に作ります (メールは送りません)。下の確認で中身を見て、「実行」を押したときだけ作ります。送るときは、Gmail で下書きを開いて自分で送ってください。`,
-    );
   });
 });

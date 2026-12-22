@@ -18,9 +18,9 @@
  * 純関数で、IO は持たない (読み取りと確認は `ChatbotWidget` がする)。
  */
 import { MAX_BRIEFING_DEADLINES, briefingActions, briefingDeadlineLine, dueDeadlines, type BriefingInput } from './agentBriefing';
-import { parseSendPhrase } from './agentChain';
+import { draftAddressRefusal, mailDraftIntent, parseDraftPhrase, parseSendPhrase } from './agentChain';
 import { NEXT_ACTION_LEVEL_LABEL } from './nextActions';
-import { type VoiceIntent } from './voiceCommand';
+import type { VoiceIntent } from './voiceCommand';
 
 /** 送る物 (期限だけ・今やることだけ・両方)。 */
 export type BriefingSendTopic = 'deadlines' | 'actions' | 'both';
@@ -52,29 +52,16 @@ export function parseBriefingSendCommand(raw: string): BriefingSendCommand | nul
 /** 用事をメールの下書きにする頼み。`refusal` は、用事の頼みだと読めたが宛先が 1 つに決まらないときの案内。 */
 export type BriefingDraftCommand = { readonly topic: BriefingSendTopic; readonly to: string } | { readonly refusal: string };
 
-/** 発話の中のメールアドレス (英数字の並びだけ。日本語の字が続いても巻き込まない)。 */
-const ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gu;
-
-/** アドレスと空白を除いた残り —— 「(宛に) 今日の用事を (宛の) メールの下書きにして」。 */
-const DRAFT_PHRASE =
-  /^(?:宛て?|あて)?(?:に|へ|の)?(.+?)[をはの](?:まとめて)?[と、,]*(?:宛て?|あて)?(?:に|へ|の)?(?:gmail|ジーメール|メール)(?:の)?(?:下書き)?(?:に|を|で|として)?[と、,]*(?:宛て?|あて)?(?:に|へ)?(?:して|作って|作成して|送って|送信して|書いて)(?:ください|下さい)?[。.!]*$/iu;
-
 /**
  * 「(期限 / 今やること / 今日の用事) を (アドレス) 宛のメールの下書きにして」を読む。そうでなければ `null`。
  * 宛先は**この発話に書かれた 1 つだけ** —— 無い・2 つ以上なら、推測せずに言い方を案内する。
  * 引用 (「…」) の在る発話は、話題の言い回しに字の並びごと一致しないので拾わない。
  */
 export function parseBriefingDraftCommand(raw: string): BriefingDraftCommand | null {
-  // 全角の英数字と「＠」「！」を半角へ (スマホの日本語入力でよく混ざる)。
-  const text = raw.normalize('NFKC');
-  const addresses = text.match(ADDRESS) ?? [];
-  const phrase = DRAFT_PHRASE.exec(text.replace(ADDRESS, '').replace(/\s/gu, ''));
-  const topic = phrase === null ? null : topicOf(phrase[1]!);
-  if (topic === null) return null;
-  if (addresses.length === 1) return { topic, to: addresses[0]! };
-  return {
-    refusal: `宛先のメールアドレスを 1 つだけ書いてください (${addresses.length === 0 ? '見つかりませんでした' : `${addresses.length} つ書かれています`})。例: ${BRIEFING_SUBJECT[topic]}を name@example.com 宛のメールの下書きにして`,
-  };
+  const phrase = parseDraftPhrase(raw);
+  const topic = phrase === null ? null : topicOf(phrase.head);
+  if (phrase === null || topic === null) return null;
+  return phrase.to === null ? { refusal: draftAddressRefusal(phrase.found, BRIEFING_SUBJECT[topic]) } : { topic, to: phrase.to };
 }
 
 /** 下書きの件名 (この後ろに日付が付く)。 */
@@ -82,12 +69,7 @@ const BRIEFING_SUBJECT: Readonly<Record<BriefingSendTopic, string>> = { deadline
 
 /** 下書きを作る意図 (確認の窓へ渡す)。 */
 export function briefingDraftIntent(cmd: { readonly topic: BriefingSendTopic; readonly to: string }, body: string, today: string): VoiceIntent {
-  return { kind: 'action', serviceId: 'gmail', action: 'create-draft', params: { to: cmd.to, subject: `${BRIEFING_SUBJECT[cmd.topic]} (${today})`, body }, confidence: 1 };
-}
-
-/** 下書きを作る前の案内。 */
-export function briefingDraftLeadText(body: string, to: string): string {
-  return `${body}\n\n✉️ この内容で ${to} 宛のメールの下書きを Gmail に作ります (メールは送りません)。下の確認で中身を見て、「実行」を押したときだけ作ります。送るときは、Gmail で下書きを開いて自分で送ってください。`;
+  return mailDraftIntent(cmd.to, `${BRIEFING_SUBJECT[cmd.topic]} (${today})`, body);
 }
 
 /** 端末の守りについての用事 (人の集まる場所へは送らない)。 */

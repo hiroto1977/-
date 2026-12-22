@@ -593,6 +593,11 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
     why: 'コンシェルジュへの発話を記憶の言い回し (覚える・一覧・忘れる) に読む。数は「N 番を忘れて」の一覧の番号 (1〜4 桁の整数・全角は半角へ) だけで、'
       + '金額や欄の値は読まず何も保存しない。番号は一覧の件数と突き合わせ、範囲の外は断る (`forgetIndexRefusal` · 2026-12-20)',
   },
+  parseDataDraftCommand: {
+    kind: 'not-typed',
+    why: 'コンシェルジュへの発話を「(数字の名前) を (アドレス) 宛のメールの下書きにして」に読む (2026-12-22)。数は読まず、何も保存しない —— '
+      + '数字は端末の記録から `answerDataQuestion` が調べ、下書きを作るのは確認の窓で「実行」を押したときだけ',
+  },
   parseDataSendCommand: {
     kind: 'not-typed',
     why: 'コンシェルジュへの発話を「(数字の問い) を #channel に送って」に読む (2026-12-20 · 段 4)。数は読まず、何も保存しない —— '
