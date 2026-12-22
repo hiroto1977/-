@@ -13,6 +13,7 @@
  * 純関数で、IO は持たない (読み取りは `ChatbotWidget` がする)。
  */
 import { displayField } from '../../shared/apiResponse';
+import { countChars } from '../../shared/inputCeiling';
 import { isCalendarDate } from '../../shared/isoDate';
 import { MAX_AGENT_MEMORY_CHARS } from './agentMemory';
 import { guideDateLine, guideDates } from './agentGuide';
@@ -67,7 +68,7 @@ function goalCandidate(memory: string): string | null {
   if (!GOAL_HEAD.test(memory) && !GOAL_TAIL.test(memory)) return null;
   const goal = memory.replace(GOAL_HEAD, '');
   // 天井を超える文は、切れた目標を勧めるより出さない。
-  return goal !== '' && [...goal].length <= MAX_ANSWER_CHARS ? goal : null;
+  return goal !== '' && countChars(goal) <= MAX_ANSWER_CHARS ? goal : null;
 }
 
 function dueCandidate(memory: string, today: string): string | null {
