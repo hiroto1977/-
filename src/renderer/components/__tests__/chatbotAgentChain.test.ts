@@ -15,6 +15,8 @@ import { AGENT_CHAIN_LABEL } from '../../data/agentChain';
 import { SECURITY_ACTION_IDS } from '../../data/agentBriefingSend';
 import { AGENT_MEMORY_COLLECTION } from '../../data/agentMemory';
 import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
+import { COACH_STATE_KEY } from '../../data/coachStore';
+import { coachTurn, dailyPlan, newCoachState, type CoachState } from '../../data/goalCoach';
 import { readNextActionsNow } from '../../data/nextActionSources';
 import { localIsoDate } from '../../../shared/localDate';
 import { SALES_COLLECTION } from '../../data/sales';
@@ -81,6 +83,21 @@ async function ask(text: string): Promise<HTMLElement> {
 
 
 const SALES = { date: '2026-04-01', channel: 'amazon', amount: 120000, orders: 3, note: 'x' };
+
+/** 開いたままの窓に続けて話す (入力欄が押せるようになるのを待つ)。 */
+async function say(el: HTMLElement, text: string): Promise<void> {
+  const input = await waitForElement<HTMLInputElement>(() => { const i = el.querySelector('input'); return i !== null && !i.disabled ? i : null; }, '押せる入力欄');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  await act(async () => {
+    setter.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const send = await waitForElement(
+    () => Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === '送信' && !b.disabled) ?? null,
+    '押せる送信ボタン',
+  );
+  await act(async () => { send.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+}
 
 async function clickButton(el: HTMLElement, label: string): Promise<void> {
   const b = await waitForElement(
@@ -183,6 +200,37 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     expect(guards.length).toBeGreaterThan(0);
     for (const g of guards) expect(sent).not.toContain(g.title);
     expect(sent).not.toContain('覚え書き');
+  });
+
+  it('★ ゴールコーチのタスクは、画面の「おはよう」には並べるが、送る文と下書きには 1 字も入れない (2026-12-23)', async () => {
+    const today = localIsoDate();
+    let state: CoachState = newCoachState(today);
+    for (const line of ['会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて']) state = coachTurn(state, line, today)!.state!;
+    const titles = dailyPlan(state, today).items.map((t) => t.title);
+    expect(titles.length).toBeGreaterThan(0);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(state));
+
+    const el = await ask('おはよう');
+    await waitForText(() => el.textContent ?? '', 'ゴールコーチの今日のタスク');
+    for (const t of titles) expect(el.textContent ?? '').toContain(t); // 針が的に当たる標本 (画面には並ぶ)
+
+    await say(el, '今日の用事を Slack の #general に送って');
+    await waitForText(() => el.textContent ?? '', 'この内容を Slack の #general に送ります');
+    expect(el.textContent ?? '').toContain('守りの用事・覚えていること・ゴールコーチのタスクは、送る文に入れていません。');
+    const preview = (await waitForElement(() => el.querySelector('[role="alertdialog"] [data-write-preview]'), '送る文')).textContent ?? '';
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('slack/send-message') ? 'sent' : ''), 'sent');
+    const sent = String(sentPayloads[0]!.text);
+    expect(sent).toContain('カスハラの疑いがある苦情が 1 件');
+
+    await say(el, '今日の用事を taro@example.com 宛のメールの下書きにして');
+    await waitForText(() => el.textContent ?? '', 'メールは送りません');
+    const draft = (await waitForElement(() => el.querySelector('[role="alertdialog"] [data-write-preview]'), '下書きの文')).textContent ?? '';
+    expect(draft).toContain('本文: 今やること');
+    for (const out of [preview, sent, draft]) {
+      expect(out).not.toContain('ゴールコーチ');
+      for (const t of titles) expect(out).not.toContain(t);
+    }
   });
 
   it('★ 記録を読めなければ、確認も出さず送らない', async () => {

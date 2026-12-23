@@ -9,8 +9,9 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { PERSONAS } from '../../data/goalCoach';
-import { ChatbotWidget } from '../ChatbotWidget';
+import { PERSONAS, coachTurn, dailyPlan, newCoachState, type CoachState } from '../../data/goalCoach';
+import { COACH_STATE_KEY } from '../../data/coachStore';
+import { ChatbotWidget, guidedChips } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
 import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
 import { AGENT_BRIEFING_LABEL } from '../../data/agentBriefing';
@@ -369,5 +370,183 @@ describe('AI コンシェルジュ — 「おはよう」に今やることを�
     await waitForText(() => el.textContent ?? '', '記録を読めなかったので並べられませんでした');
     expect(el.textContent ?? '').not.toContain('今すぐやることは見つかりませんでした');
     spy.mockRestore();
+  });
+});
+
+describe('AI コンシェルジュ — 「おはよう」にゴールコーチの今日のタスクを並べる (2026-12-23)', () => {
+  const chips = (el: HTMLElement): string[] => Array.from(el.querySelectorAll('.concierge-chips button')).map((b) => b.textContent ?? '');
+  const HEAD = 'ゴールコーチの今日のタスク';
+  const LINES = ['会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて'];
+  /** 会話で計画を確定した状態 (実物のコーチで作る)。`upTo` で途中 (聞き取り中・確認中) も、`on` で始めた日も選べる。 */
+  function coachState(upTo = LINES.length, on = localIsoDate()): CoachState {
+    let state: CoachState = newCoachState(on);
+    for (const line of LINES.slice(0, upTo)) state = coachTurn(state, line, on)!.state!;
+    return state;
+  }
+  const saved = (): CoachState => JSON.parse(localStorage.getItem(COACH_STATE_KEY)!) as CoachState;
+  const claim = (): Promise<unknown> => getRecordStore().insert(CLAIM_CASES_COLLECTION, { status: 'open', level: 'harassment', receivedAt: '2026-12-01' });
+  async function pressChip(el: HTMLElement, label: string): Promise<void> {
+    const chip = await waitForElement(() => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => b.textContent === label) ?? null, `「${label}」のボタン`);
+    await act(async () => { chip.click(); });
+  }
+  /** いちばん新しい「今日の用事」の返事 (n 回目が出るのを待って、その先を返す)。 */
+  async function briefing(el: HTMLElement, n: number): Promise<string> {
+    await waitForText(() => String((el.textContent ?? '').split('今日の用事です。').length - 1), String(n));
+    const t = el.textContent ?? '';
+    return t.slice(t.lastIndexOf('今日の用事です。'));
+  }
+
+  it('★ 計画が動いていれば今日のタスクを並べ、画面のボタンの後ろに「今日の予定」を出す。押すと「できた」のボタンが出る', async () => {
+    const state = coachState();
+    expect(state.phase).toBe('active');
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(state));
+    await claim();
+    const el = await ask('おはよう');
+    const first = await briefing(el, 1);
+    const plan = dailyPlan(state, localIsoDate());
+    expect(plan.items.length).toBeGreaterThan(1);
+    for (const t of plan.items) expect(first).toContain(`・#${t.id} ${t.title} (${t.minutes}分)`);
+    expect(first).not.toContain('期日を過ぎたタスク'); // 今日始めた計画に、遅れは無い
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    const row = chips(el);
+    expect(row[row.length - 1]).toBe('今日の予定');
+    expect(row.some((c) => c.endsWith('を開いて'))).toBe(true); // 画面を開くボタンは今までどおり先に並ぶ
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBe(JSON.stringify(state)); // 読むだけ (預かった目標は書き換えない)
+
+    await pressChip(el, '今日の予定');
+    await waitForText(() => chips(el).join('|'), `✅ #${plan.items[0]!.id} できた`);
+    expect(el.textContent ?? '').toContain('の予定 (使える時間');
+
+    // ★ 会話の中で進んだ計画を読む (開いた時の写しではない): 済ませたタスクは、次の「おはよう」に並ばない
+    const done = plan.items[0]!;
+    await pressChip(el, `✅ #${done.id} できた`);
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"done":true');
+    await say(el, 'おはよう');
+    const second = await briefing(el, 2);
+    const now = dailyPlan(saved(), localIsoDate());
+    expect(now.items.map((t) => t.id)).not.toContain(done.id);
+    expect(second).not.toContain(`・#${done.id} `);
+    expect(first).toContain(`・#${done.id} `); // 針が的に当たる標本
+    for (const t of now.items) expect(second).toContain(`・#${t.id} ${t.title} (${t.minutes}分)`);
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 期日を過ぎたタスクの数は、今日の日付で数える', async () => {
+    const past = new Date(Date.now() - 400 * 86_400_000).toISOString().slice(0, 10);
+    const state = coachState(LINES.length, past);
+    const plan = dailyPlan(state, localIsoDate());
+    expect(plan.overdue.length).toBeGreaterThan(0);
+    expect(dailyPlan(state, past).overdue).toEqual([]); // 始めた日で数えると 0 件 (日付を取り違えると、この文が出ない)
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(state));
+    await claim();
+    const el = await ask('おはよう');
+    expect(await briefing(el, 1)).toContain(`⚠ 期日を過ぎたタスクが ${plan.overdue.length} 件あります。`);
+  });
+
+  it('★ コーチを使っていないときは、タスクもボタンも足さない', async () => {
+    await claim();
+    const el = await ask('おはよう');
+    expect(await briefing(el, 1)).not.toContain('ゴールコーチ');
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    expect(chips(el)).not.toContain('今日の予定');
+  });
+
+  it.each([
+    ['聞き取りの途中 (計画がまだ無い)', 3, 'interview'],
+    ['計画の確認中 (木は出来ているが、まだ進めると決めていない)', 7, 'review'],
+  ] as const)('★ %s も、タスクもボタンも足さない。コーチの段階は進まない', async (_name, upTo, phase) => {
+    const half = coachState(upTo);
+    expect(half.phase).toBe(phase);
+    if (phase === 'review') expect(dailyPlan(half, localIsoDate()).items.length).toBeGreaterThan(0); // 並べられる物は在る (段階で止めている)
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(half));
+    await claim();
+    const el = await ask('おはよう');
+    expect(await briefing(el, 1)).not.toContain('ゴールコーチ');
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    expect(chips(el)).not.toContain('今日の予定');
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBe(JSON.stringify(half));
+  });
+
+  it('★ 画面を開くボタンが無いとき (記録を読めない) も「今日の予定」を出す。原因を聞いている途中でも隠れない', async () => {
+    const active = coachState();
+    const target = dailyPlan(active, localIsoDate()).items[0]!;
+    const asking = coachTurn(active, `💦 #${target.id} できなかった`, localIsoDate())!.state!;
+    expect(asking.splitFor).toBe(target.id);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(asking));
+    const spy = vi.spyOn(getRecordStore(), 'list').mockRejectedValue(new Error('locked'));
+    const el = await ask('おはよう');
+    const reply = await briefing(el, 1);
+    expect(reply).toContain('記録を読めなかったので並べられませんでした');
+    expect(reply).toContain(HEAD);
+    await waitForText(() => chips(el)[0] ?? '', '今日の予定');
+    expect(chips(el).some((c) => c.endsWith('を開いて'))).toBe(false);
+    expect(chips(el)).toContain('キャンセル'); // 原因を答えるボタンも、そのまま押せる
+    spy.mockRestore();
+  });
+
+  it('★ 次に話しかけたら「今日の予定」のボタンは下げる (ほかの案内のボタンに混ざらない)', async () => {
+    const today = localIsoDate();
+    const [, m, d] = today.split('-').map(Number);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(coachState()));
+    await claim();
+    const el = await ask(`覚えて: 消費税の書類を ${m}月${d}日に出す`);
+    await waitForText(() => el.textContent ?? '', '覚えました');
+    await say(el, 'おはよう');
+    // 「今日の予定」はコーチのボタンにも在るので、用事の返事が出たことは画面を開くボタンで待つ
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    expect(chips(el)[chips(el).length - 1]).toBe('今日の予定');
+    await say(el, 'おすすめは？');
+    await waitForText(() => el.textContent ?? '', '覚えていることからの案内です');
+    await waitForText(() => chips(el).join('|'), '税務試算を開いて');
+    expect(chips(el)).not.toContain('今日の予定');
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 「🗑 履歴」で計画ごと消したら、返事に付いていたボタンも下げる (消した計画を、残ったボタンが作り直さない)', async () => {
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(coachState()));
+    await claim();
+    const el = await ask('おはよう');
+    await briefing(el, 1);
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    expect(chips(el)).toContain('今日の予定'); // 針が的に当たる標本
+    const erase = await waitForElement(() => el.querySelector<HTMLButtonElement>('button[aria-label="会話履歴を消去"]'), '「🗑 履歴」のボタン');
+    await act(async () => { erase.click(); });
+    await waitForText(() => String(localStorage.getItem(COACH_STATE_KEY)), 'null');
+    expect(chips(el)).not.toContain('今日の予定');
+    expect(chips(el).some((c) => c.endsWith('を開いて'))).toBe(false);
+  });
+
+  it('★ 記録を読んでいる間に「🗑 履歴」で計画を消したら、遅れて出る返事に消したタスクを並べない', async () => {
+    const state = coachState();
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(state));
+    await claim();
+    let open!: () => void;
+    const gate = new Promise<void>((r) => { open = r; });
+    const store = getRecordStore();
+    const real = store.list.bind(store);
+    const spy = vi.spyOn(store, 'list').mockImplementation((async (...a: Parameters<typeof real>) => {
+      await gate;
+      return real(...a);
+    }) as typeof store.list);
+    const el = await ask('おはよう');
+    const erase = await waitForElement(() => {
+      const b = el.querySelector<HTMLButtonElement>('button[aria-label="会話履歴を消去"]');
+      return b !== null && !b.disabled ? b : null;
+    }, '押せる「🗑 履歴」');
+    await act(async () => { erase.click(); });
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBeNull();
+    await act(async () => { open(); });
+    const reply = await briefing(el, 1);
+    expect(reply).not.toContain('ゴールコーチ');
+    expect(reply).not.toContain(dailyPlan(state, localIsoDate()).items[0]!.title);
+    await waitForText(() => chips(el).join('|'), 'を開いて');
+    expect(chips(el)).not.toContain('今日の予定');
+    spy.mockRestore();
+  });
+
+  it('ボタンの並び: 画面 → 言葉。画面が無いときだけコーチのボタンを続け、同じ文は 1 つにする', () => {
+    expect(guidedChips(['売上集計を開いて'], ['今日の予定'], ['✅ #4 できた'])).toEqual(['売上集計を開いて', '今日の予定']);
+    expect(guidedChips([], ['今日の予定'], ['✅ #4 できた', '今日の予定', '全体を見せて'])).toEqual(['今日の予定', '✅ #4 できた', '全体を見せて']);
+    expect(guidedChips(['売上集計を開いて'], [], ['全体を見せて'])).toEqual(['売上集計を開いて']);
   });
 });

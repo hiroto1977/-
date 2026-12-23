@@ -10,11 +10,15 @@
  *   (実測 2026-12-20: 「おはよう」「おはようございます」「今日の用事」「今日の用事を教えて」)。ゴールコーチの
  *   「今日の予定」「今日のタスク」と、期限のカレンダーを開く「期限」は拾わない (それぞれの持ち主が答える)。
  * - **期限の文は計算した物だけ**。題・日付・残りの日数は `deadlineCalendar.ts` の物をそのまま使い、ここで法の期限を書かない。
+ * - **ゴールコーチの今日のタスクも並べる** (2026-12-23 · 利用者の答え「進めて」)。計画が動いているときだけ、コーチの
+ *   「今日の予定」と同じ組み立て (`dailyPlan`) の題を並べる。記録 (できた / できなかった) はコーチの持ち場なので、
+ *   ここでは言い方 (「今日の予定」) を案内するだけにする。外へ送る文 (`agentBriefingSend.ts`) には入れない。
  *
  * 純関数で、IO は持たない (読み取りは `ChatbotWidget` がする)。
  */
 import { guideDateLine, type GuideDate, type GuideScreen } from './agentGuide';
 import { deadlineDaysText, type Deadline } from './deadlineCalendar';
+import type { DailyPlan } from './goalCoach';
 import { NEXT_ACTION_LEVEL_LABEL, type NextAction, type NextActions } from './nextActions';
 import type { ServiceId } from '../../shared/serviceId';
 
@@ -23,6 +27,12 @@ export const AGENT_BRIEFING_LABEL = 'パーソナルエージェント · 今日
 
 /** 返事に並べる期限の数の天井 (それより多ければ件数だけ言う)。 */
 export const MAX_BRIEFING_DEADLINES = 5;
+
+/** 返事に並べるゴールコーチのタスクの数の天井 (それより多ければ件数だけ言う)。 */
+export const MAX_BRIEFING_COACH_TASKS = 5;
+
+/** ゴールコーチの予定を出す言い方 (コーチが拾う言葉。返事の案内と、下に出すボタンが同じ 1 つを使う)。 */
+export const COACH_PLAN_PHRASE = '今日の予定';
 
 const BRIEFING_PATTERNS: readonly RegExp[] = [
   /^\s*おはよ(?:う|ー)(?:ございます)?\s*[。．.！!〜~ー]*\s*$/u,
@@ -48,8 +58,28 @@ export interface BriefingInput {
   readonly memoryDates: readonly GuideDate[];
   /** ホームの「今やること」と同じ一覧 (`readNextActionsNow` の結果 · 2026-12-22)。記録を読めなかったら `null`。 */
   readonly nextActions: NextActions | null;
+  /** ゴールコーチの今日やる分 (`dailyPlan` の結果 · 2026-12-23)。計画が動いていなければ `null` (何も言わない)。 */
+  readonly coachPlan: DailyPlan | null;
   /** 画面の名前を引く (`SERVICES` のラベル)。 */
   readonly labelOf: (id: ServiceId) => string;
+}
+
+/** ゴールコーチの今日のタスクの行 (計画が動いていなければ 0 行)。 */
+export function briefingCoachLines(plan: DailyPlan | null): readonly string[] {
+  if (plan === null) return [];
+  if (plan.items.length === 0) return ['ゴールコーチの今日のタスクは、残っていません。'];
+  const lines = [`ゴールコーチの今日のタスク (${plan.items.length} 件・${plan.minutes} 分):`];
+  for (const t of plan.items.slice(0, MAX_BRIEFING_COACH_TASKS)) lines.push(`・#${t.id} ${t.title} (${t.minutes}分)`);
+  const rest = plan.items.length - MAX_BRIEFING_COACH_TASKS;
+  if (rest > 0) lines.push(`ほか ${rest} 件あります。`);
+  if (plan.overdue.length > 0) lines.push(`⚠ 期日を過ぎたタスクが ${plan.overdue.length} 件あります。`);
+  lines.push(`「${COACH_PLAN_PHRASE}」と話すと、終わった印を付けるボタンが出ます。`);
+  return lines;
+}
+
+/** 「今日の用事」の返事の下に足すボタン (ゴールコーチのタスクが残っているときだけ)。 */
+export function briefingCoachChips(plan: DailyPlan | null): readonly string[] {
+  return plan !== null && plan.items.length > 0 ? [COACH_PLAN_PHRASE] : [];
 }
 
 /**
@@ -104,6 +134,7 @@ export function briefingText(input: BriefingInput): string {
   } else if (input.memoryCount > 0) {
     lines.push(`覚えていることが ${input.memoryCount} 件あります (「何を覚えてる？」で見られます)。`);
   }
+  lines.push(...briefingCoachLines(input.coachPlan));
   if (input.nextActions === null) {
     lines.push('⚠ 「今やること」は、記録を読めなかったので並べられませんでした。「ホーム」の画面で確かめてください。');
   } else {
