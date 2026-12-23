@@ -284,12 +284,14 @@ const EXIT_MARKERS: readonly string[] = ['コーチをやめ', 'コーチ終了'
 const EXIT_GOAL = /目標を消(?![化費耗極])/u;
 // やり直しは**それを頼んだ発話**だけを読む (2026-12-23)。直す前は文のどこかに「やり直し」が在るだけで計画を捨てていた ——
 // 「#3 はやり直しになったので できなかった」で計画ごと消え、聞き取りの答え「人生をやり直したい」で聞き取りが最初へ戻った。
+// 合図は今までどおり「やり直し」の字 (「やり直す」「やり直そう」は、直す前も読んでいない —— 新しく読んで計画を消さない)。そのうえで:
 // - どの段階でも: 発話の全体が「前置き (重ねてよい) + やり直し + 語尾」の形 (`RESTART_PHRASE`)、またはコーチを名指しした言い方。
 // - 計画の確認中だけ: 「やり直し + 語尾」で**言い終わる**発話 (`RESTART_AT_END`)。確認中は「直すなら「やり直し」」と案内した直後で、
-//   預かっているのは確定前の計画だけ。「はい、やり直しで」を「はい」(確定) と読むと、頼みと逆のことが起きる。
-const RESTART_TAIL = 'やり直(?:し|す|そう)?[」、,\\s]*(?:で|に|を)?(?:する|します|して|したい|たい)?(?:ください|下さい|ほしい|欲しい|お願いします|お願い)?(?:です)?[」\\s。．.！!]*$';
+//   預かっているのは確定前の計画だけ。
+const RESTART_TAIL =
+  'やり直し[」』、。,\\s]*(?:で|に|を)?(?:する|します|して|したい|しよう|ます|て|たい|ましょう|といて)?(?:ください|下さい|ほしい|欲しい|お願いします|お願い)?(?:です)?[」』\\s。．.！!]*$';
 const RESTART_PHRASE = new RegExp(
-  `^[「\\s]*(?:(?:やっぱり|やはり|ごめん|すみません|違う|はい|もう一回|もう一度|もう1回|もう1度|コーチを|計画を|目標を|聞き取りを|全体を|全部|一から|1から|最初から|はじめから|初めから)[、,\\s]*)*${RESTART_TAIL}`,
+  `^[「『\\s]*(?:(?:やっぱり|やはり|ごめん|すみません|違う|いや|はい|うん|ええ|ok|了解|もう一回|もう一度|もう1回|もう1度|コーチを|この計画は|この計画を|この計画|計画を|計画の|目標を|聞き取りを|全体を|全部|ゼロから|一から|1から|最初から|はじめから|初めから)[、,\\s]*)*${RESTART_TAIL}`,
   'u',
 );
 const RESTART_AT_END = new RegExp(RESTART_TAIL, 'u');
@@ -317,8 +319,8 @@ const HABIT_OFF_MARKERS: readonly string[] = ['習慣をやめ', '習慣を外',
 // 先へ続く文 (「毎日やるのはやめて毎週やる」「習慣にしないと続かない」) は読まない。
 const HABIT_STOP_AT_END =
   /(?:習慣にする|習慣にして|習慣化|毎日やる|毎週やる)(?:の|こと)?(?:を|は|も)?\s*(?:(?:やめ|止め|辞め)(?:る|ます|たい|て|よう|とく|ておく)?|やらない|しない|外す|外して|外します|外したい|解除(?:する|して|します|したい)?)(?:です|ください|下さい|ほしい|欲しい|お願いします|お願い)?[\s。．.！!]*$/u;
-// 毎週と読む言い方。語の中の「週1」(「来週12日」「週10分」) は読まない。
-const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:に)?\s*1(?![0-9])/u;
+// 毎週と読む言い方 (今までどおり「毎週」と「週1」)。語の中の「週1」(「来週12日」「週10分」) は読まない。
+const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週1(?![0-9])/u;
 const CANCEL_MARKERS: readonly string[] = ['キャンセル', 'やめておく', '今はいい'];
 const SPLIT_CAUSE_MARKERS: Readonly<Record<SplitCause, readonly string[]>> = {
   large: ['大きすぎ', '大きい', '重すぎ', '多すぎ'],
@@ -1038,6 +1040,19 @@ function readAddRequest(text: string): { readonly request: AddRequest; readonly 
 
 export const parseAddRequest = (text: string): AddRequest => readAddRequest(text).request;
 
+const ADD_NAME_ASK = '足すタスクの名前が読めませんでした。「追加: 見積書を送る」のように、追加: の後ろに名前を書いてください。';
+
+/** 発話の最後の「追加」のすぐ後ろが、頼む言い終わり (して…・します・したい…・する。・お願い) か。 */
+const ADD_REQUEST_TAIL = /^\s*(?:を|の|で)?(?:して|しと|します(?!か)|したい|する(?=[\s。．.！!]*$)|お願い)/u;
+/**
+ * 題を読めなかったが、足す頼みの形で言い終わっている発話か (「#5の後に決済の確認を追加して」「できなかった分を追加しておいて」)。
+ * こういう発話を、後ろの読み (完了・できなかった・習慣・優先度) へ落とさない —— 題の中の数や「済」「できなかった」で、言っていないタスクが変わる。
+ */
+function endsAsAddRequest(text: string): boolean {
+  const end = ADD_AT_END.exec(text);
+  return end !== null && end[2] === '追加' && ADD_REQUEST_TAIL.test(String(end[3]));
+}
+
 const SPLIT_CAUSES: readonly SplitCause[] = ['large', 'time', 'start'];
 
 /** 発話から原因を読む (「1」〜「3」または言い回し)。読めなければ null。 */
@@ -1063,20 +1078,6 @@ const CAUSE_LABEL: Readonly<Record<SplitCause, string>> = { large: '大きすぎ
 
 /** 原因を選ぶボタン (名前をそのまま答えにする)。 */
 const CAUSE_CHIPS: readonly string[] = [...SPLIT_CAUSES.map((c) => CAUSE_LABEL[c]), 'キャンセル'];
-
-/**
- * 原因を聞いている途中の発話が、原因の答えではなく**ほかの頼み**か (呼ぶのは、発話から原因が読めたときだけ)。
- * 読むのは、はっきり別の頼みだと分かる 2 つだけ —— ほかはどれも、今までどおり原因の答えとして読む:
- * - 別のタスクだけを # で名指ししている (「#7 は時間がかかったけど完了」)。保留中のタスクの番号が 1 つでも在れば答えとして読む。
- * - コーチの使い方を聞いている (「コーチの使い方が分からない」の「分からな」を原因と読まない)。
- * # の無い番号・「今日の予定」「全体」「見直し」は見ない: 原因の答えに普通に出る言葉で (「5日あっても終わりが見えない」「全体的に大きすぎた」)、
- * 別の頼みと読むと、言っていないタスクを完了にしたり、問いが宙に浮いたりする。
- */
-function isOtherRequest(t: string, pending: number): boolean {
-  const named = taskIdsIn(t);
-  if (named.length > 0) return !named.includes(pending);
-  return containsAny(t, HELP_MARKERS);
-}
 
 /** 完了の取り消し: 完了の印と日付を外して予定へ戻す (2026-12-23 —— ボタンの押し間違いを直せるように)。 */
 function undoTurn(state: CoachState, id: number, today: string, related: readonly ServiceId[]): CoachTurn {
@@ -1213,7 +1214,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   if (!add.named && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
     return turn(null, 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。', ['目標を決めたい', '何ができる？']);
   }
-  if (!add.named && (RESTART_PHRASE.test(t) || containsAny(t, RESTART_MARKERS) || (state.phase === 'review' && RESTART_AT_END.test(t)))) {
+  const asksRestart = t.includes('やり直し') && (RESTART_PHRASE.test(t) || (state.phase === 'review' && RESTART_AT_END.test(t)));
+  if (!add.named && (asksRestart || containsAny(t, RESTART_MARKERS))) {
     const fresh = newCoachState(today);
     return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, PERSONA_CHIPS);
   }
@@ -1261,7 +1263,10 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   }
 
   if (state.phase === 'review') {
-    if (containsAny(t, OK_MARKERS)) {
+    // やり直し・終了の言葉を含む発話は、確定の返事として読まない (「はい、やり直しましょう」「追加はいらない。コーチを終了して」の
+    // 「はい」で計画を確定しない —— 頼みと逆のことをしない)。やり直し・終了と読めた発話は、上で受けている。
+    const mentionsEnding = t.includes('やり直') || containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t);
+    if (!mentionsEnding && containsAny(t, OK_MARKERS)) {
       const active: CoachState = { ...state, phase: 'active' };
       return turn(active, `計画を確定しました。毎日、「今日の予定」と話しかけてください。\n\n${renderPlan(active, today)}`, planChips(active, today), related);
     }
@@ -1274,7 +1279,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
 
   // active
   if (adding === 'blank') {
-    return turn(state, '足すタスクの名前が読めませんでした。「追加: 見積書を送る」のように、追加: の後ろに名前を書いてください。', ['今日の予定', '全体を見せて'], related);
+    return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
   }
   if (adding !== null) {
     if (state.nodes.length >= MAX_NODES) return turn(state, `計画が大きくなりすぎています (上限 ${MAX_NODES})。完了した物を整理するか、やり直しで作り直してください。`, ['全体を見せて'], related);
@@ -1285,6 +1290,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     const next: CoachState = { ...state, nodes: [...state.nodes, node], nextId: state.nextId + 1 };
     return turn(next, `#${node.id} 「${node.title}」を追加しました (30分・〜${node.due ?? '期日なし'})。時間が違えば作り直しの時に直します。`, ['今日の予定'], related);
   }
+  // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
+  if (endsAsAddRequest(text)) return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
   // 「できなかった」の原因を聞いている途中: 原因が読めれば割る・「キャンセル」なら保留をやめる。
   // 読めない発話は飲み込まず、ふつうのコーチの言い回しとして続けて読む。
   // ★ 原因として読むのは、**ほかの頼みでない発話だけ** (2026-12-23)。直す前はどの発話も先に原因として読み、
@@ -1292,7 +1299,15 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   if (state.splitFor !== undefined) {
     if (containsAny(t, CANCEL_MARKERS)) return turn(withoutPending(state), '割るのをやめました。タスクはそのままです。', ['今日の予定', '全体を見せて'], related);
     const cause = parseSplitCause(t);
-    if (cause !== null && !isOtherRequest(t, state.splitFor)) return splitTurn(state, state.splitFor, cause, related);
+    if (cause !== null) {
+      // # で名指しが在れば、保留中のタスクの番号を含むときだけ原因の答え (別のタスクだけを名指しした発話は、下でその頼みとして読む)。
+      const named = taskIdsIn(t);
+      if (named.includes(state.splitFor)) return splitTurn(state, state.splitFor, cause, related);
+      if (named.length === 0) {
+        // コーチの使い方を聞く発話 (「コーチの使い方が分からない」) は、「分からない」を原因と読まずに使い方を答える。
+        return containsAny(t, HELP_MARKERS) ? helpTurn(state, related) : splitTurn(state, state.splitFor, cause, related);
+      }
+    }
   }
   // 完了の取り消し。「完了を取り消して」「未完了に戻して」は番号だけでも読み (完了の報告と読み違えると逆になる)、
   // ただの「取り消し」は # の付いた番号が在るときだけ読む (「予約を取り消して」のような別の依頼を飲み込まない)。
@@ -1310,7 +1325,13 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     if (undoPhrase || completed || !(containsAny(rest, DONE_MARKERS) || containsAny(rest, FAIL_MARKERS))) return undoTurn(state, undoId, today, related);
   }
   if (containsAny(t, FAIL_MARKERS)) return failTurn(state, text, today, related);
-  if (isHabitOff(t)) return habitTurn(state, t, false, related);
+  if (isHabitOff(t)) {
+    // 番号を 2 つ以上言って「…のをやめる」で言い終わる発話は、どのタスクの話か形で決まらない (「#5 完了。#6 は毎日やるのをやめる」)。どれも変えずに聞き返す。
+    if (!containsAny(t, HABIT_OFF_MARKERS) && new Set(taskIdsIn(t)).size > 1) {
+      return turn(state, '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', ['全体を見せて'], related);
+    }
+    return habitTurn(state, t, false, related);
+  }
   if (containsAny(t, HABIT_ON_MARKERS)) return habitTurn(state, t, true, related);
   if (containsAny(t, PRIORITY_UP_MARKERS)) return priorityTurn(state, t, 1, related);
   if (containsAny(t, PRIORITY_DOWN_MARKERS)) return priorityTurn(state, t, -1, related);
@@ -1337,16 +1358,19 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   }
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
   if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
-  if (containsAny(t, HELP_MARKERS)) {
-    return turn(
-      state,
-      '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「#3 取り消し」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
-      ['今日の予定', '全体を見せて', '見直して'],
-      related,
-    );
-  }
+  if (containsAny(t, HELP_MARKERS)) return helpTurn(state, related);
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
   return null;
+}
+
+/** コーチの使い方の返事。 */
+function helpTurn(state: CoachState, related: readonly ServiceId[]): CoachTurn {
+  return turn(
+    state,
+    '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「#3 取り消し」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
+    ['今日の予定', '全体を見せて', '見直して'],
+    related,
+  );
 }
 
 // --- 保存値の読み (型が守らない) ------------------------------------------------

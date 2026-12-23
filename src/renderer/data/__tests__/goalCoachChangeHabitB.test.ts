@@ -206,8 +206,10 @@ describe('習慣の 1 手: 習慣にする', () => {
     expect(cycle('#4 習慣にする')).toBe('daily');
     // 針が的に当たる標本: 名指しすれば毎週になる
     expect(cycle('#4 習慣にする 週1')).toBe('weekly');
-    expect(cycle('#4 習慣にする 週に1回')).toBe('weekly');
-    expect(cycle('#4 習慣にする 週 1')).toBe('weekly');
+    // 「週に1」「週 1」は今までどおり毎週と読まない (「毎日やる 週に1日は休む」を毎週にしない)
+    expect(cycle('#4 習慣にする 週に1回')).toBe('daily');
+    expect(cycle('#4 習慣にする 週 1')).toBe('daily');
+    expect(cycle('#4 毎日やる 週に1日は休む')).toBe('daily');
     expect(cycle('#4 毎週やる')).toBe('weekly');
     expect(cycle('#4 習慣にする 週１')).toBe('weekly');
   });
@@ -228,6 +230,18 @@ describe('習慣の 1 手: 習慣にする', () => {
     expect(nodeOf(off.state, 4).repeat).toBeUndefined();
     // 針が的に当たる標本: 「やめる」の語が無ければ習慣にする
     expect(nodeOf(say(s, '#4 毎週やるのを続ける').state, 4).repeat).toBe('weekly');
+  });
+
+  it('★ 番号を 2 つ言って「…のをやめる」で言い終わる発話は、どのタスクも変えずに聞き返す (先頭の番号のタスクの習慣を外さない)', () => {
+    const s = activeState();
+    const both = say(say(s, '#5 毎日やる').state, '#6 毎日やる').state;
+    for (const text of ['#5 完了。#6 は毎日やるのをやめる', '#5 できた。#6 は毎日やるのをやめたい', '#5 は続ける。#6 は習慣にするのをやめる', '#6 は続けるけど #5 は毎日やるのをやめる']) {
+      expect(say(both, text), text).toEqual({ state: both, text: '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', suggestions: ['全体を見せて'], relatedServices: RELATED });
+    }
+    // 針が的に当たる標本: 番号が 1 つ (同じ番号を 2 度言っても) なら外す
+    expect(nodeOf(say(both, '#6 は毎日やるのをやめる').state, 6).repeat).toBeUndefined();
+    expect(nodeOf(say(both, '#6 は、#6 だけは毎日やるのをやめる').state, 6).repeat).toBeUndefined();
+    expect(nodeOf(say(both, '#6 は毎日やるのをやめる').state, 5).repeat).toBe('daily');
   });
 
   it('★ 「やめる」の語で言い終わらなければ、外す頼みとして読まない (理由・題の中の語・打ち消し・先へ続く文)', () => {
