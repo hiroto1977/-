@@ -272,8 +272,11 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     ]) {
       const t = say(s, text);
       expect(t.text, text).toBe(ask);
-      expect(t.state, text).toEqual(s);
+      expect(t, text).toEqual(say(s, '追加:')); // 題の無い「追加:」と同じ返事 (文・ボタン・関連の画面)
     }
+    expect(say(s, '追加:').suggestions).toEqual(['今日の予定', '全体を見せて']);
+    // 「足して」「加えて」の後ろの頼む言葉では聞き返さない (計算の頼みはコーチが飲まない)
+    for (const text of ['売上に消費税を加えてお願いします', '1000に80を足してしておいて']) expect(coachTurn(s, text, TODAY), text).toBeNull();
     // 原因を聞いている途中も同じ (原因の言葉・「キャンセル」が題に在っても、割らない・問いを取り消さない)
     const pending = stateOf(say(s, '#5 できなかった'));
     for (const text of ['忙しい日の段取りを追加しておいて', 'キャンセルの連絡を追加しておいて', '時間が足りず終わらなかった分を追加しといて']) {

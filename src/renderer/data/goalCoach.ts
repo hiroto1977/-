@@ -284,7 +284,7 @@ const EXIT_MARKERS: readonly string[] = ['コーチをやめ', 'コーチ終了'
 const EXIT_GOAL = /目標を消(?![化費耗極])/u;
 // やり直しは**それを頼んだ発話**だけを読む (2026-12-23)。直す前は文のどこかに「やり直し」が在るだけで計画を捨てていた ——
 // 「#3 はやり直しになったので できなかった」で計画ごと消え、聞き取りの答え「人生をやり直したい」で聞き取りが最初へ戻った。
-// 合図は今までどおり「やり直し」の字 (「やり直す」「やり直そう」は、直す前も読んでいない —— 新しく読んで計画を消さない)。そのうえで:
+// 合図は今までどおり「やり直し」の字 (どちらの形もこの字を要る。「やり直す」「やり直そう」は、直す前も読んでいない —— 新しく読んで計画を消さない)。そのうえで:
 // - どの段階でも: 発話の全体が「前置き (重ねてよい) + やり直し + 語尾」の形 (`RESTART_PHRASE`)、またはコーチを名指しした言い方。
 // - 計画の確認中だけ: 「やり直し + 語尾」で**言い終わる**発話 (`RESTART_AT_END`)。確認中は「直すなら「やり直し」」と案内した直後で、
 //   預かっているのは確定前の計画だけ。
@@ -1214,7 +1214,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   if (!add.named && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
     return turn(null, 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。', ['目標を決めたい', '何ができる？']);
   }
-  const asksRestart = t.includes('やり直し') && (RESTART_PHRASE.test(t) || (state.phase === 'review' && RESTART_AT_END.test(t)));
+  const asksRestart = RESTART_PHRASE.test(t) || (state.phase === 'review' && RESTART_AT_END.test(t));
   if (!add.named && (asksRestart || containsAny(t, RESTART_MARKERS))) {
     const fresh = newCoachState(today);
     return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, PERSONA_CHIPS);
