@@ -23,7 +23,7 @@
 import type { ServiceId } from '../../shared/serviceId';
 import { addIsoDays, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
 import { isFiniteNumber } from '../../shared/num';
-import { coachOptions } from './goalCoachOptions';
+import { DUE_OPTIONS, HOURS_OPTIONS, coachOptions } from './goalCoachOptions';
 import { detectCrisis, detectHarmToOthers, detectDestructiveUrge } from './counseling';
 
 // --- 型 ------------------------------------------------------------------
@@ -615,6 +615,9 @@ function renderCritique(items: readonly Critique[]): string {
   return items.map((c) => `${c.severity === 'warn' ? '⚠' : '💭'} ${c.message}`).join('\n');
 }
 
+/** 立場を選ぶボタン (名前をそのまま答えにする —— `detectPersona` がどの名前も自分の立場として読む)。 */
+const PERSONA_CHIPS: readonly string[] = PERSONAS.map((p) => p.label);
+
 const personaMenu = (): string => PERSONAS.map((p, i) => `${i + 1}. ${p.label} — ${p.blurb}`).join('\n');
 
 // --- 会話の 1 手 -----------------------------------------------------------------
@@ -973,6 +976,20 @@ function splitTurn(state: CoachState, id: number, cause: SplitCause, related: re
 }
 
 /**
+ * いまの段階で押せる答え。アプリを開き直したとき、**途中だった聞き取り・計画の確認の続き**を同じボタンで出す
+ * (2026-12-23 —— 直す前は、開き直すと問いだけが残ってボタンが消えていた)。
+ */
+export function coachSuggestions(state: CoachState): readonly string[] {
+  if (state.phase === 'persona') return PERSONA_CHIPS;
+  if (state.phase === 'interview') {
+    const q = nextQuestion(state);
+    return q === null ? ['進めて'] : coachOptions(state, q.key).chips;
+  }
+  if (state.phase === 'review') return ['進めて', '見直して', 'やり直し'];
+  return state.splitFor === undefined ? ['今日の予定', '全体を見せて'] : ['1', '2', '3'];
+}
+
+/**
  * 会話の 1 手。
  * - 状態が無く、入口の言葉でもなければ `null` (コーチの出番ではない)。
  * - 状態が有れば、**利用者の言葉をまず終了・やり直しとして読み**、次にいまの段階として読む。
@@ -985,7 +1002,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
       newCoachState(today),
       `🎯 ゴールコーチです。あなたの目標を聞き取り、期限から逆算して、今日やることまで落とし込みます。\n` +
         `まず、いちばん近いものを選んでください。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`,
-      PERSONAS.slice(0, 3).map((_p, i) => `${i + 1}`),
+      PERSONA_CHIPS,
     );
   }
 
@@ -1001,7 +1018,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   }
   if (containsAny(t, RESTART_MARKERS)) {
     const fresh = newCoachState(today);
-    return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, ['1', '2', '3']);
+    return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, PERSONA_CHIPS);
   }
 
   const related = state.persona === null ? [] : personaOf(state.persona).services;
@@ -1009,11 +1026,12 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   if (state.phase === 'persona') {
     const id = detectPersona(text);
     if (id === null) {
-      return turn(state, `読み取れませんでした。番号 (1〜${PERSONAS.length}) か、あてはまる言葉で答えてください。\n${personaMenu()}`, ['1', '2', '3']);
+      return turn(state, `読み取れませんでした。番号 (1〜${PERSONAS.length}) か、あてはまる言葉で答えてください。\n${personaMenu()}`, PERSONA_CHIPS);
     }
     const next: CoachState = { ...state, phase: 'interview', persona: id };
     const q = QUESTIONS[0] as (typeof QUESTIONS)[number];
-    return turn(next, `「${personaOf(id).label}」で進めます。いくつか質問します。(1/${QUESTIONS.length})\n${q.ask}`, [], personaOf(id).services);
+    const options = coachOptions(next, q.key);
+    return turn(next, `「${personaOf(id).label}」で進めます。いくつか質問します。(1/${QUESTIONS.length})\n${q.ask}\n${options.note}`, options.chips, personaOf(id).services);
   }
 
   if (state.phase === 'interview') {
@@ -1022,12 +1040,12 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
     let value: string | null = clampText(text, MAX_ANSWER_CHARS);
     if (q.key === 'due') {
       const due = parseDue(text, today);
-      if (due === null) return turn(state, `期限を日付として読めませんでした。ISO 日付 (2026-12-31)・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, ['3か月後', '半年後', '年末'], related);
-      if (due < today) return turn(state, `${due} はすでに過ぎています。これから先の日付で教えてください。`, ['3か月後', '半年後', '年末'], related);
+      if (due === null) return turn(state, `期限を日付として読めませんでした。ISO 日付 (2026-12-31)・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, DUE_OPTIONS, related);
+      if (due < today) return turn(state, `${due} はすでに過ぎています。これから先の日付で教えてください。`, DUE_OPTIONS, related);
       value = due;
     } else if (q.key === 'hours') {
       const m = parseDailyMinutes(text);
-      if (m === null) return turn(state, '時間として読めませんでした。「1時間」「30分」「1.5時間」のように教えてください。', ['30分', '1時間', '2時間'], related);
+      if (m === null) return turn(state, '時間として読めませんでした。「1時間」「30分」「1.5時間」のように教えてください。', HOURS_OPTIONS, related);
       value = `${m}分`;
     } else if (value === '') {
       return turn(state, `空の答えは受け取れません。${q.ask}`, coachOptions(state, q.key).chips, related);
@@ -1038,7 +1056,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
     if (nq !== null) {
       const idx = QUESTION_KEYS.indexOf(nq.key) + 1;
       const options = coachOptions(after, nq.key);
-      return turn(after, `(${idx}/${QUESTIONS.length}) ${nq.ask}${options.note === '' ? '' : `\n${options.note}`}`, options.chips, related);
+      return turn(after, `(${idx}/${QUESTIONS.length}) ${nq.ask}\n${options.note}`.trimEnd(), options.chips, related);
     }
     const built = buildTree({ ...after, phase: 'review' }, today);
     const issues = critique(built, today);

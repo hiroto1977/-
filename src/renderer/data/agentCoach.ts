@@ -18,7 +18,7 @@ import { isCalendarDate } from '../../shared/isoDate';
 import { MAX_AGENT_MEMORY_CHARS } from './agentMemory';
 import { guideDateLine, guideDates } from './agentGuide';
 import { relevantMemories } from './agentMemoryShare';
-import { MAX_ANSWER_CHARS, PERSONAS, QUESTIONS, detectPersona, parseDailyMinutes, parseDue, type CoachState, type QuestionKey } from './goalCoach';
+import { MAX_ANSWER_CHARS, QUESTIONS, detectPersona, parseDailyMinutes, parseDue, personaOf, type CoachState, type QuestionKey } from './goalCoach';
 
 /** コーチの返事に添える物。 */
 export interface CoachMemoryHint {
@@ -61,7 +61,8 @@ const ACTIVITY = /(?:作業|仕事|勉強|集中|働|休)/u;
 function personaCandidate(memory: string): string | null {
   if (!SELF_ROLE.test(compact(memory))) return null;
   const id = detectPersona(memory);
-  return id === null ? null : `${PERSONAS.findIndex((p) => p.id === id) + 1}`;
+  // コーチの立場のボタンと同じ名前にする (同じ立場のボタンが 2 つ並ばない · 2026-12-23)。
+  return id === null ? null : personaOf(id).label;
 }
 
 function goalCandidate(memory: string): string | null {
@@ -117,10 +118,9 @@ function candidates(state: CoachState, memories: readonly string[], rows: readon
   }
 }
 
-/** 候補の 1 行 (立場は番号なので、名前を添える)。 */
-function candidateLine(state: CoachState, c: Candidate): string {
-  const answer = state.phase === 'persona' ? `${c.chip}. ${PERSONAS[Number(c.chip) - 1]!.label}` : c.chip;
-  return `・「${displayField(c.memory, MAX_AGENT_MEMORY_CHARS)}」 → ${answer}`;
+/** 候補の 1 行。 */
+function candidateLine(c: Candidate): string {
+  return `・「${displayField(c.memory, MAX_AGENT_MEMORY_CHARS)}」 → ${c.chip}`;
 }
 
 /** 今日の予定を出した返事か (「今日の予定」と、計画を確定した直後)。完了の報告に続く予定には、毎回は添えない。 */
@@ -154,7 +154,7 @@ export function coachMemoryHint(
   const found = candidates(after, memories, rows, today);
   if (found.length === 0) return NONE;
   return {
-    note: `\n\n🧠 覚えていることからの候補 (合っていれば下のボタンを押してください。違えばそのまま答えてください):\n${found.map((c) => candidateLine(after, c)).join('\n')}`,
+    note: `\n\n🧠 覚えていることからの候補 (合っていれば下のボタンを押してください。違えばそのまま答えてください):\n${found.map((c) => candidateLine(c)).join('\n')}`,
     chips: found.map((c) => c.chip),
   };
 }

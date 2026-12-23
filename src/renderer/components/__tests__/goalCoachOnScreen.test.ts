@@ -74,24 +74,43 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     expect(saved).toContain('月の売上を 100 万円にする');
   });
 
-  it('★ 「なぜ」「測り方」「障害」は、出た候補のボタンを押すだけで答えられる (2026-12-22)', async () => {
-    const el = await open();
-    const press = async (label: string): Promise<void> => {
-      const chip = await waitForElement(
-        () => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => b.textContent === label) ?? null,
-        `候補のボタン「${label}」`,
-      );
-      await act(async () => { chip.click(); });
-    };
-    for (const line of ['目標を決めたい', '1', '月の売上を 100 万円にする']) await say(el, line);
-    await waitForText(() => el.textContent ?? '', '下のボタンから選ぶか、自分の言葉で答えてください。');
-    await press('家族と過ごす時間を増やせる');
-    for (const line of ['半年後', '1時間']) await say(el, line);
-    await press('目標の「100 万円」に届いたか');
-    await press('任せられる人がいない');
+  const press = async (el: HTMLElement, label: string): Promise<void> => {
+    const chip = await waitForElement(
+      () => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => b.textContent === label) ?? null,
+      `候補のボタン「${label}」`,
+    );
+    await act(async () => { chip.click(); });
+  };
+  const savedAnswers = (): Record<string, string> => (JSON.parse(localStorage.getItem(COACH_STATE_KEY) ?? 'null') as { answers: Record<string, string> }).answers;
+
+  it('★ 立場から障害まで、出たボタンを押すだけで計画まで進む。途中で開き直しても続きのボタンが出る (2026-12-23)', async () => {
+    let el = await open();
+    await say(el, '目標を決めたい');
+    for (const label of ['会社員', '評価を上げる', '自信を持って働けるようになる']) await press(el, label);
+    await waitForText(() => el.textContent ?? '', '(3/6)');
+    // 開き直す (端末に残した続きから)
+    await act(async () => { root!.unmount(); });
+    container!.remove();
+    el = await open();
+    for (const label of ['半年後', '1時間', '1 週間に学んだ時間', '周りに相談できる人がいない']) await press(el, label);
     await waitForText(() => el.textContent ?? '', '期限から逆算して計画を作りました');
-    const answers = (JSON.parse(localStorage.getItem(COACH_STATE_KEY) ?? 'null') as { answers: Record<string, string> }).answers;
-    expect(answers).toMatchObject({ why: '家族と過ごす時間を増やせる', measure: '目標の「100 万円」に届いたか', blocker: '任せられる人がいない' });
+    expect(savedAnswers()).toMatchObject({ goal: '評価を上げる', hours: '60分', measure: '1 週間に学んだ時間', blocker: '周りに相談できる人がいない' });
+    await press(el, '進めて');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"phase":"active"');
+    // 計画ができた後に開き直すと、予定のボタンといつもの提案の両方が在る
+    await act(async () => { root!.unmount(); });
+    container!.remove();
+    el = await open();
+    const chips = Array.from(el.querySelectorAll('.concierge-chips button')).map((b) => b.textContent);
+    expect(chips).toEqual(['今日の予定', '全体を見せて', '何ができる？', '額面40万の手取りは？', '組織の体制を教えて']);
+  });
+
+  it('★ 目標に数字を書けば、測り方の先頭にその数字が出る (2026-12-22)', async () => {
+    const el = await open();
+    for (const line of ['目標を決めたい', '1', '月の売上を 100 万円にする', '家族を安心させたいから', '半年後', '1時間']) await say(el, line);
+    await press(el, '目標の「100 万円」に届いたか');
+    await waitForText(() => el.textContent ?? '', '(6/6)');
+    expect(savedAnswers().measure).toBe('目標の「100 万円」に届いたか');
   });
 
   it('★ 「コーチをやめる」で預かった目標を端末から消す', async () => {

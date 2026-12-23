@@ -25,11 +25,11 @@ const AT_HOURS = [...AT_DUE, '半年後'];
 const AT_REVIEW = [...AT_HOURS, '1時間', '合格 1 回', 'なし'];
 
 describe('聞き取りの間 —— 答えの候補', () => {
-  it('★ 立場: 番号と名前を元の文つきで出し、その番号はコーチがその立場として読む', () => {
+  it('★ 立場: 名前を元の文つきで出し、その名前はコーチがその立場として読む', () => {
     const h = hint(after(), '私は会社員', '犬の名前はポチ');
-    expect(h).toEqual({ note: `${HEAD}・「私は会社員」 → 4. 会社員`, chips: ['4'] });
+    expect(h).toEqual({ note: `${HEAD}・「私は会社員」 → 会社員`, chips: ['会社員'] });
     expect(coachTurn(after(), h.chips[0]!, TODAY)!.state!.persona).toBe('employee');
-    for (const [i, p] of PERSONAS.entries()) expect(hint(after(), `仕事は${p.label}`).chips, p.label).toEqual([`${i + 1}`]);
+    for (const p of PERSONAS) expect(hint(after(), `仕事は${p.label}`).chips, p.label).toEqual([p.label]);
   });
 
   it.each(['A社の担当は税理士の人', '取引先は会社員が多い', '私はポチの飼い主', '税理士', 'その私は会社員'])('立場: 自分の立場を述べていない「%s」では出さない', (t) => {
@@ -37,7 +37,7 @@ describe('聞き取りの間 —— 答えの候補', () => {
   });
 
   it.each(['わたしは会社員', '僕は 会社員', 'ぼくは会社員', '俺は会社員', '自分は会社員', '職業: 会社員', '職種は会社員', '本業は会社員'])('立場: 「%s」を読む', (t) => {
-    expect(hint(after(), t).chips).toEqual(['4']);
+    expect(hint(after(), t).chips).toEqual(['会社員']);
   });
 
   it('★ 目標: 目標と書いた文・したいことの文を、答えの形にして出す', () => {

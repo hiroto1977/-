@@ -1271,8 +1271,8 @@ button.chip:hover { border-color: var(--accent); background: var(--accent-soft);
 .concierge-confirm-preview li, .voice-confirm-preview li { overflow-wrap: anywhere; }
 .concierge-confirm-truncated, .voice-confirm-truncated { color: var(--text-muted); margin-left: 4px; }
 .concierge-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 4px; }
-/* 候補が何段になっても、入力欄を窓の外へ押し出さない (2026-12-23)。4 段目からはこの中で送って見る。 */
-.concierge.floating .concierge-chips { max-height: 104px; flex-shrink: 0; overflow-y: auto; }
+/* 候補が何段になっても、入力欄を窓の外へ押し出さない (2026-12-23)。5 段目からはこの中で送って見る。 */
+.concierge.floating .concierge-chips { max-height: 134px; flex-shrink: 0; overflow-y: auto; }
 .concierge.docked .concierge-chips { padding: 4px 16px 6px; }
 /* 提案のチップは押せる大きさ (WCAG 2.5.8: 24px 以上)。字の高さのままだと 23px で、6px の間隔では例外も満たさない (パス 506)。 */
 .concierge-chips button { font-size: 11.5px; border-radius: 999px; padding: 3px 10px; min-height: 24px; }
