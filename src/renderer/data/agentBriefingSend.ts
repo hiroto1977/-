@@ -11,6 +11,7 @@
  *
  * 端末の外の人が読む文なので、「おはよう」より狭い:
  * - **覚えていることは送らない** (件数も日付も)。端末の中だけに置く約束の物である。
+ * - **ゴールコーチのタスクは送らない** (2026-12-23)。自分の目標は端末の中だけの物で、送る側が読む欄 (`BriefingSendInput`) に入れていない。
  * - **守りの用事は送らない** (`SECURITY_ACTION_IDS`)。「暗号化した控えが無い」のような弱い所を人の集まる場所へ流さない。
  * - 送るのは題だけ。理由の文 (`why`) は相談の題や相手の名前を含むことがあるので載せない。
  * - 読めなかった物が在れば、**一部だけを全部のように送らず**断る。
@@ -97,7 +98,8 @@ export function briefingSendBody(topic: BriefingSendTopic, input: BriefingSendIn
   const wanted = topic === 'deadlines' ? [] : topic === 'both' ? briefingActions(input.nextActions) : input.nextActions.actions;
   const actions = wanted.filter((a) => !SECURITY_ACTION_IDS.includes(a.id));
   if (due.length === 0 && actions.length === 0) {
-    return { refusal: '送る用事が見つかりませんでした (守りの用事は送りません)。' };
+    // 「今日の用事」は、画面の返事がゴールコーチのタスクも並べる。送らないことを、ここでも言う。
+    return { refusal: `送る用事が見つかりませんでした (${topic === 'both' ? '守りの用事とゴールコーチのタスク' : '守りの用事'}は送りません)。` };
   }
   const lines: string[] = [];
   if (due.length > 0) {
@@ -110,7 +112,7 @@ export function briefingSendBody(topic: BriefingSendTopic, input: BriefingSendIn
   const notes: string[] = [];
   if (topic === 'both' && !input.calendarChosen) notes.push('期限はまだ数えていないので入っていません。');
   if (topic !== 'deadlines') {
-    notes.push('守りの用事と覚えていることは、送る文に入れていません。');
+    notes.push(topic === 'both' ? '守りの用事・覚えていること・ゴールコーチのタスクは、送る文に入れていません。' : '守りの用事と覚えていることは、送る文に入れていません。');
     // 一覧は上から決まった数で切ってある。切った分は題が分からないので、入っていないことだけを言う。
     if (input.nextActions.hidden > 0) notes.push(`一覧に出ていない用事がほかに ${input.nextActions.hidden} 件あり、それも入っていません。`);
   }

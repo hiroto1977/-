@@ -7,6 +7,7 @@ import { SECURITY_ACTION_IDS, briefingDraftIntent, briefingSendBody, parseBriefi
 import { MAX_BRIEFING_DEADLINES, briefingDeadlineLine, dueDeadlines } from '../agentBriefing';
 import { parseDataSendCommand } from '../agentChain';
 import { EMPTY_DEADLINE_SETTINGS, sanitizeDeadlineSettings, upcomingDeadlines, type Deadline } from '../deadlineCalendar';
+import type { DailyPlan } from '../goalCoach';
 import type { NextAction, NextActions } from '../nextActions';
 
 const TODAY = '2027-01-07';
@@ -15,6 +16,8 @@ const action = (patch: Partial<NextAction>): NextAction => ({ id: 'sales-gap', l
 const list = (actions: readonly NextAction[], hidden = 0): NextActions => ({ actions, hidden, counts: { now: 0, soon: 0 } });
 const input = (patch: Partial<BriefingSendInput> = {}): BriefingSendInput => ({ deadlines, calendarChosen: true, calendarNote: null, nextActions: list([action({})]), ...patch });
 const GUARD = '守りの用事と覚えていることは、送る文に入れていません。';
+/** 「今日の用事」を送るとき (画面の返事はゴールコーチのタスクも並べるので、それも入れないと言う)。 */
+const GUARD_BOTH = '守りの用事・覚えていること・ゴールコーチのタスクは、送る文に入れていません。';
 
 describe('parseBriefingSendCommand —— 拾う言い回し', () => {
   it.each([
@@ -48,7 +51,7 @@ describe('briefingSendBody —— 送る文', () => {
     const body = briefingSendBody('both', input({ nextActions: list([action({ id: 'claims-open', level: 'now', title: '苦情が 1 件' }), action({})]) }), TODAY);
     expect(body).toEqual({
       text: [`近い期限 (${TODAY} 時点):`, ...due.map(briefingDeadlineLine), `今やること (${TODAY} 時点):`, '・[急ぎ] 苦情が 1 件', '・[早めに] 売上の記録が止まっています'].join('\n'),
-      note: GUARD,
+      note: GUARD_BOTH,
     });
     expect(due.length).toBeGreaterThan(0);
   });
@@ -64,12 +67,14 @@ describe('briefingSendBody —— 送る文', () => {
     const only = { refusal: '送る用事が見つかりませんでした (守りの用事は送りません)。' };
     expect(briefingSendBody('actions', input({ nextActions: list(guards) }), TODAY)).toEqual(only);
     expect(briefingSendBody('deadlines', input({ deadlines: [] }), TODAY)).toEqual(only);
+    // 「今日の用事」は、画面の返事に並ぶゴールコーチのタスクも送らないと言う
+    expect(briefingSendBody('both', input({ deadlines: [], nextActions: list(guards) }), TODAY)).toEqual({ refusal: '送る用事が見つかりませんでした (守りの用事とゴールコーチのタスクは送りません)。' });
   });
 
   it('期限の用事は、両方を送るときは 1 度だけ・今やることだけなら入れる', () => {
     const next = list([action({ id: 'deadline-now', title: '期限の用事' })]);
     const both = briefingSendBody('both', input({ nextActions: next }), TODAY);
-    expect(both).toEqual({ text: [`近い期限 (${TODAY} 時点):`, ...due.map(briefingDeadlineLine)].join('\n'), note: GUARD });
+    expect(both).toEqual({ text: [`近い期限 (${TODAY} 時点):`, ...due.map(briefingDeadlineLine)].join('\n'), note: GUARD_BOTH });
     expect(briefingSendBody('actions', input({ nextActions: next }), TODAY)).toEqual({ text: `今やること (${TODAY} 時点):\n・[早めに] 期限の用事`, note: GUARD });
   });
 
@@ -95,7 +100,7 @@ describe('briefingSendBody —— 送る文', () => {
     expect(briefingSendBody('deadlines', input(none), TODAY)).toEqual({
       refusal: '期限はまだ数えていません —— 「経営サマリー」の画面の「期限のカレンダー」で法人か個人事業かを選ぶと、送れるようになります。',
     });
-    expect(briefingSendBody('both', input(none), TODAY)).toEqual({ text: `今やること (${TODAY} 時点):\n・[早めに] 売上の記録が止まっています`, note: `期限はまだ数えていないので入っていません。${GUARD}` });
+    expect(briefingSendBody('both', input(none), TODAY)).toEqual({ text: `今やること (${TODAY} 時点):\n・[早めに] 売上の記録が止まっています`, note: `期限はまだ数えていないので入っていません。${GUARD_BOTH}` });
     expect(briefingSendBody('actions', input(none), TODAY)).toMatchObject({ note: GUARD });
   });
 });
@@ -141,5 +146,27 @@ describe('parseBriefingDraftCommand —— メールの下書き', () => {
     expect(briefingDraftIntent({ topic: 'deadlines', to: TO }, '本文です', TODAY)).toEqual({
       kind: 'action', serviceId: 'gmail', action: 'create-draft', params: { to: TO, subject: `期限 (${TODAY})`, body: '本文です' }, confidence: 1,
     });
+  });
+});
+
+describe('ゴールコーチのタスクは送らない (2026-12-23)', () => {
+  it('★ 「おはよう」の読みにコーチの予定が入っていても、送る文には 1 字も入らない (3 つの話題とも)', () => {
+    const coachPlan: DailyPlan = {
+      items: [{ id: 4, parent: 1, kind: 'task', title: '転職の面接の練習', due: '2027-01-10', minutes: 20, done: false }],
+      overdue: [],
+      minutes: 20,
+      budget: 60,
+    };
+    // 「おはよう」と同じ読みをそのまま渡す (型は余分な欄を許す) —— 送る側が読まないことを、返す文で確かめる
+    const whole = { ...input(), memoryCount: 0, memoryDates: [], coachPlan, labelOf: (id: string): string => id };
+    for (const topic of ['deadlines', 'actions', 'both'] as const) {
+      const body = briefingSendBody(topic, whole, TODAY);
+      expect(body).toEqual(briefingSendBody(topic, input(), TODAY));
+      expect(JSON.stringify(body)).not.toContain('面接');
+      // 但し書き (利用者にだけ見せる) は「入れていません」と名前を言う。送る文そのものには名前も出ない
+      expect('text' in body ? body.text : 'x').not.toContain('ゴールコーチ');
+      expect('text' in body).toBe(true);
+    }
+    expect(JSON.stringify(coachPlan)).toContain('面接'); // 針が的に当たる標本
   });
 });

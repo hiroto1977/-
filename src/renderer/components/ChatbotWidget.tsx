@@ -26,7 +26,7 @@ import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
 import { useShell } from '../shellContext';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
-import { coachSuggestions, coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
+import { coachSuggestions, coachTurn, dailyPlan, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
 import { useParameters } from '../data/parameterOverrides';
@@ -50,7 +50,7 @@ import {
   rememberedText,
   type MemoryCommand,
 } from '../data/agentMemory';
-import { AGENT_BRIEFING_LABEL, briefingScreens, briefingText, isBriefingCommand } from '../data/agentBriefing';
+import { AGENT_BRIEFING_LABEL, briefingCoachChips, briefingScreens, briefingText, isBriefingCommand } from '../data/agentBriefing';
 import { readNextActionsNow } from '../data/nextActionSources';
 import {
   AGENT_GUIDE_LABEL,
@@ -144,6 +144,14 @@ const HISTORY_KEY = 'chatbot-history';
 const REQUESTS_KEY = 'chatbot-requests';
 const HISTORY_MAX = 50;
 /** 何も話していないときの提案。 */
+/**
+ * 案内のボタンの並び。画面を開くボタン → 言葉のボタン (「今日の予定」)。画面を開くボタンが無いときは、
+ * 後ろにコーチのボタン (「できた」など) も続ける —— どれも今の計画で押せる物で、隠す理由が無い。同じ文は 1 つにする。
+ */
+export function guidedChips(screens: readonly string[], extra: readonly string[], coachChips: readonly string[]): readonly string[] {
+  return [...new Set([...screens, ...extra, ...(screens.length === 0 ? coachChips : [])])];
+}
+
 const STARTER_SUGGESTIONS: readonly string[] = ['何ができる？', '額面40万の手取りは？', '組織の体制を教えて'];
 
 /** 組織索引はモジュール読込時に 1 度だけ構築 (registry は静的データ)。 */
@@ -498,7 +506,13 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   }, []);
   const [busy, setBusy] = useState(false);
   /* ゴールコーチ (聞き取り → 逆算 → 毎日のタスク)。状態は端末に残し、利用者に見えるのは会話だけ。 */
-  const [coach, setCoach] = useState<CoachState | null>(coachLoad.state);
+  const [coach, setCoachState] = useState<CoachState | null>(coachLoad.state);
+  // いまの計画 (待ちの後で読む用)。待っている間に「🗑 履歴」で消された計画を、古い描画の値から読まないようにする。
+  const coachNow = useRef<CoachState | null>(coachLoad.state);
+  const setCoach = (next: CoachState | null): void => {
+    coachNow.current = next;
+    setCoachState(next);
+  };
   // 開き直したら、途中だったコーチの続きのボタンを出す (2026-12-23)。計画ができた後は、いつもの提案の前に予定を足す。
   const [coachChips, setCoachChips] = useState<readonly string[]>(() => {
     if (coachLoad.state === null) return [];
@@ -507,6 +521,13 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   });
   /* 覚えたことからの案内で勧めた画面を開くボタン (次に話しかけるまで出す)。 */
   const [guided, setGuided] = useState<readonly GuideScreen[]>([]);
+  // 画面を開くボタンの後ろに並べる、言葉のボタン (「おはよう」の返事にゴールコーチのタスクを並べたときの「今日の予定」· 2026-12-23)。
+  const [guidedExtra, setGuidedExtra] = useState<readonly string[]>([]);
+  // 案内のボタンは必ずここから出す・下げる (画面のボタンだけを入れ替えて、言葉のボタンが前の返事のまま残らないように)。
+  const showGuided = (screens: readonly GuideScreen[], extra: readonly string[] = []): void => {
+    setGuided(screens);
+    setGuidedExtra(extra);
+  };
   /* 覚えたことを AI へ渡すかを尋ねている間の質問と、並べた記憶 (段 3 · 選ぶまで送らない)。 */
   const [pendingShare, setPendingShare] = useState<{ readonly text: string; readonly memories: readonly string[] } | null>(null);
   const [pendingIntent, setPendingIntent] = useState<VoiceIntent | null>(null);
@@ -703,7 +724,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     setInput('');
     append({ role: 'user', text });
     const guidedScreen = guideScreenFor(text, guided);
-    setGuided([]);
+    showGuided([]);
 
     // 覚えたことを送るかを尋ねていたら、その答え (2026-12-20 · 段 3)。ほかの言葉なら、尋ねていた質問は送らない。
     const share = pendingShare;
@@ -751,7 +772,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       const data = orderMemories(rows).map((r) => r.data);
       const screens = guideScreens(data, APP_KNOWLEDGE, preferred);
       append({ role: 'bot', text: guideText(data.length, guideDates(data, localIsoDate()), screens), routedThrough: AGENT_GUIDE_LABEL });
-      setGuided(screens);
+      showGuided(screens);
       return;
     }
 
@@ -764,6 +785,10 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       setBusy(true);
       const [rows, actions] = await Promise.all([readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION), readNextActionsNow(today)]);
       setBusy(false);
+      // ゴールコーチの計画が動いていれば、今日やる分も並べる (コーチの「今日の予定」と同じ組み立て · 読むだけ)。
+      // 上の待ちの間に計画が消されていることがあるので、待った後の値を読む。
+      const plan = coachNow.current;
+      const coachPlan = plan !== null && plan.phase === 'active' ? dailyPlan(plan, today) : null;
       append({
         role: 'bot',
         text: briefingText({
@@ -773,11 +798,12 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
           memoryCount: rows === null ? null : rows.length,
           memoryDates: rows === null ? [] : guideDates(orderMemories(rows).map((r) => r.data), today),
           nextActions: actions,
+          coachPlan,
           labelOf: serviceLabel,
         }),
         routedThrough: AGENT_BRIEFING_LABEL,
       });
-      if (actions !== null) setGuided(briefingScreens(actions, serviceLabel));
+      showGuided(actions === null ? [] : briefingScreens(actions, serviceLabel), briefingCoachChips(coachPlan));
       return;
     }
 
@@ -989,6 +1015,9 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
               clearChatbotHistory();
               setCoach(null);
               setCoachChips([]);
+              // 消した会話に付いていたボタン (画面を開く・「今日の予定」・覚えたことを送るかの答え) も下げる。
+              showGuided([]);
+              setPendingShare(null);
               setMessages([]);
             }}
             disabled={messages.length === 0}
@@ -1105,7 +1134,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       </div>
 
       <div className="concierge-chips">
-        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 ? guided.map(guideOpenPhrase) : coachChips.length > 0 ? coachChips : STARTER_SUGGESTIONS).map((s) => (
+        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 || guidedExtra.length > 0 ? guidedChips(guided.map(guideOpenPhrase), guidedExtra, coachChips) : coachChips.length > 0 ? coachChips : STARTER_SUGGESTIONS).map((s) => (
           <button key={s} type="button" onClick={() => void send(s)}>
             {s}
           </button>
