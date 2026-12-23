@@ -36,6 +36,16 @@ describe('スマホ幅の .main と提案チップの規則 (パス 506)', () =>
     expect(parseFloat(v!)).toBeGreaterThanOrEqual(24);
   });
 
+  it('★ 浮いた窓の候補は高さに限りがあり、中で送って見られる (入力欄を窓の外へ押し出さない · 2026-12-23)', () => {
+    const chips = rules().find((r) => r.selector === '.concierge.floating .concierge-chips' && r.context === '');
+    expect(chips, '浮いた窓の候補の規則が在る').toBeDefined();
+    expect(declOf(chips!, 'max-height')).toMatch(/^\d+px$/);
+    expect(declOf(chips!, 'overflow-y')).toBe('auto');
+    // スマホ幅では窓を上まで伸ばす (会話の本文の場所)
+    const phone = rules().find((r) => r.selector === '.concierge.floating' && r.context === '@media (max-width: 640px)');
+    expect(declOf(phone!, 'max-height')).toContain('100dvh');
+  });
+
   it('標本: 針は直す前の形 (transparent の上書き・23px) を落とす', () => {
     const before = [
       '.main { background: var(--panel); }',

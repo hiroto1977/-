@@ -1113,6 +1113,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       {viaGrok ? (
         <div className="concierge-egress" role="note" data-grok-egress>
           <AiEgressNotice
+            foldable
             subject={{
               what: '解釈できなかった質問 (関係しそうなこのアプリの画面の名前と行き方を添えます)',
               recipients: grokEgressRecipients(buildKind === null ? null : buildKind === 'browser'),
@@ -1121,6 +1122,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         </div>
       ) : (
         <AiEgressNotice
+          foldable
           subject={{
             what: '規則で解釈できなかった自由質問の本文 (関係しそうなこのアプリの画面の名前と行き方を添えます)',
             recipients: { remote: [AI_EGRESS_RECIPIENT_ANTHROPIC], local: ['LiteLLM (この端末)'] },
@@ -1134,7 +1136,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         </p>
       )}
       {micSupported ? (
-        <VoiceEgressNotice subject={{ transcriptStaysLocal: false }} compact />
+        <VoiceEgressNotice subject={{ transcriptStaysLocal: false }} compact foldable />
       ) : null}
       {micError !== null ? (
         <p className="concierge-egress" role="alert" data-mic-error>

@@ -23,6 +23,7 @@
 import type { ServiceId } from '../../shared/serviceId';
 import { addIsoDays, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
 import { isFiniteNumber } from '../../shared/num';
+import { coachOptions } from './goalCoachOptions';
 import { detectCrisis, detectHarmToOthers, detectDestructiveUrge } from './counseling';
 
 // --- 型 ------------------------------------------------------------------
@@ -1029,14 +1030,15 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
       if (m === null) return turn(state, '時間として読めませんでした。「1時間」「30分」「1.5時間」のように教えてください。', ['30分', '1時間', '2時間'], related);
       value = `${m}分`;
     } else if (value === '') {
-      return turn(state, `空の答えは受け取れません。${q.ask}`, [], related);
+      return turn(state, `空の答えは受け取れません。${q.ask}`, coachOptions(state, q.key).chips, related);
     }
     const answers = { ...state.answers, [q.key]: value };
     const after: CoachState = { ...state, answers };
     const nq = nextQuestion(after);
     if (nq !== null) {
       const idx = QUESTION_KEYS.indexOf(nq.key) + 1;
-      return turn(after, `(${idx}/${QUESTIONS.length}) ${nq.ask}`, nq.key === 'blocker' ? ['なし'] : [], related);
+      const options = coachOptions(after, nq.key);
+      return turn(after, `(${idx}/${QUESTIONS.length}) ${nq.ask}${options.note === '' ? '' : `\n${options.note}`}`, options.chips, related);
     }
     const built = buildTree({ ...after, phase: 'review' }, today);
     const issues = critique(built, today);

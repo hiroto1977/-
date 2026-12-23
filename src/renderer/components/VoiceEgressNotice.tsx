@@ -1,4 +1,5 @@
 import { voiceEgressNoticeLines, type VoiceEgressSubject } from '../../shared/voiceEgressNotice';
+import { EgressLines } from './EgressLines';
 
 /**
  * **マイクの声についての断り (画面側)。**
@@ -13,15 +14,17 @@ import { voiceEgressNoticeLines, type VoiceEgressSubject } from '../../shared/vo
  *
  * `compact` は見出し行の帯 (`VoiceCommandBar` は画面上端の細い列に居るので、
  * 文字を小さくして詰める)。文面は変えない —— 場所で言うことを変えない。
+ * `foldable` は 1 行目だけを見せ、残りを「くわしく」で開く (幅の狭い会話の窓)。
  */
 export function VoiceEgressNotice({
   subject,
   compact = false,
+  foldable = false,
 }: {
   readonly subject: VoiceEgressSubject;
   readonly compact?: boolean;
+  readonly foldable?: boolean;
 }) {
-  const lines = voiceEgressNoticeLines(subject);
   return (
     <div
       data-voice-egress
@@ -36,11 +39,7 @@ export function VoiceEgressNotice({
         maxWidth: compact ? 520 : undefined,
       }}
     >
-      {lines.map((line, i) => (
-        <div key={line}>
-          {i === 0 ? <strong style={{ color: 'var(--text)' }}>{line}</strong> : line}
-        </div>
-      ))}
+      <EgressLines lines={voiceEgressNoticeLines(subject)} foldable={foldable} />
     </div>
   );
 }
