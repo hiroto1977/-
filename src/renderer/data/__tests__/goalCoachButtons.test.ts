@@ -124,8 +124,93 @@ describe('完了の取り消し', () => {
     expect([no.state, no.text]).toEqual([state, `#${id} 「${node(state, id).title}」は完了になっていません。`]);
     expect(press(state, '#999 取り消し').text).toContain('見当たりません');
     expect(coachTurn(state, '予約を取り消して', TODAY)).toBeNull();
-    // 「完了を取り消して」を完了の報告と読み違えない
+    expect(coachTurn(state, '3 を取り消し', TODAY)).toBeNull();
+  });
+
+  it('★ 「完了を取り消して」「未完了に戻して」は、# が無くても完了の報告と読み違えない', () => {
+    const { state } = started();
+    const id = today(state)[0]!;
     const done = press(state, `#${id} 完了`).state;
-    expect(press(done, `#${id} の完了を取り消して`).state).toEqual(state);
+    for (const say of [`#${id} の完了を取り消して`, `${id} の完了を取り消して`, `#${id} 完了取消`, `#${id} 完了を戻して`, `#${id} 未完了に戻して`, `${id}番 済みを取り消し`]) {
+      expect(press(done, say).state, say).toEqual(state);
+      // 未完了の物に言っても、完了にはしない
+      const no = press(state, say);
+      expect([no.state, no.text], say).toEqual([state, `#${id} 「${node(state, id).title}」は完了になっていません。`]);
+    }
+    const lost = press(state, '完了を取り消して');
+    expect([lost.state, lost.text]).toEqual([state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)']);
+  });
+
+  it('★ 取り消しの合図が、同じ発話の完了・できなかったの報告を横取りしない', () => {
+    const { state } = started();
+    const [a, b] = today(state) as [number, number];
+    // 「まだ終わってない」は取り消しではない
+    expect(node(press(state, `#${a} 終わった、#${b} はまだ終わってない`).state, a).done).toBe(true);
+    // 完了済みの物に同じことを言っても、完了を外さない
+    const doneA = press(state, `#${a} 完了`).state;
+    const again = press(doneA, `#${a} 終わった、#${b} はまだ終わってない`);
+    expect([again.state, again.text]).toEqual([doneA, `#${a} はすでに完了しています。`]);
+    const big = today(state).find((i) => node(state, i).minutes >= 20)!;
+    const failed = press(state, `#${big} はまだ終わってなくて、できなかった`);
+    expect(failed.state.splitFor).toBe(big);
+    expect(failed.text).toContain('がうまく進まなかったのですね');
+    // 題に「取り消し」を含むタスクの完了の報告
+    const added = press(state, '追加: 解約の取り消し連絡').state;
+    const extra = added.nodes.at(-1)!;
+    expect(node(press(added, `#${extra.id} 取り消し連絡 完了`).state, extra.id).done).toBe(true);
+    // 標本: 完了済みなら、同じ文でも取り消しとして読む
+    const done = press(added, `#${extra.id} 完了`).state;
+    expect(node(press(done, `#${extra.id} 取り消し連絡 完了`).state, extra.id).done).toBe(false);
+  });
+});
+
+describe('番号の読み方 (2026-12-23)', () => {
+  it('★ 完了は # の付いた番号を先に読む (日付や分の数字を掴まない)。# が無ければ最初の数', () => {
+    const { state } = started('10時間');
+    const id = today(state)[2]!;
+    for (const say of [`12/23 の #${id} 完了`, `30分かけて #${id} できた`, `2026-12-23 の #${id} 完了`]) {
+      expect(node(press(state, say).state, id).done, say).toBe(true);
+    }
+    expect(node(press(state, `${id} 完了`).state, id).done).toBe(true);
+  });
+
+  it('★ 全角の「＃５ できなかった」も、その番号のタスクを対象にする', () => {
+    const { state } = started('10時間');
+    const id = today(state).filter((i) => node(state, i).minutes >= 20)[1]!;
+    const wide = `＃${String(id).replace(/\d/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0))} できなかった`;
+    expect(wide).not.toContain('#');
+    expect(press(state, wide).state.splitFor).toBe(id);
+  });
+});
+
+describe('原因を聞いている最中の保留 (splitFor)', () => {
+  it('★ 保留中に同じタスクの「できた」を押しても、保存した状態を読み戻せる (保留は外れる)', () => {
+    const { state } = started();
+    const id = today(state).find((i) => node(state, i).minutes >= 20)!;
+    const asking = press(state, `💦 #${id} できなかった`).state;
+    const shown = press(asking, '今日の予定');
+    expect(shown.state.splitFor).toBe(id);
+    expect(shown.suggestions).toContain(`✅ #${id} できた`);
+    // press() が毎手「保存して読み戻しても同じ」を確かめる
+    const done = press(shown.state, `✅ #${id} できた`).state;
+    expect(done.splitFor).toBeUndefined();
+    expect(node(done, id).done).toBe(true);
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(done)))).not.toBeNull();
+  });
+
+  it('★ 保留中にそのタスクを習慣にしても、読み戻せる。別のタスクの完了では保留を残す', () => {
+    const { state } = started();
+    const id = today(state).find((i) => node(state, i).minutes >= 20)!;
+    const other = today(state).find((i) => i !== id)!;
+    const asking = press(state, `#${id} できなかった`).state;
+    expect(press(asking, `#${id} 習慣にする`).state.splitFor).toBeUndefined();
+    expect(press(asking, `#${other} 完了`).state.splitFor).toBe(id);
+  });
+
+  it('標本: 保留が完了済みのタスクを指す保存値は、読めない (だから外す)', () => {
+    const { state } = started();
+    const id = today(state)[0]!;
+    const broken = { ...state, splitFor: id, nodes: state.nodes.map((n) => (n.id === id ? { ...n, done: true } : n)) };
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(broken)))).toBeNull();
   });
 });
