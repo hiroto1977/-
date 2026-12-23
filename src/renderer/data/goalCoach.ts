@@ -1053,14 +1053,18 @@ function endsAsAddRequest(text: string): boolean {
   return end !== null && end[2] === '追加' && ADD_REQUEST_TAIL.test(String(end[3]));
 }
 
-/** 足す言葉のすぐ後ろが、足す頼みでない続き (追加した・追加しすぎ・追加しない・追加するか・追加しますか・追加された) か。 */
-const ADD_WORD_NOT_A_REQUEST = /^(?:した(?!い)|しす|しな|するか|しますか|され)/u;
-/** 発話の最初の足す言葉 (追加・足して・加えて) の後ろに字が続き、それが足す頼みでない続きで始まらないか。 */
+/** 足す言葉のすぐ後ろが、足す頼みでない続き (追加した・追加しました・追加しまして・追加しすぎ・追加しない・追加するか・追加しますか・追加された) か。 */
+const ADD_WORD_NOT_A_REQUEST = /^(?:した(?!い)|しま(?:した|して)|しす|しな|するか|しますか|され)/u;
+/**
+ * 発話のどれかの足す言葉 (追加・足して・加えて) の後ろに字が続き、それが足す頼みでない続きで始まらないか。
+ * 足す頼みでない続きの足す言葉 (「さっき追加したタスクとは別に…」) は飛ばして、その後ろの足す言葉を同じ規則で見る。
+ */
 function hasUnreadAddWord(text: string): boolean {
   const then = ADD_THEN_TITLE.exec(text);
   if (then === null) return false;
   const rest = String(then[4]);
-  return rest.trim() !== '' && !ADD_WORD_NOT_A_REQUEST.test(rest);
+  if (rest.trim() === '') return false;
+  return !ADD_WORD_NOT_A_REQUEST.test(rest) || hasUnreadAddWord(rest);
 }
 /** 返事が計画 (タスクの並び・原因を聞いている途中のタスク) を書き換えるか。 */
 function changesPlan(before: CoachState, after: CoachState): boolean {
