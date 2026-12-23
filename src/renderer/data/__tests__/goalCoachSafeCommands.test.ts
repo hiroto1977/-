@@ -283,6 +283,14 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     expect(stateOf(say(asked, 'やり直し')).phase).toBe('persona');
     // 後ろに言う形 (名乗っていない) は、終了・やり直しを先に読む
     expect(say(r, 'コーチをやめる日を追加して').state).toBeNull();
+    // 足す頼みと読めなかった発話 (追加の語で終わるが題が無い形・言い終わりの言葉が続く形) も、終了・やり直しを読む
+    expect(say(r, 'コーチをやめる、あと1件追加').state).toBeNull();
+    expect(say(active(), 'コーチをやめるので足して').state).toBeNull();
+    expect(stateOf(say(r, '追加しすぎたのでやり直し')).phase).toBe('persona');
+    // 呼び名だけの足す頼みは名乗った形: 呼び名の中の終了の言葉で計画を捨てずに、題を聞き返す
+    const a = active();
+    expect(say(a, 'コーチ終了タスクを追加').state).toEqual(a);
+    expect(say(a, 'コーチ終了タスクを追加').text.startsWith('足すタスクの名前が読めませんでした。')).toBe(true);
   });
 });
 

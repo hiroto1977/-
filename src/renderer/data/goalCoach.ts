@@ -1002,7 +1002,8 @@ const BLANK_TITLE = /^[\s:：、。．.\u200b-\u200d\u2060\ufeff]*$/u;
 export type AddRequest = { readonly title: string } | 'blank' | null;
 
 /**
- * タスクを足す頼みを読む。`named` は、**足す頼みだと名乗った形** (区切りつき、または発話の頭が追加の語・足す物の呼び名) か ——
+ * タスクを足す頼みを読む。`named` は、**足す頼みだと名乗った形** (区切りつき、または発話の頭が追加の語・足す物の呼び名) か
+ * (足す頼みでなければ false) ——
  * 名乗った形だけを、終了・やり直しより先に読む (「追加: やり直しの手順を書く」で計画を捨てない)。読む形は 4 つ:
  * 1. 「追加: ○○」—— 区切りの後ろが題 (文のどこに在ってもよい)。
  * 2. 「追加 ○○」「もう 1 つ追加 ○○」—— 追加の語の後ろに空白を挟んで題が続く。
@@ -1031,7 +1032,8 @@ function readAddRequest(text: string): { readonly request: AddRequest; readonly 
     const name = object.slice(0, -1).trim();
     return { request: ADD_NOT_ONE_PHRASE.test(name) || ADD_NOT_A_NAME.test(name) ? null : titled(name), named: false };
   }
-  return { request: atHead && !ADD_STARTS_ENDING.test(rest) ? titled(rest) : null, named: atHead };
+  if (!atHead || ADD_STARTS_ENDING.test(rest)) return { request: null, named: false };
+  return { request: titled(rest), named: true };
 }
 
 export const parseAddRequest = (text: string): AddRequest => readAddRequest(text).request;
@@ -1208,11 +1210,10 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   // 後ろに言う形 (「○○を追加して」) は名乗った形ではないので、終了・やり直しを先に読む (「目標を消して新しい目標を追加」は終了)。
   const add = readAddRequest(text);
   const adding = add.request;
-  const namedAdd = adding !== null && add.named;
-  if (!namedAdd && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
+  if (!add.named && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
     return turn(null, 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。', ['目標を決めたい', '何ができる？']);
   }
-  if (!namedAdd && (RESTART_PHRASE.test(t) || containsAny(t, RESTART_MARKERS) || (state.phase === 'review' && RESTART_AT_END.test(t)))) {
+  if (!add.named && (RESTART_PHRASE.test(t) || containsAny(t, RESTART_MARKERS) || (state.phase === 'review' && RESTART_AT_END.test(t)))) {
     const fresh = newCoachState(today);
     return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, PERSONA_CHIPS);
   }
