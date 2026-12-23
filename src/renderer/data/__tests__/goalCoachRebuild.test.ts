@@ -82,7 +82,7 @@ const doubts = (s: CoachState): string => {
 
 /** 作り直しの返事の全文。 */
 const reply = (head: string, done: number, extra: number, s: CoachState, tail = ''): string =>
-  `${head}\n完了済みの ${done} 件と、自分で足した・割った ${extra} 件は引き継ぎました。\n\n${renderTree(s)}\n\n--- 自分で疑ってみた点 ---\n${doubts(s)}${tail}`;
+  `${head}\n完了済みの ${done} 件はそのまま、自分で足した・割ったタスク ${extra} 件も引き継ぎました。\n\n${renderTree(s)}\n\n--- 自分で疑ってみた点 ---\n${doubts(s)}${tail}`;
 
 const DUE_HEAD = '📆 期限を 2027-06-30 に変えて、逆算し直しました。';
 const NEW_DUE_ANSWERS = (s: CoachState): CoachState['answers'] => ({ ...s.answers, due: '2027-06-30' });
@@ -140,7 +140,9 @@ describe('ゴールコーチの作り直し: 進み具合を引き継ぐ', () =>
         // 自分で足したタスクは、最初のマイルストーンの下へ、その期日で付け直す。
         { id: 20, parent: first.id, kind: 'task', title: '見積書のひな形を作る', due: first.due, minutes: 30, done: false },
       ],
-      nextId: 21,
+      // 番号は使い回さない (2026-12-23): 引き継いだタスクは元の番号のまま、次の番号も作り直す前の続き。
+      // 直す前は 21 へ詰め直していて、割った後に足したタスクの番号が別のタスクを指すことが在った。
+      nextId: 23,
     };
     // 欄の有無まで一致する (持っていない優先度・習慣・完了日を、空の欄として足さない)。
     expect(t.state).toStrictEqual(expected);
@@ -157,7 +159,7 @@ describe('ゴールコーチの作り直し: 進み具合を引き継ぐ', () =>
 
     // 引き継いだ件数は数えたとおり: 完了は #4 と (部品がそろった) #9 の 2 件、足した物は 1 件。確定後なので「進めて」の案内は付けない。
     expect(t.text).toBe(reply(DUE_HEAD, 2, 1, expected));
-    expect(t.text.split('\n').slice(0, 2)).toEqual([DUE_HEAD, '完了済みの 2 件と、自分で足した・割った 1 件は引き継ぎました。']);
+    expect(t.text.split('\n').slice(0, 2)).toEqual([DUE_HEAD, '完了済みの 2 件はそのまま、自分で足した・割ったタスク 1 件も引き継ぎました。']);
     // 木の行は、組み立てた期待値 (上の全文) とは別に字面でも留める (完了の印・優先度・習慣・足したタスク)。
     const lines = t.text.split('\n');
     expect(lines).toContain('  🎯 月の売上を 100 万円にする (〜2027-06-30)');
@@ -239,7 +241,7 @@ describe('ゴールコーチの作り直し: 進み具合を引き継ぐ', () =>
     const done = after(base, '2026-12-20', ['#7 完了']);
     const u = say(done, '期限を変える: 2027-06-30');
     expect(nodeOf(stateOf(u), 7).done).toBe(true);
-    expect(u.text.split('\n')[1]).toBe('完了済みの 1 件と、自分で足した・割った 0 件は引き継ぎました。');
+    expect(u.text.split('\n')[1]).toBe('完了済みの 1 件はそのまま、自分で足した・割ったタスク 0 件も引き継ぎました。');
   });
 });
 
@@ -264,7 +266,7 @@ describe('ゴールコーチの作り直し: 割ったタスクの完了日', ()
     const s = splitDone(['2026-12-20', null, '2026-12-21']);
     const t = say(s, '期限を変える: 2027-06-30');
     const fresh = freshTree(s, NEW_DUE_ANSWERS(s));
-    const expected: CoachState = { ...fresh, nodes: patched(fresh, { 9: { done: true, doneOn: '2026-12-21' } }) };
+    const expected: CoachState = { ...fresh, nodes: patched(fresh, { 9: { done: true, doneOn: '2026-12-21' } }), nextId: s.nextId };
     expect(t.state).toStrictEqual(expected);
     expect(t.text).toBe(reply(DUE_HEAD, 1, 0, expected));
 
@@ -280,7 +282,7 @@ describe('ゴールコーチの作り直し: 割ったタスクの完了日', ()
     const merged = nodeOf(stateOf(t), 9);
     expect(merged).toStrictEqual({ ...nodeOf(fresh, 9), done: true });
     expect(Object.hasOwn(merged, 'doneOn')).toBe(false);
-    expect(t.text.split('\n')[1]).toBe('完了済みの 1 件と、自分で足した・割った 0 件は引き継ぎました。');
+    expect(t.text.split('\n')[1]).toBe('完了済みの 1 件はそのまま、自分で足した・割ったタスク 0 件も引き継ぎました。');
 
     // 対照: 1 つでも完了日が在れば、欄ごと持つ。
     const dated = nodeOf(stateOf(say(splitDone([null, '2026-12-20', null]), '期限を変える: 2027-06-30')), 9);
@@ -300,7 +302,7 @@ describe('ゴールコーチの作り直し: 上限 (MAX_NODES)', () => {
       expect(next.answers.due, String(total)).toBe('2027-06-30');
       expect(next.nodes, String(total)).toHaveLength(total);
       expect(next.nextId, String(total)).toBe(total + 1);
-      expect(t.text.split('\n').slice(0, 2), String(total)).toEqual([DUE_HEAD, `完了済みの 0 件と、自分で足した・割った ${total - 19} 件は引き継ぎました。`]);
+      expect(t.text.split('\n').slice(0, 2), String(total)).toEqual([DUE_HEAD, `完了済みの 0 件はそのまま、自分で足した・割ったタスク ${total - 19} 件も引き継ぎました。`]);
       expect(t.suggestions, String(total)).toEqual(['今日の予定', '全体を見せて', '見直して']);
       readable(next);
     }

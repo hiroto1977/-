@@ -539,15 +539,16 @@ describe('ゴールコーチ: 目標・期限を変えて逆算し直す', () =>
     expect(next.nodes.filter((n) => (n.priority ?? 0) > 0)).toHaveLength(1);
     consistent(next);
   });
-  it('割ったタスクは作り直しで二重にならず、部品がすべて完了なら元も完了として引き継ぐ', () => {
+  it('割ったタスクは作り直しで二重にならず、割ったまま引き継ぐ。部品がすべて完了なら元も完了として引き継ぐ', () => {
     let s = activeState();
     const orig = node(s, 5)?.title ?? '';
     s = say(s, '#5 できなかった 大きすぎた').state as CoachState;
     const parts = s.nodes.filter((n) => n.title.startsWith(`${orig}（`));
     expect(parts.length).toBeGreaterThanOrEqual(2);
+    // 済んでいない部品は、割ったまま引き継ぐ (元の 1 件と部品が両方並ぶことは無い · 2026-12-23)
     const open = (say(s, '期限を変える: 2027-03-31').state as CoachState).nodes;
-    expect(open.some((n) => n.title.startsWith(`${orig}（`))).toBe(false);
-    expect(open.find((n) => n.title === orig)?.done).toBe(false);
+    expect(open.filter((n) => n.title.startsWith(`${orig}（`)).map((n) => [n.title, n.minutes, n.done])).toEqual(parts.map((n) => [n.title, n.minutes, false]));
+    expect(open.some((n) => n.title === orig)).toBe(false);
     for (const p of parts) s = say(s, `#${p.id} 完了`).state as CoachState;
     const doneAll = (say(s, '期限を変える: 2027-03-31').state as CoachState).nodes;
     expect(doneAll.find((n) => n.title === orig)?.done).toBe(true);

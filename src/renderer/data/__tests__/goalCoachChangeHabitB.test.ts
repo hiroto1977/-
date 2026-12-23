@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_HABITS, coachTurn, dailyPlan, sanitizeCoachState, type CoachState, type CoachTurn, type GoalNode } from '../goalCoach';
 
 const TODAY = '2026-12-23';
+const HOW_TO_CHANGE = '周期を変えるときは、「#4 習慣をやめる」で外してから「#4 毎日やる」か「#4 毎週やる」と言ってください。';
 
 /** 経営者として聞き取りを終え、計画を確定した状態 (タスクは #4〜#7・#9〜#11・#13〜#15・#17〜#19)。 */
 function activeState(): CoachState {
@@ -157,17 +158,118 @@ describe('習慣の 1 手: 習慣にする', () => {
     expect([has4(doneWeekly, '2026-12-24'), has4(doneWeekly, '2026-12-29'), has4(doneWeekly, '2026-12-30')]).toEqual([false, false, true]);
   });
 
-  it('★ すでに習慣なら、そう言って何も変えない (周期を言わない「習慣にする」で毎週が毎日に書き換わらない)。出すのは「今日の予定」だけ', () => {
+  it('★ すでに習慣なら、今の周期と変え方を言って何も変えない (周期を言わない「習慣にする」で毎週が毎日に書き換わらない)。出すのは「今日の予定」だけ', () => {
     const s = activeState();
     const weekly = say(s, '#4 毎週やる').state;
     expect(nodeOf(weekly, 4).repeat).toBe('weekly');
-    const expected: CoachTurn = { state: weekly, text: '#4 はすでに習慣です。', suggestions: ['今日の予定'], relatedServices: RELATED };
-    // 同じ周期をもう一度・周期を言わない言い方。(別の周期を言い直したときの答えは、冒頭の注記のとおり主張しない)
+    const expected: CoachTurn = { state: weekly, text: `#4 はすでに毎週の習慣です。${HOW_TO_CHANGE}`, suggestions: ['今日の予定'], relatedServices: RELATED };
+    // 同じ周期をもう一度・周期を言わない言い方。
     expect(say(weekly, '#4 毎週やる')).toEqual(expected);
     expect(say(weekly, '#4 習慣にする')).toEqual(expected);
     expect(nodeOf(say(weekly, '#4 習慣にする').state, 4).repeat).toBe('weekly');
+    const daily = say(s, '#4 毎日やる').state;
+    expect(say(daily, '#4 習慣にする').text).toBe(`#4 はすでに毎日の習慣です。${HOW_TO_CHANGE}`);
+  });
+  it('★ 在る習慣の周期は、発話から読んで変えない (2026-12-23)。別の周期を言われても、今の周期と変え方を答える', () => {
+    const s = activeState();
+    const weekly = say(s, '#4 毎週やる').state;
+    const daily = say(s, '#4 毎日やる').state;
+    // 打ち消し・語の中・理由の中の「毎日」で、毎週の習慣を黙って毎日に変えない
+    for (const text of ['#4 毎日やる', '#4 を毎日曜にやる習慣にして', '#4 は毎日やるのは無理', '#4 を習慣にしてるけど毎日は無理', '#4 毎週やるのを毎日やるに', '#4 毎日ではなく毎週やる', '#4 習慣にする。毎日はきつい']) {
+      expect(say(weekly, text), text).toEqual({ state: weekly, text: `#4 はすでに毎週の習慣です。${HOW_TO_CHANGE}`, suggestions: ['今日の予定'], relatedServices: RELATED });
+    }
+    for (const text of ['#4 毎週やる', '#4 週1でやる。習慣にする', '#4 毎日やるのはやめて毎週やる', '#4 先延ばししないよう毎週やる']) {
+      expect(say(daily, text), text).toEqual({ state: daily, text: `#4 はすでに毎日の習慣です。${HOW_TO_CHANGE}`, suggestions: ['今日の予定'], relatedServices: RELATED });
+    }
+    // 案内どおりにすれば周期が変わる (外してから、別の周期で習慣にする)
+    const off = say(weekly, '#4 習慣をやめる').state;
+    expect(nodeOf(off, 4).repeat).toBeUndefined();
+    expect(nodeOf(say(off, '#4 毎日やる').state, 4).repeat).toBe('daily');
+  });
+  it('習慣にするときの周期: 「毎週」を言えば毎週、言わなければ毎日 (両方を言えば毎週)', () => {
+    const s = activeState();
+    const cycle = (text: string): string | undefined => nodeOf(say(s, text).state, 4).repeat;
+    expect(cycle('#4 毎日ではなく毎週やる')).toBe('weekly');
+    expect(cycle('#4 毎週ではなく毎日やる')).toBe('weekly');
+    expect(cycle('#4 毎日やる')).toBe('daily');
+  });
+  it('★ 周期は名指しした言葉で決める: 「来週12日」「週10分」の「週1」は毎週と読まない (2026-12-23)', () => {
+    const s = activeState();
+    const cycle = (text: string): string | undefined => nodeOf(say(s, text).state, 4).repeat;
+    expect(cycle('来週12日から #4 毎日やる')).toBe('daily');
+    expect(cycle('#4 習慣にする 週10分')).toBe('daily');
+    expect(cycle('今週1回やって決める #4 習慣にする')).toBe('daily');
+    expect(cycle('先週1回やった #4 を習慣にする')).toBe('daily');
+    expect(cycle('翌週1日から #4 習慣にする')).toBe('daily');
+    expect(cycle('再来週1日から #4 習慣にする')).toBe('daily');
+    expect(cycle('#4 習慣にする 週12回')).toBe('daily');
+    expect(cycle('#4 習慣にする')).toBe('daily');
+    // 針が的に当たる標本: 名指しすれば毎週になる
+    expect(cycle('#4 習慣にする 週1')).toBe('weekly');
+    // 「週に1」「週 1」は今までどおり毎週と読まない (「毎日やる 週に1日は休む」を毎週にしない)
+    expect(cycle('#4 習慣にする 週に1回')).toBe('daily');
+    expect(cycle('#4 習慣にする 週 1')).toBe('daily');
+    expect(cycle('#4 毎日やる 週に1日は休む')).toBe('daily');
+    expect(cycle('#4 毎週やる')).toBe('weekly');
+    expect(cycle('#4 習慣にする 週１')).toBe('weekly');
   });
 
+  it('★ 習慣にする言い方に「やめる」が続けば、外す頼みとして読む (2026-12-23 —— 直す前は「#4 毎週やるのをやめる」が毎週の習慣にしていた)', () => {
+    const s = activeState();
+    const title = nodeOf(s, 4).title;
+    // 習慣でない物には「習慣ではありません」と答え、習慣にしない
+    for (const text of ['#4 毎週やるのをやめる', '#4 毎日やるのは止める', '#4 毎日やるのを辞めたい', '#4 毎週やるのはやらない', '#4 習慣にするのは解除', '#4 毎日やるのを外して', '#4 毎日やるのを外す', '#4 習慣化しない']) {
+      const t = say(s, text);
+      expect(t.text, text).toBe('#4 は習慣ではありません。');
+      expect(t.state, text).toEqual(s);
+    }
+    // 習慣にしている物は外す
+    const weekly = say(s, '#4 毎週やる').state;
+    const off = say(weekly, '#4 毎週やるのをやめる');
+    expect(off.text).toBe(`🔁 #4 「${title}」を習慣から外し、ふつうのタスク (未完了) に戻しました。`);
+    expect(nodeOf(off.state, 4).repeat).toBeUndefined();
+    // 針が的に当たる標本: 「やめる」の語が無ければ習慣にする
+    expect(nodeOf(say(s, '#4 毎週やるのを続ける').state, 4).repeat).toBe('weekly');
+  });
+
+  it('★ 番号を 2 つ言って「…のをやめる」で言い終わる発話は、どのタスクも変えずに聞き返す (先頭の番号のタスクの習慣を外さない)', () => {
+    const s = activeState();
+    const both = say(say(s, '#5 毎日やる').state, '#6 毎日やる').state;
+    for (const text of ['#5 完了。#6 は毎日やるのをやめる', '#5 できた。#6 は毎日やるのをやめたい', '#5 は続ける。#6 は習慣にするのをやめる', '#6 は続けるけど #5 は毎日やるのをやめる']) {
+      expect(say(both, text), text).toEqual({ state: both, text: '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', suggestions: ['全体を見せて'], relatedServices: RELATED });
+    }
+    // 針が的に当たる標本: 番号が 1 つ (同じ番号を 2 度言っても) なら外す
+    expect(nodeOf(say(both, '#6 は毎日やるのをやめる').state, 6).repeat).toBeUndefined();
+    expect(nodeOf(say(both, '#6 は、#6 だけは毎日やるのをやめる').state, 6).repeat).toBeUndefined();
+    expect(nodeOf(say(both, '#6 は毎日やるのをやめる').state, 5).repeat).toBe('daily');
+  });
+
+  it('★ 「やめる」の語で言い終わらなければ、外す頼みとして読まない (理由・題の中の語・打ち消し・先へ続く文)', () => {
+    const s = activeState();
+    // 習慣でない物は、習慣になる (「しない」「やめ」「やらない」「解除」が文のほかの場所に在るだけ)
+    for (const text of ['#4 先延ばししないよう習慣にする', '#4 後回しにしないために習慣にして', '#4 途中でやめないように毎日やる', '無理しない範囲で #4 を毎日やる', '#4 夜更かしをやめるために毎日やる', '#4 毎日やる。言い訳はしない', '#4 を習慣にして、先延ばしをやめたい', '#4 やらないことを決める を習慣にする', '#4 習慣化 (解除はあとで)', '#4 毎日やるしないと忘れる', '#4 は毎日やる、しないと続かない']) {
+      expect(nodeOf(say(s, text).state, 4).repeat, text).toBe('daily');
+    }
+    // 習慣にしている物は、外れない (すぐ後ろの語が打ち消しでも・文が先へ続いても)
+    const daily = say(s, '#4 毎日やる').state;
+    for (const text of [
+      '#4 妥協しないで毎日やる', '#4 は毎日やる、やめない', '#4 は毎日やるのをやめない', '#4 毎日やるのは止めず続ける', '#4 毎日やるのは辞めません', '#4 を毎日やるのは解除しないで', '#4 毎日やるのは解除しません', '#4 毎日やるのは解除せずに', '#4 毎日やるのは外さない', '#4 毎日やるのは外しません',
+      '#4 毎日やるのをやめたくない', '#4 毎日やるのはやめられない', '#4 毎日やるのをやめるつもりはない', '#4 毎日やるのはやめて毎週やる', '#4 毎日やるのをやめるか迷う', '#4 毎日やるのはしないといけない', '#4 毎日やるのは止めたほうがいい？',
+    ]) {
+      const t = say(daily, text);
+      expect(t.text, text).toBe(`#4 はすでに毎日の習慣です。${HOW_TO_CHANGE}`);
+      expect(t.state, text).toEqual(daily);
+    }
+    // 針が的に当たる標本: すぐ後ろに言って言い終われば外れる (「の」「こと」・助詞・空白・頼む語尾・文末の記号を挟んでも)
+    for (const text of [
+      '#4 毎日やるのをやめる', '#4 毎日やることはやめる', '#4 毎日やるのもやめる', '#4 毎日やる やめる', '#4 毎日やるやめる', '#4 毎日やるのをやめ', '#4 毎日やるのをやめます', '#4 毎日やるのをやめたい', '#4 毎日やるのをやめて', '#4 毎日やるのをやめよう', '#4 毎日やるのをやめとく', '#4 毎日やるのをやめておく',
+      '#4 毎日やるのは止める', '#4 毎日やるのは辞める', '#4 毎日やるのはやらない', '#4 毎日やるのはしない', '#4 毎日やるのは外す', '#4 毎日やるのは外して', '#4 毎日やるのは外します', '#4 毎日やるのは外したい', '#4 毎日やるのは解除', '#4 毎日やるのは解除する', '#4 毎日やるのは解除して', '#4 毎日やるのは解除します', '#4 毎日やるのは解除したい',
+      '#4 毎日やるのをやめたいです', '#4 毎日やるのをやめてください', '#4 毎日やるのをやめて下さい', '#4 毎日やるのをやめてほしい', '#4 毎日やるのをやめて欲しい', '#4 毎日やるのは解除お願いします', '#4 毎日やるのは解除お願い', '#4 毎日やるのをやめる。', '#4 毎日やるのをやめる！', '#4 毎日やるのをやめる ',
+      '#4 習慣にするのをやめる', '#4 習慣にしては止める', '#4 習慣化はやめる', '#4 毎週やるのをやめる', 'いろいろ考えたけれど、これからは #4 を毎日やるのをやめる',
+    ]) {
+      expect(nodeOf(say(daily, text).state, 4).repeat, text).toBeUndefined();
+    }
+  });
   it('★ 完了したタスクは習慣にしない。出すのは「全体を見せて」', () => {
     const s = activeState();
     const done = say(s, '#4 完了').state;
