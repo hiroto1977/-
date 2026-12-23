@@ -64,8 +64,8 @@ const isOptionKey = (key: QuestionKey): key is OptionKey => key === 'why' || key
 const GOAL_NUMBER = /[0-9][0-9,.]*\s*(?:[百千万億]\s*)*(?:円|件|人|社|回|個|点|%|kg|冊|時間|店舗|位|級)/iu;
 
 /** 目標に書いてある数を、測り方の答えにする (無ければ `null`)。 */
-function goalNumberMeasure(goal: string): string | null {
-  const m = GOAL_NUMBER.exec(goal.normalize('NFKC'));
+function goalNumberMeasure(goal: string | undefined): string | null {
+  const m = goal?.normalize('NFKC').match(GOAL_NUMBER) ?? null;
   return m === null ? null : `目標の「${m[0]}」に届いたか`;
 }
 
@@ -75,6 +75,6 @@ export function coachOptions(state: Pick<CoachState, 'persona' | 'answers'>, key
   const base = COACH_OPTIONS[state.persona][key];
   if (key === 'blocker') return { note: OPTIONS_NOTE, chips: [...base, NO_BLOCKER] };
   if (key === 'why') return { note: OPTIONS_NOTE, chips: base };
-  const number = goalNumberMeasure(state.answers.goal ?? '');
+  const number = goalNumberMeasure(state.answers.goal);
   return number === null ? { note: `${OPTIONS_NOTE}\n${MEASURE_NUMBER_NOTE}`, chips: base } : { note: OPTIONS_NOTE, chips: [number, ...base] };
 }
