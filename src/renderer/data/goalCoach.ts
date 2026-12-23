@@ -282,11 +282,17 @@ export const COACH_ENTRY_MARKERS: readonly string[] = [
 const EXIT_MARKERS: readonly string[] = ['コーチをやめ', 'コーチ終了', 'コーチを終了', 'コーチをリセット'];
 // 「目標を消す」は消す言い方を読む。「消化」「消費」「消耗」「消極」は別の語なので読まない (2026-12-23)。
 const EXIT_GOAL = /目標を消(?![化費耗極])/u;
-// やり直しは**それだけを言った発話**か、コーチを名指しした言い方だけを読む (2026-12-23)。直す前は文のどこかに
-// 「やり直し」が在るだけで計画を捨てていた —— 「#3 はやり直しになったので できなかった」で計画ごと消える。
-// 発話の形: 前置き (「やっぱり」「最初から」「計画を」… 重ねてよい) + やり直し + 語尾 (「で」「にして」「したい」「お願いします」…)。
-const RESTART_PHRASE =
-  /^(?:(?:やっぱり|やはり|ごめん|すみません|もう一回|もう一度|もう1回|もう1度|コーチを|計画を|目標を|全部|一から|最初から|はじめから|初めから)[、,\s]*)*やり直(?:し|す|そう)?(?:で|に|を)?(?:する|します|して|したい|たい)?(?:ください|下さい|ほしい|欲しい|お願いします|お願い)?(?:です)?[\s。．.！!]*$/u;
+// やり直しは**それを頼んだ発話**だけを読む (2026-12-23)。直す前は文のどこかに「やり直し」が在るだけで計画を捨てていた ——
+// 「#3 はやり直しになったので できなかった」で計画ごと消え、聞き取りの答え「人生をやり直したい」で聞き取りが最初へ戻った。
+// - どの段階でも: 発話の全体が「前置き (重ねてよい) + やり直し + 語尾」の形 (`RESTART_PHRASE`)、またはコーチを名指しした言い方。
+// - 計画の確認中だけ: 「やり直し + 語尾」で**言い終わる**発話 (`RESTART_AT_END`)。確認中は「直すなら「やり直し」」と案内した直後で、
+//   預かっているのは確定前の計画だけ。「はい、やり直しで」を「はい」(確定) と読むと、頼みと逆のことが起きる。
+const RESTART_TAIL = 'やり直(?:し|す|そう)?[」、,\\s]*(?:で|に|を)?(?:する|します|して|したい|たい)?(?:ください|下さい|ほしい|欲しい|お願いします|お願い)?(?:です)?[」\\s。．.！!]*$';
+const RESTART_PHRASE = new RegExp(
+  `^[「\\s]*(?:(?:やっぱり|やはり|ごめん|すみません|違う|はい|もう一回|もう一度|もう1回|もう1度|コーチを|計画を|目標を|聞き取りを|全体を|全部|一から|1から|最初から|はじめから|初めから)[、,\\s]*)*${RESTART_TAIL}`,
+  'u',
+);
+const RESTART_AT_END = new RegExp(RESTART_TAIL, 'u');
 const RESTART_MARKERS: readonly string[] = ['コーチをやり直'];
 const TODAY_MARKERS: readonly string[] = ['今日の予定', '今日のタスク', '今日やる', 'きょうの予定', '予定を教え'];
 const TREE_MARKERS: readonly string[] = ['全体', 'ツリー', '目標を見', 'ゴールを見', '計画を見', '目標一覧'];
@@ -306,14 +312,13 @@ const UNDO_PHRASE = /(?:完了|済み?)(?:を|の|は)?(?:取り?消|戻)|未完
 const withoutUndoWords = (t: string): string => t.replace(/取り?消\S*/gu, '');
 const HABIT_ON_MARKERS: readonly string[] = ['習慣にする', '習慣にして', '習慣化', '毎日やる', '毎週やる'];
 const HABIT_OFF_MARKERS: readonly string[] = ['習慣をやめ', '習慣を外', '習慣にしない', '習慣解除'];
-// 「毎週やるのをやめる」のように、習慣にする言い方の**すぐ後ろ**に続く「やめる」の語 (外す頼みとして読む · 2026-12-23)。
-// 文のほかの場所に在る語 (「先延ばししないよう毎日やる」「途中でやめないように習慣にする」) と、打ち消し (「やめない」「解除しないで」) は読まない。
-const HABIT_STOP_AFTER_ON = /(?:習慣にする|習慣にして|習慣化|毎日やる|毎週やる)(?:の|こと)?(?:を|は|も)?\s*(?:(?:やめ|止め|辞め)(?!な|ず|ませ)|やらない|しない|外す|外し(?!な|ませ)|解除(?!しな|しませ|せず))/u;
-// 周期を名指しした言い方。語の中 (「来週12日」「週10分」「毎日曜」) と、打ち消し (「毎日は無理」) は読まない。
-// 打ち消し・やめる話の中の周期 (「毎日は無理」「毎日やるのはやめて毎週やる」の「毎日」) は、名指しとして読まない。
-const CYCLE_NEGATED = '(?!\\s*(?:やるの|やること)?(?:は|も)\\s*(?:無理|むり|できな|出来な|やらな|しな|きつ|難し|やめ|止め|辞め))';
-const WEEKLY_CYCLE = new RegExp(`毎週${CYCLE_NEGATED}|(?<![来今先翌])週(?:に)?\\s*1(?![0-9])`, 'u');
-const DAILY_CYCLE = new RegExp(`毎日(?!曜)${CYCLE_NEGATED}`, 'u');
+// 「毎週やるのをやめる」のように、習慣にする言い方の**すぐ後ろ**に「やめる」の語を言って、そこで**言い終わる**発話は、外す頼み (2026-12-23)。
+// 文のほかの場所に在る語 (「先延ばししないよう毎日やる」)・打ち消し (「やめない」「やめたくない」「解除しないで」)・
+// 先へ続く文 (「毎日やるのはやめて毎週やる」「習慣にしないと続かない」) は読まない。
+const HABIT_STOP_AT_END =
+  /(?:習慣にする|習慣にして|習慣化|毎日やる|毎週やる)(?:の|こと)?(?:を|は|も)?\s*(?:(?:やめ|止め|辞め)(?:る|ます|たい|て|よう|とく|ておく)?|やらない|しない|外す|外して|外します|外したい|解除(?:する|して|します|したい)?)(?:です|ください|下さい|ほしい|欲しい|お願いします|お願い)?[\s。．.！!]*$/u;
+// 毎週と読む言い方。語の中の「週1」(「来週12日」「週10分」) は読まない。
+const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:に)?\s*1(?![0-9])/u;
 const CANCEL_MARKERS: readonly string[] = ['キャンセル', 'やめておく', '今はいい'];
 const SPLIT_CAUSE_MARKERS: Readonly<Record<SplitCause, readonly string[]>> = {
   large: ['大きすぎ', '大きい', '重すぎ', '多すぎ'],
@@ -828,24 +833,8 @@ function priorityTurn(state: CoachState, t: string, delta: 1 | -1, related: read
 
 const cycleLabel = (c: HabitCycle): string => (c === 'weekly' ? '毎週' : '毎日');
 
-/** 発話が名指しした周期。名指しが無ければ null、「毎日」と「毎週」の両方が在れば 'both' (どちらか決めずに聞き返す)。 */
-function requestedCycle(t: string): HabitCycle | 'both' | null {
-  const weekly = WEEKLY_CYCLE.test(t);
-  const daily = DAILY_CYCLE.test(t);
-  if (weekly && daily) return 'both';
-  if (weekly) return 'weekly';
-  return daily ? 'daily' : null;
-}
-
-/**
- * 習慣を外す頼みか (外す言い方、または習慣にする言い方のすぐ後ろに「やめる」の語が続く形)。
- * 「毎日やるのはやめて毎週やる」のように、その先でもう 1 度習慣にする言い方を言っていれば、外す頼みではない (周期の話)。
- */
-function isHabitOff(t: string): boolean {
-  if (containsAny(t, HABIT_OFF_MARKERS)) return true;
-  const stop = HABIT_STOP_AFTER_ON.exec(t);
-  return stop !== null && !containsAny(t.slice(stop.index + stop[0].length), HABIT_ON_MARKERS);
-}
+/** 習慣を外す頼みか (外す言い方、または習慣にする言い方のすぐ後ろに「やめる」の語を言って言い終わる形)。 */
+const isHabitOff = (t: string): boolean => containsAny(t, HABIT_OFF_MARKERS) || HABIT_STOP_AT_END.test(t);
 
 /** 習慣にする / やめる (`#番号` 必須)。習慣は終わらず、周期が来るとまた予定へ戻る。 */
 function habitTurn(state: CoachState, t: string, on: boolean, related: readonly ServiceId[]): CoachTurn {
@@ -862,19 +851,16 @@ function habitTurn(state: CoachState, t: string, on: boolean, related: readonly 
     });
     return turn({ ...state, nodes }, `🔁 #${id} 「${node.title}」を習慣から外し、ふつうのタスク (未完了) に戻しました。`, ['今日の予定', '全体を見せて'], related);
   }
-  const asked = requestedCycle(t);
-  if (asked === 'both') return turn(state, `毎日と毎週のどちらにするか読めませんでした。「#${id} 毎日やる」か「#${id} 毎週やる」で教えてください。`, ['全体を見せて'], related);
   if (node.repeat !== undefined) {
-    // 周期を名指しして、今と違えば周期を変える (直す前は「すでに習慣です」とだけ答え、頼みが通らなかったことを言わなかった)。
-    if (asked === null || asked === node.repeat) return turn(state, `#${id} はすでに${cycleLabel(node.repeat)}の習慣です。`, ['今日の予定'], related);
-    const changed = state.nodes.map((n) => (n.id === id ? { ...n, repeat: asked } : n));
-    return turn({ ...state, nodes: changed }, `🔁 #${id} 「${node.title}」を${cycleLabel(node.repeat)}から${cycleLabel(asked)}の習慣に変えました。`, ['今日の予定', '全体を見せて'], related);
+    // 今の周期と、変え方を言う (直す前は「すでに習慣です」とだけ答え、周期を変えたい頼みが通らなかったことが分からなかった)。
+    // 周期は発話から読んで変えない —— 「毎日は無理」「毎日曜」のような言い方で、在る習慣を黙って変えないため。
+    return turn(state, `#${id} はすでに${cycleLabel(node.repeat)}の習慣です。周期を変えるときは、「#${id} 習慣をやめる」で外してから「#${id} 毎日やる」か「#${id} 毎週やる」と言ってください。`, ['今日の予定'], related);
   }
   if (node.done) return turn(state, `#${id} はすでに完了しています。習慣にするのは未完了のタスクだけです。`, ['全体を見せて'], related);
   if (state.nodes.filter((n) => n.repeat !== undefined).length >= MAX_HABITS) {
     return turn(state, `習慣は ${MAX_HABITS} 件までです (毎日の時間を習慣が占めないため)。不要な習慣を「#番号 習慣をやめる」で外してください。`, ['全体を見せて'], related);
   }
-  const cycle: HabitCycle = asked ?? 'daily';
+  const cycle: HabitCycle = WEEKLY_CYCLE.test(t) ? 'weekly' : 'daily';
   const nodes = state.nodes.map((n) => (n.id === id ? { ...n, repeat: cycle } : n));
   return turn(
     { ...state, nodes },
@@ -996,17 +982,19 @@ export function splitMinutes(minutes: number, parts: number, cause: SplitCause):
 const ADD_WORD = '(追加|(?<!不)足して|加えて)';
 /** 「追加: ○○」(区切りの在る形。文のどこに在ってもよい) の題。 */
 const ADD_WITH_COLON = new RegExp(`${ADD_WORD}\\s*[:：]\\s*([\\s\\S]*)$`, 'u');
-/** 追加の語で言い終わる形 (「○○を追加して」「追加してください」)。前 = 題の候補。追加の語は発話の最後の物。 */
-const ADD_AT_END = new RegExp(`^([\\s\\S]*)${ADD_WORD}\\s*(?:を|の)?(?:して|する|します|したい|お願いします|お願い)?(?:ください|下さい|ほしい|欲しい)?[\\s。．.！!]*$`, 'u');
 /** 追加の語の後ろに言葉が続く形 (「追加 ○○」「もう 1 つ追加 ○○」)。追加の語は発話の最初の物。 */
 const ADD_THEN_TITLE = new RegExp(`^([\\s\\S]*?)${ADD_WORD}(\\s*)([\\s\\S]*)$`, 'u');
-/** 追加の語の前が、題ではなく足す物の呼び名だけ (「タスクを」「新しいタスクを」「今日のタスクを」。空も含む)。 */
-const ADD_NO_NAME_BEFORE = /^\s*(?:(?:新しい|今日の)?(?:タスク|やること))?\s*(?:を|に|へ|の)?\s*$/u;
+/** 追加の語で言い終わる形 (「○○を追加して」「追加してください」)。前 = 題の候補。追加の語は発話の最後の物。 */
+const ADD_AT_END = new RegExp(`^([\\s\\S]*)${ADD_WORD}([\\s\\S]*)$`, 'u');
+/** 追加の語の後ろが、題ではなく言い終わりの言葉だけ (「して」「してください」「をお願いします」。空も含む)。 */
+const ADD_ONLY_ENDING = /^\s*(?:を|の)?(?:して|する|します|したい|お願いします|お願い)?(?:ください|下さい|ほしい|欲しい)?[\s。．.！!]*$/u;
 /** 追加の語にすぐ続く言い終わりの言葉 (その先に文が続くなら、追加の頼みではない —— 「追加しすぎたので…」「追加したタスクを見せて」)。 */
 const ADD_STARTS_ENDING = /^(?:して|する|します|した|しす|しな)/u;
-/** 後ろに言う形の題にしない物: 別の頼みが前に在る (句読点・# の番号)、指示語や数だけ。 */
-const ADD_NOT_ONE_PHRASE = /[。、,！!？?\n#]/u;
-const ADD_NOT_A_NAME = /^(?:それ|これ|あれ|[0-9.\s]+)$/u;
+/** 追加の語の前が、題ではなく足す物の呼び名だけ (「タスクを」「今日のタスクを」「次のタスクを」「今日やることを」。空も含む)。 */
+const ADD_NO_NAME_BEFORE = /^\s*(?:\S{0,6}(?:タスク|やること))?\s*(?:を|に|へ|の)?\s*$/u;
+/** 後ろに言う形の題にしない物: 前に別の頼みが在りうる (空白・句読点・# の番号)、指示語や数だけ。 */
+const ADD_NOT_ONE_PHRASE = /[\s。、,！!？?#]/u;
+const ADD_NOT_A_NAME = /^(?:それ|これ|あれ|[0-9.]+)$/u;
 /** 題として残らない字 (区切り・空白・見えない字) だけでできている。 */
 const BLANK_TITLE = /^[\s:：、。．.\u200b-\u200d\u2060\ufeff]*$/u;
 
@@ -1014,39 +1002,39 @@ const BLANK_TITLE = /^[\s:：、。．.\u200b-\u200d\u2060\ufeff]*$/u;
 export type AddRequest = { readonly title: string } | 'blank' | null;
 
 /**
- * タスクを足す頼みを読む。読む形は 3 つ:
+ * タスクを足す頼みを読む。`named` は、**足す頼みだと名乗った形** (区切りつき、または発話の頭が追加の語・足す物の呼び名) か ——
+ * 名乗った形だけを、終了・やり直しより先に読む (「追加: やり直しの手順を書く」で計画を捨てない)。読む形は 4 つ:
  * 1. 「追加: ○○」—— 区切りの後ろが題 (文のどこに在ってもよい)。
- * 2. 「○○を追加して」—— 追加の語で言い終わる。前の「○○」が題。**前に別の頼みが在る発話は足す頼みとして読まない**
- *    (「#5 完了。次に請求書送付を追加」は #5 の完了の報告・「1000に80を足して」は計算)。
- * 3. 「追加 ○○」「もう 1 つ追加 ○○」—— 追加の語の後ろに空白を挟んで題が続く (発話の頭に在れば空白は要らない)。
+ * 2. 「追加 ○○」「もう 1 つ追加 ○○」—— 追加の語の後ろに空白を挟んで題が続く。
+ * 3. 「○○を追加して」—— 「追加」で言い終わる。前の「○○」が題。**1 つの句だけ** (空白・句読点・# が在れば、前に別の頼みが在りうるので読まない:
+ *    「#5 完了。次に請求書送付を追加」は #5 の完了の報告)。「足して」「加えて」は計算の頼み (「1000に80を足して」) と見分けられないので、この形では読まない。
+ * 4. 「追加○○」—— 発話の頭に在れば、空白が無くても後ろが題。
  */
-export function parseAddRequest(text: string): AddRequest {
+function readAddRequest(text: string): { readonly request: AddRequest; readonly named: boolean } {
   const titled = (raw: string): AddRequest => {
     const title = clampText(raw, MAX_TITLE_CHARS);
     return BLANK_TITLE.test(title) ? 'blank' : { title };
   };
   const colon = ADD_WITH_COLON.exec(text);
-  if (colon !== null) return titled(String(colon[2]));
-  const end = ADD_AT_END.exec(text);
-  if (end !== null) {
-    const before = String(end[1]);
-    if (ADD_NO_NAME_BEFORE.test(before)) return 'blank';
-    const named = /^([\s\S]*)を\s*$/u.exec(before);
-    if (named === null) return null;
-    const name = String(named[1]).trim();
-    if (ADD_NOT_ONE_PHRASE.test(name) || ADD_NOT_A_NAME.test(name)) return null;
-    // 「足して」「加えて」は、足す先を言う形 (「1000に80を足して」「売上に消費税を加えて」) なら計算の頼み。
-    if (end[2] !== '追加' && name.includes('に')) return null;
-    return titled(name);
-  }
+  if (colon !== null) return { request: titled(String(colon[2])), named: true };
   const then = ADD_THEN_TITLE.exec(text);
-  if (then === null) return null;
-  const spaced = then[3] !== '';
+  if (then === null) return { request: null, named: false };
+  const atHead = ADD_NO_NAME_BEFORE.test(String(then[1]));
   const rest = String(then[4]);
-  if (spaced) return titled(rest);
-  // 空白が無いときは、発話の頭に在る形だけ (「追加牛乳を買う」)。言い終わりの言葉が続けば、追加の頼みではない。
-  return ADD_NO_NAME_BEFORE.test(String(then[1])) && !ADD_STARTS_ENDING.test(rest) ? titled(rest) : null;
+  if (then[3] !== '' && !ADD_ONLY_ENDING.test(rest)) return { request: titled(rest), named: atHead };
+  const end = ADD_AT_END.exec(text) as RegExpExecArray;
+  if (ADD_ONLY_ENDING.test(String(end[3]))) {
+    const before = String(end[1]);
+    if (ADD_NO_NAME_BEFORE.test(before)) return { request: 'blank', named: true };
+    const object = before.trimEnd();
+    if (end[2] !== '追加' || !object.endsWith('を')) return { request: null, named: false };
+    const name = object.slice(0, -1).trim();
+    return { request: ADD_NOT_ONE_PHRASE.test(name) || ADD_NOT_A_NAME.test(name) ? null : titled(name), named: false };
+  }
+  return { request: atHead && !ADD_STARTS_ENDING.test(rest) ? titled(rest) : null, named: atHead };
 }
+
+export const parseAddRequest = (text: string): AddRequest => readAddRequest(text).request;
 
 const SPLIT_CAUSES: readonly SplitCause[] = ['large', 'time', 'start'];
 
@@ -1074,32 +1062,18 @@ const CAUSE_LABEL: Readonly<Record<SplitCause, string>> = { large: '大きすぎ
 /** 原因を選ぶボタン (名前をそのまま答えにする)。 */
 const CAUSE_CHIPS: readonly string[] = [...SPLIT_CAUSES.map((c) => CAUSE_LABEL[c]), 'キャンセル'];
 
-/** 原因を聞いている途中でも、原因の答えとして読まない言い回し (番号の要らない、ほかの頼み)。 */
-const NOT_A_CAUSE_MARKERS: readonly string[] = [...WEEKLY_MARKERS, ...TODAY_MARKERS, ...REVIEW_MARKERS, ...TREE_MARKERS];
-const ALL_CAUSE_MARKERS: readonly string[] = SPLIT_CAUSES.flatMap((c) => SPLIT_CAUSE_MARKERS[c]);
-/** 発話の中で、合図のどれかが最後に現れる位置 (どれも無ければ -1)。 */
-const lastIndexOfAny = (t: string, needles: readonly string[]): number => Math.max(-1, ...needles.map((n) => t.lastIndexOf(n)));
-/**
- * 番号つきの完了の報告の形 (# の無い番号)。番号が完了の語に係る形だけを読む:
- * 発話の頭の番号 (「6 完了。時間がかかった」「7 は時間がかかったけど完了」) か、完了の語のすぐ前の番号 (「時間がかかったけど 7 完了」)。
- * 単位の付いた数 (「5日あっても終わりが見えない」「4割は済んだ」「30分では済まない」) は番号ではない。
- */
-const NUMBERED_DONE_REPORT =
-  /^\s*[0-9]+(?![0-9]|\s*(?:日|割|件|分|時|秒|回|個|円|万|年|月|週|か月|ヶ月|カ月|%|つ|倍|人|名))[\s\S]*(?:完了|済|できた|終わった|終わり)|[0-9]+\s*番?\s*(?:は|を|が|も)?\s*(?:完了|済|できた|終わった|終わり)/u;
-
 /**
  * 原因を聞いている途中の発話が、原因の答えではなく**ほかの頼み**か (呼ぶのは、発話から原因が読めたときだけ)。
+ * 読むのは、はっきり別の頼みだと分かる 2 つだけ —— ほかはどれも、今までどおり原因の答えとして読む:
  * - 別のタスクだけを # で名指ししている (「#7 は時間がかかったけど完了」)。保留中のタスクの番号が 1 つでも在れば答えとして読む。
- * - 番号つきの完了の報告 (「7 完了。時間がかかった」)。
- * - コーチの使い方を聞いている。
- * - 番号の要らないほかの頼み (今週の振り返り・今日の予定・見直し・全体) を、**原因の言葉より後ろで**言っている
- *   (「時間が無いので今日の予定だけ見せて」は頼み・「今日の予定が詰まっていて時間が取れなかった」「全体的に大きすぎた」は原因)。
+ * - コーチの使い方を聞いている (「コーチの使い方が分からない」の「分からな」を原因と読まない)。
+ * # の無い番号・「今日の予定」「全体」「見直し」は見ない: 原因の答えに普通に出る言葉で (「5日あっても終わりが見えない」「全体的に大きすぎた」)、
+ * 別の頼みと読むと、言っていないタスクを完了にしたり、問いが宙に浮いたりする。
  */
 function isOtherRequest(t: string, pending: number): boolean {
   const named = taskIdsIn(t);
   if (named.length > 0) return !named.includes(pending);
-  if (NUMBERED_DONE_REPORT.test(t) || containsAny(t, HELP_MARKERS)) return true;
-  return lastIndexOfAny(t, NOT_A_CAUSE_MARKERS) > lastIndexOfAny(t, ALL_CAUSE_MARKERS);
+  return containsAny(t, HELP_MARKERS);
 }
 
 /** 完了の取り消し: 完了の印と日付を外して予定へ戻す (2026-12-23 —— ボタンの押し間違いを直せるように)。 */
@@ -1228,14 +1202,17 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     const changed = changeTurn(state, text, today, state.persona === null ? [] : personaOf(state.persona).services);
     if (changed !== null) return changed;
   }
-  // タスクを足す頼みは**終了・やり直しより先**に読む (2026-12-23)。直す前は「追加: やり直しの手順を書く」が
-  // タスクを足さずに計画ごと捨てていた (題に終了・やり直しの言葉が在るだけで)。足すのは計画が動いている間だけで、
-  // 聞き取り中・確認中は、足す頼みと読めた発話で終了・やり直しをしない (その段階の答えとして読む)。
-  const adding = parseAddRequest(text);
-  if (adding === null && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
+  // 足す頼みだと名乗った発話 (「追加: ○○」「追加 ○○」) は**終了・やり直しより先**に読む (2026-12-23)。直す前は
+  // 「追加: やり直しの手順を書く」がタスクを足さずに計画ごと捨てていた (題に終了・やり直しの言葉が在るだけで)。
+  // 足すのは計画が動いている間だけ。聞き取り中・確認中も、名乗った発話では終了・やり直しをしない (その段階の答えとして読む)。
+  // 後ろに言う形 (「○○を追加して」) は名乗った形ではないので、終了・やり直しを先に読む (「目標を消して新しい目標を追加」は終了)。
+  const add = readAddRequest(text);
+  const adding = add.request;
+  const namedAdd = adding !== null && add.named;
+  if (!namedAdd && (containsAny(t, EXIT_MARKERS) || EXIT_GOAL.test(t))) {
     return turn(null, 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。', ['目標を決めたい', '何ができる？']);
   }
-  if (adding === null && (RESTART_PHRASE.test(t) || containsAny(t, RESTART_MARKERS))) {
+  if (!namedAdd && (RESTART_PHRASE.test(t) || containsAny(t, RESTART_MARKERS) || (state.phase === 'review' && RESTART_AT_END.test(t)))) {
     const fresh = newCoachState(today);
     return turn(fresh, `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`, PERSONA_CHIPS);
   }

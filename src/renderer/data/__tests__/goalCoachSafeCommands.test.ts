@@ -69,6 +69,10 @@ describe('タスクを足す言い方 (parseAddRequest)', () => {
     for (const text of ['もう1つ追加 見積書を送る', 'タスクの追加 見積書を送る', '新しいタスクを追加 見積書を送る', 'タスクを1件追加 見積書を送る', 'やること追加 見積書を送る', 'これも追加\u3000見積書を送る', '追加\n見積書を送る']) {
       expect(parseAddRequest(text), JSON.stringify(text)).toEqual({ title: '見積書を送る' });
     }
+    // 題が追加の語で終わっても、空白の後ろを丸ごと題にする (題の末尾の「追加する」を頼みの語として読まない)
+    for (const [text, title] of [['追加 HPに新商品を追加する', 'HPに新商品を追加する'], ['追加 取引先リストにB社を追加', '取引先リストにB社を追加'], ['追加 商品ページの追加', '商品ページの追加'], ['タスク追加 A社を取引先に追加する', 'A社を取引先に追加する'], ['追加 資料に図を加えて', '資料に図を加えて'], ['もう1つ追加 HPに新商品を追加する', 'HPに新商品を追加する']] as const) {
+      expect(parseAddRequest(text), text).toEqual({ title });
+    }
     expect(parseAddRequest('あと追加 5件の入金済みチェック')).toEqual({ title: '5件の入金済みチェック' });
     expect(parseAddRequest('これも追加 #3 の完了報告を書く')).toEqual({ title: '#3 の完了報告を書く' });
     for (const title of ['しないことリストを作る', 'したいことを10個書く', 'するべきことを整理する', 'しなければならない連絡を済ませる']) {
@@ -80,7 +84,7 @@ describe('タスクを足す言い方 (parseAddRequest)', () => {
   });
 
   it('★ 「○○を追加して」は「○○」が題 (直す前は「して」という題のタスクを作っていた)', () => {
-    for (const text of ['見積書のひな形を追加', '見積書のひな形を追加して', '見積書のひな形を追加する', '見積書のひな形を追加します', '見積書のひな形を追加したい', '見積書のひな形を追加してください', '見積書のひな形を追加して下さい', '見積書のひな形を追加してほしい', '見積書のひな形を追加して欲しい', '見積書のひな形を追加お願いします', '見積書のひな形を追加お願い', '見積書のひな形を足して', '見積書のひな形を加えて', '見積書のひな形を 追加して。', '見積書のひな形を追加して！']) {
+    for (const text of ['見積書のひな形を追加', '見積書のひな形を追加して', '見積書のひな形を追加する', '見積書のひな形を追加します', '見積書のひな形を追加したい', '見積書のひな形を追加してください', '見積書のひな形を追加して下さい', '見積書のひな形を追加してほしい', '見積書のひな形を追加して欲しい', '見積書のひな形を追加お願いします', '見積書のひな形を追加お願い', '見積書のひな形を 追加して。', '見積書のひな形を追加して！', '見積書のひな形を追加して.', '見積書のひな形を追加して．', '見積書のひな形を追加して!', ' 見積書のひな形を追加して', '見積書のひな形を追加 ']) {
       expect(parseAddRequest(text), text).toEqual({ title: '見積書のひな形' });
     }
     // 題の中の「を」は題の一部 (「を追加」の手前までが題)
@@ -92,45 +96,61 @@ describe('タスクを足す言い方 (parseAddRequest)', () => {
     expect(parseAddRequest('資料が不足して 進まない')).toBeNull();
     expect(parseAddRequest('不足して: 人手')).toBeNull();
     expect(parseAddRequest('足して: 人手')).toEqual({ title: '人手' }); // 針が的に当たる標本 (「不」が無ければ足す頼み)
-    // 「追加」は足す先を言う題も読む (「足して」「加えて」は下の検査のとおり読まない)
     expect(parseAddRequest('A社に電話するを追加して')).toEqual({ title: 'A社に電話する' });
+    // 後ろに言う形は「追加」だけ。「足して」「加えて」は計算の頼みと見分けられないので読まない (足すなら「追加: ○○」)
+    for (const text of ['見積書のひな形を足して', '見積書のひな形を加えて', '見積書のひな形を足してください', '消費税の確認を加えて']) expect(parseAddRequest(text), text).toBeNull();
   });
 
-  it('★ 前に別の頼みが在る「…を追加」「…を足して」は、足す頼みとして読まない (前の頼みごと題にしない)', () => {
+  it('★ 前に別の頼みが在りうる「…を追加」は、足す頼みとして読まない (前の頼みごと題にしない)。計算の頼みも読まない', () => {
     for (const text of [
+      // 句読点・# で区切った別の頼み
       '#5 完了。次に請求書送付を追加',
-      '#4 完了、あと議事録を足して',
+      '#4 完了、あと議事録を追加',
       '#4 できなかった。代わりに電話を追加',
       '#4 の優先度を上げて、メモを追加',
       '全体を見せて。あと「電話」を追加',
       '目標を消して、新しい目標を追加して',
       '終わった!メモを追加',
+      '終わった！メモを追加',
       '今日は何?予定を追加',
+      '今日は何？予定を追加',
       'A,Bを追加',
+      '#5のメモを追加',
+      // 空白でつないだ別の頼み (句読点も # も無い)
+      '4 完了 請求書送付を追加',
+      '4 できた 次は見積書を追加',
+      '4 できなかった 代わりに電話を追加',
+      '今日の予定を見せて あと電話を追加',
       '電話\nメモを追加',
-      '#5 に10分を足して',
+      '電話\u3000メモを追加',
       // 計算・指示語・数だけ
       '1000に80を足して',
       '売上に消費税を加えて',
+      '10と20を足して',
+      '500円を足して',
+      '消費税10%を加えて',
+      '売上と経費を足して',
       'それを足して',
       'これを追加',
-      'あれを加えて',
-      '80を足して',
+      'それを追加して',
+      'あれを追加',
+      '80を追加',
       '1.5 を追加',
       // 題の候補が「を」で終わらない
       'あと1件追加',
       'これも追加',
+      '請求書送付に追加',
     ]) {
       expect(parseAddRequest(text), JSON.stringify(text)).toBeNull();
     }
     // 針が的に当たる標本: 1 つの句なら題になる
     expect(parseAddRequest('請求書送付を追加')).toEqual({ title: '請求書送付' });
-    expect(parseAddRequest('消費税の確認を加えて')).toEqual({ title: '消費税の確認' });
-    expect(parseAddRequest('それの確認を足して')).toEqual({ title: 'それの確認' });
+    expect(parseAddRequest('消費税の確認を追加')).toEqual({ title: '消費税の確認' });
+    expect(parseAddRequest('それの確認を追加')).toEqual({ title: 'それの確認' });
+    expect(parseAddRequest('80件の確認を追加')).toEqual({ title: '80件の確認' });
   });
-
   it('★ 題が無い頼みは「題なし」と読む (直す前は「追加:」が「:」という題のタスクを作っていた)', () => {
-    for (const text of ['追加', '追加:', '追加: ', '追加：', '追加:\u3000', '追加: \u200b', '追加: 。', '追加::', '足して', '加えて:', 'タスクを追加', 'タスクを追加して', 'タスクを追加してください', 'タスク を追加して', '今日のタスクを追加', '新しいタスクを追加して', 'やることを追加', '新しいやることを追加', 'タスクに追加', 'タスクへ追加', 'タスクの追加', 'タスク追加', '追加 して', '追加して', '追加する', '追加します', '追加したい', '追加してください', '追加して下さい', '追加してほしい', '追加お願いします', '追加をお願い', '追加の', '追加。']) {
+    for (const text of ['追加', '追加:', '追加: ', '追加：', '追加:\u3000', '追加: \u200b', '追加: 。', '追加::', '足して', '加えて:', 'タスクを追加', 'タスクを追加して', 'タスクを追加してください', 'タスク を追加して', '今日のタスクを追加', '新しいタスクを追加して', 'やることを追加', '新しいやることを追加', '今日やることを追加', '次のタスクを追加', '新規タスクを追加', 'サブタスクを追加', 'タスク を 追加', 'タスクを追加 ', 'タスクに追加', 'タスクへ追加', 'タスクの追加', 'タスク追加', '追加 して', '追加して', '追加する', '追加します', '追加したい', '追加してください', '追加して下さい', '追加してほしい', '追加お願いします', '追加をお願い', '追加の', '追加。']) {
       expect(parseAddRequest(text), JSON.stringify(text)).toBe('blank');
     }
   });
@@ -193,28 +213,36 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     expect(titles(stateOf(say(s, '追加: して')))).toContain('して'); // 針が的に当たる標本 (「して」という題そのものは足せる)
   });
 
-  it('★ 前に別の頼みが在る発話は、その頼みとして読む (直す前と同じ: 完了・できなかった・優先度・終了)', () => {
+  it('★ 前に別の頼みが在る発話は、その頼みとして読む (直す前と同じ: 完了・できなかった・優先度・終了・予定)', () => {
     const s = active();
-    const done = stateOf(say(s, '#5 完了。次に請求書送付を追加'));
-    expect(nodeOf(done, 5).done).toBe(true);
-    expect(done.nodes.length).toBe(s.nodes.length);
-    const failed = stateOf(say(s, '#4 できなかった。代わりに電話を追加'));
-    expect(failed.splitFor).toBe(4);
-    expect(failed.nodes).toEqual(s.nodes);
+    for (const text of ['#5 完了。次に請求書送付を追加', '5 完了 請求書送付を追加']) {
+      const done = stateOf(say(s, text));
+      expect(nodeOf(done, 5).done, text).toBe(true);
+      expect(done.nodes.length, text).toBe(s.nodes.length);
+    }
+    for (const text of ['#4 できなかった。代わりに電話を追加', '4 できなかった 代わりに電話を追加']) {
+      const failed = stateOf(say(s, text));
+      expect(failed.splitFor, text).toBe(4);
+      expect(failed.nodes, text).toEqual(s.nodes);
+    }
     const raised = stateOf(say(s, '#4 の優先度を上げて、メモを追加'));
     expect(nodeOf(raised, 4).priority).toBe(1);
     expect(raised.nodes.length).toBe(s.nodes.length);
-    expect(say(s, '目標を消して、新しい目標を追加して').state).toBeNull();
+    expect(say(s, '今日の予定を見せて あと電話を追加').text.startsWith(`📅 ${TODAY} の予定`)).toBe(true);
+    // 後ろに言う形は、終了を先に読む (句読点が無くても、新しい題のタスクを足して計画を残さない)
+    for (const text of ['目標を消して、新しい目標を追加して', '目標を消して新しい目標を追加']) expect(say(s, text).state, text).toBeNull();
     // 計算の頼みはコーチが飲まない
-    for (const text of ['1000に80を足して', '売上に消費税を加えて', 'それを足して']) expect(coachTurn(s, text, TODAY), text).toBeNull();
-    // 呼び名だけの頼みは聞き返す (「今日のタスク」という題のタスクを作らない)
-    expect(say(s, '今日のタスクを追加').text).toBe('足すタスクの名前が読めませんでした。「追加: 見積書を送る」のように、追加: の後ろに名前を書いてください。');
-    expect(say(s, '今日のタスクを追加').state).toEqual(s);
+    for (const text of ['1000に80を足して', '売上に消費税を加えて', 'それを足して', '10と20を足して', '500円を足して', '消費税10%を加えて']) expect(coachTurn(s, text, TODAY), text).toBeNull();
+    // 呼び名だけの頼みは聞き返す (「今日のタスク」「次のタスク」という題のタスクを作らない)
+    for (const text of ['今日のタスクを追加', '今日やることを追加', '次のタスクを追加', '新規タスクを追加']) {
+      const t = say(s, text);
+      expect(t.text, text).toBe('足すタスクの名前が読めませんでした。「追加: 見積書を送る」のように、追加: の後ろに名前を書いてください。');
+      expect(t.state, text).toEqual(s);
+    }
   });
-
   it('★ 題の中の数字と「済」「完了」で、別のタスクを完了にしない (足す頼みとして読む)', () => {
     const s = active();
-    for (const [text, title] of [['あと追加 5件の入金済みチェック', '5件の入金済みチェック'], ['これも追加 #3 の完了報告を書く', '#3 の完了報告を書く'], ['追加 しないことリストを作る', 'しないことリストを作る']] as const) {
+    for (const [text, title] of [['あと追加 5件の入金済みチェック', '5件の入金済みチェック'], ['これも追加 #3 の完了報告を書く', '#3 の完了報告を書く'], ['追加 しないことリストを作る', 'しないことリストを作る'], ['追加 HPに新商品を追加する', 'HPに新商品を追加する']] as const) {
       const next = stateOf(say(s, text));
       expect(nodeOf(next, s.nextId).title, text).toBe(title);
       expect(next.nodes.slice(0, s.nodes.length), text).toEqual(s.nodes);
@@ -226,17 +254,35 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     for (const text of ['砂糖を加えてから混ぜる', '売上に追加の費用が出た', '追加したタスクを見せてほしい']) expect(coachTurn(s, text, TODAY), text).toBeNull();
   });
 
-  it('計画の確認中は、足す言い方でタスクを足さない (足せるのは計画が動いてから)。題の中の終了・やり直しの言葉でも計画を捨てない', () => {
+  it('計画の確認中・聞き取り中は、足す言い方でタスクを足さない (足せるのは計画が動いてから)。名乗った足す頼みの題の中の終了・やり直しの言葉では、計画も聞き取りも捨てない', () => {
     const r = reviewing();
     const waiting = '計画の確認中です。「進めて」で確定、「見直して」で疑う点の再確認、「やり直し」で最初からになります。';
-    for (const text of ['追加: 牛乳を買う', '追加: やり直しの手順を書く', '追加: コーチをやめる日を決める', '追加: 古い目標を消す', '追加: コーチをやり直す手順']) {
+    for (const text of ['追加: 牛乳を買う', '追加: やり直しの手順を書く', '追加: コーチをやめる日を決める', '追加: 古い目標を消す', '追加: コーチをやり直す手順', '追加 やり直し', '追加: やり直し']) {
       const t = say(r, text);
       expect(t.state, text).toEqual(r);
       expect(t.text, text).toBe(waiting);
     }
-    // 針が的に当たる標本: 足す言い方でなければ、確認中も終了・やり直しを読む
+    // 聞き取り中: 質問の答えとして受け取る (終了・やり直しにしない)
+    const asked = upTo(2);
+    for (const text of ['追加: コーチをやめる日を決める', '追加: やり直し', '追加: 古い目標を消す']) {
+      const next = stateOf(say(asked, text));
+      expect(next.phase, text).toBe('interview');
+      expect(next.answers.goal, text).toBe(text);
+    }
+    // 立場の問い: 立場として読めないので聞き直す (状態は変えない)
+    const persona = upTo(1);
+    expect(persona.phase).toBe('persona');
+    const again = say(persona, '追加: コーチをやめる日を決める');
+    expect(again.state).toEqual(persona);
+    expect(again.text.startsWith('読み取れませんでした。')).toBe(true);
+    // 針が的に当たる標本: 足す言い方でなければ、どの段階でも終了・やり直しを読む
     expect(say(r, 'コーチをやめる').state).toBeNull();
     expect(stateOf(say(r, 'コーチをやり直す')).phase).toBe('persona');
+    expect(say(asked, 'コーチをやめる').state).toBeNull();
+    expect(say(persona, 'コーチをやめる').state).toBeNull();
+    expect(stateOf(say(asked, 'やり直し')).phase).toBe('persona');
+    // 後ろに言う形 (名乗っていない) は、終了・やり直しを先に読む
+    expect(say(r, 'コーチをやめる日を追加して').state).toBeNull();
   });
 });
 
@@ -272,6 +318,9 @@ describe('やり直し・終了は、それを言った発話だけを読む', (
       // 前置き (重ねてもよい・読点や空白を挟んでもよい)
       '最初からやり直し', 'はじめからやり直したい', '初めからやり直す', '一からやり直したい', '計画をやり直したい', '目標をやり直す', 'コーチをやり直し', '全部やり直し', 'もう一度やり直し', 'もう一回やり直し', 'もう1回やり直し', 'もう1度やり直し',
       'やっぱりやり直したい', 'やはりやり直す', 'ごめん、やり直し', 'すみません やり直し', 'やっぱり最初からやり直したい', '計画を最初からやり直したい', 'ごめん,全部やり直し', '最初から やり直し',
+      '違う、やり直し', 'はい、やり直しで', '聞き取りをやり直したい', '全体をやり直したい', '1からやり直し', '１からやり直し',
+      // やり直しと語尾の間の空白・読点、案内の文のかぎ括弧
+      'やり直し お願いします', 'やり直し、お願いします', 'やり直し,お願い', '「やり直し」', '「やり直し」で', ' 「やり直し」。',
       'やり直し。', 'やり直し！', ' やり直し ', 'コーチをやり直したいです',
     ]) {
       const t = say(s, text);
@@ -288,6 +337,23 @@ describe('やり直し・終了は、それを言った発話だけを読む', (
       expect(stateOf(t).answers, text).toEqual({});
     }
     for (const text of ['やり直しで', 'やり直しにして', 'やっぱりやり直したい']) expect(stateOf(say(reviewing(), text)).phase, text).toBe('persona');
+  });
+
+  it('★ 計画の確認中は、「やり直し」で言い終わる発話をやり直しと読む (「はい、やり直しで」で計画を確定しない)', () => {
+    const r = reviewing();
+    for (const text of ['進めないで、やり直し', '進めずにやり直したい', 'OK、やり直し', 'ええ、やり直しで', '了解、やり直しで', 'このまま進めるのはやめてやり直したい', 'そのやり直し', '間違えたのでやり直し', '進めないでやり直してください。']) {
+      const t = say(r, text);
+      expect(stateOf(t).phase, text).toBe('persona');
+      expect(t.text.startsWith('最初からやり直します。'), text).toBe(true);
+    }
+    // 針が的に当たる標本: 「やり直し」で言い終わらなければ、今までどおり (「進め」「はい」は確定・ほかは確認中の案内)
+    for (const text of ['やり直しはしないで進めて', '進めて', 'はい', 'やり直しは無しで OK']) expect(stateOf(say(r, text)).phase, text).toBe('active');
+    expect(say(r, 'やり直しの手順は？').state).toEqual(r);
+    // 聞き取り中・進行中は、言い終わりだけでは読まない (目標の答え「人生をやり直したい」・進み具合の報告を、やり直しにしない)
+    const goal = stateOf(say(upTo(2), '人生をやり直したい'));
+    expect(goal.phase).toBe('interview');
+    expect(goal.answers.goal).toBe('人生をやり直したい');
+    expect(coachTurn(active(), '間違えたのでやり直し', TODAY)).toBeNull();
   });
 
   it('★ やり直しの語の前後にほかの言葉が在れば読まない', () => {
@@ -373,7 +439,7 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
     return s;
   }
 
-  it('★ 別のタスクの完了の報告は、そのタスクを完了にする (直す前は #7 を完了にせず、保留中の #4 を割っていた)', () => {
+  it('★ 別のタスクを # で名指しした完了の報告は、そのタスクを完了にする (直す前は #7 を完了にせず、保留中の #4 を割っていた)', () => {
     const s = asking();
     const done7 = stateOf(say(s, '#7 は時間がかかったけど完了'));
     expect(nodeOf(done7, 7).done).toBe(true);
@@ -382,28 +448,20 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
     const done5 = stateOf(say(s, '#5 完了。大きい山は越えた'));
     expect(nodeOf(done5, 5).done).toBe(true);
     expect(done5.nodes.length).toBe(s.nodes.length);
-    // # の無い番号つきの完了の報告も同じ
-    const done6 = stateOf(say(s, '6 完了。時間がかかった'));
-    expect(nodeOf(done6, 6).done).toBe(true);
-    expect(done6.nodes.length).toBe(s.nodes.length);
+    // 全角の ＃ でも同じ
+    expect(nodeOf(stateOf(say(s, '＃７ は時間がかかったけど完了')), 7).done).toBe(true);
   });
-
-  it('★ 番号の要らないほかの頼み (振り返り・使い方・今日の予定・見直し・全体) も、原因として読まない', () => {
+  it('★ コーチの使い方を聞く発話は、原因として読まない (「分からない」を原因と読んで割らない)', () => {
     const s = asking();
-    for (const [text, head] of [
-      ['今週は忙しかった。今週の振り返り', '📊 今週の振り返り'],
-      ['コーチの使い方が分からない', '使える言い方:'],
-      ['時間が無いので今日の予定だけ見せて', `📅 ${TODAY} の予定`],
-      ['大きいので見直して', '--- 自分で疑ってみた点 ---'],
-      ['何から始めるか全体を見せて', '🌱'],
-    ] as const) {
+    for (const text of ['コーチの使い方が分からない', 'コーチって何から始めるの', 'コーチのヘルプ。忙しいので短く']) {
       const t = say(s, text);
       expect(stateOf(t).nodes, text).toEqual(s.nodes);
       expect(stateOf(t).splitFor, text).toBe(4);
-      expect(t.text.startsWith(head), `${text} → ${t.text.slice(0, 30)}`).toBe(true);
+      expect(t.text.startsWith('使える言い方:'), `${text} → ${t.text.slice(0, 30)}`).toBe(true);
     }
+    // 針が的に当たる標本: 使い方の言い方でなければ、同じ言葉は原因として読む
+    expect(stateOf(say(s, '何から始めるか分からない')).nodes.length).toBe(s.nodes.length + 2);
   });
-
   it('★ 原因の答えは、今までどおり保留中のタスクを割る (番号・言葉・保留中のタスク自身の番号つき)', () => {
     const s = asking();
     for (const text of ['1', '2番', '3番目', '2つ目', '1.', '大きすぎた', '時間が取れなかった', '何から始めるか分からなかった', '忙しくてできなかった', '#4 大きすぎた', '#4 は時間が取れなかった']) {
@@ -414,7 +472,7 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
     }
   });
 
-  it('★ 数と「終わり」「済」「完了」を含む原因の答えは、原因として読む (単位の付いた数を番号にして、別のタスクを完了にしない)', () => {
+  it('★ 数と「終わり」「済」「完了」を含む原因の答えは、原因として読む (# の無い数を番号にして、別のタスクを完了にしない)', () => {
     const s = asking();
     for (const [text, label] of [
       ['大きすぎて5日あっても終わりが見えない', '大きすぎた'],
@@ -422,17 +480,22 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
       ['時間がなくて、6割までしか完了できていない', '時間が取れなかった'],
       ['返済の件で3日つぶれて時間が取れなかった', '時間が取れなかった'],
       ['5分しか時間が取れず終わりにした', '時間が取れなかった'],
-      ['5 分しか時間が取れず終わりにした', '時間が取れなかった'],
       ['6時間かけたが済まなかった。大きすぎ', '大きすぎた'],
       ['大きすぎた。4時間かけても終わりが見えない', '大きすぎた'],
       ['1時間では終わりそうにないくらい大きすぎた', '大きすぎた'],
-      ['5件も終わりが見えず大きすぎた', '大きすぎた'],
-      ['7回やっても終わりが見えず大きすぎた', '大きすぎた'],
-      ['6個の作業が終わりそうになく大きすぎた', '大きすぎた'],
-      ['5万円の件が済まず時間が取れなかった', '時間が取れなかった'],
-      ['7か月かかっても終わりが見えず大きすぎた', '大きすぎた'],
-      ['6週かけても終わりが見えず大きすぎた', '大きすぎた'],
-      ['5人で終わりにできず大きすぎた', '大きすぎた'],
+      // 単位の無い数・範囲・小数・時刻・日付
+      ['5〜6日かかっても終わりが見えない、大きすぎた', '大きすぎた'],
+      ['4.5時間かけても終わりが見えない、大きすぎた', '大きすぎた'],
+      ['5連勤で時間が取れず、終わりが見えない', '時間が取れなかった'],
+      ['10社分のデータで大きすぎた。終わりが見えない', '大きすぎた'],
+      ['仕事が19:00終わりで時間が取れなかった', '時間が取れなかった'],
+      ['10/5から忙しくて終わりが見えない', '時間が取れなかった'],
+      ['5 社の決済対応で時間が取れなかった', '時間が取れなかった'],
+      // 保留中のタスクを # の無い番号で言う・選択肢の番号を頭に書く
+      ['4 は終わりが見えない。大きすぎた', '大きすぎた'],
+      ['4 はまだ済んでいません。時間が取れなくて', '時間が取れなかった'],
+      ['2 時間が取れなかった。済みません', '時間が取れなかった'],
+      ['6 完了まで遠い。大きすぎた', '大きすぎた'],
     ] as const) {
       const t = say(s, text);
       const next = stateOf(t);
@@ -441,16 +504,10 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
       expect(next.nodes.length, text).toBe(s.nodes.length + 2);
       expect(next.nodes.filter((n) => n.done), text).toEqual([]);
     }
-    // 針が的に当たる標本: 番号が完了の語に係る形は、今までどおりそのタスクを完了にする
-    for (const [text, id] of [['6 完了。時間がかかった', 6], ['7 は時間がかかったけど完了', 7], ['時間がかかったけど 7 完了', 7], ['時間がかかったけど 7番は済', 7], ['時間は取れなかったが 6 を終わった', 6], ['大きすぎたが5番できた', 5], ['7、時間がかかったけど終わり', 7]] as const) {
-      const next = stateOf(say(s, text));
-      expect(nodeOf(next, id).done, text).toBe(true);
-      expect(next.splitFor, text).toBe(4);
-      expect(next.nodes.length, text).toBe(s.nodes.length);
-    }
+    // 針が的に当たる標本: 原因の問いが無ければ、# の無い数と「完了」は完了の報告 (上の答えを原因として読むのは、問いの途中だから)
+    expect(nodeOf(stateOf(say(active(), '6 完了まで遠い。大きすぎた')), 6).done).toBe(true);
   });
-
-  it('★ 「全体」「見直し」「今日の予定」「振り返り」が原因の言葉より前に在る答えは、原因として読む (頼みは文の終わりに来る)', () => {
+  it('★ 「全体」「見直し」「今日の予定」「振り返り」を含む原因の答えは、原因として読む (木・予定・見直しを出して問いを宙に浮かせない)', () => {
     const s = asking();
     for (const text of [
       '全体的に大きすぎた',
@@ -464,6 +521,10 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
       '計画を見ても何から始めるか分からなかった',
       '計画の見直しに時間を取られた',
       '1週間の振り返りをしていて時間が取れなかった',
+      // 原因の言葉の後ろに在っても同じ
+      '時間が取れなかった。全体的に',
+      '大きすぎて今日やるのは無理だった',
+      '何から始めるか分からなくて、計画を見ても進まなかった',
     ]) {
       const next = stateOf(say(s, text));
       expect(next.splitFor, text).toBeUndefined();
@@ -605,6 +666,28 @@ describe('作り直しは、途中まで済ませた部品を割ったまま引�
     expect(nodeOf(next, 5).title).toBe(nodeOf(s, 5).title);
     expect(next.nextId).toBe(42);
     expect(new Set(next.nodes.map((n) => n.id)).size).toBe(next.nodes.length);
+  });
+
+  it('次の番号は、作り直した木と元の計画の大きいほうの続き。部品は作り直した木の節目に付け直す (読み戻せる形のまま)', () => {
+    const s = active();
+    // 手で小さくした保存値: 次の番号が、作り直す木の番号より小さい
+    const small: CoachState = { ...s, nodes: s.nodes.filter((n) => n.id <= 4).map((n) => (n.id === 4 ? { ...n, title: '自分で足した物' } : n)), nextId: 5 };
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(small)))).toEqual(small);
+    const grown = stateOf(say(small, '期限を変える: 2027-06-30'));
+    expect(new Set(grown.nodes.map((n) => n.id)).size).toBe(grown.nodes.length);
+    expect(grown.nodes.every((n) => n.id < grown.nextId)).toBe(true);
+    expect(grown.nodes.find((n) => n.title === '自分で足した物')?.id).toBe(s.nextId); // #4 は作り直した木が使うので、木の続きの番号
+    expect(grown.nextId).toBe(s.nextId + 1);
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(grown)))).toEqual(grown);
+    // 部品が元と違う親に付いている保存値 (手で動かした物): 作り直した木の、元のタスクの節目へ付け直す
+    let split = stateOf(say(s, '#5 できなかった 大きすぎた'));
+    const partIds = split.nodes.filter((n) => n.title.startsWith(`${nodeOf(s, 5).title}（`)).map((n) => n.id);
+    split = stateOf(say(split, `#${partIds[0]} 完了`));
+    const moved: CoachState = { ...split, nodes: split.nodes.map((n) => (partIds.includes(n.id) ? { ...n, parent: 16 } : n)) };
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(moved)))).toEqual(moved);
+    const rebuilt = stateOf(say(moved, '期限を変える: 2027-06-30'));
+    expect(partIds.map((id) => nodeOf(rebuilt, id).parent)).toEqual([3, 3, 3]);
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(rebuilt)))).toEqual(rebuilt);
   });
 
   it('割ったまま引き継ぐと上限を超えるなら、切らずに断る (計画は変えない)', () => {
