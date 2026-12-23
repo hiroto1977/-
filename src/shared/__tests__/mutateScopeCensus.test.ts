@@ -89,7 +89,7 @@ const LEDGER: Readonly<Record<string, { kind: Kind; why: string }>> = {
   'src/renderer/cloud/cloudProviderAdapter.ts': { kind: 'measure-next', why: '同期計画を実 I/O へ写す薄いラッパ。純粋核 (cloudSync.ts) は分母に在るが、写す側が外。' },
   'src/renderer/data/aiCredentialFields.ts': { kind: 'data', why: 'エージェント設定の入力欄の表 (ラベルと placeholder の宣言)。「読める欄は書ける」の判定は data/__tests__/aiCredentialFields.test.ts が母集団 (AI_CREDENTIAL_STRING_KEYS) と両方向で、描画は pages/__tests__/aiCredentialFieldsWritable.test.ts が実物の DOM で見る。' },
   'src/renderer/data/foodBusiness.ts': { kind: 'measure-next', why: '食品の製造販売・飲食店のレシピ原価・衛生の判定・許可の期限 (2026-12-13)。温度は利用者の入れた目安でだけ判定し、期限は「今やること」に載る。検査は data/__tests__/foodBusiness.test.ts。' },
-  'src/renderer/data/goalCoach.ts': { kind: 'measure-next', why: 'ゴールコーチの純ロジック。目標の逆算・批判的な見直し・1 日の予定の組み立て・危機の言葉を渡さない門を決める。判断を持つので入れる側だが、未測定。' },
+  'src/renderer/data/goalCoach.ts': { kind: 'measure-next', why: 'ゴールコーチの純ロジック。目標の逆算・批判的な見直し・1 日の予定の組み立て・危機の言葉を渡さない門を決める。判断を持つので入れる側。2026-12-23 に初めて測って 69.42% (生存 580・未到達 82)。検査 16 本を足して 606 件を落とすことを当て直しで確かめた —— 残る等価 48 件ほかを形ごと消し、100% を測ってから入れる。' },
   'src/renderer/data/goalDsl.ts': { kind: 'measure-next', why: 'ゴール・タスク・予定の業務 DSL の構文解析・検査・書き出し。外から貼られた文を受ける門 (天井・暦に在る日付・見えない字・葉の規則) を決める。判断を持つので入れる側だが、未測定 (検査は境界ちょうどと +1・往復の乱数 4,000 件・28 方向の対照で留めてある)。' },
   'src/renderer/data/goalDslCoach.ts': { kind: 'measure-next', why: 'ゴール DSL とゴールコーチの状態の相互変換 (予定を捨てる・読めない節を除く・sanitizeCoachState を通す)。判断を持つので入れる側だが、未測定。' },
   'src/renderer/data/assistantContext.ts': { kind: 'measure-next', why: 'AI へ送る文脈を組む純ロジック。何を入れ何を落とすかを決めるので、送信内容そのものを左右する。' },
