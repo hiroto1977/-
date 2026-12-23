@@ -26,7 +26,7 @@ import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
 import { useShell } from '../shellContext';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
-import { coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
+import { coachSuggestions, coachTurn, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
 import { useParameters } from '../data/parameterOverrides';
@@ -143,6 +143,8 @@ const MEMORY_UNREADABLE = '⚠ この端末の記憶を読めませんでした�
 const HISTORY_KEY = 'chatbot-history';
 const REQUESTS_KEY = 'chatbot-requests';
 const HISTORY_MAX = 50;
+/** 何も話していないときの提案。 */
+const STARTER_SUGGESTIONS: readonly string[] = ['何ができる？', '額面40万の手取りは？', '組織の体制を教えて'];
 
 /** 組織索引はモジュール読込時に 1 度だけ構築 (registry は静的データ)。 */
 const ORG_INDEX = buildOrgIndex(registryOrg as RawOrg, registryTeams as readonly RawTeam[]);
@@ -497,7 +499,12 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const [busy, setBusy] = useState(false);
   /* ゴールコーチ (聞き取り → 逆算 → 毎日のタスク)。状態は端末に残し、利用者に見えるのは会話だけ。 */
   const [coach, setCoach] = useState<CoachState | null>(coachLoad.state);
-  const [coachChips, setCoachChips] = useState<readonly string[]>([]);
+  // 開き直したら、途中だったコーチの続きのボタンを出す (2026-12-23)。計画ができた後は、いつもの提案の前に予定を足す。
+  const [coachChips, setCoachChips] = useState<readonly string[]>(() => {
+    if (coachLoad.state === null) return [];
+    const chips = coachSuggestions(coachLoad.state);
+    return coachLoad.state.phase === 'active' && coachLoad.state.splitFor === undefined ? [...chips, ...STARTER_SUGGESTIONS] : chips;
+  });
   /* 覚えたことからの案内で勧めた画面を開くボタン (次に話しかけるまで出す)。 */
   const [guided, setGuided] = useState<readonly GuideScreen[]>([]);
   /* 覚えたことを AI へ渡すかを尋ねている間の質問と、並べた記憶 (段 3 · 選ぶまで送らない)。 */
@@ -536,11 +543,6 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const windowKeys = useDialogFocus(panelRef, { open: open && !docked, onClose: () => setOpen(false), returnTo: fabRef });
   const clearOfferKeys = useDialogFocus(clearOfferRef, { open: clearOffer !== null, onClose: () => setClearOffer(null), returnTo: exportBtnRef });
   const pendingKeys = useDialogFocus(pendingRef, { open: pendingIntent !== null, onClose: () => setPendingIntent(null), returnTo: inputRef });
-  const suggestions = useMemo(
-    () => ['何ができる？', '額面40万の手取りは？', '組織の体制を教えて'],
-    [],
-  );
-
   useEffect(() => {
     saveHistory(messages);
     // 最新の発言まで送る。`scrollTo` を持たない環境 (古い WebView・jsdom) は `scrollTop` へ倒す ——
@@ -1103,7 +1105,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       </div>
 
       <div className="concierge-chips">
-        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 ? guided.map(guideOpenPhrase) : coachChips.length > 0 ? coachChips : suggestions).map((s) => (
+        {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 ? guided.map(guideOpenPhrase) : coachChips.length > 0 ? coachChips : STARTER_SUGGESTIONS).map((s) => (
           <button key={s} type="button" onClick={() => void send(s)}>
             {s}
           </button>

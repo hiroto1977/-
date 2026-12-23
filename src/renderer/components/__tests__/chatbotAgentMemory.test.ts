@@ -9,6 +9,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { PERSONAS } from '../../data/goalCoach';
 import { ChatbotWidget } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
 import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
@@ -322,10 +323,10 @@ describe('AI コンシェルジュ — 覚えたことをゴールコーチに�
     const el = await ask('覚えて: 私は会社員');
     await waitForText(() => el.textContent ?? '', '覚えました');
     await say(el, '目標を決めたい');
-    await waitForText(() => el.textContent ?? '', '「私は会社員」 → 4. 会社員');
+    await waitForText(() => el.textContent ?? '', '「私は会社員」 → 会社員');
     // 覚えたことの候補は、コーチの今までのボタンより前に並ぶ。
-    const chip = await waitForElement(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === '4') ?? null, '候補のボタン');
-    expect(Array.from(el.querySelectorAll('button')).filter((b) => /^[1-4]$/u.test(b.textContent ?? '')).map((b) => b.textContent)).toEqual(['4', '1', '2', '3']);
+    const chip = await waitForElement(() => Array.from(el.querySelectorAll('button')).find((b) => b.textContent === '会社員') ?? null, '候補のボタン');
+    expect(Array.from(el.querySelectorAll('button')).map((b) => b.textContent ?? '').filter((t) => PERSONAS.some((p) => p.label === t))).toEqual(['会社員', ...PERSONAS.map((p) => p.label).filter((l) => l !== '会社員')]);
     await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     await waitForText(() => el.textContent ?? '', '「会社員」で進めます');
     expect(invoked).toEqual([]);
