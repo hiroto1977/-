@@ -1053,6 +1053,20 @@ function endsAsAddRequest(text: string): boolean {
   return end !== null && end[2] === '追加' && ADD_REQUEST_TAIL.test(String(end[3]));
 }
 
+/** 足す言葉のすぐ後ろが、足す頼みでない続き (追加した・追加しすぎ・追加しない・追加するか・追加しますか・追加された) か。 */
+const ADD_WORD_NOT_A_REQUEST = /^(?:した(?!い)|しす|しな|するか|しますか|され)/u;
+/** 発話の最初の足す言葉 (追加・足して・加えて) の後ろに字が続き、それが足す頼みでない続きで始まらないか。 */
+function hasUnreadAddWord(text: string): boolean {
+  const then = ADD_THEN_TITLE.exec(text);
+  if (then === null) return false;
+  const rest = String(then[4]);
+  return rest.trim() !== '' && !ADD_WORD_NOT_A_REQUEST.test(rest);
+}
+/** 返事が計画 (タスクの並び・原因を聞いている途中のタスク) を書き換えるか。 */
+function changesPlan(before: CoachState, after: CoachState): boolean {
+  return after.splitFor !== before.splitFor || JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
+}
+
 const SPLIT_CAUSES: readonly SplitCause[] = ['large', 'time', 'start'];
 
 /** 発話から原因を読む (「1」〜「3」または言い回し)。読めなければ null。 */
@@ -1292,6 +1306,17 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   }
   // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
   if (endsAsAddRequest(text)) return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
+  const later = laterActiveTurn(state, text, t, today, related);
+  // 足す言葉の後ろに字が続くのに題を読めなかった発話 (「…を追加で」「…を足してください」) は、後ろの読みが計画を書き換えるなら、
+  // 書き換えずに題を聞き返す (題の中の数や「済」「できなかった」で、言っていないタスクを変えない)。書き換えない返事はそのまま返す。
+  if (later !== null && later.state !== null && hasUnreadAddWord(text) && changesPlan(state, later.state)) {
+    return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
+  }
+  return later;
+}
+
+/** 進行中の、足す読みより後ろの読み (原因の答え・取り消し・できなかった・習慣・優先度・完了・表示)。コーチの言い回しでなければ null。 */
+function laterActiveTurn(state: CoachState, text: string, t: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
   // 「できなかった」の原因を聞いている途中: 原因が読めれば割る・「キャンセル」なら保留をやめる。
   // 読めない発話は飲み込まず、ふつうのコーチの言い回しとして続けて読む。
   // ★ 原因として読むのは、**ほかの頼みでない発話だけ** (2026-12-23)。直す前はどの発話も先に原因として読み、
