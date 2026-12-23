@@ -739,7 +739,7 @@ describe('ゴールコーチ: できなかった → 原因を 1 つ聞いて割
     expect(node(t.state, 5)?.done).toBe(false);
     expect(t.state?.splitFor).toBe(5);
     expect(t.text).toContain('1. 大きすぎた');
-    expect(t.suggestions).toEqual(['1', '2', '3']);
+    expect(t.suggestions).toEqual(['大きすぎた', '時間が取れなかった', '何から始めるか分からなかった', 'キャンセル']);
   });
   it('番号なしなら、期日を過ぎた物・なければ今日の予定の先頭を対象にする', () => {
     const s = activeState();

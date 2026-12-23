@@ -117,7 +117,8 @@ describe('問いの出し方', () => {
       t = coachTurn(t.state, say, TODAY)!;
     }
     expect(t.state!.phase).toBe('active');
-    expect(coachSuggestions(t.state!)).toEqual(t.suggestions);
+    // 計画ができた後は、開き直した画面に予定が並んでいないので、まず予定を開くボタンを出す
+    expect(coachSuggestions(t.state!)).toEqual(['今日の予定', '全体を見せて']);
     const task = t.state!.nodes.find((n) => n.kind === 'task')!;
     const split = coachTurn(t.state, `#${task.id} できなかった`, TODAY)!;
     expect(coachSuggestions(split.state!)).toEqual(split.suggestions);

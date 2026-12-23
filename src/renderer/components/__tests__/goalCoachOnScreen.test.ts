@@ -113,6 +113,24 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     expect(savedAnswers().measure).toBe('目標の「100 万円」に届いたか');
   });
 
+  it('★ 予定の「できた」を押すと完了が端末に残り、「取り消し」で戻る (2026-12-23)', async () => {
+    const el = await open();
+    for (const line of INTERVIEW) await say(el, line);
+    await say(el, 'これで進める');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"phase":"active"');
+    const before = localStorage.getItem(COACH_STATE_KEY)!;
+    const chip = await waitForElement(
+      () => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => /^✅ #\d+ できた$/u.test(b.textContent ?? '')) ?? null,
+      '「できた」のボタン',
+    );
+    const id = /#(\d+)/.exec(chip.textContent ?? '')![1]!;
+    await act(async () => { chip.click(); });
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"done":true');
+    await press(el, `↩ #${id} 取り消し`);
+    await waitForText(() => el.textContent ?? '', 'の完了を取り消しました');
+    expect(JSON.parse(localStorage.getItem(COACH_STATE_KEY)!)).toEqual(JSON.parse(before));
+  });
+
   it('★ 「コーチをやめる」で預かった目標を端末から消す', async () => {
     const el = await open();
     await say(el, '目標を決めたい');
