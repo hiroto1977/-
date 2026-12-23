@@ -110,14 +110,16 @@ describe('問いの出し方', () => {
     }
   });
 
-  it('★ 開き直したときのボタン (coachSuggestions) は、その段階の返事のボタンと同じ', () => {
+  it('★ 開き直したときのボタン (coachSuggestions): 聞き取りと確認の間はその段階の返事のボタンと同じ。計画ができた後は予定を開くボタン', () => {
     let t = coachTurn(null, '目標を決めたい', TODAY)!;
     for (const say of ['会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて']) {
       expect(coachSuggestions(t.state!), say).toEqual(t.suggestions);
       t = coachTurn(t.state, say, TODAY)!;
     }
     expect(t.state!.phase).toBe('active');
-    expect(coachSuggestions(t.state!)).toEqual(t.suggestions);
+    // 計画ができた後は、まず今日の予定を開くボタンを出す (会話に残っている予定は前の日の物かもしれない。
+    // 予定の文は「見えないときは「今日の予定」と話すと出ます」と言う)
+    expect(coachSuggestions(t.state!)).toEqual(['今日の予定', '全体を見せて']);
     const task = t.state!.nodes.find((n) => n.kind === 'task')!;
     const split = coachTurn(t.state, `#${task.id} できなかった`, TODAY)!;
     expect(coachSuggestions(split.state!)).toEqual(split.suggestions);

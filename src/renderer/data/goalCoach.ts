@@ -293,6 +293,11 @@ const WEEKLY_MARKERS: readonly string[] = ['今週の振り返り', '今週の�
 const FAIL_MARKERS: readonly string[] = ['できなかった', '出来なかった', '終わらなかった', 'やれなかった', '間に合わなかった', '進まなかった'];
 const PRIORITY_UP_MARKERS: readonly string[] = ['優先度を上げ', '優先を上げ', '優先度アップ'];
 const PRIORITY_DOWN_MARKERS: readonly string[] = ['優先度を下げ', '優先を下げ', '優先度ダウン'];
+// 完了の取り消し。番号 (#) が付いた「取り消し」と、完了を戻すとはっきり言う言い回しだけを読む。
+const UNDO_MARKERS: readonly string[] = ['取り消', '取消'];
+const UNDO_PHRASE = /(?:完了|済み?)(?:を|の|は)?(?:取り?消|戻)|未完了に戻/u;
+/** 取り消しの言い回しを除いた残り (同じ発話に、別の完了・できなかったの報告が在るかを見るため)。 */
+const withoutUndoWords = (t: string): string => t.replace(/取り?消\S*/gu, '');
 const HABIT_ON_MARKERS: readonly string[] = ['習慣にする', '習慣にして', '習慣化', '毎日やる', '毎週やる'];
 const HABIT_OFF_MARKERS: readonly string[] = ['習慣をやめ', '習慣を外', '習慣にしない', '習慣解除'];
 const CANCEL_MARKERS: readonly string[] = ['キャンセル', 'やめておく', '今はいい'];
@@ -607,12 +612,29 @@ function renderPlan(state: CoachState, today: string): string {
     .map((t) => `☐ #${t.id} ${t.title} (${t.minutes}分・${t.repeat === undefined ? `〜${t.due ?? '期日なし'}` : habitLabel(t.repeat).trim()})${priorityOf(t) > 0 ? ' ⬆' : ''}`)
     .join('\n');
   const late = plan.overdue.length > 0 ? `\n\n⚠ 期日を過ぎた未完了が ${plan.overdue.length} 件あります。見直し (「見直して」) で時間・範囲・期限を決め直してください。` : '';
-  return `${head}\n${body}${late}\n\n終わったら「#番号 完了」と教えてください。`;
+  return `${head}\n${body}${late}\n\n終わったら下の「できた」を押してください (見えないときは「今日の予定」と話すと出ます。「#番号 完了」と話しても記録できます)。`;
 }
 
 function renderCritique(items: readonly Critique[]): string {
   if (items.length === 0) return '今の情報の範囲では、大きな穴は見当たりません。';
   return items.map((c) => `${c.severity === 'warn' ? '⚠' : '💭'} ${c.message}`).join('\n');
+}
+
+/** 予定のボタンに出すタスクの数 (完了にすると次のタスクが繰り上がる)。 */
+export const MAX_PLAN_BUTTONS = 3;
+
+/** 押し間違えた「できた」を戻すボタン。 */
+const undoChip = (id: number): string => `↩ #${id} 取り消し`;
+
+/**
+ * 予定に添えるボタン (2026-12-23)。タスクごとに「できた」「できなかった」を出し、番号を打たずに記録できるようにする。
+ * 習慣は割らないので「できた」だけ。`undoId` は今完了にしたタスク (押し間違えたら戻せる)。どの文も、話しかけても同じに読める。
+ */
+function planChips(state: CoachState, today: string, undoId?: number): readonly string[] {
+  const chips = dailyPlan(state, today)
+    .items.slice(0, MAX_PLAN_BUTTONS)
+    .flatMap((n) => (isHabit(n) ? [`✅ #${n.id} できた`] : [`✅ #${n.id} できた`, `💦 #${n.id} できなかった`]));
+  return [...chips, ...(undoId === undefined ? [] : [undoChip(undoId)]), '全体を見せて'];
 }
 
 /** 立場を選ぶボタン (名前をそのまま答えにする —— `detectPersona` がどの名前も自分の立場として読む)。 */
@@ -644,6 +666,12 @@ function nextQuestion(state: CoachState): (typeof QUESTIONS)[number] | null {
 // --- 会話の拡張: 目標・期限の変更 / 優先度 / 習慣 / 振り返り / できなかった --------------------
 // どれも状態を純関数で書き換えるだけ (AI・網・保存は使わない)。不変条件 (MAX_NODES・
 // MAX_TASK_MINUTES・MAX_ANSWER_CHARS) は呼ぶ側に頼らず、ここで守る。
+
+/** # の無い番号 (文の最初の数の並び)。# の付いた番号が無いときだけ使う。 */
+const looseTaskId = (t: string): number | null => {
+  const m = /(\d{1,3})/.exec(t);
+  return m === null ? null : Number(m[1]);
+};
 
 const taskIdIn = (t: string): number | null => {
   const m = /#\s*(\d{1,3})/.exec(t);
@@ -926,10 +954,24 @@ const CAUSE_ASK = '原因はどれに近いですか？ 番号か言葉で教え
 
 const CAUSE_LABEL: Readonly<Record<SplitCause, string>> = { large: '大きすぎた', time: '時間が取れなかった', start: '何から始めるか分からなかった' };
 
+/** 原因を選ぶボタン (名前をそのまま答えにする)。 */
+const CAUSE_CHIPS: readonly string[] = [...SPLIT_CAUSES.map((c) => CAUSE_LABEL[c]), 'キャンセル'];
+
+/** 完了の取り消し: 完了の印と日付を外して予定へ戻す (2026-12-23 —— ボタンの押し間違いを直せるように)。 */
+function undoTurn(state: CoachState, id: number, today: string, related: readonly ServiceId[]): CoachTurn {
+  const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
+  if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  if (!node.done && node.doneOn === undefined) return turn(state, `#${id} 「${node.title}」は完了になっていません。`, ['今日の予定', '全体を見せて'], related);
+  const { doneOn: _doneOn, ...rest } = node;
+  const next: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...rest, done: false } : n)) };
+  return turn(next, `↩ #${id} 「${node.title}」の完了を取り消しました。\n\n${renderPlan(next, today)}`, planChips(next, today), related);
+}
+
 /** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。 */
 function failTurn(state: CoachState, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
   const plan = dailyPlan(state, today);
-  const id = taskIdIn(text) ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
+  // 番号は畳んだ文から読む (全角の「＃５」も #5 —— 完了・取り消しと同じ読み方 · 2026-12-23)。
+  const id = taskIdIn(fold(text)) ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
   if (id === null) return turn(state, 'どのタスクか分かりませんでした。「#番号 できなかった」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
@@ -940,7 +982,7 @@ function failTurn(state: CoachState, text: string, today: string, related: reado
   }
   const cause = parseSplitCause(text);
   if (cause !== null) return splitTurn(state, id, cause, related);
-  return turn({ ...withoutPending(state), splitFor: id }, `#${id} 「${node.title}」(${node.minutes}分) がうまく進まなかったのですね。\n${CAUSE_ASK}`, ['1', '2', '3'], related);
+  return turn({ ...withoutPending(state), splitFor: id }, `#${id} 「${node.title}」(${node.minutes}分) がうまく進まなかったのですね。\n${CAUSE_ASK}`, CAUSE_CHIPS, related);
 }
 
 function splitTurn(state: CoachState, id: number, cause: SplitCause, related: readonly ServiceId[]): CoachTurn {
@@ -986,7 +1028,7 @@ export function coachSuggestions(state: CoachState): readonly string[] {
     return q === null ? ['進めて'] : coachOptions(state, q.key).chips;
   }
   if (state.phase === 'review') return ['進めて', '見直して', 'やり直し'];
-  return state.splitFor === undefined ? ['今日の予定', '全体を見せて'] : ['1', '2', '3'];
+  return state.splitFor === undefined ? ['今日の予定', '全体を見せて'] : CAUSE_CHIPS;
 }
 
 /**
@@ -995,6 +1037,22 @@ export function coachSuggestions(state: CoachState): readonly string[] {
  * - 状態が有れば、**利用者の言葉をまず終了・やり直しとして読み**、次にいまの段階として読む。
  */
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
+  const t = stepTurn(state, rawText, today);
+  return t === null || t.state === null ? t : { ...t, state: settlePending(t.state) };
+}
+
+/**
+ * 「できなかった」の保留 (`splitFor`) が、割れなくなったタスク (完了した・習慣にした・消えた) を指していたら外す
+ * (2026-12-23)。外さないと、保存した状態を次に読めず (`sanitizeCoachState` が断る)、計画ごと失う ——
+ * 原因を聞かれている最中に、同じタスクの「できた」を押すとそうなっていた。
+ */
+function settlePending(state: CoachState): CoachState {
+  if (state.splitFor === undefined) return state;
+  const target = state.nodes.find((n) => n.id === state.splitFor);
+  return target !== undefined && target.kind === 'task' && !target.done && target.repeat === undefined ? state : withoutPending(state);
+}
+
+function stepTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   const text = rawText.trim();
   if (state === null) {
     if (!isCoachEntry(text)) return null;
@@ -1072,7 +1130,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   if (state.phase === 'review') {
     if (containsAny(t, OK_MARKERS)) {
       const active: CoachState = { ...state, phase: 'active' };
-      return turn(active, `計画を確定しました。毎日、「今日の予定」と話しかけてください。\n\n${renderPlan(active, today)}`, ['今日の予定', '全体を見せて'], related);
+      return turn(active, `計画を確定しました。毎日、「今日の予定」と話しかけてください。\n\n${renderPlan(active, today)}`, planChips(active, today), related);
     }
     if (containsAny(t, REVIEW_MARKERS)) {
       return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['進めて', 'やり直し'], related);
@@ -1099,37 +1157,53 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
     const cause = parseSplitCause(t);
     if (cause !== null) return splitTurn(state, state.splitFor, cause, related);
   }
+  // 完了の取り消し。「完了を取り消して」「未完了に戻して」は番号だけでも読み (完了の報告と読み違えると逆になる)、
+  // ただの「取り消し」は # の付いた番号が在るときだけ読む (「予約を取り消して」のような別の依頼を飲み込まない)。
+  const undoPhrase = UNDO_PHRASE.test(t);
+  const undoId = undoPhrase ? (taskIdIn(t) ?? looseTaskId(t)) : containsAny(t, UNDO_MARKERS) ? taskIdIn(t) : null;
+  if (undoPhrase && undoId === null) {
+    return turn(state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
+  }
+  if (undoId !== null) {
+    // 未完了のタスクで、同じ発話に別の報告が在るなら、取り消しではなくその報告として読む
+    // (題に「取り消し」を含むタスクの「#7 取り消しの連絡 完了」を、完了として記録する)。
+    const target = state.nodes.find((n) => n.id === undoId && n.kind === 'task');
+    const completed = target !== undefined && (target.done || target.doneOn !== undefined);
+    const rest = withoutUndoWords(t);
+    if (undoPhrase || completed || !(containsAny(rest, DONE_MARKERS) || containsAny(rest, FAIL_MARKERS))) return undoTurn(state, undoId, today, related);
+  }
   if (containsAny(t, FAIL_MARKERS)) return failTurn(state, text, today, related);
   if (containsAny(t, HABIT_OFF_MARKERS)) return habitTurn(state, t, false, related);
   if (containsAny(t, HABIT_ON_MARKERS)) return habitTurn(state, t, true, related);
   if (containsAny(t, PRIORITY_UP_MARKERS)) return priorityTurn(state, t, 1, related);
   if (containsAny(t, PRIORITY_DOWN_MARKERS)) return priorityTurn(state, t, -1, related);
   if (containsAny(t, WEEKLY_MARKERS)) return weeklyTurn(state, today, related);
-  const doneNo = containsAny(t, DONE_MARKERS) ? /#?\s*(\d{1,3})/.exec(t) : null;
-  if (doneNo !== null) {
-    const id = Number(doneNo[1]);
+  // 番号は # の付いた物を先に読む (「12/23 の #4 完了」で 12 を掴まない · 2026-12-23)。# が無ければ最初の数。
+  const doneId = containsAny(t, DONE_MARKERS) ? (taskIdIn(t) ?? looseTaskId(t)) : null;
+  if (doneId !== null) {
+    const id = doneId;
     const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
     if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
     if (node.repeat !== undefined) {
       if (!habitDue(node, today)) return turn(state, `#${id} 「${node.title}」は今日の分がすでに完了しています。`, ['今日の予定'], related);
       const nextHabit: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, doneOn: today } : n)) };
-      return turn(nextHabit, `🔁 #${id} 「${node.title}」の${node.repeat === 'weekly' ? '今週' : '今日'}の分を完了にしました。習慣なので、${node.repeat === 'weekly' ? '7 日後' : '翌日'}にまた予定へ戻ります。\n\n${renderPlan(nextHabit, today)}`, ['今日の予定', '全体を見せて'], related);
+      return turn(nextHabit, `🔁 #${id} 「${node.title}」の${node.repeat === 'weekly' ? '今週' : '今日'}の分を完了にしました。習慣なので、${node.repeat === 'weekly' ? '7 日後' : '翌日'}にまた予定へ戻ります。\n\n${renderPlan(nextHabit, today)}`, planChips(nextHabit, today, id), related);
     }
     if (node.done) return turn(state, `#${id} はすでに完了しています。`, ['今日の予定'], related);
     const next: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, done: true, doneOn: today } : n)) };
     const left = openTasks(next.nodes).length;
     const tail = left === 0 ? '\n\n🎉 すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。「目標を決めたい」と話しかけてください。' : `\n\n${renderPlan(next, today)}`;
-    return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。${tail}`, left === 0 ? ['やり直し'] : ['今日の予定', '全体を見せて'], related);
+    return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。${tail}`, left === 0 ? [undoChip(id), 'やり直し'] : planChips(next, today, id), related);
   }
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
   }
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
-  if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), ['全体を見せて', '見直して'], related);
+  if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
   if (containsAny(t, HELP_MARKERS)) {
     return turn(
       state,
-      '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
+      '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「#3 取り消し」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
       ['今日の予定', '全体を見せて', '見直して'],
       related,
     );
