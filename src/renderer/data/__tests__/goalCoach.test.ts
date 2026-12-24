@@ -29,6 +29,7 @@ import {
   splitMinutes,
   splitParts,
   weeklyReview,
+  withoutAsked,
   type CoachState,
   type CoachTurn,
   type GoalNode,
@@ -871,7 +872,8 @@ describe('ゴールコーチ: 保存値の読み (新しい欄)', () => {
     expect(node(s, 6)?.repeat).toBe('weekly');
     expect(node(s, 7)?.doneOn).toBe(TODAY);
     expect(s.splitFor).toBe(9);
-    expect(sanitizeCoachState(ser(s))).toEqual(s);
+    // 期日を聞いた印 (`dueFor`) は、次の 1 言だけの物なので保存値から読まない
+    expect(sanitizeCoachState(ser(s))).toEqual(withoutAsked(s));
   });
   it('古い保存値 (新しい欄が無い) はそのまま読め、新しい欄を生やさない', () => {
     const old = JSON.parse(

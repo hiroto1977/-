@@ -18,7 +18,7 @@
  * 習慣の読み (やめる・周期) は `goalCoachChangeHabitB.test.ts` に在る。
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_NODES, coachTurn, critique, dailyPlan, parseAddRequest, parseSplitCause, renderTree, sanitizeCoachState, type CoachState, type CoachTurn, type GoalNode } from '../goalCoach';
+import { MAX_NODES, coachTurn, critique, dailyPlan, parseAddRequest, parseSplitCause, renderTree, sanitizeCoachState, withoutAsked, type CoachState, type CoachTurn, type GoalNode } from '../goalCoach';
 
 const TODAY = '2026-12-23';
 
@@ -282,7 +282,7 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     for (const text of ['忙しい日の段取りを追加しておいて', 'キャンセルの連絡を追加しておいて', '時間が足りず終わらなかった分を追加しといて']) {
       const t = say(pending, text);
       expect(t.text, text).toBe(ask);
-      expect(t.state, text).toEqual(pending);
+      expect(t.state, text).toEqual(withoutAsked(pending));
     }
     // 針が的に当たる標本: 頼む言い終わりが無ければ、今までどおり後ろの読みへ渡す
     expect(nodeOf(stateOf(say(s, '#5 完了。次に請求書送付を追加')), 5).done).toBe(true);
@@ -342,7 +342,7 @@ describe('題に終了・やり直しの言葉が在るタスクを足しても�
     for (const text of ['忙しい日の段取りを追加で', '始め方の手順を追加しよう', 'キャンセルの連絡を追加で', '忙しい日の段取りを足しておいて', 'キャンセルの連絡を加えておいて', 'さっき追加した件とは別に、キャンセルの連絡も追加で']) {
       const t = say(pending, text);
       expect(t.text, text).toBe(ask.text);
-      expect(t.state, text).toEqual(pending);
+      expect(t.state, text).toEqual(withoutAsked(pending));
     }
     // 完了を取り消さない
     const done = stateOf(say(stateOf(say(s, '#4 完了')), '#5 完了'));
@@ -615,7 +615,7 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
     const p7 = stateOf(say(active(), '#7 できなかった'));
     for (const text of ['コーチの使い方が分からなくてできなかった', 'コーチの使い方が分からなくて進まなかった', 'コーチの使い方が分からないまま 5 日で終わった', 'コーチのヘルプを読んでも何から始めるか分からなかった']) {
       const t = say(p7, text);
-      expect(t.state, text).toEqual(p7);
+      expect(t.state, text).toEqual(withoutAsked(p7));
       expect(t.text.startsWith('使える言い方:'), text).toBe(true);
     }
     expect(stateOf(say(p7, '何から始めるか分からなくてできなかった')).nodes.length).toBe(p7.nodes.length + 2);

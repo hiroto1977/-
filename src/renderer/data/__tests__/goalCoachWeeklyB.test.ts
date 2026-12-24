@@ -266,14 +266,14 @@ describe('ゴールコーチ: 今週の振り返り —— 次の一手のボタ
     expect(t.suggestions).toEqual(['今日の予定', '見直して']);
   });
 
-  it('期日を過ぎた未完了が在れば、いちばん期日の早いタスクの「#番号 できなかった」を先頭に、「今日の予定」を続ける', () => {
+  it('期日を過ぎた未完了が在れば、いちばん期日の早いタスクの「#番号 できなかった」を先頭に、日を決め直す言い方と「今日の予定」を続ける', () => {
     const state = plan([{ due: '2026-12-20' }, { due: '2026-12-22' }, { due: '2026-12-10' }, { due: '2026-12-01' }, {}]);
     expect(weeklyReview(state, TODAY).overdue[0]?.id).toBe(13);
-    expect(review(state).suggestions).toEqual(['#13 できなかった', '今日の予定']);
+    expect(review(state).suggestions).toEqual(['#13 できなかった', '#13 の期日を変える: 1週間後', '今日の予定']);
 
     // 1 件だけでも同じ形 (番号はそのタスクの物)。
     const single = plan([{}, {}, { due: '2026-12-10' }]);
-    expect(review(single).suggestions).toEqual(['#12 できなかった', '今日の予定']);
+    expect(review(single).suggestions).toEqual(['#12 できなかった', '#12 の期日を変える: 1週間後', '今日の予定']);
   });
 
   it('先頭のボタンはそのまま発話として通り、名指ししたタスクの原因を聞く流れへ入る', () => {

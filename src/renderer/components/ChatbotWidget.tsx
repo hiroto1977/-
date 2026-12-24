@@ -26,7 +26,7 @@ import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
 import { useShell } from '../shellContext';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
-import { coachSuggestions, coachTurn, dailyPlan, isSafeForCoach, personaOf, type CoachState } from '../data/goalCoach';
+import { coachSuggestions, coachTurn, dailyPlan, isSafeForCoach, personaOf, withoutAsked, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
 import { useParameters } from '../data/parameterOverrides';
@@ -725,6 +725,9 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     append({ role: 'user', text });
     const guidedScreen = guideScreenFor(text, guided);
     showGuided([]);
+    // コーチが期日を聞いた・動かした印は、次の 1 言だけ (下の `coach` は印の在るまま渡る)。コーチが応えなければ、外したままにする ——
+    // 残すと、別の話の後の「はい」が期日を動かす。
+    if (coach !== null) setCoach(withoutAsked(coach));
 
     // 覚えたことを送るかを尋ねていたら、その答え (2026-12-20 · 段 3)。ほかの言葉なら、尋ねていた質問は送らない。
     const share = pendingShare;

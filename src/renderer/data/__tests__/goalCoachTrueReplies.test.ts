@@ -326,7 +326,7 @@ describe('言い方の例', () => {
     const habitOnly = finish(say(s, `#${id} 毎日やる`).state, [id]).state;
     const done = finish(s).state;
     for (const [state, line, count] of [
-      [s, '優先度を上げて', 1], [s, '優先度を下げて', 1], [s, '習慣にする', 2], [s, '習慣をやめる', 0], [s, 'コーチの使い方', 4], [say(s, `#${id} 毎日やる`).state, 'コーチの使い方', 5],
+      [s, '優先度を上げて', 1], [s, '優先度を下げて', 1], [s, '習慣にする', 2], [s, '習慣をやめる', 0], [s, 'コーチの使い方', 5], [say(s, `#${id} 毎日やる`).state, 'コーチの使い方', 6],
       [habitOnly, '優先度を上げて', 1], [habitOnly, '習慣にする', 0], [habitOnly, '習慣をやめる', 1], [habitOnly, 'コーチの使い方', 3],
       [done, '優先度を上げて', 0], [done, '習慣にする', 0], [done, '習慣をやめる', 0], [done, 'コーチの使い方', 0],
     ] as const) {
