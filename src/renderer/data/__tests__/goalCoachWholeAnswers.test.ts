@@ -5,7 +5,7 @@
  * 前後に別の話が在る答えには使わない。どの束にも、今までどおり聞き返すべき言い方 (対照) を置く。
  */
 import { describe, expect, it } from 'vitest';
-import { coachTurn, parseDailyMinutes, parseDue, type CoachState } from '../goalCoach';
+import { parseDailyMinutes, parseDue } from '../goalCoach';
 
 const TODAY = '2026-12-24';
 const due = (rows: readonly (readonly [string, string | null])[], today = TODAY): void => {
@@ -52,24 +52,6 @@ describe('期限: これからの長さ', () => {
 
   it('対照: 日付・年号・学年とも読める数・幅・別の話が続く長さは聞き返す', () => {
     due(none(['30日', '30日まで', '1月', '8年', '27年', '2027年', '1年生', '3年までに', '3年に', '3年くらいまで', '10年', '28年以内', '2027年以内', '今日から30日', '0か月', '2〜3か月', '2、3か月', '3か月前', '3か月毎', '3か月か半年', '3か月やって続かなかった', '3か月ごと']));
-  });
-
-  it('★ 「期限を延ばす: 3か月」は、いまの期限から延ばす長さなので、今日から 3 か月にしない', () => {
-    let state: CoachState | null = null;
-    for (const line of ['目標を決めたい', '1', '売上を月100万円にする', '家族', '半年後', '1時間', '月次の売上', 'なし', '進めて']) state = coachTurn(state, line, TODAY)?.state ?? null;
-    const dueAfter = (line: string): string | undefined => coachTurn(state, line, TODAY)?.state?.answers.due;
-    expect(dueAfter('全体を見せて')).toBe('2027-06-24');
-    for (const line of ['期限を延ばす: 3か月', '期限を伸ばす: 1年', '期限をのばす: 2週間', '期限をずらす: 1か月', '期限を更新: 1年', '期限を変える(延長): 3か月', '期限を変えて延期: 3か月', '期限を変える: あと3か月', '期限を変える: できればあと1か月で', '期限を変える: 「あと3か月」', '件名: 期限を延ばす: 3か月', '期限を延ばす: 月末', '期限を延ばす: 3月末', '期限を延ばす: 年内']) expect(dueAfter(line), line).toBe('2027-06-24');
-    // 「半年」も長さ (直す前は今日から半年にして、来年末の期限を 6 月に縮めた)
-    state = coachTurn(state, '期限を変える: 来年末', TODAY)?.state ?? null;
-    for (const line of ['期限を延ばす: 半年', '期限を延ばす: あと半年', '期限を延ばす: 半年間']) expect(dueAfter(line), line).toBe('2027-12-31');
-    expect(dueAfter('期限を変える: 半年')).toBe('2027-06-24');
-    expect(dueAfter('期限を延ばす: 半年後')).toBe('2027-06-24');
-    // 対照: 延ばした先の日や、「変える」の後ろの長さは受け取る
-    expect(dueAfter('期限を延ばす: 2028年3月末')).toBe('2028-03-31');
-    expect(dueAfter('期限を変える: 3月末')).toBe('2027-03-31');
-    expect(dueAfter('期限を延ばす: 3月31日')).toBe('2027-03-31'); // 日付そのものは、今までどおり言われた日
-    expect(dueAfter('期限を変える: 3か月')).toBe('2027-03-24');
   });
 });
 

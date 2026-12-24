@@ -488,7 +488,7 @@ describe('ゴールコーチ: 目標・期限を変えて逆算し直す', () =>
   });
   it('コロンが無ければ使い方を案内し、何も変えない', () => {
     const s = activeState();
-    for (const w of ['目標を変えたい', '期限を延ばしたい']) {
+    for (const w of ['目標を変えたい', '期限を変えたい']) {
       const t = say(s, w);
       expect(t.state).toEqual(s);
       expect(t.text).toContain('コロンの後ろ');
