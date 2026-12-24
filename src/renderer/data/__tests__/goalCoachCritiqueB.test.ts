@@ -17,7 +17,6 @@
  *   - 不足が 0.1 時間の丸めより小さいと「約 10 時間 … 約 10 時間で、足りません」と同じ数が並ぶ。
  *   - 「期限を変える」で 7 日より近い期限へ変えると、木は 7 日に延びるのに「延ばして置いています」が出ない
  *     (近さを聞き取りを始めた日から測っているため)。
- *   - 「特にありません」「ありません。」「特にない」は「なし」と読まれず、「事実ですか、思い込みですか」と問い返される。
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_TASK_MINUTES, PERSONAS, coachTurn, critique, newCoachState, type CoachState, type Critique, type GoalNode, type PersonaId } from '../goalCoach';

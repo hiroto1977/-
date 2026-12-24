@@ -310,8 +310,8 @@ const PRIORITY_DOWN_MARKERS: readonly string[] = ['優先度を下げ', '優先�
 // 完了の取り消し。番号 (#) が付いた「取り消し」と、完了を戻すとはっきり言う言い回しだけを読む。
 const UNDO_MARKERS: readonly string[] = ['取り消', '取消'];
 const UNDO_PHRASE = /(?:完了|済み?)(?:を|の|は)?(?:取り?消|戻)|未完了に戻/u;
-/** 取り消しの言い回しを除いた残り (同じ発話に、別の完了・できなかったの報告が在るかを見るため)。 */
-const withoutUndoWords = (t: string): string => t.replace(/取り?消\S*/gu, '');
+/** タスクの題と取り消しの言い回しを除いた残り (同じ発話に、別の完了・できなかったの報告が在るかを見るため)。題の中の「取り消し」「済み」は報告ではない。 */
+const withoutUndoWords = (t: string, title: string): string => t.replace(fold(title), ' ').replace(/取り?消\S*/gu, '');
 const HABIT_ON_MARKERS: readonly string[] = ['習慣にする', '習慣にして', '習慣化', '毎日やる', '毎週やる'];
 const HABIT_OFF_MARKERS: readonly string[] = ['習慣をやめ', '習慣を外', '習慣にしない', '習慣解除'];
 // 「毎週やるのをやめる」のように、習慣にする言い方の**すぐ後ろ**に「やめる」の語を言って、そこで**言い終わる**発話は、外す頼み (2026-12-23)。
@@ -356,10 +356,18 @@ export function isCoachEntry(text: string): boolean {
 
 // --- 解析 -----------------------------------------------------------------
 
+/**
+ * 一覧の番号 (発話の先頭の 1 桁)。すぐ後ろに**数える語**が付く数 (「3年目の会社員」「2人の子育て中」「3店舗を経営」) と、
+ * 大きい数・小数の頭 (「1,000万円」「2.5年」) は、一覧の番号ではないので読まない。数える語で始まる別の語
+ * (「3社労士」「1代表」「1店長」「2個人事業」) は番号のまま読む。
+ */
+const PERSONA_NUMBER =
+  /^([0-9])(?![0-9a-z_])(?![.,][0-9])(?!年|歳|才|児|人(?!事|材)|名|代(?!表)|[かカヵケヶ]月|月|日(?!本)|週|社(?!労|員|長|会)|店(?!長|主)|校|軒|棟|級|つ(?!目|め)|期|度|次|浪(?!人)|科目|教科|[かカヵケヶ箇]所|交代|号店|世帯(?!主)|部(?!長|下)|個(?!人)|件|台|回|千|万|億)/u;
+
 /** ペルソナを番号か語から決める。分からなければ null。 */
 export function detectPersona(text: string): PersonaId | null {
   const t = fold(text).trim();
-  const num = /^(\d)\b/.exec(t) ?? /^(\d)(?:番|\.|、|。)?$/.exec(t);
+  const num = PERSONA_NUMBER.exec(t);
   if (num !== null) {
     const p = PERSONAS[Number(num[1]) - 1];
     if (p !== undefined) return p.id;
@@ -374,14 +382,15 @@ export function detectPersona(text: string): PersonaId | null {
   return best?.id ?? null;
 }
 
-const KANJI_DIGITS: Readonly<Record<string, number>> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+const KANJI_DIGITS: Readonly<Record<string, number>> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
 
-/** 「3」「３」「三」を数にする (読めなければ null)。 */
+/** 「3」「1.5」「三」「十二」「二十」を数にする (99 までの漢数字。読めなければ null)。 */
 function numberOf(raw: string): number | null {
-  const t = fold(raw);
-  if (/^\d+$/.test(t)) return Number(t);
-  const k = KANJI_DIGITS[t];
-  return k ?? null;
+  if (/^[0-9]/.test(raw)) return Number(raw);
+  const k = /^([一二三四五六七八九])?(十)?([一二三四五六七八九])?$/u.exec(raw);
+  if (k === null) return null;
+  if (k[2] === undefined) return k[3] === undefined ? (KANJI_DIGITS[raw] ?? null) : null; // 「二三」は 23 とも 2〜3 とも読める
+  return (KANJI_DIGITS[k[1] ?? '一'] as number) * 10 + (k[3] === undefined ? 0 : (KANJI_DIGITS[k[3]] as number));
 }
 
 /** 暦に在る `YYYY-MM-DD` か (型の絞り込みを残さない包み —— 呼び先は別の形も読むので)。 */
@@ -389,61 +398,190 @@ function isDay(v: string): boolean {
   return isCalendarDate(v);
 }
 
+/** 年・月・日を ISO 日付にする。暦に無ければ null。 */
+function isoOf(year: number, month: string, day: string): string | null {
+  const iso = `${String(year).padStart(4, '0')}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
+  return isDay(iso) ? iso : null;
+}
+
+// 数は、大きい数・小数の途中から掴まない (「1.5か月後」の 5・「1,500日後」の 500・「十二か月後」の二)。
+const COUNT = '(?:(?<![0-9])(?<![0-9][.,])[0-9]+(?:\\.[0-9]+)?|(?<![一二三四五六七八九十百千万〇])[一二三四五六七八九十百千万〇]+)';
+/** 「N年Nか月N週間N日後」(大きい単位から順に。途中の「と」と、年・月の後ろの「半」も)。「3年後半」「12月後半」の「後」は読まない。 */
+const AFTER = new RegExp(
+  `(?=[0-9一二三四五六七八九十百千万〇半])(?:(${COUNT})\\s*年(半)?\\s*と?\\s*)?(?:(?:(${COUNT})\\s*(?:[かカヵケヶ箇]月)(半)?|(半年))\\s*と?\\s*)?(?:(${COUNT})\\s*週間?\\s*と?\\s*)?(?:(${COUNT})\\s*日\\s*)?後(?!半)`,
+  'u',
+);
+/** 「3月後」(「か」の無い書き方)。 */
+const MONTHS_AFTER = new RegExp(`(${COUNT})\\s*月後(?!半)`, 'u');
+/** 「N日後」などの N の上限 (打ち間違い)。 */
+const MAX_AFTER_COUNT = 3650;
+const HALF_YEAR_DAYS = 182;
+
+/** 今日ではない起点 (「4月から3か月後」「来月から半年」)。 */
+const FROM_OTHER_DAY = /(?:[0-9]\s*月|来月|来週|来年)\s*から\s*$/u;
+/** 「1年と半年」の前半。 */
+const YEARS_AND = new RegExp(`${COUNT}\\s*年\\s*と?\\s*$`, 'u');
+/** 相対のすぐ後ろの月 (「2年後の3月」「2年後の2028年3月」)。 */
+const IN_MONTH = /^\s*の\s*(?:[0-9]{4}\s*年\s*の?\s*)?([0-9]{1,2})\s*月(?!\s*[0-9])/u;
+
+/** 「N日後」の形が在れば、その場所と日付 (数が読めない・0・大きすぎるなら `date` は null)。 */
+function readAfter(t: string, today: string): { readonly rest: string; readonly date: string | null } | null {
+  const m = AFTER.exec(t);
+  const bare = m === null ? MONTHS_AFTER.exec(t) : null;
+  const hit = m ?? bare;
+  if (hit === null) {
+    const half = t.indexOf('半年');
+    if (half < 0) return null;
+    const head = t.slice(0, half);
+    return { rest: t, date: FROM_OTHER_DAY.test(head) || YEARS_AND.test(head) ? null : addIsoDays(today, HALF_YEAR_DAYS) };
+  }
+  const head = t.slice(0, hit.index);
+  const rest = `${t.slice(0, hit.index)} ${t.slice(hit.index + hit[0].length)}`;
+  const parts: readonly (readonly [string | undefined, number])[] =
+    m === null ? [[hit[1], 30]] : [[m[1], 365], [m[3], 30], [m[6], 7], [m[7], 1]];
+  let days = m === null ? 0 : (m[2] === undefined ? 0 : HALF_YEAR_DAYS) + (m[4] === undefined ? 0 : 15) + (m[5] === undefined ? 0 : HALF_YEAR_DAYS);
+  for (const [raw, unit] of parts) {
+    if (raw === undefined) continue;
+    const n = numberOf(raw);
+    if (n === null || n > MAX_AFTER_COUNT) return { rest, date: null };
+    days += n * unit;
+  }
+  const whole = Math.round(days);
+  const date = whole <= 0 || FROM_OTHER_DAY.test(head) ? null : addIsoDays(today, whole);
+  const month = IN_MONTH.exec(t.slice(hit.index + hit[0].length));
+  return { rest, date: month !== null && Number(month[1]) !== Number(date?.slice(5, 7)) ? null : date };
+}
+
+/** 年を言う語 (「2028年」「令和10年」「来年」「再来年」「今年」)。年度は別の期間なので読まない。 */
+const YEAR = '(?:(?<![0-9])([0-9]{4})\\s*年|令和\\s*([0-9]{1,2}|元)\\s*年|(再来年|さ来年|来年|明年|今年|本年))(?!度)';
+const MONTH_DAY = '([0-9]{1,2})\\s*(?:月|\\/)\\s*([0-9]{1,2})(?![0-9])(?!\\s*\\/)';
+const YEAR_MONTH_DAY = new RegExp(`${YEAR}\\s*[の、,]?\\s*(?:年?末\\s*[の、,(]?\\s*(?=12\\s*[月/]))?${MONTH_DAY}`, 'gu');
+const YEAR_END = new RegExp(`${YEAR}\\s*[の、,]?\\s*(?:年末|末)`, 'gu');
+const YEARS = new RegExp(YEAR, 'gu');
+/** 区切りつきの日付 (「2028/3/5」「2028.3.5」「2028-3-5」)。 */
+const FULL_DATE = /(?<![0-9])([0-9]{4})\s*([/.-])\s*([0-9]{1,2})\s*\2\s*([0-9]{1,2})(?![0-9])/gu;
+/** 読めない年の言い方 (「来年度」「2027年度」「平成」・2 桁の年) が日付に付いている。 */
+const UNREAD_YEAR = /(?:来|明|[0-9])年度|平成|昭和|(?<![0-9]|令和\s*)(?:[0-9]{2}\s*年\s*の?\s*(?:年?末|[0-9]{1,2}\s*[月/])|[0-9]\s*年\s*(?:末|[0-9]{1,2}\s*月))/u;
+/** 日付から戻す言い方 (「3月31日の1週間前」)。 */
+const BEFORE_DATE = new RegExp(`(?:[0-9]\\s*日?|末)\\s*の\\s*${COUNT}\\s*(?:日|週間?|[かカヵケヶ箇]月)\\s*前(?!後)`, 'u');
+const BARE_MONTH_DAY = new RegExp(`(?<![0-9/])${MONTH_DAY}`, 'gu');
+
+/** 年を言う語 (`YEAR` の 3 つの組) を西暦にする。 */
+function yearOf(four: string | undefined, reiwa: string | undefined, word: string | undefined, today: string): number {
+  if (four !== undefined) return Number(four);
+  if (reiwa !== undefined) return 2018 + (reiwa === '元' ? 1 : Number(reiwa));
+  const now = Number(today.slice(0, 4));
+  return word === '再来年' || word === 'さ来年' ? now + 2 : word === '来年' || word === '明年' ? now + 1 : now;
+}
+
 /**
- * 期限を ISO 日付にする。読めるのは ISO 日付・「M月D日」「M/D」(次に来るその日)・
- * 「N日後 / N週間後 / Nか月後 / N年後 / 半年後 / 年末」。読めなければ null
- * (**推測で日付を作らない** —— 違う日を期限にした逆算は、利用者を静かに誤らせる)。
+ * 日付そのもの (「2028年3月5日」「来年3月5日」「3月5日」「年末」) を読む。`after` は同じ発話の「N日後」の日付。
+ * 違う日を 2 つ言っていれば、どちらが期限か決めない (null)。年を言わない日は、月と日だけを比べる。
+ */
+function readDate(t: string, today: string, after: string | null): string | null {
+  if (BEFORE_DATE.test(t)) return null;
+  const dated: (string | null)[] = [];
+  let rest = t;
+  const take = (re: RegExp, read: (m: readonly (string | undefined)[]) => string | null): void => {
+    for (const m of rest.matchAll(re)) dated.push(read(m));
+    rest = rest.replace(re, ' ');
+  };
+  take(FULL_DATE, (m) => isoOf(Number(m[1]), String(m[3]), String(m[4])));
+  take(YEAR_MONTH_DAY, (m) => isoOf(yearOf(m[1], m[2], m[3], today), String(m[4]), String(m[5])));
+  take(YEAR_END, (m) => isoOf(yearOf(m[1], m[2], m[3], today), '12', '31'));
+  const days = [...rest.matchAll(BARE_MONTH_DAY)].map((m) => `${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`);
+  if (days.length === 0 && dated.length === 0 && rest.includes('年末')) days.push('12-31');
+  if (after !== null) dated.push(after);
+  const one = dated[0];
+  if (one !== undefined) return one !== null && dated.every((d) => d === one) && days.every((d) => one.endsWith(d)) ? one : null;
+  const day = days[0];
+  if (day === undefined || days.some((d) => d !== day) || UNREAD_YEAR.test(t)) return null;
+  // 年を言わない「3月5日」「年末」は、次に来るその日。
+  const now = Number(today.slice(0, 4));
+  const next = [now, now + 1].map((y) => `${y}-${day}`).find((iso) => isDay(iso) && iso >= today) ?? null;
+  if (next === null) return null;
+  // 離れた所で先の年を言っている (「来年は受験で、2月25日」) なら、その年と合うときだけ読む (今年・過ぎた年は経緯で、期限の年ではない)。
+  const named = [...t.matchAll(YEARS)].map((m) => yearOf(m[1], m[2], m[3], today)).filter((y) => y > now);
+  return named.length === 0 || named.includes(Number(next.slice(0, 4))) ? next : null;
+}
+
+/**
+ * 期限を ISO 日付にする。読めるのは日付 (「2028-03-05」「2028/3/5」「2028年3月5日」「令和10年3月5日」「来年3月5日」)・
+ * 年を言わない「M月D日」「M/D」(次に来るその日)・「N日後 / N週間後 / Nか月後 / N年後 / 1年半後 / 1年3か月後」・「半年後 / 年末 / 来年末」。
+ * 読めなければ null (**推測で日付を作らない** —— 違う日を期限にした逆算は、利用者を静かに誤らせる)。
+ * 1 つの発話が 2 つの違う日を言っているとき (「2年後の3月5日」) も null。
  */
 export function parseDue(text: string, today: string): string | null {
   const t = fold(text).trim();
   // 型の絞り込みで `t` を `never` にしないよう、形を先に確かめてから暦の判定を重ねる。
   if (isDay(t)) return t;
-  const rel = /(\d+|[一二三四五六七八九十])\s*(日|週間|週|か月|ヶ月|ケ月|カ月|月|年)後/.exec(t);
-  if (rel !== null) {
-    const n = numberOf(rel[1] ?? '');
-    const unit = rel[2] ?? '';
-    if (n === null || n <= 0 || n > 3650) return null;
-    const days = unit === '日' ? n : unit.startsWith('週') ? n * 7 : unit === '年' ? n * 365 : n * 30;
-    return addIsoDays(today, days);
-  }
-  if (t.includes('半年')) return addIsoDays(today, 182);
-  const md = /(\d{1,2})\s*(?:月|\/)\s*(\d{1,2})\s*日?/.exec(t);
-  if (md !== null) {
-    const month = Number(md[1]);
-    const day = Number(md[2]);
-    const year = Number(today.slice(0, 4));
-    for (const y of [year, year + 1]) {
-      const iso = `${y}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      if (isCalendarDate(iso) && iso >= today) return iso;
-    }
-    return null;
-  }
-  if (t.includes('年末')) {
-    const year = Number(today.slice(0, 4));
-    const eoy = `${year}-12-31`;
-    return eoy >= today ? eoy : `${year + 1}-12-31`;
-  }
-  return null;
+  const after = readAfter(t, today);
+  if (after === null) return readDate(t, today, null);
+  const again = readAfter(after.rest, today);
+  if (after.date === null || (again !== null && again.date !== after.date)) return null;
+  return readDate(after.rest, today, after.date);
 }
 
-/** 1 日に使える分を読む。「1時間」「30分」「1.5時間」「2」(12 以下の数だけなら時間)。読めなければ null。 */
-export function parseDailyMinutes(text: string): number | null {
-  const t = fold(text);
-  const hm = /(\d+(?:\.\d+)?)\s*時間/.exec(t);
-  const mm = /(\d+)\s*分/.exec(t);
-  let minutes: number | null = null;
-  if (hm !== null) minutes = Math.round(Number(hm[1]) * 60) + Number(mm?.[1] ?? '0');
-  else if (mm !== null) minutes = Number(mm[1]);
-  else {
-    const bare = /^(\d+(?:\.\d+)?)$/.exec(t.trim());
-    if (bare !== null) {
-      const v = Number(bare[1]);
-      minutes = v <= 12 ? Math.round(v * 60) : v;
-    }
+/** 時間の量 1 つと、その幅 (「2〜3時間」「5時間〜10時間」)。 */
+const TIME_AMOUNT = '[0-9]+(?:\\.[0-9]+)?\\s*(?:時間(?:\\s*半|\\s*[0-9]+\\s*分)?|分)';
+const TIME_RANGE = `(?:[0-9]+(?:\\.[0-9]+)?\\s*[〜~-]\\s*)?${TIME_AMOUNT}(?:\\s*(?:[〜~-]|から)\\s*${TIME_AMOUNT})?`;
+/**
+ * 週・月・年の合計としての時間 (「週に2時間」「月10〜20時間」「週に平均5時間」「2時間/週」)。問いは平日 1 日あたりなので、1 日の時間として読まない。
+ * 読点の幅 (「2、3時間」) は「に」や「合計」の後ろだけ (「週5、1時間」の 5 は日数)。
+ */
+const LONGER_TOTAL = new RegExp(
+  `(?:週|月|年)(?:間)?\\s*(?:(?:に|で|あたり|当たり)\\s*(?:[0-9]+\\s*[、,]\\s*(?=[0-9]))?)?(?:(?:合計|計|トータル|平均|最大|約|だいたい|大体)(?:で)?\\s*(?:[0-9]+\\s*[、,]\\s*(?=[0-9]))?)?${TIME_RANGE}|${TIME_RANGE}\\s*\\/\\s*(?:週|月|年)`,
+  'gu',
+);
+/** 時刻 (「6時30分から」)。使える時間の 30 分ではない。 */
+const CLOCK_TIME = /[0-9]+\s*時\s*[0-9]+\s*分/gu;
+/** 休日を先に言う答え (「土日は3時間、平日は1時間」) の、平日から後ろ。 */
+const HOLIDAY_FIRST = /(?:休日|休み|土日|週末)[^平]*(平日[^0-9]*[0-9]+(?:\.[0-9]+)?\s*(?:時間|分).*)$/su;
+/** 1 日の 2 つの時間帯を並べた答え (「朝30分と夜30分」)。足すのか片方なのかを決めずに聞き返す。 */
+const TWO_PARTS = /(?:時間(?:\s*半)?|分)\s*(?:と|、|,|\+)?\s*(?:朝|昼休み|昼|夕方|夜|晩|午前|午後|帰り|寝る前)(?:に|は|も)?\s*[0-9]+(?:\.[0-9]+)?\s*(?:時間|分)/u;
+/** 「1時間」「1時間30分」「1時間半」「1時間と30分」。 */
+const HOURS_AMOUNT = /([0-9]+(?:\.[0-9]+)?)\s*時間(?:\s*(半)(?!分)|\s*(?:[と、,+]|プラス)?\s*([0-9]+)\s*分)?/u;
+
+/** 1 日に使える分。時間は言っているが 1 日の 1 つの値に決まらなければ `'unclear'`、時間が無ければ null。 */
+function readDailyMinutes(text: string): number | 'unclear' | null {
+  const all = fold(text).replace(CLOCK_TIME, ' ');
+  const daily = all.replace(LONGER_TOTAL, ' ');
+  const t = HOLIDAY_FIRST.exec(daily)?.[1] ?? daily;
+  if (TWO_PARTS.test(t)) return 'unclear';
+  const hm = HOURS_AMOUNT.exec(t);
+  const mm = /([0-9]+)\s*分/u.exec(hm === null ? t : `${t.slice(0, hm.index)} ${t.slice(hm.index + hm[0].length)}`);
+  let minutes: number;
+  if (hm !== null) {
+    minutes = Math.round(Number(hm[1]) * 60) + (hm[2] === undefined ? 0 : 30) + Number(hm[3] ?? '0');
+    // 離れた所に別の分が在る (「30分〜1時間」「平日1時間、休日30分」) なら、足さずに聞き返す。
+    if (mm !== null && Number(mm[1]) !== minutes) return 'unclear';
+  } else if (mm !== null) {
+    minutes = Number(mm[1]);
+  } else {
+    if (t !== all) return 'unclear'; // 週や月の合計しか言っていない
+    const bare = /^([0-9]+(?:\.[0-9]+)?)$/.exec(t.trim());
+    if (bare === null) return null;
+    const v = Number(bare[1]);
+    minutes = v <= 12 ? Math.round(v * 60) : v;
   }
-  if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return null;
+  if (!Number.isFinite(minutes) || minutes <= 0) return null;
   return Math.min(MAX_DAILY_MINUTES, Math.max(MIN_DAILY_MINUTES, minutes));
 }
+
+/**
+ * 1 日に使える分を読む。「1時間」「30分」「1.5時間」「1時間半」「2」(12 以下の数だけなら時間)。読めなければ null
+ * (週や月の合計・「30分〜1時間」のような 2 つの値からは決めない)。
+ */
+export function parseDailyMinutes(text: string): number | null {
+  const m = readDailyMinutes(text);
+  return m === 'unclear' ? null : m;
+}
+
+/** 障害が無いという答えか (「なし」「特にない」「ないです。」「今はありません」)。「時間がない」のように何が無いかを言う答えは障害。 */
+const NO_BLOCKER_ANSWER =
+  /^[「『\s]*(?:(?:いえ|いや|いいえ)[、,。\s]+)?(?:(?:今のところ|いまのところ|現時点では|今は|いまは|今|いま|特に|とくに|特段|別に|べつに|まだ)[、,\s]*)*(?:(?:何も|なにも)[、,\s]*|(?:障害|問題|困りごと)(?:は|が|も)?[、,\s]*(?:(?:特に|とくに|何も)[、,\s]*)?)?(?:なし|無し|ナシ|ない|無い|ありません)[」』]?(?:です|かな|と思います|と思う|でお願いします|で)?(?:ね|よ)?[」』\s。．.!\p{Extended_Pictographic}\uFE0F]*$/u;
+const isNoBlocker = (answer: string): boolean => answer.trim() === '' || NO_BLOCKER_ANSWER.test(fold(answer));
+const blockerTaskTitle = (blocker: string): string => `「${blocker}」への対処を 1 つ決める`;
 
 const clampText = (v: string, max: number): string => {
   const t = v.replace(/\s+/g, ' ').trim();
@@ -459,9 +597,10 @@ function dailyMinutesOf(state: Pick<CoachState, 'answers'>): number {
 /**
  * 聞き取りの答えから木を作る (逆算)。
  * 期限 D と今日 T の間 (最短 7 日) を 4 段階に割り、**最後の段階が D・手前の段階ほど早い**。
- * 障害が書かれていれば、最初の段階の先頭に「障害を小さくする」タスクを置く。
+ * 障害が書かれていれば、最初の段階の先頭に「障害を小さくする」タスクを置く。`keepBlocker` は、作り直す前の計画に
+ * そのタスクが在ったとき (障害なしと読む言い方を広げる前に作った計画で、続くタスクの番号をずらさない)。
  */
-export function buildTree(state: CoachState, today: string): CoachState {
+export function buildTree(state: CoachState, today: string, keepBlocker = false): CoachState {
   const persona = state.persona === null ? PERSONAS[0] : personaOf(state.persona);
   const p = persona as PersonaDef;
   const goal = clampText(state.answers.goal ?? '', MAX_TITLE_CHARS);
@@ -489,8 +628,8 @@ export function buildTree(state: CoachState, today: string): CoachState {
     const milestoneId = add({ parent: goalId, kind: 'milestone', title: stage.title, due: stageDue, minutes: 0, done: false });
     if (i === 0) {
       const blocker = clampText(state.answers.blocker ?? '', MAX_TITLE_CHARS);
-      if (blocker !== '' && !/^(なし|ない|特になし|無し|ありません)$/.test(fold(blocker))) {
-        add({ parent: milestoneId, kind: 'task', title: `「${blocker}」への対処を 1 つ決める`, due: stageDue, minutes: MAX_TASK_MINUTES, done: false });
+      if (keepBlocker || !isNoBlocker(blocker)) {
+        add({ parent: milestoneId, kind: 'task', title: blockerTaskTitle(blocker), due: stageDue, minutes: MAX_TASK_MINUTES, done: false });
       }
     }
     for (const step of stage.steps) {
@@ -564,7 +703,7 @@ export function critique(state: CoachState, today: string): readonly Critique[] 
   }
 
   const blocker = state.answers.blocker ?? '';
-  if (blocker !== '' && !/^(なし|ない|特になし|無し|ありません)$/.test(fold(blocker))) {
+  if (!isNoBlocker(blocker)) {
     out.push({ severity: 'info', message: `「${clampText(blocker, 40)}」は事実ですか、それとも思い込みですか？ 先に小さく試して確かめれば、計画全体を変えずに済むかもしれません。` });
   }
   const p = state.persona === null ? null : personaOf(state.persona);
@@ -729,8 +868,10 @@ function dueRefusal(due: string, today: string): string | null {
  * 作り直した木が上限 (`MAX_NODES`) を超えるなら null (切らずに断る)。
  */
 function rebuildKeeping(state: CoachState, today: string): { state: CoachState; keptDone: number; keptExtra: number } | null {
-  const fresh = buildTree({ ...withoutPending(state), nodes: [], nextId: 1 }, today);
   const oldTasks = state.nodes.filter((n) => n.kind === 'task');
+  const blockerTitle = blockerTaskTitle(clampText(state.answers.blocker ?? '', MAX_TITLE_CHARS));
+  const hadBlocker = oldTasks.some((n) => n.title === blockerTitle || n.title.startsWith(`${blockerTitle}（`));
+  const fresh = buildTree({ ...withoutPending(state), nodes: [], nextId: 1 }, today, hadBlocker);
   const used = new Set<number>();
   // 引き継ぐタスクは**元の番号のまま**にする (作り直した木の番号と重なるときだけ新しい番号を取る)。
   // 番号を詰め直すと、自分で足した #19 が別のタスクを指すようになり、続く「#19 完了」が別の物を完了にする。
@@ -1260,10 +1401,15 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     if (q.key === 'due') {
       const due = parseDue(text, today);
       if (due === null) return turn(state, `期限を日付として読めませんでした。ISO 日付 (2026-12-31)・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, DUE_OPTIONS, related);
-      if (due < today) return turn(state, `${due} はすでに過ぎています。これから先の日付で教えてください。`, DUE_OPTIONS, related);
+      // 遠すぎる期限も、「期限を変える」と同じ規則で断る (同じ期限を、片方で受けて片方で断らない)。
+      const refusal = dueRefusal(due, today);
+      if (refusal !== null) return turn(state, refusal, DUE_OPTIONS, related);
       value = due;
     } else if (q.key === 'hours') {
-      const m = parseDailyMinutes(text);
+      const m = readDailyMinutes(text);
+      if (m === 'unclear') {
+        return turn(state, '平日 1 日に使える時間を 1 つだけ教えてください。「1時間」「30分」「1時間半」のように答えてください。(週や月の合計・「30分〜1時間」のような幅からは決めません)', HOURS_OPTIONS, related);
+      }
       if (m === null) return turn(state, '時間として読めませんでした。「1時間」「30分」「1.5時間」のように教えてください。', HOURS_OPTIONS, related);
       value = `${m}分`;
     } else if (value === '') {
@@ -1319,6 +1465,18 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   return later;
 }
 
+/** # で名指したタスクの題を除いた発話 (題の中の「取り消し」「習慣化」「できなかった」を頼みと読まない)。除くと頼みの語が残らなければ、発話のまま。 */
+function withoutNamedTitle(state: CoachState, t: string): string {
+  const id = taskIdIn(t);
+  const title = fold(state.nodes.find((n) => n.id === id && n.kind === 'task')?.title ?? '');
+  const at = t.indexOf(title);
+  // 題として言っているのは、発話の頭か番号のすぐ後ろに在るときだけ (題が「取り消し」のタスクの「#7 完了を取り消して」を崩さない)。
+  if (title === '' || at < 0 || !/^(?:[^0-9a-z]*#\s*[0-9]+)?[\s「『の]*$/u.test(t.slice(0, at))) return t;
+  const rest = `${t.slice(0, at)} ${t.slice(at + title.length)}`;
+  const asks = [UNDO_MARKERS, DONE_MARKERS, FAIL_MARKERS, HABIT_ON_MARKERS, HABIT_OFF_MARKERS, PRIORITY_UP_MARKERS, PRIORITY_DOWN_MARKERS].some((m) => containsAny(rest, m));
+  return asks && taskIdIn(rest) === id ? rest : t;
+}
+
 /** 進行中の、足す読みより後ろの読み (原因の答え・取り消し・できなかった・習慣・優先度・完了・表示)。コーチの言い回しでなければ null。 */
 function laterActiveTurn(state: CoachState, text: string, t: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
   // 「できなかった」の原因を聞いている途中: 原因が読めれば割る・「キャンセル」なら保留をやめる。
@@ -1340,8 +1498,10 @@ function laterActiveTurn(state: CoachState, text: string, t: string, today: stri
   }
   // 完了の取り消し。「完了を取り消して」「未完了に戻して」は番号だけでも読み (完了の報告と読み違えると逆になる)、
   // ただの「取り消し」は # の付いた番号が在るときだけ読む (「予約を取り消して」のような別の依頼を飲み込まない)。
-  const undoPhrase = UNDO_PHRASE.test(t);
-  const undoId = undoPhrase ? (taskIdIn(t) ?? looseTaskId(t)) : containsAny(t, UNDO_MARKERS) ? taskIdIn(t) : null;
+  // 頼みの合図は、名指したタスクの題を除いた発話で見る (番号は元の発話から読む)。
+  const said = withoutNamedTitle(state, t);
+  const undoPhrase = UNDO_PHRASE.test(said);
+  const undoId = undoPhrase ? (taskIdIn(t) ?? looseTaskId(t)) : containsAny(said, UNDO_MARKERS) ? taskIdIn(t) : null;
   if (undoPhrase && undoId === null) {
     return turn(state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
   }
@@ -1350,23 +1510,23 @@ function laterActiveTurn(state: CoachState, text: string, t: string, today: stri
     // (題に「取り消し」を含むタスクの「#7 取り消しの連絡 完了」を、完了として記録する)。
     const target = state.nodes.find((n) => n.id === undoId && n.kind === 'task');
     const completed = target !== undefined && (target.done || target.doneOn !== undefined);
-    const rest = withoutUndoWords(t);
+    const rest = withoutUndoWords(said, target?.title ?? '');
     if (undoPhrase || completed || !(containsAny(rest, DONE_MARKERS) || containsAny(rest, FAIL_MARKERS))) return undoTurn(state, undoId, today, related);
   }
-  if (containsAny(t, FAIL_MARKERS)) return failTurn(state, text, today, related);
-  if (isHabitOff(t)) {
+  if (containsAny(said, FAIL_MARKERS)) return failTurn(state, text, today, related);
+  if (isHabitOff(said)) {
     // 番号を 2 つ以上言って「…のをやめる」で言い終わる発話は、どのタスクの話か形で決まらない (「#5 完了。#6 は毎日やるのをやめる」)。どれも変えずに聞き返す。
-    if (!containsAny(t, HABIT_OFF_MARKERS) && new Set(taskIdsIn(t)).size > 1) {
+    if (!containsAny(said, HABIT_OFF_MARKERS) && new Set(taskIdsIn(t)).size > 1) {
       return turn(state, '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', ['全体を見せて'], related);
     }
     return habitTurn(state, t, false, related);
   }
-  if (containsAny(t, HABIT_ON_MARKERS)) return habitTurn(state, t, true, related);
-  if (containsAny(t, PRIORITY_UP_MARKERS)) return priorityTurn(state, t, 1, related);
-  if (containsAny(t, PRIORITY_DOWN_MARKERS)) return priorityTurn(state, t, -1, related);
+  if (containsAny(said, HABIT_ON_MARKERS)) return habitTurn(state, t, true, related);
+  if (containsAny(said, PRIORITY_UP_MARKERS)) return priorityTurn(state, t, 1, related);
+  if (containsAny(said, PRIORITY_DOWN_MARKERS)) return priorityTurn(state, t, -1, related);
   if (containsAny(t, WEEKLY_MARKERS)) return weeklyTurn(state, today, related);
   // 番号は # の付いた物を先に読む (「12/23 の #4 完了」で 12 を掴まない · 2026-12-23)。# が無ければ最初の数。
-  const doneId = containsAny(t, DONE_MARKERS) ? (taskIdIn(t) ?? looseTaskId(t)) : null;
+  const doneId = containsAny(said, DONE_MARKERS) ? (taskIdIn(t) ?? looseTaskId(t)) : null;
   if (doneId !== null) {
     const id = doneId;
     const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
