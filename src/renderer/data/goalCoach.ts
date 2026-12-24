@@ -335,6 +335,8 @@ const CHANGE_DUE_VALUE = /期限を(?:変え|かえ|延ば|伸ば|のば|ずら|
 
 const containsAny = (haystack: string, needles: readonly string[]): boolean => needles.some((n) => haystack.includes(n));
 
+/** 空白の並びを 1 つにする (長い空白で読み取りの式が遅くならないように)。 */
+const oneSpace = (t: string): string => t.replace(/\s+/gu, ' ');
 /** 全角英数を半角にし、小文字にする。 */
 const fold = (t: string): string => t.normalize('NFKC').toLowerCase();
 
@@ -364,6 +366,17 @@ export function isCoachEntry(text: string): boolean {
 const PERSONA_NUMBER =
   /^([0-9])(?![0-9a-z_])(?![.,][0-9])(?!年|歳|才|児|人(?!事|材)|名|代(?!表)|[かカヵケヶ]月|月|日(?!本)|週|社(?!労|員|長|会)|店(?!長|主|員)|校|軒|棟|級|つ(?!目|め)|期|度|次|浪(?!人)|科目|教科|[かカヵケヶ箇]所|交代|号店|世帯(?!主)|部(?!長|下)|個(?!人|目(?:です)?$)|件|台|回|千|万|億)/u;
 
+const LIVING = '(?:[0-9一二三四五六七八九]+\\s*人|ひとり|ふたり|独り|実家|親元|寮|下宿)\\s*(?:暮らし|ぐらし)';
+/**
+ * 本人の住まい方を添えた「暮らし」(「1人暮らしの大学生」「大学生で一人暮らし」)。立場の話ではないので、ほかの語で決める。
+ * 「一人暮らしを始めたい」のように暮らしそのものが話題なら読まない。
+ */
+const LIVING_NOTE = new RegExp(`${LIVING}\\s*の|(?<=[でな]\\s*|[、,]\\s*)${LIVING}(?=\\s*(?:中|です|をしています|をしている|しています)?[\\s。.!！]*$)`, 'u');
+/** 本人ではなく家族の話 (「一人暮らしの大学生の息子に仕送り」)。 */
+const OF_FAMILY = /の\s*(?:子|息子|娘|弟|妹|兄|姉|母|父|親|祖)|(?:息子|娘|子ども|子供|弟|妹|兄|姉|母|父)(?:さん)?\s*[がは]/u;
+/** 勤め先・場所の会社と店 (「会社勤めで一人暮らし」「お店の近くで一人暮らし」)。経営の話ではないので、今までどおり「暮らし」で決める。 */
+const WORKPLACE = /会社(?!員|役員|を?(?:やって|持|運営))|店(?![長主]|オーナー|を?(?:やって|持|運営))/gu;
+
 /** ペルソナを番号か語から決める。分からなければ null。 */
 export function detectPersona(text: string): PersonaId | null {
   const t = fold(text).trim();
@@ -372,6 +385,11 @@ export function detectPersona(text: string): PersonaId | null {
     const p = PERSONAS[Number(num[1]) - 1];
     if (p !== undefined) return p.id;
   }
+  const note = OF_FAMILY.test(t) ? t : t.replace(LIVING_NOTE, ' ');
+  return (note === t ? null : personaByWord(note.replace(WORKPLACE, ' '))) ?? personaByWord(t);
+}
+
+function personaByWord(t: string): PersonaId | null {
   // いちばん長く合った語で決める (同じ長さなら表の順)。先に合った物を取ると「会社員」が「会社」で経営者になる (2026-12-22)。
   let best: { readonly id: PersonaId; readonly length: number } | null = null;
   for (const p of PERSONAS) {
@@ -417,14 +435,42 @@ const MONTHS_AFTER = new RegExp(`(${COUNT})\\s*月後(?![半ろ])`, 'u');
 const MAX_AFTER_COUNT = 3650;
 const HALF_YEAR_DAYS = 182;
 
-/** 今日ではない起点 (「4月から3か月後」「来月から半年」)。 */
-const FROM_OTHER_DAY = /(?:[0-9]\s*月|来月|来週|来年)\s*から\s*$/u;
+/** 今日ではない起点 (「4月から3か月後」「来月から半年」「月曜から半年」)。 */
+const FROM_OTHER_DAY = /(?:[0-9]\s*月|来月|来週|来年|年明け|年始|[春夏秋冬]|[月火水木金土日]曜日?)\s*から\s*$/u;
 /** 「1年と半年」の前半。 */
 const YEARS_AND = new RegExp(`${COUNT}\\s*年\\s*と?\\s*$`, 'u');
 /** 相対のすぐ後ろの月 (「2年後の3月」「2年後の2028年3月」)。 */
 const IN_MONTH = /^\s*の\s*(?:[0-9]{4}\s*年\s*の?\s*)?([0-9]{1,2})\s*月(?!\s*[0-9])/u;
 
-/** 「N日後」の形が在れば、その場所と日付 (数が読めない・0・大きすぎるなら `date` は null)。 */
+/** 2 つの値をつなぐ言い方 (「2〜3」「2か3」「2から3」「2とか3」)。 */
+const JOIN = '(?:[〜~‐-―−ー-]|から|以上|[、,]?\\s*(?:または|もしくは|あるいは|ないし|とか|or|か|や)\\s*[、,]?)\\s*';
+const ABOUT = '(?:くらい|ぐらい|ほど|程度|弱|強|ちょっと|前後)?\\s*';
+const AT_MOST = '(?:長くて|遅くて|遅くとも|多くて|最大|最長|約|だいたい)\\s*';
+const BETWEEN = `${ABOUT}${JOIN}(?:${AT_MOST})?`;
+const SPAN_UNIT = '(?:年|[かカヵケヶ箇]月|月|週間?|日)';
+// 「4月1日から1年間留学するので、それまでに」は、始まる日のほうを期限に言っている。
+const SPAN_AMOUNT = `(?:${COUNT}\\s*${SPAN_UNIT}(?![生目]|でも|\\s*[0-9])|半年)(?!.*(?:ので|ため|から|んで)\\s*[、,]?\\s*(?:それまで|その前))`;
+/** 幅の前半 (「2か月〜」3か月後・「半年から」1年後・「3か月、長くて」半年後)。 */
+const SPAN_HEAD = new RegExp(`(?:${COUNT}\\s*${SPAN_UNIT}\\s*(?:半|間|後)?|半年(?:後|間)?)\\s*(?:${BETWEEN}|[、,]\\s*${AT_MOST})$`, 'u');
+/** 単位の無い前半 (「2〜」3か月後)。手前の数のほうが大きければ別の話 (「月収30万から1年後」「偏差値50から3か月後」)。 */
+const BARE_HEAD = new RegExp(`(${COUNT})\\s*${BETWEEN}$`, 'u');
+/** 読点で並べた数 (「2、3か月後」「1、2時間」)。後ろのほうが大きいときだけ幅と読む。「週5、30分」「高1、2年後」の数は、日数・学年。 */
+const LISTED = new RegExp(`(?<!(?:週|月|高|中|小|[小中大]学|[今在]大|朝|昼|夜|晩)\\s*(?:[0-9]+\\s*(?:[〜~、,・-]|から|か)\\s*)?)(${COUNT})\\s*[、,・/]\\s*$`, 'u');
+/** 幅の後半 (半年「〜1年」) と、後から始める期間 (1か月後「から始めて1年間」)。 */
+const SPAN_TAIL = new RegExp(`^(?:後|間)?\\s*(?:${BETWEEN}|(?:から|スタートで|開始で)\\s*(?:始めて|スタートして|開始して)?\\s*[、,]?\\s*)${SPAN_AMOUNT}`, 'u');
+
+/** `re` が `head` の終わりで掴んだ数が、すぐ後ろの数 `next` より小さいか。0 と読めない数は幅の前半ではない (「0から1年後」)。 */
+function smaller(re: RegExp, head: string, next: string): boolean {
+  const raw = re.exec(head)?.[1];
+  const a = raw === undefined ? null : numberOf(raw);
+  const b = numberOf(next);
+  return a !== null && b !== null && a > 0 && a < b;
+}
+/** `head` のすぐ後ろの量が、幅の後半か (幅からは 1 つの日に決めない)。 */
+const endsSpan = (head: string, next: string | undefined): boolean =>
+  SPAN_HEAD.test(head) || (next !== undefined && (smaller(BARE_HEAD, head, next) || smaller(LISTED, head, next)));
+
+/** 「N日後」の形が在れば、その場所と日付 (数が読めない・0・大きすぎる・幅で言っているなら `date` は null)。 */
 function readAfter(t: string, today: string): { readonly rest: string; readonly date: string | null } | null {
   const m = AFTER.exec(t);
   const hit = m ?? MONTHS_AFTER.exec(t);
@@ -432,12 +478,13 @@ function readAfter(t: string, today: string): { readonly rest: string; readonly 
     const half = t.search(/半年(?!後ろ)/u);
     if (half < 0) return null;
     const head = t.slice(0, half);
-    return { rest: t, date: FROM_OTHER_DAY.test(head) || YEARS_AND.test(head) ? null : addIsoDays(today, HALF_YEAR_DAYS) };
+    return { rest: t, date: FROM_OTHER_DAY.test(head) || YEARS_AND.test(head) || endsSpan(head, undefined) || SPAN_TAIL.test(t.slice(half + 2)) ? null : addIsoDays(today, HALF_YEAR_DAYS) };
   }
   const head = t.slice(0, hit.index);
   const rest = `${t.slice(0, hit.index)} ${t.slice(hit.index + hit[0].length)}`;
   const parts: readonly (readonly [string | undefined, number])[] =
     m === null ? [[hit[1], 30]] : [[m[1], 365], [m[3], 30], [m[6], 7], [m[7], 1]];
+  if (endsSpan(head, parts.find(([raw]) => raw !== undefined)?.[0]) || SPAN_TAIL.test(t.slice(hit.index + hit[0].length))) return { rest, date: null };
   let days = m === null ? 0 : (m[2] === undefined ? 0 : HALF_YEAR_DAYS) + (m[4] === undefined ? 0 : 15) + (m[5] === undefined ? 0 : HALF_YEAR_DAYS);
   for (const [raw, unit] of parts) {
     if (raw === undefined) continue;
@@ -465,6 +512,25 @@ const UNREAD_YEAR = /(?:来|明|[0-9])年度|平成|昭和|(?<![0-9]|令和\s*)(
 const BEFORE_DATE = new RegExp(`(?:[0-9]\\s*日?|末)\\s*の\\s*${COUNT}\\s*(?:日|週間?|[かカヵケヶ箇]月)\\s*前(?!後)`, 'u');
 const BARE_MONTH_DAY = new RegExp(`(?<![0-9/])${MONTH_DAY}`, 'gu');
 
+const DAY_TAIL = '(?:\\s*\\([^)]{1,4}\\)|\\s*[月火水木金土日]曜日?)?\\s*(?:ごろ|ころ|頃|くらい|ぐらい)?\\s*';
+/**
+ * 日付のすぐ後ろが、そこから始まる期間か (「4月1日から1年間」「4月1日より3か月間」「4月1日スタートで1年」「4月1日から」で言い終わる)。
+ * 「4月1日から新生活なので、それまでに」「3月31日から逆算して」のように別の話が続くなら、今までどおりその日を読む。
+ */
+const STARTS =
+  `(?:(?:から|[〜~])\\s*(?:$|[。.!！]|(?:始め|スタートし|開始し)て|(?:始める|(?:スタート|開始)(?:する)?)(?:$|(?:ので|から|予定|つもり)(?!.{0,4}(?:それまで|その前)))|の?\\s*${SPAN_AMOUNT})` +
+  `|(?:より|以降|を(?:起点|始点|スタート)に|に(?:始め|スタートし|開始し)て|(?:スタート|開始|始まり)(?:で|から)?)\\s*[、,]?\\s*${SPAN_AMOUNT})`;
+/** 起点として言った日。終わりの日ではないので、期限にしない。 */
+const START_DAY = new RegExp(`(?:${MONTH_DAY}\\s*日?|(?<![0-9])[0-9]{4}([-.])[0-9]{1,2}\\3[0-9]{1,2})${DAY_TAIL}${STARTS}`, 'u');
+const START_YEAR_END = new RegExp(`年末\\s*${STARTS}`, 'u');
+/** 日の幅の候補 (「3月30〜31日」「3月30日か31日」「3/30-31」「3月30日、31日」)。 */
+const DAY_SPAN = new RegExp(
+  `(?<![0-9])[0-9]{1,2}\\s*[月/]\\s*([0-9]{1,2})(?![0-9])\\s*日?${DAY_TAIL}(?:${JOIN}|[と、,・]\\s*)([0-9]{1,2})(?:\\s*日(?!間|前|でも|ごと|おき|に\\s*[0-9])|(?=\\s*(?:$|まで)))`,
+  'gu',
+);
+/** 後ろの日のほうが先のときだけ、日の幅と読む (「3月30日、1日30分」「3月31日か1日でも早く」は幅ではない)。 */
+const hasDaySpan = (t: string): boolean => [...t.matchAll(DAY_SPAN)].some((m) => Number(m[1]) < Number(m[2]) && Number(m[2]) <= 31);
+
 /** 年を言う語 (`YEAR` の 3 つの組) を西暦にする。 */
 function yearOf(four: string | undefined, reiwa: string | undefined, word: string | undefined, today: string): number {
   if (four !== undefined) return Number(four);
@@ -478,7 +544,7 @@ function yearOf(four: string | undefined, reiwa: string | undefined, word: strin
  * 違う日を 2 つ言っていれば、どちらが期限か決めない (null)。年を言わない日は、月と日だけを比べる。
  */
 function readDate(t: string, today: string, after: string | null): string | null {
-  if (BEFORE_DATE.test(t)) return null;
+  if (BEFORE_DATE.test(t) || START_DAY.test(t) || hasDaySpan(t)) return null;
   const dated: (string | null)[] = [];
   let rest = t;
   const take = (re: RegExp, read: (m: readonly (string | undefined)[]) => string | null): void => {
@@ -489,7 +555,10 @@ function readDate(t: string, today: string, after: string | null): string | null
   take(YEAR_MONTH_DAY, (m) => isoOf(yearOf(m[1], m[2], m[3], today), String(m[4]), String(m[5])));
   take(YEAR_END, (m) => isoOf(yearOf(m[1], m[2], m[3], today), '12', '31'));
   const days = [...rest.matchAll(BARE_MONTH_DAY)].map((m) => `${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`);
-  if (days.length === 0 && rest.includes('年末')) days.push('12-31');
+  if (days.length === 0 && rest.includes('年末')) {
+    if (START_YEAR_END.test(rest)) return null;
+    days.push('12-31');
+  }
   if (after !== null) dated.push(after);
   const one = dated[0];
   if (one !== undefined) return one !== null && dated.every((d) => d === one) && days.every((d) => one.endsWith(d)) ? one : null;
@@ -508,10 +577,10 @@ function readDate(t: string, today: string, after: string | null): string | null
  * 期限を ISO 日付にする。読めるのは日付 (「2028-03-05」「2028/3/5」「2028年3月5日」「令和10年3月5日」「来年3月5日」)・
  * 年を言わない「M月D日」「M/D」(次に来るその日)・「N日後 / N週間後 / Nか月後 / N年後 / 1年半後 / 1年3か月後」・「半年後 / 年末 / 来年末」。
  * 読めなければ null (**推測で日付を作らない** —— 違う日を期限にした逆算は、利用者を静かに誤らせる)。
- * 1 つの発話が 2 つの違う日を言っているとき (「2年後の3月5日」) も null。
+ * 1 つの発話が 2 つの違う日を言っているとき (「2年後の3月5日」)・幅 (「2〜3か月後」)・起点 (「4月1日から1年間」) も null。
  */
 export function parseDue(text: string, today: string): string | null {
-  const t = fold(text);
+  const t = oneSpace(fold(text));
   const after = readAfter(t, today);
   if (after === null) return readDate(t, today, null);
   const again = readAfter(after.rest, today);
@@ -530,8 +599,8 @@ const LONGER_TOTAL = new RegExp(
   `(?:週|月|年)(?:間)?\\s*(?:(?:に|で|あたり|当たり)\\s*(?:[0-9]+\\s*[、,]\\s*(?=[0-9]))?)?(?:(?:合計|計|トータル|平均|最大|約|だいたい|大体)(?:で)?\\s*(?:[0-9]+\\s*[、,]\\s*(?=[0-9]))?)?${TIME_RANGE}|${TIME_RANGE}\\s*\\/\\s*(?:週|月|年)(?!\\s*[0-9])`,
   'gu',
 );
-/** 時刻 (「6時30分から」)。使える時間の 30 分ではない。 */
-const CLOCK_TIME = /[0-9]+\s*時\s*[0-9]+\s*分/gu;
+/** 時刻 (「6時30分から」「21:00から」)。使える時間の 30 分ではない。 */
+const CLOCK_TIME = /[0-9]+\s*時\s*[0-9]+\s*分|[0-9]{1,2}\s*時\s*[0-5][0-9](?=\s*から)|(?<![0-9:])[0-9]{1,2}:[0-9]{2}(?![0-9:])/gu;
 /** 休日を先に言う答え (「土日は3時間、平日は1時間」) の、平日から後ろ。 */
 const HOLIDAY_FIRST = /(?:休日|休み|土日|週末|土曜|日曜|祝日)[^平]*(平日.*?[0-9]\s*(?:時間|分).*)$/su;
 /** 1 日の 2 つの時間帯を並べた答え (「朝30分と夜30分」)。足すのか片方なのかを決めずに聞き返す。 */
@@ -540,20 +609,37 @@ const TWO_PARTS =
 /** 「1時間」「1時間30分」「1時間半」「1時間と30分」。 */
 const HOURS_AMOUNT = /([0-9]+(?:\.[0-9]+)?)\s*時間(?:\s*(半)(?!分)|\s*(?:[と、,+]|プラス)?\s*([0-9]+)\s*分)?/u;
 
+/** 幅のもう片方の時間 (漢数字と「h」も —— 読み取りはしないが、幅であることは分かる)。 */
+const OTHER_TIME = `(?:${TIME_AMOUNT}|[0-9]+(?:\\.[0-9]+)?\\s*h|[一二三四五六七八九十]+\\s*(?:時間|分))`;
+/** 時間の幅の前半 (「1〜」2時間・「1時間か」2時間)。「1/5から」30分 の 5 は日付。 */
+const HOURS_SPAN_HEAD = new RegExp(`(?:(?<!\\/\\s*[0-9]?)[0-9]|[0-9一二三四五六七八九十]\\s*(?:時間(?:\\s*半)?|分))\\s*${BETWEEN}$`, 'u');
+/** 2 つめの量が、使える時間のもう片方ではないと分かる言葉 (「2時間以上は無理」「7時間寝たいので」「10分休憩」)。 */
+const NOT_A_SPAN = '(?:ずつ|(?:以上|まで|とか|くらい|ぐらい)?は?\\s*(?:無理|きつ|厳し|難し|しんど|でき(?:ない|ません))|の?\\s*(?:休憩|睡眠|寝|勤務|労働))';
+/** 時間の幅の後半 (1時間「〜2時間」「から最大2時間」「以上2時間以内」「、2時間」)。「1時間、十分です」「1日60分、30分ずつ」は幅ではない。 */
+const HOURS_SPAN_TAIL = new RegExp(`^\\s*(?!か?\\s*[、,]\\s*(?:十分|${OTHER_TIME}\\s*(?:だと|も|でも|${NOT_A_SPAN})))(?:${BETWEEN}|[、,・/]\\s*(?:${AT_MOST})?)(${OTHER_TIME})(?!\\s*は)`, 'u');
+/** 一致した量が、幅の片方か。 */
+const inHoursSpan = (t: string, m: RegExpExecArray): boolean => {
+  const head = t.slice(0, m.index);
+  const other = HOURS_SPAN_TAIL.exec(t.slice(m.index + m[0].length))?.[1];
+  return HOURS_SPAN_HEAD.test(head) || smaller(LISTED, head, String(m[1])) || (other !== undefined && other !== m[0]);
+};
+
 /** 1 日に使える分。時間は言っているが 1 日の 1 つの値に決まらなければ `'unclear'`、時間が無ければ null。 */
 function readDailyMinutes(text: string): number | 'unclear' | null {
-  const all = fold(text).replace(CLOCK_TIME, ' ');
-  const daily = all.replace(LONGER_TOTAL, ' ');
+  const all = oneSpace(oneSpace(fold(text)).replace(CLOCK_TIME, (c) => (c.includes(':') ? '。' : ' ')));
+  const daily = oneSpace(all.replace(LONGER_TOTAL, ' '));
   const t = HOLIDAY_FIRST.exec(daily)?.[1] ?? daily;
   if (TWO_PARTS.test(t)) return 'unclear';
   const hm = HOURS_AMOUNT.exec(t);
   const mm = /([0-9]+)\s*分/u.exec(hm === null ? t : `${t.slice(0, hm.index)} ${t.slice(hm.index + hm[0].length)}`);
   let minutes: number;
   if (hm !== null) {
+    if (inHoursSpan(t, hm)) return 'unclear';
     minutes = Math.round(Number(hm[1]) * 60) + (hm[2] === undefined ? 0 : 30) + Number(hm[3] ?? '0');
     // 離れた所に別の分が在る (「30分〜1時間」「平日1時間、休日30分」) なら、足さずに聞き返す。
     if (mm !== null && Number(mm[1]) !== minutes) return 'unclear';
   } else if (mm !== null) {
+    if (inHoursSpan(t, mm)) return 'unclear';
     minutes = Number(mm[1]);
   } else {
     if (t !== all) return 'unclear'; // 週や月の合計しか言っていない
@@ -995,7 +1081,7 @@ function changeTurn(state: CoachState, text: string, today: string, related: rea
   if (dueV !== null && dueV[1] !== undefined) {
     const due = parseDue(dueV[1], today);
     if (due === null) {
-      return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、${changeDueExample(state, today)}のように話してください。\n(日付は推測せず、読めたものだけを使います)`, changeDueChips(state, today), related);
+      return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、${changeDueExample(state, today)}のように話してください。\n(日付は推測しません。「2〜3か月後」のような幅や「4月1日から1年間」のような期間なら、終わりの日で教えてください)`, changeDueChips(state, today), related);
     }
     const refusal = dueRefusal(due, today);
     if (refusal !== null) return turn(state, `${refusal}\n${changeDueExample(state, today)}のように話してください。`, changeDueChips(state, today), related);
@@ -1500,7 +1586,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     let value: string | null = clampText(text, MAX_ANSWER_CHARS);
     if (q.key === 'due') {
       const due = parseDue(text, today);
-      if (due === null) return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, DUE_OPTIONS, related);
+      if (due === null) return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測しません。「2〜3か月後」のような幅や「4月1日から1年間」のような期間なら、終わりの日で教えてください)`, DUE_OPTIONS, related);
       // 遠すぎる期限も、「期限を変える」と同じ規則で断る (同じ期限を、片方で受けて片方で断らない)。
       const refusal = dueRefusal(due, today);
       if (refusal !== null) return turn(state, refusal, DUE_OPTIONS, related);
