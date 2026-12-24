@@ -573,14 +573,69 @@ function readDate(t: string, today: string, after: string | null): string | null
   return named.length === 0 || named.includes(Number(next.slice(0, 4))) ? next : null;
 }
 
+// 答え全体がこの形のときだけ読む言い方。前後に別の話が在れば、今までどおり聞き返す。
+const WHOLE_HEAD = '^[「『\\s]*(?:約|だいたい|大体|遅くとも|遅くても|できれば)?\\s*';
+const WHOLE_TAIL = '\\s*(?:くらい|ぐらい|ごろ|ころ|頃)?\\s*(?:まで)?\\s*(?:に\\s*は?|で)?\\s*(?:達成したい|終わらせたい|お願いします)?[」』]?(?:です)?[」』\\s。．.!！]*$';
+/** 月の終わり (「3月末」「来年3月末」「来月末」「3月中」「3月いっぱい」「月末」) と、年の終わり (「年内」「来年中」)。 */
+const MONTH_END = new RegExp(`${WHOLE_HEAD}(?:(?:${YEAR}\\s*の?\\s*)?([0-9]{1,2})\\s*月|(今月|来月|再来月|(?=月末)))\\s*の?\\s*(?:月?末日?|終わり|(?<!の\\s?)中(?!\\s*[頃ごこくぐ])|いっぱい)${WHOLE_TAIL}`, 'u');
+const YEAR_WHOLE = new RegExp(`${WHOLE_HEAD}(?:年内(?:\\s*いっぱい)?|${YEAR}\\s*(?:中(?!\\s*[頃ごこくぐ])|いっぱい))${WHOLE_TAIL}`, 'u');
+/** これからの長さ (「3か月以内」「3か月で」「1年」「あと2週間」)。「30日」は日付とも読めるので「30日間」「30日以内」だけ。「8年」は年号とも、「3年までに」は学年とも読めるので読まない。 */
+const LENGTH = new RegExp(
+  `${WHOLE_HEAD}(?:あと|残り|今から|今日から|これから)?\\s*((?:[1-5]|[一二三四五])\\s*年(?:\\s*半)?(?!\\s*(?:くらい|ぐらい)?\\s*(?:まで|ごろ|ころ|頃|に))|(?:10|[6-9]|[六七八九十])\\s*年(?=\\s*(?:間|以内))|(?:半年|${COUNT}\\s*(?:[かカヵケヶ箇]月)(?:\\s*半)?|${COUNT}\\s*週間|${COUNT}\\s*日(?=\\s*(?:間|以内))|(?<=(?:あと|残り)\\s*)${COUNT}\\s*日|[0-9]{3}\\s*日))\\s*間?\\s*(?:くらい|ぐらい|ほど|程度)?\\s*(?:以内|で)?${WHOLE_TAIL}`,
+  'u',
+);
+
+/** その月の最後の日。 */
+function monthEnd(year: number, month: number): string | null {
+  const first = month === 12 ? isoOf(year + 1, '1', '1') : isoOf(year, String(month + 1), '1');
+  return first === null ? null : addIsoDays(first, -1);
+}
+
+/** 答え全体が、月や年の終わり・これからの長さだけを言っているか。 */
+function readWhole(t: string, today: string): string | null {
+  const now = Number(today.slice(0, 4));
+  const m = MONTH_END.exec(t);
+  if (m !== null) {
+    if (m[4] === undefined) {
+      const ahead = Number(today.slice(5, 7)) + (m[5] === '来月' ? 1 : m[5] === '再来月' ? 2 : 0);
+      return ahead > 12 ? monthEnd(now + 1, ahead - 12) : monthEnd(now, ahead);
+    }
+    const month = Number(m[4]);
+    if (month < 1) return null; // 13 月より先は、次の月が暦に無いので null になる
+    if (m[1] !== undefined || m[2] !== undefined || m[3] !== undefined) return monthEnd(yearOf(m[1], m[2], m[3], today), month);
+    // 年を言わない「3月末」は、次に来るその月の終わり。
+    return monthEnd(month < Number(today.slice(5, 7)) ? now + 1 : now, month);
+  }
+  const y = YEAR_WHOLE.exec(t);
+  if (y !== null) return isoOf(yearOf(y[1], y[2], y[3], today), '12', '31');
+  const length = LENGTH.exec(t)?.[1];
+  return length === undefined ? null : (readAfter(`${length}後`, today)?.date ?? null);
+}
+
+/**
+ * 「期限を延ばす: 3か月」「期限を変える: あと3か月」の 3 か月は、いまの期限から延ばす長さとも読める (今日からの長さとして読むと、逆に縮む)。
+ * 「期限を延ばす: 月末」が、いまの期限より早い日になるときも同じ。どちらも聞き返す。
+ */
+function extendsBy(text: string, value: string, current: string, today: string): boolean {
+  const verb = /期限を[^:：]*[:：]\s*$/u.exec(text.slice(0, -value.length))?.[0] ?? '';
+  const v = oneSpace(fold(value));
+  if (LENGTH.test(v) && (/延|伸|のば|ずら|更新/u.test(verb) || v.includes('あと'))) return true;
+  return /延|伸|のば/u.test(verb) && (readWhole(v, today) ?? current) < current;
+}
+
 /**
  * 期限を ISO 日付にする。読めるのは日付 (「2028-03-05」「2028/3/5」「2028年3月5日」「令和10年3月5日」「来年3月5日」)・
- * 年を言わない「M月D日」「M/D」(次に来るその日)・「N日後 / N週間後 / Nか月後 / N年後 / 1年半後 / 1年3か月後」・「半年後 / 年末 / 来年末」。
+ * 年を言わない「M月D日」「M/D」(次に来るその日)・「N日後 / N週間後 / Nか月後 / N年後 / 1年半後 / 1年3か月後」・「半年後 / 年末 / 来年末」と、
+ * 答え全体がその形の「3月末」「来月末」「3月中」「年内」「3か月以内」「1年」。
  * 読めなければ null (**推測で日付を作らない** —— 違う日を期限にした逆算は、利用者を静かに誤らせる)。
  * 1 つの発話が 2 つの違う日を言っているとき (「2年後の3月5日」)・幅 (「2〜3か月後」)・起点 (「4月1日から1年間」) も null。
  */
 export function parseDue(text: string, today: string): string | null {
   const t = oneSpace(fold(text));
+  return readDue(t, today) ?? readWhole(t, today);
+}
+
+function readDue(t: string, today: string): string | null {
   const after = readAfter(t, today);
   if (after === null) return readDate(t, today, null);
   const again = readAfter(after.rest, today);
@@ -624,9 +679,26 @@ const inHoursSpan = (t: string, m: RegExpExecArray): boolean => {
   return HOURS_SPAN_HEAD.test(head) || smaller(LISTED, head, String(m[1])) || (other !== undefined && other !== m[0]);
 };
 
+/**
+ * 答え全体が漢数字や英字の時間だけ (「一時間」「三十分」「一時間三十分」「1h」「30min」) なら、読める書き方に直す。
+ * 「十分」は「じゅうぶん」とも読むので、「約」「くらい」が付くときだけ。
+ */
+const HOURS_WHOLE =
+  /^(\s*(?:毎日|平日は?|1日に?|一日に?|約|だいたい)?\s*)(?:([一二三四五六七八九十]+)\s*(時間|分)|([0-9]+(?:\.[0-9]+)?)\s*(h|hour|hours|m|min))(\s*半|(?<=時間)\s*([一二三四五六七八九十]+)\s*分)?(\s*(?:くらい|ぐらい|ほど|程度)?(?:です)?[\s。．.!！]*)$/u;
+function plainHours(t: string): string {
+  const m = HOURS_WHOLE.exec(t);
+  if (m === null || (/(?:^|[^二三四五六七八九])十\s*分/u.test(t) && !/約|くらい|ぐらい|ほど|程度/u.test(t))) return t;
+  const unit = m[3] ?? (String(m[5]).startsWith('h') ? '時間' : '分');
+  const first = m[2] === undefined ? m[4] : numberOf(m[2]);
+  const more = m[7] === undefined ? '' : numberOf(m[7]);
+  // 読めない漢数字 (「二三時間」「一時間二三分」) が 1 つでも在れば直さない。
+  if (first === null || more === null) return t;
+  return `${first}${unit}${m[7] === undefined ? (m[6] ?? '') : `${more}分`}`;
+}
+
 /** 1 日に使える分。時間は言っているが 1 日の 1 つの値に決まらなければ `'unclear'`、時間が無ければ null。 */
 function readDailyMinutes(text: string): number | 'unclear' | null {
-  const all = oneSpace(oneSpace(fold(text)).replace(CLOCK_TIME, (c) => (c.includes(':') ? '。' : ' ')));
+  const all = oneSpace(plainHours(oneSpace(fold(text))).replace(CLOCK_TIME, (c) => (c.includes(':') ? '。' : ' ')));
   const daily = oneSpace(all.replace(LONGER_TOTAL, ' '));
   const t = HOLIDAY_FIRST.exec(daily)?.[1] ?? daily;
   if (TWO_PARTS.test(t)) return 'unclear';
@@ -1079,7 +1151,7 @@ function changeTurn(state: CoachState, text: string, today: string, related: rea
   }
   const dueV = CHANGE_DUE_VALUE.exec(text);
   if (dueV !== null && dueV[1] !== undefined) {
-    const due = parseDue(dueV[1], today);
+    const due = extendsBy(text, dueV[1], state.answers.due ?? '', today) ? null : parseDue(dueV[1], today);
     if (due === null) {
       return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、${changeDueExample(state, today)}のように話してください。\n(日付は推測しません。「2〜3か月後」のような幅や「4月1日から1年間」のような期間なら、終わりの日で教えてください)`, changeDueChips(state, today), related);
     }
