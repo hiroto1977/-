@@ -6,11 +6,7 @@
  * 部分一致 (`toContain`) だと、行の繋ぎ目・括弧の有無・「ほか」の境目・空行が変わっても通るので、
  * 返事は**丸ごと**比べる。問いの文 (`❓` の後ろ) だけは `weeklyReview` の答えをそのまま借りる
  * (問いを選ぶのはあちらの仕事で、ここは「選ばれた問いを 1 つだけ、空行を挟んで最後に言う」を見る)。
- *
- * ★ 借りた問いの**中身が正しいこと**は、ここでは主張していない。監査 (2026-12-23) で、問いが
- * 上の行と食い違う状態が 2 つ在ると分かった (どちらも `weeklyReview` の側・ここでは文を写さない):
- * 完了日の無い完了しか無いのに「直近 7 日に完了したタスクは 0 件です。最初の一手を…」と言い切る形と、
- * 経過を算出していないのに「進みは今のところ遅れていません」と言う形。直ればこの検査はそのまま通る。
+ * 問いの中身が上の行と食い違わないことは `goalCoachTrueReplies.test.ts` が見る。
  */
 import { describe, expect, it } from 'vitest';
 import { REVIEW_WINDOW_DAYS, coachTurn, personaOf, weeklyReview, type CoachState, type CoachTurn, type GoalNode } from '../goalCoach';
@@ -204,26 +200,12 @@ describe('ゴールコーチ: 今週の振り返り —— 期間の経過', () 
     );
   });
 
-  it('目標の期日が無いときも、数・%・差の括弧を言わない (理由の言い方までは留めない)', () => {
-    // 期日が「無い」ときに「日付を読めない」と言うのは理由が合っていないので、その文は写さない。
-    // 留めるのは「出せなかった経過を数として言わない」ことだけ。
+  it('目標の期日が無いときは、期限が無いと言う (「日付を読めない」とは言わない)・数も差の括弧も言わない', () => {
     const state = plan(dated(1, 4), { goalDue: null });
     const r = weeklyReview(state, TODAY);
     expect(r.elapsedPct).toBeNull();
     expect(r.donePct).toBe(25);
-    const l = line(state);
-    expect(l.startsWith('・期間の経過: ')).toBe(true);
-    expect(l.length).toBeGreaterThan('・期間の経過: '.length);
-    expect(l).not.toMatch(/\d/);
-    expect(l).not.toContain('%');
-    expect(l).not.toContain('null');
-    expect(l).not.toContain('完了率との差');
-    // 針が的に当たる標本: 経過を出せた行と、null をそのまま刷った行。
-    const computed = line(plan(dated(1, 4)));
-    expect(computed).toMatch(/\d/);
-    expect(computed).toContain('%');
-    expect(computed).toContain('完了率との差');
-    expect(`・期間の経過: ${String(r.elapsedPct)}%`).toContain('null');
+    expect(line(state)).toBe('・期間の経過: 期限が無いので算出していません');
   });
 
   it('タスクが 0 件で完了率を出せないときは、経過 % だけを言い、差の括弧を付けない', () => {
@@ -261,7 +243,7 @@ describe('ゴールコーチ: 今週の振り返り —— 習慣の行', () => 
     const r = weeklyReview(withHabits, TODAY);
     expect(r.habits).toBe(2);
     const linesWith = review(withHabits).text.split('\n');
-    expect(linesWith.filter((l) => l.startsWith('・習慣'))).toEqual(['・習慣: 2 件 (今日の分が済んだ物 1 件)']);
+    expect(linesWith.filter((l) => l.startsWith('・習慣'))).toEqual(['・習慣: 2 件 (今日済ませた物 1 件)']);
     expect(review(withHabits).text).toBe(
       reply(
         [
@@ -270,7 +252,7 @@ describe('ゴールコーチ: 今週の振り返り —— 習慣の行', () => 
           '・直近 7 日の完了: 1 件',
           '・期日を過ぎた未完了: 0 件',
           '・期間の経過: 50% (完了率との差 25 ポイント)',
-          '・習慣: 2 件 (今日の分が済んだ物 1 件)',
+          '・習慣: 2 件 (今日済ませた物 1 件)',
         ],
         r.question,
       ),

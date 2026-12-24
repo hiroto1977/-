@@ -5,7 +5,6 @@
  * **添えるボタン**と**文の細部 (上げ / 下げ・符号)** は誰も留めていなかった。
  * ここでは返事を 1 手まるごと (状態・文・ボタン・関連画面) 値で留める。
  * 例外は例の日付を含む 2 つの文 (読めない期限の断り・書き方の案内) で、
- * 実物に直書きされた例の日付だけは綴りを留めない (`splitAtIsoDate` の注記)。
  *
  * 日付は固定 (`TODAY`)。実物の時計は読まない。
  */
@@ -86,19 +85,6 @@ const repeatSay = (s: CoachState, line: string, n: number): CoachState => {
 /** 発話を 1 つ渡した後の状態 (状態が消えたら落とす)。 */
 const step = (s: CoachState, line: string): CoachState => repeatSay(s, line, 1);
 
-/**
- * 文の中の例の日付 (ISO) を 1 つ取り出し、前後に分ける。
- * 例の日付は実物に**直書き**されており (2026-12-31 / 2027-03-31)、その日を過ぎると
- * 「例のとおりに打つと『すでに過ぎています』と断られる」形になる (実物の側の課題)。
- * 検査はその綴りを仕様として留めず、前後の文と「例が ISO 日付であること」だけを留める。
- */
-const splitAtIsoDate = (text: string): { readonly before: string; readonly date: string; readonly after: string } => {
-  const m = /\d{4}-\d{2}-\d{2}/.exec(text);
-  const date = m?.[0];
-  if (m === null || date === undefined) throw new Error(`例の日付がありません: ${text}`);
-  return { before: text.slice(0, m.index), date, after: text.slice(m.index + date.length) };
-};
-
 const CHANGED_TAIL = '今日の予定では、優先度の高い物が期日より先に並びます。';
 /** TODAY (2026-12-23) から 90 日後 / 182 日後 (暦で数えた値。実物と同じ関数で作らない)。 */
 const IN_90_DAYS = '2027-03-23';
@@ -157,13 +143,11 @@ describe('ゴールコーチ: 期限を変える —— 読めない・受けら
     expect(t.state).toBe(s);
     expect(t.suggestions).toEqual(['期限を変える: 3か月後', '期限を変える: 半年後', '期限を変える: 年末']);
     expect(t.relatedServices).toEqual(related());
-    // 文は例の日付 (実物に直書き) を除いて留める。
-    const { before, date, after } = splitAtIsoDate(t.text);
-    expect(before).toBe('期限を日付として読めませんでした。ISO 日付 (');
-    expect(after).toBe(')・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)');
-    // 例に出した日付は、この日 (TODAY) に例のとおり打てば期限として受け取られる。
-    expect(date).not.toBe(DUE);
-    expect(say(s, `期限を変える: ${date}`).state?.answers.due).toBe(date);
+    // 例の言い方は、過ぎた日付にならない物だけ (直す前は 2026-12-31 の直書きで、その日を過ぎると断られた)。
+    expect(t.text).toBe('期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、「期限を変える: 半年後」のように話してください。\n(日付は推測せず、読めたものだけを使います)');
+    for (const [today, want] of [[TODAY, '2027-03-31'], ['2027-04-01', '2028-03-31']] as const) {
+      expect(coachTurn(step(s, '期限を変える: 半年後'), '期限を変える: 3月31日', today)?.state?.answers.due, today).toBe(want);
+    }
   });
 
   it('添えた 3 つの言い方は、どれを押しても期限として読める (押せないボタンを出さない)', () => {
@@ -174,25 +158,25 @@ describe('ゴールコーチ: 期限を変える —— 読めない・受けら
     expect(dues).toEqual([IN_90_DAYS, IN_182_DAYS, '2026-12-31']);
   });
 
-  it('過ぎた日付は断り、ボタンを 1 つも添えない (状態は変えない)', () => {
+  it('過ぎた日付は断り、そのまま押せる言い方を添える (状態は変えない)', () => {
     const s = activeState();
     expect(say(s, '期限を変える: 2020-01-01')).toEqual({
       state: s,
-      text: '2020-01-01 はすでに過ぎています。これから先の日付で教えてください。',
-      suggestions: [],
+      text: '2020-01-01 はすでに過ぎています。これから先の日付で教えてください。\n「期限を変える: 半年後」のように話してください。',
+      suggestions: ['期限を変える: 3か月後', '期限を変える: 半年後', '期限を変える: 年末'],
       relatedServices: related(),
     });
   });
 
-  it('遠すぎる日付も断り、ボタンを 1 つも添えない (上限ちょうどは受ける)', () => {
+  it('遠すぎる日付も断り、そのまま押せる言い方を添える (上限ちょうどは受ける)', () => {
     const s = activeState();
     const edge = addIsoDays(TODAY, MAX_DUE_DAYS);
     const over = addIsoDays(TODAY, MAX_DUE_DAYS + 1);
     if (edge === null || over === null) throw new Error('日付を作れませんでした');
     expect(say(s, `期限を変える: ${over}`)).toEqual({
       state: s,
-      text: `${over} は ${MAX_DUE_DAYS} 日 (約 10 年) より先です。日付の打ち間違いかもしれないので、もう一度教えてください。`,
-      suggestions: [],
+      text: `${over} は ${MAX_DUE_DAYS} 日 (約 10 年) より先です。日付の打ち間違いかもしれないので、もう一度教えてください。\n「期限を変える: 半年後」のように話してください。`,
+      suggestions: ['期限を変える: 3か月後', '期限を変える: 半年後', '期限を変える: 年末'],
       relatedServices: related(),
     });
     expect(say(s, `期限を変える: ${edge}`).state?.answers.due).toBe(edge);
@@ -247,22 +231,19 @@ describe('ゴールコーチ: 変える内容が無いときの案内', () => {
     expect(t.state).toBe(s);
     expect(t.suggestions).toEqual(['期限を変える: 半年後', '全体を見せて']);
     expect(t.relatedServices).toEqual(related());
-    // 文は例の日付 (実物に直書き) を除いて留める。
-    const { before, after } = splitAtIsoDate(t.text);
-    expect(before).toBe('変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: ');
-    expect(after).toBe('」(「半年後」も読めます)');
+    expect(t.text).toBe('変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: 半年後」(「3月31日」のような日付も読めます)');
   });
 
-  it('案内の文に書いた 2 つの例は、この日 (TODAY) に例のとおり打てば目標・期限として受け取られる', () => {
-    // 期限をいったん別の日へ動かしておく (例の日付がいまの期限と同じだと「同じです」で終わり、受け取ったかを見分けられない)。
-    const s = step(activeState(), '期限を変える: 半年後');
-    const guide = say(s, '期限を変えたい').text;
-    const { date } = splitAtIsoDate(guide);
-    expect(s.answers.due).toBe(IN_182_DAYS);
-    expect(date).not.toBe(IN_182_DAYS);
-    expect(say(s, `期限を変える: ${date}`).state?.answers.due).toBe(date);
-    expect(guide).toContain('「目標を変える: 月の売上を 120 万円にする」');
+  it('案内の文に書いた 2 つの例は、例のとおり打てば目標・期限として受け取られる (いまの期限と同じ日になる例は出さない)', () => {
+    const s = activeState();
+    expect(say(s, '期限を変える: 半年後').state?.answers.due).toBe(IN_182_DAYS);
     expect(say(s, '目標を変える: 月の売上を 120 万円にする').state?.answers.goal).toBe('月の売上を 120 万円にする');
+    const half = step(s, '期限を変える: 半年後');
+    const guide = say(half, '期限を変えたい');
+    expect(guide.text).toContain('「期限を変える: 3か月後」');
+    expect(guide.text).not.toContain('半年後');
+    expect(guide.suggestions).toEqual(['期限を変える: 3か月後', '全体を見せて']);
+    expect(say(half, '期限を変える: いつか').suggestions).toEqual(['期限を変える: 3か月後', '期限を変える: 年末']);
   });
 
   it('案内に添えた例は、押せばそのまま期限が変わる', () => {
@@ -278,10 +259,10 @@ describe('ゴールコーチ: 変える内容が無いときの案内', () => {
 describe('ゴールコーチ: 優先度 —— 断るときの返事', () => {
   it('番号が無ければ、番号の付け方と番号の調べ方を言い、全体のボタンを添える', () => {
     const s = activeState();
-    for (const line of ['優先度を上げて', '優先度を下げて']) {
+    for (const [line, how] of [['優先度を上げて', '上げて'], ['優先度を下げて', '下げて']] as const) {
       expect(say(s, line), line).toEqual({
         state: s,
-        text: '番号を付けて教えてください。例: 「#3 優先度を上げて」(番号は「全体を見せて」で分かります)',
+        text: `番号を付けて教えてください。例: 「#4 優先度を${how}」(番号は「全体を見せて」で分かります)`,
         suggestions: ['全体を見せて'],
         relatedServices: related(),
       });

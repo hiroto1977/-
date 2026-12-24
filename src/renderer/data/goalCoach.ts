@@ -254,7 +254,7 @@ export function personaOf(id: PersonaId): PersonaDef {
 export const QUESTIONS: readonly { readonly key: QuestionKey; readonly ask: string }[] = [
   { key: 'goal', ask: 'いま達成したいことを、ひと言で教えてください。(例: 月の売上を 100 万円にする)' },
   { key: 'why', ask: 'それが叶うと、あなたの何が変わりますか？ なぜそれが大事ですか？' },
-  { key: 'due', ask: 'いつまでに達成したいですか？ (例: 2026-12-31 / 3か月後 / 半年後 / 年末)' },
+  { key: 'due', ask: 'いつまでに達成したいですか？ (例: 3月31日 / 3か月後 / 半年後 / 年末)' },
   { key: 'hours', ask: '平日 1 日に、そのために使える時間はどれくらいですか？ (例: 1時間 / 30分)' },
   { key: 'measure', ask: '達成したかどうかは、何の数字や事実で判断しますか？ (例: 月次売上 / 受注 5 件)' },
   { key: 'blocker', ask: 'いま、いちばん進めにくくしているものは何ですか？ (なければ「なし」)' },
@@ -656,11 +656,31 @@ function habitDue(n: GoalNode, today: string): boolean {
   return d === null || d >= (n.repeat === 'weekly' ? 7 : 1);
 }
 
-/** 開始日から期限までが逆算の最短に満たないか。日付が読めなければ満たない側には倒さない (言わない)。 */
-function horizonShort(from: string, to: string): boolean {
-  const d = isoDaysBetween(from, to);
-  return d !== null && d < MIN_HORIZON_DAYS;
+/**
+ * 達成を測る数字が書いてあるか。測る単位の 1 は目標の数字ではないので数えない: 「1 件あたり…」と、
+ * 「1 週間に学んだ時間」のように期間で始まって量の名前で終わる答え。それ以外の「1 時間に短縮する」「1月に開業する」の 1 は目標の数字。
+ */
+const hasTargetNumber = (text: string): boolean =>
+  /[0-9]/.test(
+    fold(text)
+      .trim()
+      .replace(/^1\s*(?:週間|日|[かカヵケヶ]月|年|時間)\s*に(?=.*(?:時間|数|額|量)$)/u, '')
+      .replace(/(?<![0-9.,月]\s*)1\s*(?!月)[^\s0-9]{1,3}\s*(?:あたり|当たり|ごと(?!に))/gu, ''),
+  );
+
+/** 期限を変え直す言い方 (進行中は日付だけの答えを読まないので全文)。いまの期限と同じ日になる物は、押しても変わらないので除く。 */
+function changeDueChips(state: CoachState, today: string): readonly string[] {
+  return ['3か月後', '半年後', '年末'].filter((d) => parseDue(d, today) !== state.answers.due).map((d) => `期限を変える: ${d}`);
 }
+/** 文の中で例に挙げる、期限を変える言い方 (半年後。いまの期限がちょうどその日なら別の物)。 */
+const changeDueChip = (state: CoachState, today: string): string => {
+  const chips = changeDueChips(state, today);
+  return chips.find((c) => c.endsWith('半年後')) ?? chips[0] ?? '期限を変える: 1年後';
+};
+const changeDueExample = (state: CoachState, today: string): string => `「${changeDueChip(state, today)}」`;
+
+/** 作業の分の言い方 (0.1 時間に丸める)。 */
+const hoursText = (minutes: number): string => `約 ${Math.round((minutes / 60) * 10) / 10} 時間`;
 
 /**
  * 木を疑う。**良い所は褒めず、疑う所だけ挙げる** (客観・批判)。
@@ -673,31 +693,42 @@ export function critique(state: CoachState, today: string): readonly Critique[] 
   const measure = state.answers.measure ?? '';
   const why = state.answers.why ?? '';
 
-  if (!/[0-9０-９]/.test(measure) && !/[0-9０-９]/.test(goalNode?.title ?? '')) {
+  if (!hasTargetNumber(measure) && !hasTargetNumber(goalNode?.title ?? '')) {
     out.push({ severity: 'warn', message: '達成の判断に数字がありません。「いつ・いくつ」で測れないと、達成したのかどうかを後から議論することになります。数字か回数に直してください。' });
   }
   if (Array.from(why.trim()).length < 8) {
     out.push({ severity: 'warn', message: '目的が短く、何のためか読み取れません。目的が曖昧だと、忙しくなった週に最初に切り捨てられます。誰の何が変わるのかを具体的に書き直してください。' });
   }
   const dueRaw = parseDue(state.answers.due ?? '', state.startedOn);
+  const past = dueRaw !== null && dueRaw < today;
   if (dueRaw === null) {
-    out.push({ severity: 'warn', message: '期限を日付として読めなかったので、仮に 90 日後で逆算しています。実際の期限を ISO 日付 (2026-12-31) か「3か月後」で教えてください。' });
-  } else if (dueRaw < today) {
+    out.push({ severity: 'warn', message: `期限を日付として読めなかったので、仮に 90 日後で逆算しています。${changeDueExample(state, today)}のように、実際の期限を話してください (「3月31日」のような日付でも読めます)。` });
+  } else if (past) {
     out.push({ severity: 'warn', message: `期限 ${dueRaw} はすでに過ぎています。逆算は無効なので、新しい期限を決め直してください。` });
-  } else if (horizonShort(state.startedOn, dueRaw)) {
+  } else if (goalNode !== undefined && goalNode.due !== null && goalNode.due > dueRaw) {
+    // 延ばしたかどうかは、組んだ木の期日で決める (始めた日から数えると、途中で近い期限へ変えたときに言い落とす)。
     out.push({ severity: 'info', message: `期限まで ${MIN_HORIZON_DAYS} 日未満だったので、逆算は ${MIN_HORIZON_DAYS} 日に延ばして置いています。本当にその期限が動かせないなら、範囲を削るほうが先です。` });
   }
 
   // 日付は検証済みの物だけが状態に入る (sanitize / parseDue)。読めなければ「残り日数なし」(-1 → 0) と同じ扱い。
-  const daysLeft = Math.max(0, isoDaysBetween(today, goalNode?.due ?? today) ?? -1);
+  // 逆算を延ばして置いたときも、使える時間は答えた期限までで数える (木の期日まで数えると多く言う)。
+  const daysLeft = Math.max(0, isoDaysBetween(today, dueRaw ?? goalNode?.due ?? today) ?? -1);
   const workdays = Math.max(1, Math.floor((daysLeft * 5) / 7));
   const needMin = openTasks(state.nodes).reduce((a, n) => a + n.minutes, 0);
   const haveMin = dailyMinutesOf(state) * workdays;
-  if (needMin > haveMin) {
+  // 期限を過ぎていれば「過ぎています」だけを言う (「期限までに使えるのは」と続けない)。
+  if (!past && needMin > haveMin) {
+    const [need, have] = hoursText(needMin) === hoursText(haveMin) ? [`${needMin} 分`, `${haveMin} 分`] : [hoursText(needMin), hoursText(haveMin)];
     out.push({
       severity: 'warn',
-      message: `必要な作業は約 ${Math.round(needMin / 60 * 10) / 10} 時間、期限までに使えるのは約 ${Math.round(haveMin / 60 * 10) / 10} 時間で、足りません。時間を増やすか、範囲を削るか、期限を延ばすかのどれかを選ぶ必要があります。`,
+      message: `必要な作業は${need}、期限までに使えるのは${have}で、足りません。時間を増やすか、範囲を削るか、期限を延ばすかのどれかを選ぶ必要があります。`,
     });
+  }
+
+  // 期日を過ぎた物が在るのに「大きな穴は見当たりません」と言わない (期限そのものが過ぎていれば、上の 1 文が言っている)。
+  const late = openTasks(state.nodes).filter((n) => n.due !== null && n.due < today);
+  if (!past && late[0] !== undefined) {
+    out.push({ severity: 'warn', message: `期日を過ぎた未完了が ${late.length} 件あります。${state.phase === 'active' ? `着手できなかった物は「#${late[0].id} できなかった」のように教えてください。` : ''}今日から逆算し直すときは${changeDueExample(state, today)}のように話してください。` });
   }
 
   const blocker = state.answers.blocker ?? '';
@@ -743,6 +774,8 @@ export function dailyPlan(state: CoachState, today: string): DailyPlan {
 
 // --- 表示 -------------------------------------------------------------------
 
+/** 優先度の印 (上げた ⬆・下げた ⬇)。 */
+const priorityMark = (n: GoalNode): string => (priorityOf(n) > 0 ? ' ⬆' : priorityOf(n) < 0 ? ' ⬇' : '');
 const habitLabel = (c: HabitCycle): string => (c === 'weekly' ? ' 🔁毎週' : ' 🔁毎日');
 
 const ICON: Readonly<Record<NodeKind, string>> = { purpose: '🌱', goal: '🎯', milestone: '🏁', task: '☐' };
@@ -754,7 +787,7 @@ export function renderTree(state: CoachState): string {
     const mark = n.kind === 'task' ? (n.done ? '☑' : '☐') : ICON[n.kind];
     const due = n.due === null ? '' : ` (〜${n.due})`;
     const min = n.kind === 'task' ? ` ${n.minutes}分` : '';
-    const tags = n.kind === 'task' ? `${n.repeat === undefined ? '' : habitLabel(n.repeat)}${priorityOf(n) > 0 ? ' ⬆' : priorityOf(n) < 0 ? ' ⬇' : ''}` : '';
+    const tags = n.kind === 'task' ? `${n.repeat === undefined ? '' : habitLabel(n.repeat)}${priorityMark(n)}` : '';
     lines.push(`${'  '.repeat(depth)}${mark} ${n.kind === 'task' ? `#${n.id} ` : ''}${n.title}${due}${min}${tags}`);
     for (const c of children(n.id)) walk(c, depth + 1);
   };
@@ -762,14 +795,27 @@ export function renderTree(state: CoachState): string {
   return lines.join('\n');
 }
 
+/** 次の目標の始め方 (計画が残っている間、「目標を決めたい」では始まらない)。 */
+const NEXT_GOAL_HINT = '次の目標を始めるときは「やり直し」と話しかけてください (今の計画は消えます)。';
+/** 計画の上限で断るときの、次の手 (タスクを消す言い方はコーチに無い)。 */
+const RESTART_HINT = 'いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。';
+
+/** 今日やる物が無いときの文 (タスクが無い・習慣だけが残る・すべて完了を言い分ける)。 */
+function nothingToday(state: CoachState): string {
+  const tasks = state.nodes.filter((n) => n.kind === 'task');
+  if (tasks.length === 0) return '計画にタスクがありません。「追加: ○○」で足してください。';
+  if (tasks.some(isHabit)) return `今日やる分は済んでいます。習慣は、次の周期が来ると予定に戻ります。\n${NEXT_GOAL_HINT}`;
+  return `未完了のタスクはありません。${NEXT_GOAL_HINT}`;
+}
+
 function renderPlan(state: CoachState, today: string): string {
   const plan = dailyPlan(state, today);
-  if (plan.items.length === 0) return '未完了のタスクはありません。目標は達成済みです。新しい目標を決めますか？';
+  if (plan.items.length === 0) return nothingToday(state);
   const head = `📅 ${today} の予定 (使える時間 ${plan.budget} 分のうち ${plan.minutes} 分)`;
   const body = plan.items
-    .map((t) => `☐ #${t.id} ${t.title} (${t.minutes}分・${t.repeat === undefined ? `〜${t.due ?? '期日なし'}` : habitLabel(t.repeat).trim()})${priorityOf(t) > 0 ? ' ⬆' : ''}`)
+    .map((t) => `☐ #${t.id} ${t.title} (${t.minutes}分・${t.repeat === undefined ? `〜${t.due ?? '期日なし'}` : habitLabel(t.repeat).trim()})${priorityMark(t)}`)
     .join('\n');
-  const late = plan.overdue.length > 0 ? `\n\n⚠ 期日を過ぎた未完了が ${plan.overdue.length} 件あります。見直し (「見直して」) で時間・範囲・期限を決め直してください。` : '';
+  const late = plan.overdue.length > 0 ? `\n\n⚠ 期日を過ぎた未完了が ${plan.overdue.length} 件あります。着手できなかった物は「#${plan.overdue[0]?.id ?? '番号'} できなかった」のように教えてください (割れるときは、原因を聞いて小さく割ります)。期限を延ばすときは「期限を変える: ○○」です。` : '';
   return `${head}\n${body}${late}\n\n終わったら下の「できた」を押してください (見えないときは「今日の予定」と話すと出ます。「#番号 完了」と話しても記録できます)。`;
 }
 
@@ -913,52 +959,72 @@ function rebuildKeeping(state: CoachState, today: string): { state: CoachState; 
   return { state: { ...withoutPending(fresh), nodes: merged, nextId: next }, keptDone, keptExtra: extras.length + keptParts };
 }
 
+/** 確認中の計画に出すボタン。 */
+const REVIEW_CHIPS: readonly string[] = ['進めて', '見直して', 'やり直し'];
+
 function changedPlanTurn(before: CoachState, answers: CoachState['answers'], today: string, head: string, related: readonly ServiceId[]): CoachTurn {
   const state: CoachState = { ...before, answers };
   const r = rebuildKeeping(state, today);
   if (r === null) {
-    return turn(before, `計画を作り直すと大きくなりすぎます (上限 ${MAX_NODES})。完了した物を整理するか、「やり直し」で作り直してください。`, ['全体を見せて', 'やり直し'], related);
+    return turn(before, `計画を作り直すと大きくなりすぎるので、変えていません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて', 'やり直し'], related);
   }
   const carried = `完了済みの ${r.keptDone} 件はそのまま、自分で足した・割ったタスク ${r.keptExtra} 件も引き継ぎました。`;
   const tail = r.state.phase === 'review' ? '\n\nこの計画で進めてよければ「進めて」と答えてください。' : '';
   return turn(
     r.state,
     `${head}\n${carried}\n\n${renderTree(r.state)}\n\n--- 自分で疑ってみた点 ---\n${renderCritique(critique(r.state, today))}${tail}`,
-    r.state.phase === 'review' ? ['進めて', '見直して', 'やり直し'] : ['今日の予定', '全体を見せて', '見直して'],
+    r.state.phase === 'review' ? REVIEW_CHIPS : ['今日の予定', '全体を見せて', '見直して'],
     related,
   );
 }
 
 /** 「目標を変える: ○○」「期限を変える: ○○」(review / active)。コロンが無ければ使い方を案内する。 */
 function changeTurn(state: CoachState, text: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  // 確認中は「今日の予定」がまだ働かないので、確認のボタンを出す。
+  const unchanged = state.phase === 'review' ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'];
   const goalV = CHANGE_GOAL_VALUE.exec(text);
   if (goalV !== null && goalV[1] !== undefined) {
     const value = clampText(goalV[1], MAX_ANSWER_CHARS);
-    if (value === (state.answers.goal ?? '')) return turn(state, 'いまの目標と同じです。変えていません。', ['今日の予定', '全体を見せて'], related);
-    return changedPlanTurn(state, { ...state.answers, goal: value }, today, `🎯 目標を「${value}」に変えて、期限から逆算し直しました。`, related);
+    if (value === (state.answers.goal ?? '')) return turn(state, 'いまの目標と同じです。変えていません。', unchanged, related);
+    // 期限を過ぎていれば、期限からではなく今日から仮に組んでいる (そう言わないと、下の「逆算は無効」と食い違う)。
+    const due = parseDue(state.answers.due ?? '', state.startedOn);
+    const how = due !== null && due < today ? `ました。期限は過ぎているので、日付は今日から ${MIN_HORIZON_DAYS} 日で仮に置いています。` : 'て、期限から逆算し直しました。';
+    return changedPlanTurn(state, { ...state.answers, goal: value }, today, `🎯 目標を「${value}」に変え${how}`, related);
   }
   const dueV = CHANGE_DUE_VALUE.exec(text);
   if (dueV !== null && dueV[1] !== undefined) {
     const due = parseDue(dueV[1], today);
     if (due === null) {
-      return turn(state, '期限を日付として読めませんでした。ISO 日付 (2026-12-31)・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)', ['3か月後', '半年後', '年末'].map((d) => `期限を変える: ${d}`), related);
+      return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、${changeDueExample(state, today)}のように話してください。\n(日付は推測せず、読めたものだけを使います)`, changeDueChips(state, today), related);
     }
     const refusal = dueRefusal(due, today);
-    if (refusal !== null) return turn(state, refusal, [], related);
-    if (due === state.answers.due) return turn(state, 'いまの期限と同じです。変えていません。', ['今日の予定', '全体を見せて'], related);
+    if (refusal !== null) return turn(state, `${refusal}\n${changeDueExample(state, today)}のように話してください。`, changeDueChips(state, today), related);
+    if (due === state.answers.due) return turn(state, 'いまの期限と同じです。変えていません。', unchanged, related);
     return changedPlanTurn(state, { ...state.answers, due }, today, `📆 期限を ${due} に変えて、逆算し直しました。`, related);
   }
   const t = fold(text);
   if (CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t)) {
-    return turn(state, '変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: 2027-03-31」(「半年後」も読めます)', ['期限を変える: 半年後', '全体を見せて'], related);
+    return turn(state, `変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」${changeDueExample(state, today)}(「3月31日」のような日付も読めます)`, [changeDueChip(state, today), '全体を見せて'], related);
   }
   return null;
 }
 
+/** 優先度をまだその向きへ動かせるタスク (未完了のふつうのタスクを先に、無ければ習慣)。言い方の例は、そのまま打って通じる物だけにする。 */
+const movable = (state: CoachState, delta: 1 | -1): GoalNode | undefined =>
+  [...openTasks(state.nodes), ...state.nodes.filter((n) => n.kind === 'task' && isHabit(n))].find((n) => Math.abs(priorityOf(n) + delta) <= MAX_PRIORITY);
+/** 習慣にできるタスクが無いときの文。 */
+const noOpenTask = (state: CoachState): string => (state.nodes.some(isHabit) ? '習慣のほかに、未完了のタスクはありません。' : '未完了のタスクがありません。');
+const NO_HABIT = '習慣にしたタスクはありません。';
+const HABIT_LIMIT = `習慣は ${MAX_HABITS} 件までです (毎日の時間を習慣が占めないため)。不要な習慣を「#番号 習慣をやめる」で外してください。`;
+const habitsFull = (state: CoachState): boolean => state.nodes.filter((n) => n.repeat !== undefined).length >= MAX_HABITS;
+
 /** 優先度の上げ下げ (`#番号` 必須)。幅は ±MAX_PRIORITY。 */
 function priorityTurn(state: CoachState, t: string, delta: 1 | -1, related: readonly ServiceId[]): CoachTurn {
   const id = taskIdIn(t);
-  if (id === null) return turn(state, '番号を付けて教えてください。例: 「#3 優先度を上げて」(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
+  if (id === null) {
+    const e = movable(state, delta);
+    return turn(state, e === undefined ? '優先度を変えられる未完了のタスクがありません。' : `番号を付けて教えてください。例: 「#${e.id} 優先度を${delta > 0 ? '上げ' : '下げ'}て」(番号は「全体を見せて」で分かります)`, ['全体を見せて'], related);
+  }
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
   if (node.done) return turn(state, `#${id} はすでに完了しているので、優先度は変えません。`, ['今日の予定'], related);
@@ -980,7 +1046,15 @@ const isHabitOff = (t: string): boolean => containsAny(t, HABIT_OFF_MARKERS) || 
 /** 習慣にする / やめる (`#番号` 必須)。習慣は終わらず、周期が来るとまた予定へ戻る。 */
 function habitTurn(state: CoachState, t: string, on: boolean, related: readonly ServiceId[]): CoachTurn {
   const id = taskIdIn(t);
-  if (id === null) return turn(state, '番号を付けて教えてください。例: 「#3 習慣にする」「#3 毎週やる」「#3 習慣をやめる」', ['全体を見せて'], related);
+  if (id === null) {
+    if (!on) {
+      const h = state.nodes.find((n) => n.kind === 'task' && isHabit(n));
+      return turn(state, h === undefined ? NO_HABIT : `番号を付けて教えてください。例: 「#${h.id} 習慣をやめる」(番号は「全体を見せて」で分かります)`, ['全体を見せて'], related);
+    }
+    if (habitsFull(state)) return turn(state, HABIT_LIMIT, ['全体を見せて'], related);
+    const e = openTasks(state.nodes)[0];
+    return turn(state, e === undefined ? noOpenTask(state) : `番号を付けて教えてください。例: 「#${e.id} 習慣にする」「#${e.id} 毎週やる」(番号は「全体を見せて」で分かります)`, ['全体を見せて'], related);
+  }
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
   if (!on) {
@@ -998,9 +1072,7 @@ function habitTurn(state: CoachState, t: string, on: boolean, related: readonly 
     return turn(state, `#${id} はすでに${cycleLabel(node.repeat)}の習慣です。周期を変えるときは、「#${id} 習慣をやめる」で外してから「#${id} 毎日やる」か「#${id} 毎週やる」と言ってください。`, ['今日の予定'], related);
   }
   if (node.done) return turn(state, `#${id} はすでに完了しています。習慣にするのは未完了のタスクだけです。`, ['全体を見せて'], related);
-  if (state.nodes.filter((n) => n.repeat !== undefined).length >= MAX_HABITS) {
-    return turn(state, `習慣は ${MAX_HABITS} 件までです (毎日の時間を習慣が占めないため)。不要な習慣を「#番号 習慣をやめる」で外してください。`, ['全体を見せて'], related);
-  }
+  if (habitsFull(state)) return turn(state, HABIT_LIMIT, ['全体を見せて'], related);
   const cycle: HabitCycle = WEEKLY_CYCLE.test(t) ? 'weekly' : 'daily';
   const nodes = state.nodes.map((n) => (n.id === id ? { ...n, repeat: cycle } : n));
   return turn(
@@ -1034,6 +1106,9 @@ export interface WeeklyReview {
 const pct = (a: number, b: number): number | null => (b <= 0 ? null : Math.round((a * 100) / b));
 const pctText = (v: number | null): string => (v === null ? '—' : `${v}%`);
 
+/** 期間の終わり: 答えた期限 (逆算を延ばして置いた木の期日ではない)。答えが無ければ木のゴールの期日。 */
+const periodEnd = (state: CoachState): string | null => parseDue(state.answers.due ?? '', state.startedOn) ?? state.nodes.find((n) => n.kind === 'goal')?.due ?? null;
+
 /** 今週の振り返り: 完了率・遅れ・時間の経過を数字で言い、疑う問いを**1 つだけ**返す (客観・批判)。 */
 export function weeklyReview(state: CoachState, today: string): WeeklyReview {
   const tasks = state.nodes.filter((n) => n.kind === 'task' && !isHabit(n));
@@ -1046,7 +1121,7 @@ export function weeklyReview(state: CoachState, today: string): WeeklyReview {
   const overdue = openTasks(state.nodes)
     .filter((n) => n.due !== null && n.due < today)
     .sort((a, b) => (a.due ?? '').localeCompare(b.due ?? '') || a.id - b.id);
-  const goalDue = state.nodes.find((n) => n.kind === 'goal')?.due ?? null;
+  const goalDue = periodEnd(state);
   const spanDays = goalDue === null ? null : isoDaysBetween(state.startedOn, goalDue);
   const gone = isoDaysBetween(state.startedOn, today);
   const elapsedPct = spanDays === null || gone === null || spanDays <= 0 ? null : Math.min(100, Math.max(0, Math.round((gone * 100) / spanDays)));
@@ -1057,13 +1132,21 @@ export function weeklyReview(state: CoachState, today: string): WeeklyReview {
   let question: string;
   const first = overdue[0];
   if (first !== undefined) {
-    question = `期日を過ぎた「${clampText(first.title, 40)}」(〜${first.due ?? ''}) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#${first.id} できなかった」と教えてください。原因を 1 つ聞いて、小さく割って組み直します。`;
+    question = `期日を過ぎた「${clampText(first.title, 40)}」(〜${first.due ?? ''}) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#${first.id} できなかった」と教えてください。割れるときは、原因を 1 つ聞いて小さく割ります。`;
   } else if (tasks.length === 0) {
     question = '計画にタスクがありません。このままでは今日やることが決まりません。何から始めるか、「追加: ○○」で 1 つ足してください。';
+  } else if (open > 0 && goalDue !== null && goalDue < today) {
+    question = `期限 ${goalDue} を過ぎて、未完了が ${open} 件残っています。このまま終わらせますか、範囲を削りますか、それとも新しい期限を決めますか？ 期限は${changeDueExample(state, today)}のように話すと変わります。`;
   } else if (open > 0 && recent.length === 0 && gone !== null && gone >= REVIEW_WINDOW_DAYS) {
-    question = `直近 ${REVIEW_WINDOW_DAYS} 日に完了したタスクは 0 件です。最初の一手を止めているのは、タスクの大きさ・時間・始め方のどれですか？ 「#番号 できなかった」と答えると、小さく割ります。`;
+    question = `直近 ${REVIEW_WINDOW_DAYS} 日に完了した記録のあるタスクは 0 件です。最初の一手を止めているのは、タスクの大きさ・時間・始め方のどれですか？ 「#番号 できなかった」と答えると、割れるときは小さく割ります。`;
   } else if (elapsedPct !== null && donePct !== null && elapsedPct - donePct > LATE_GAP_PCT) {
     question = `期間の ${elapsedPct}% が過ぎたのに、完了は ${donePct}% です。このペースで期限に間に合うと言える根拠は何ですか？ 根拠が言えないなら、範囲を削るか期限を延ばす (「期限を変える: ○○」) 判断が先です。`;
+  } else if (elapsedPct === null && open > 0) {
+    question = '期間の経過を出せないので、遅れているかどうかは言えません。達成の判断に使う数字 (聞き取りの「何で判断するか」) は、始めた時からどれだけ動きましたか？';
+  } else if (done.length === 0) {
+    question = `${habits.length > 0 ? '習慣のほかに、' : ''}完了したタスクはまだありません。最初の 1 件に手を付ける日と時間は決まっていますか？ 今日やる物は「今日の予定」で分かります。`;
+  } else if (elapsedPct !== null && donePct !== null && donePct < elapsedPct) {
+    question = `完了率は期間の経過より ${elapsedPct - donePct} ポイント低いです。この差は、次の 1 週間で取り戻せますか？ 取り戻すなら、何の時間を減らして充てますか？`;
   } else {
     question = '進みは今のところ遅れていません。ただ、順調な理由は来週も再現できる物ですか、それとも今週だけの事情ですか？ 達成の判断に使う数字 (聞き取りの「何で判断するか」) で実際に確かめましたか？';
   }
@@ -1082,6 +1165,14 @@ export function weeklyReview(state: CoachState, today: string): WeeklyReview {
   };
 }
 
+/** 期間の経過を出せない理由。 */
+function noElapsedReason(state: CoachState): string {
+  const due = periodEnd(state);
+  if (due === null) return '期限が無いので';
+  const span = isoDaysBetween(state.startedOn, due);
+  return span !== null && span <= 0 ? '期限が始めた日より後になっていないので' : '日付を読めないので';
+}
+
 function weeklyTurn(state: CoachState, today: string, related: readonly ServiceId[]): CoachTurn {
   const r = weeklyReview(state, today);
   const overdueIds = r.overdue.slice(0, 3).map((n) => `#${n.id}`).join('・');
@@ -1090,9 +1181,9 @@ function weeklyTurn(state: CoachState, today: string, related: readonly ServiceI
     `・完了 ${r.done} / ${r.total} 件 (${pctText(r.donePct)})・作業量 (分) では ${pctText(r.minutesPct)}`,
     `・直近 ${REVIEW_WINDOW_DAYS} 日の完了: ${r.doneThisWeek} 件${r.doneUndated > 0 ? ` (完了日が記録されていない完了が ${r.doneUndated} 件あります)` : ''}`,
     `・期日を過ぎた未完了: ${r.overdue.length} 件${r.overdue.length > 0 ? ` (${overdueIds}${r.overdue.length > 3 ? ' ほか' : ''})` : ''}`,
-    r.elapsedPct === null ? '・期間の経過: 日付を読めないので算出していません' : `・期間の経過: ${r.elapsedPct}%${r.donePct === null ? '' : ` (完了率との差 ${r.elapsedPct - r.donePct} ポイント)`}`,
+    r.elapsedPct === null ? `・期間の経過: ${noElapsedReason(state)}算出していません` : `・期間の経過: ${r.elapsedPct}%${r.donePct === null ? '' : ` (完了率との差 ${r.elapsedPct - r.donePct} ポイント)`}`,
   ];
-  if (r.habits > 0) lines.push(`・習慣: ${r.habits} 件 (今日の分が済んだ物 ${r.habitsDoneToday} 件)`);
+  if (r.habits > 0) lines.push(`・習慣: ${r.habits} 件 (今日済ませた物 ${r.habitsDoneToday} 件)`);
   lines.push('', `❓ ${r.question}`);
   const firstLate = r.overdue[0];
   return turn(state, lines.join('\n'), firstLate !== undefined ? [`#${firstLate.id} できなかった`, '今日の予定'] : ['今日の予定', '見直して'], related);
@@ -1246,19 +1337,30 @@ function undoTurn(state: CoachState, id: number, today: string, related: readonl
   return turn(next, `↩ #${id} 「${node.title}」の完了を取り消しました。\n\n${renderPlan(next, today)}`, planChips(next, today), related);
 }
 
+/** 割ると計画の上限を超えるときの断り。 */
+const splitLimitTurn = (state: CoachState, related: readonly ServiceId[]): CoachTurn =>
+  turn(withoutPending(state), `計画が大きくなりすぎていて割れません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
+
 /** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。 */
 function failTurn(state: CoachState, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
   const plan = dailyPlan(state, today);
   // 番号は畳んだ文から読む (全角の「＃５」も #5 —— 完了・取り消しと同じ読み方 · 2026-12-23)。
   const id = taskIdIn(fold(text)) ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
-  if (id === null) return turn(state, 'どのタスクか分かりませんでした。「#番号 できなかった」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
+  if (id === null) {
+    // 割れるのは未完了のふつうのタスクだけ。1 つも無ければ、番号を言わせても行き止まりになる。
+    const ask = openTasks(state.nodes).length > 0 ? 'どのタスクか分かりませんでした。「#番号 できなかった」と教えてください。(番号は「全体を見せて」で分かります)' : '小さく割れる未完了のタスクはありません (完了した物と習慣は割りません)。';
+    return turn(state, ask, ['全体を見せて'], related);
+  }
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
   if (node.done) return turn(withoutPending(state), `#${id} はすでに完了しています。`, ['今日の予定'], related);
-  if (isHabit(node)) return turn(withoutPending(state), `#${id} は習慣なので割りません。続かないなら、時間を短くするか「#${id} 習慣をやめる」で外してください。`, ['全体を見せて'], related);
-  if (splitParts(node.minutes) === null) {
-    return turn(withoutPending(state), `#${id} 「${node.title}」は ${node.minutes} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。割るより、「#${id} 優先度を上げて」今日の最初に置くか、「見直して」で時間が足りているか確かめてください。`, ['今日の予定', '見直して'], related);
+  if (isHabit(node)) return turn(withoutPending(state), `#${id} は習慣なので割りません。続かないなら、「#${id} 習慣をやめる」で外してください。`, ['全体を見せて'], related);
+  const parts = splitParts(node.minutes);
+  if (parts === null) {
+    return turn(withoutPending(state), `#${id} 「${node.title}」は ${node.minutes} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。${priorityOf(node) < MAX_PRIORITY ? `「#${id} 優先度を上げて」で予定の前のほうへ動かすか、` : ''}「見直して」で期限と時間に無理が無いかを確かめてください。`, ['今日の予定', '見直して'], related);
   }
+  // 割ると上限を超えるなら、原因を聞く前に断る (どの原因を選んでも割れない)。
+  if (state.nodes.length + parts - 1 > MAX_NODES) return splitLimitTurn(state, related);
   const cause = parseSplitCause(text);
   if (cause !== null) return splitTurn(state, id, cause, related);
   return turn({ ...withoutPending(state), splitFor: id }, `#${id} 「${node.title}」(${node.minutes}分) がうまく進まなかったのですね。\n${CAUSE_ASK}`, CAUSE_CHIPS, related);
@@ -1268,7 +1370,7 @@ function splitTurn(state: CoachState, id: number, cause: SplitCause, related: re
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   const parts = node === undefined ? null : splitParts(node.minutes);
   if (node === undefined || parts === null || node.done || isHabit(node)) return turn(withoutPending(state), `#${id} は割れません。「全体を見せて」で確かめてください。`, ['全体を見せて'], related);
-  if (state.nodes.length + parts - 1 > MAX_NODES) return turn(withoutPending(state), `計画が大きくなりすぎていて割れません (上限 ${MAX_NODES})。完了した物を整理してください。`, ['全体を見せて'], related);
+  if (state.nodes.length + parts - 1 > MAX_NODES) return splitLimitTurn(state, related);
   const mins = splitMinutes(node.minutes, parts, cause);
   const base = clampText(node.title, MAX_TITLE_CHARS - 24);
   const titles = mins.map((_m, i) => {
@@ -1283,7 +1385,7 @@ function splitTurn(state: CoachState, id: number, cause: SplitCause, related: re
   const nodes = state.nodes.flatMap((n) => (n.id === node.id ? made : [n]));
   const advice =
     cause === 'time'
-      ? '使える時間が実態に合っていない可能性があります。「見直して」で、時間が足りているかを数字で確かめてください。'
+      ? '使える時間が実態に合っていない可能性があります。「見直して」で、期限と時間に無理が無いかを確かめてください。'
       : cause === 'start'
         ? '最初の一歩だけで構いません。それが終われば、次は迷わず進められます。'
         : '1 つが小さくなったので、今日は最初の 1 つだけやってみてください。';
@@ -1398,7 +1500,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     let value: string | null = clampText(text, MAX_ANSWER_CHARS);
     if (q.key === 'due') {
       const due = parseDue(text, today);
-      if (due === null) return turn(state, `期限を日付として読めませんでした。ISO 日付 (2026-12-31)・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, DUE_OPTIONS, related);
+      if (due === null) return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかで教えてください。\n(日付は推測せず、読めたものだけを使います)`, DUE_OPTIONS, related);
       // 遠すぎる期限も、「期限を変える」と同じ規則で断る (同じ期限を、片方で受けて片方で断らない)。
       const refusal = dueRefusal(due, today);
       if (refusal !== null) return turn(state, refusal, DUE_OPTIONS, related);
@@ -1444,13 +1546,13 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
     return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
   }
   if (adding !== null) {
-    if (state.nodes.length >= MAX_NODES) return turn(state, `計画が大きくなりすぎています (上限 ${MAX_NODES})。完了した物を整理するか、やり直しで作り直してください。`, ['全体を見せて'], related);
+    if (state.nodes.length >= MAX_NODES) return turn(state, `計画が大きくなりすぎているので、足していません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
     const target = state.nodes.find((n) => n.kind === 'milestone' && state.nodes.some((c) => c.parent === n.id && c.kind === 'task' && !c.done));
     const parent = target ?? state.nodes.find((n) => n.kind === 'goal') ?? state.nodes[0];
     if (parent === undefined) return turn(state, '計画が空です。「やり直し」で作り直してください。', ['やり直し'], related);
     const node: GoalNode = { id: state.nextId, parent: parent.id, kind: 'task', title: adding.title, due: parent.due, minutes: 30, done: false };
     const next: CoachState = { ...state, nodes: [...state.nodes, node], nextId: state.nextId + 1 };
-    return turn(next, `#${node.id} 「${node.title}」を追加しました (30分・〜${node.due ?? '期日なし'})。時間が違えば作り直しの時に直します。`, ['今日の予定'], related);
+    return turn(next, `#${node.id} 「${node.title}」を追加しました (30分・〜${node.due ?? '期日なし'})。`, ['今日の予定'], related);
   }
   // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
   if (endsAsAddRequest(text)) return turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related);
@@ -1494,7 +1596,7 @@ function laterActiveTurn(state: CoachState, t: string, today: string, related: r
       if (named.includes(state.splitFor)) return splitTurn(state, state.splitFor, cause, related);
       if (named.length === 0) {
         // コーチの使い方を聞く発話 (「コーチの使い方が分からない」) は、「分からない」を原因と読まずに使い方を答える。
-        return containsAny(t, HELP_MARKERS) ? helpTurn(state, related) : splitTurn(state, state.splitFor, cause, related);
+        return containsAny(t, HELP_MARKERS) ? helpTurn(state, today, related) : splitTurn(state, state.splitFor, cause, related);
       }
     }
   }
@@ -1503,6 +1605,7 @@ function laterActiveTurn(state: CoachState, t: string, today: string, related: r
   const undoPhrase = UNDO_PHRASE.test(said);
   const undoId = undoPhrase ? (taskIdIn(t) ?? looseTaskId(t)) : containsAny(said, UNDO_MARKERS) ? taskIdIn(t) : null;
   if (undoPhrase && undoId === null) {
+    if (!state.nodes.some((n) => n.kind === 'task' && (n.done || n.doneOn !== undefined))) return turn(state, '取り消せる完了はありません (完了にしたタスクがまだありません)。', ['全体を見せて'], related);
     return turn(state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
   }
   if (undoId !== null) {
@@ -1517,7 +1620,9 @@ function laterActiveTurn(state: CoachState, t: string, today: string, related: r
   if (isHabitOff(said)) {
     // 番号を 2 つ以上言って「…のをやめる」で言い終わる発話は、どのタスクの話か形で決まらない (「#5 完了。#6 は毎日やるのをやめる」)。どれも変えずに聞き返す。
     if (!containsAny(said, HABIT_OFF_MARKERS) && new Set(taskIdsIn(t)).size > 1) {
-      return turn(state, '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', ['全体を見せて'], related);
+      const h = state.nodes.find((n) => n.kind === 'task' && isHabit(n));
+      if (h === undefined) return turn(state, NO_HABIT, ['全体を見せて'], related);
+      return turn(state, `習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#${h.id} 習慣をやめる」`, ['全体を見せて'], related);
     }
     return habitTurn(state, t, false, related);
   }
@@ -1532,31 +1637,48 @@ function laterActiveTurn(state: CoachState, t: string, today: string, related: r
     const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
     if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
     if (node.repeat !== undefined) {
-      if (!habitDue(node, today)) return turn(state, `#${id} 「${node.title}」は今日の分がすでに完了しています。`, ['今日の予定'], related);
+      if (!habitDue(node, today)) return turn(state, `#${id} 「${node.title}」は${node.repeat === 'weekly' ? '今週' : '今日'}の分がすでに完了しています。`, ['今日の予定'], related);
       const nextHabit: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, doneOn: today } : n)) };
       return turn(nextHabit, `🔁 #${id} 「${node.title}」の${node.repeat === 'weekly' ? '今週' : '今日'}の分を完了にしました。習慣なので、${node.repeat === 'weekly' ? '7 日後' : '翌日'}にまた予定へ戻ります。\n\n${renderPlan(nextHabit, today)}`, planChips(nextHabit, today, id), related);
     }
     if (node.done) return turn(state, `#${id} はすでに完了しています。`, ['今日の予定'], related);
     const next: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, done: true, doneOn: today } : n)) };
     const left = openTasks(next.nodes).length;
-    const tail = left === 0 ? '\n\n🎉 すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。「目標を決めたい」と話しかけてください。' : `\n\n${renderPlan(next, today)}`;
-    return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。${tail}`, left === 0 ? [undoChip(id), 'やり直し'] : planChips(next, today, id), related);
+    if (left > 0) return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。\n\n${renderPlan(next, today)}`, planChips(next, today, id), related);
+    const head = `☑ #${id} 「${node.title}」を完了にしました。残り 0 件。\n\n🎉 `;
+    if (next.nodes.some(isHabit)) {
+      return turn(next, `${head}習慣のほかのタスクは、すべて完了しました。目標を振り返りましょう。\n\n${renderPlan(next, today)}`, [...planChips(next, today, id), 'やり直し'], related);
+    }
+    return turn(next, `${head}すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。${NEXT_GOAL_HINT}`, [undoChip(id), 'やり直し'], related);
   }
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
   }
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
   if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
-  if (containsAny(t, HELP_MARKERS)) return helpTurn(state, related);
+  if (containsAny(t, HELP_MARKERS)) return helpTurn(state, today, related);
+  // 案内の「#番号 完了」をそのまま打った発話 (ほかの読みに当たらなかったときだけ)。何に替えるかを答える。
+  if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
   return null;
 }
 
 /** コーチの使い方の返事。 */
-function helpTurn(state: CoachState, related: readonly ServiceId[]): CoachTurn {
+function helpTurn(state: CoachState, today: string, related: readonly ServiceId[]): CoachTurn {
+  // タスクの言い方は、そのまま打って通じる物だけを例に挙げる (通じるタスクが無い言い方は挙げない)。
+  const open = openTasks(state.nodes);
+  const habit = state.nodes.find((n) => n.kind === 'task' && isHabit(n));
+  const example = (n: GoalNode | undefined, how: string): string => (n === undefined ? '' : `「#${n.id} ${how}」`);
+  const byNumber = [
+    example(open[0] ?? state.nodes.find((n) => n.kind === 'task' && habitDue(n, today)), '完了'),
+    example(movable(state, 1), '優先度を上げて'),
+    example(habitsFull(state) ? undefined : open[0], '習慣にする'),
+    example(habit, '習慣をやめる'),
+    example(open.find((n) => splitParts(n.minutes) !== null), 'できなかった'),
+  ].join('');
   return turn(
     state,
-    '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「#3 取り消し」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
+    `使える言い方: 「今日の予定」「全体を見せて」「見直して」「今週の振り返り」「追加: ○○」${byNumber}「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」\n完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。`,
     ['今日の予定', '全体を見せて', '見直して'],
     related,
   );

@@ -359,7 +359,7 @@ describe('ゴールコーチ: 毎日のタスク', () => {
       s = last?.state as CoachState;
     }
     expect(last?.text).toContain('すべてのタスクが完了');
-    expect(coachTurn(s, '今日の予定', TODAY)?.text).toContain('達成済み');
+    expect(coachTurn(s, '今日の予定', TODAY)?.text).toContain('未完了のタスクはありません。次の目標を始めるときは「やり直し」');
   });
   it('「追加: ○○」で未完了のマイルストーンへ足す', () => {
     const s = active();
@@ -630,7 +630,9 @@ describe('ゴールコーチ: 習慣 (繰り返しタスク)', () => {
       last = say(s, `#${n.id} 完了`);
       s = last.state as CoachState;
     }
-    expect(last?.text).toContain('すべてのタスクが完了');
+    // 習慣が残っているので「すべて」とは言わない (残る物と、次の予定を見せる)。
+    expect(last?.text).toContain('習慣のほかのタスクは、すべて完了しました');
+    expect(last?.text).not.toContain('すべてのタスクが完了');
     expect(node(s, 4)?.done).toBe(false);
   });
   it('習慣は MAX_HABITS 件まで・やめると未完了の普通のタスクへ戻る', () => {
@@ -692,7 +694,8 @@ describe('ゴールコーチ: 今週の振り返り', () => {
     const edge = weeklyReview(mini(many(30, 100)), NOW);
     expect(edge.elapsedPct).toBe(50);
     expect((edge.elapsedPct as number) - (edge.donePct as number)).toBe(LATE_GAP_PCT);
-    expect(edge.question).toContain('遅れていません');
+    expect(edge.question).toContain('20 ポイント低いです');
+    expect(edge.question).not.toContain('遅れていません');
     const late = weeklyReview(mini(many(29, 100)), NOW);
     expect((late.elapsedPct as number) - (late.donePct as number)).toBe(LATE_GAP_PCT + 1);
     expect(late.question).toContain('根拠');

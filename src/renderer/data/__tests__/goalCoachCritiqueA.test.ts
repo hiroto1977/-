@@ -6,12 +6,8 @@
  * 文面が変わっても通ってしまう。土台は「どの疑いも出ない状態」(`sound()`) で、そこから 1 か所だけ
  * 変えて、出る疑いがちょうどその 1 つであることを見る。
  *
- * ★ ここで留めていない物 (検査の穴ではなく、製品側の欠陥なので仕様として固定しない):
- *   「延ばして置いた」の知らせは `startedOn` (聞き取りを始めた日) から日数を測るが、木は**作った日**から
- *   逆算する。開始日より後に木を作り直すと食い違う —— 実測 (2026-12-23 · 会話を端から端まで通す):
- *   12-01 に始め、12-20 に「期限を変える: 2026-12-23」→ ゴールの期日は 12-27 に置かれ (4 日先へ延びる)、
- *   コーチは「期限を 2026-12-23 に変えて、逆算し直しました」と言い、見直しは延ばしたことを 1 文も言わない。
- *   下の検査はどれも「開始日 = 木を作った日」の場合だけを見る (その場合の答えは正しい)。
+ * 「延ばして置いた」の知らせは、組んだ木のゴールの期日が答えた期限より後かどうかで決まる
+ * (途中で近い期限へ変えたときも言う —— 端から端までの会話は `goalCoachTrueReplies.test.ts`)。
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -41,7 +37,7 @@ const SHORT_WHY: Critique = {
 };
 const UNREADABLE_DUE: Critique = {
   severity: 'warn',
-  message: '期限を日付として読めなかったので、仮に 90 日後で逆算しています。実際の期限を ISO 日付 (2026-12-31) か「3か月後」で教えてください。',
+  message: '期限を日付として読めなかったので、仮に 90 日後で逆算しています。「期限を変える: 半年後」のように、実際の期限を話してください (「3月31日」のような日付でも読めます)。',
 };
 const HORIZON_EXTENDED: Critique = {
   severity: 'info',
@@ -203,7 +199,7 @@ describe('ゴールコーチの見直し: 期限は読めるか', () => {
 
   it('読める期限 (ISO 日付・「3か月後」) には言わない', () => {
     expect(critique(sound({}, { due: FAR_DUE }), TODAY)).toEqual([]);
-    expect(critique(sound({}, { due: '3か月後' }), TODAY)).toEqual([]);
+    expect(critique(sound({ nodes: trunk('月の売上を伸ばす', '家族を安心させたいから', '2027-03-23') }, { due: '3か月後' }), TODAY)).toEqual([]);
   });
 });
 
@@ -228,13 +224,11 @@ describe('ゴールコーチの見直し: 逆算の最短 (7 日) に満たな�
     expect(critique(exact, TODAY).filter((c) => c.severity === 'info')).toEqual([]);
   });
 
-  it('開始日が読めなければ、日数を測れないので「延ばした」と断定しない (測れない日数を 0 日と読まない)', () => {
-    // 保存値の読み (`sanitizeCoachState`) は読めない開始日を断るので、会話からこの状態には届かない。
-    // 留めるのは向きだけ: 測れなかった日数を「7 日未満」の側へ倒して、していない事を言わない。
-    expect(critique(dueIn(3, { startedOn: '日付ではない' }), TODAY)).toEqual([]);
+  it('知らせは木の期日で決まり、開始日には依らない (開始日が読めなくても、延ばしていれば言い、延ばしていなければ言わない)', () => {
+    expect(critique(dueIn(3, { startedOn: '日付ではない' }), TODAY)).toEqual([HORIZON_EXTENDED]);
     expect(critique(dueIn(200, { startedOn: '日付ではない' }), TODAY)).toEqual([]);
-    // 対照: 同じ期限で開始日が読めれば知らせる (上の空は「測れない」ためで、期限が遠いためではない)。
-    expect(critique(dueIn(3, { startedOn: TODAY }), TODAY)).toEqual([HORIZON_EXTENDED]);
+    // 開始日から見れば遠い期限でも、木が延ばされていれば言う。
+    expect(critique(dueIn(3, { startedOn: daysFromToday(-20) }), TODAY)).toEqual([HORIZON_EXTENDED]);
   });
 });
 

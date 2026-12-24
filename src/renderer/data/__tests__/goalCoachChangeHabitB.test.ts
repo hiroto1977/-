@@ -6,8 +6,6 @@
  * ここでは 1 手ごとに `CoachTurn` を丸ごと比べる (文とボタンは字面で書く —— 利用者が読む・押す物そのものなので)。
  *
  * ★ 仕様として留めていない物 (2026-12-23 の監査で製品側の気になる点として報告した。直すのは製品の側):
- *   - 番号が無いときの例は「#3 習慣にする」だが、#3 はどの立場の計画でも節目で、そのまま打つと
- *     「#3 というタスクは見当たりません」と断られる。だから例の番号は字面で留めない (形だけ見る)。
  *   - 毎日の習慣に「#4 毎週やる」と言っても「すでに習慣です」とだけ答え、周期は変わらない
  *     (いまの周期も、変え方も言わない)。周期を言い直したときの答えはここでは主張しない。
  */
@@ -74,13 +72,13 @@ describe('習慣の 1 手: 前提 (標本の形)', () => {
 describe('習慣の 1 手: 番号が読めない・タスクでない', () => {
   it('★ 番号が無ければ、言い方の例を返し「全体を見せて」を出す (にする・やめるのどちらでも・状態はそのまま)', () => {
     const s = activeState();
-    // 例の番号は字面で留めない (冒頭の注記: いまの例 #3 は節目で、そのまま打つと断られる)。3 つの言い方を挙げる形だけ見る
-    const EXAMPLES = /^番号を付けて教えてください。例: 「#\d+ 習慣にする」「#\d+ 毎週やる」「#\d+ 習慣をやめる」$/u;
-    for (const line of ['習慣にする', '習慣をやめる']) {
-      const { text, ...rest } = say(s, line);
-      expect(rest, line).toEqual({ state: s, suggestions: ['全体を見せて'], relatedServices: RELATED });
-      expect(text, line).toMatch(EXAMPLES);
-    }
+    // 例の番号は、この計画でそのまま打って通じるタスク
+    expect(say(s, '習慣にする')).toEqual({ state: s, text: '番号を付けて教えてください。例: 「#4 習慣にする」「#4 毎週やる」(番号は「全体を見せて」で分かります)', suggestions: ['全体を見せて'], relatedServices: RELATED });
+    expect(nodeOf(say(s, '#4 習慣にする').state, 4).repeat).toBe('daily');
+    // やめる方は、習慣が在ればその番号・無ければ無いと言う
+    expect(say(s, '習慣をやめる')).toEqual({ state: s, text: '習慣にしたタスクはありません。', suggestions: ['全体を見せて'], relatedServices: RELATED });
+    const habit = say(s, '#5 毎日やる').state;
+    expect(say(habit, '習慣をやめる').text).toBe('番号を付けて教えてください。例: 「#5 習慣をやめる」(番号は「全体を見せて」で分かります)');
   });
 
   it('★ 存在しない番号は「見当たりません」と断り、「全体を見せて」を出す', () => {
@@ -236,7 +234,7 @@ describe('習慣の 1 手: 習慣にする', () => {
     const s = activeState();
     const both = say(say(s, '#5 毎日やる').state, '#6 毎日やる').state;
     for (const text of ['#5 完了。#6 は毎日やるのをやめる', '#5 できた。#6 は毎日やるのをやめたい', '#5 は続ける。#6 は習慣にするのをやめる', '#6 は続けるけど #5 は毎日やるのをやめる']) {
-      expect(say(both, text), text).toEqual({ state: both, text: '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#3 習慣をやめる」', suggestions: ['全体を見せて'], relatedServices: RELATED });
+      expect(say(both, text), text).toEqual({ state: both, text: '習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#5 習慣をやめる」', suggestions: ['全体を見せて'], relatedServices: RELATED });
     }
     // 針が的に当たる標本: 番号が 1 つ (同じ番号を 2 度言っても) なら外す
     expect(nodeOf(say(both, '#6 は毎日やるのをやめる').state, 6).repeat).toBeUndefined();

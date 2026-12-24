@@ -138,7 +138,10 @@ describe('完了の取り消し', () => {
       expect([no.state, no.text], say).toEqual([state, `#${id} 「${node(state, id).title}」は完了になっていません。`]);
     }
     const lost = press(state, '完了を取り消して');
-    expect([lost.state, lost.text]).toEqual([state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)']);
+    // 完了した物が無ければ、番号を言わせずに無いと言う (どの番号を言っても断られる)
+    expect([lost.state, lost.text]).toEqual([state, '取り消せる完了はありません (完了にしたタスクがまだありません)。']);
+    const which = press(done, '完了を取り消して');
+    expect([which.state, which.text]).toEqual([done, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)']);
   });
 
   it('★ 取り消しの合図が、同じ発話の完了・できなかったの報告を横取りしない', () => {

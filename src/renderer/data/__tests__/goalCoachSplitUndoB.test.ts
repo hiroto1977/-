@@ -72,7 +72,7 @@ const related = () => personaOf('owner').services;
 const titlesOf = (s: CoachState, ids: readonly number[]): string[] => ids.map((id) => s.nodes.find((n) => n.id === id)?.title ?? `(#${id} が無い)`);
 
 const ADVICE_LARGE = '1 つが小さくなったので、今日は最初の 1 つだけやってみてください。';
-const ADVICE_TIME = '使える時間が実態に合っていない可能性があります。「見直して」で、時間が足りているかを数字で確かめてください。';
+const ADVICE_TIME = '使える時間が実態に合っていない可能性があります。「見直して」で、期限と時間に無理が無いかを確かめてください。';
 const ADVICE_START = '最初の一歩だけで構いません。それが終われば、次は迷わず進められます。';
 
 describe('割る: 原因ごとの題・分・助言 (返事の全文と状態)', () => {
@@ -296,10 +296,8 @@ describe('割る: 長い題は、番号の印を付ける余白を空けてか�
 });
 
 describe('割る: 計画の上限 (MAX_NODES) の境目', () => {
-  // 断りの文の頭 (字面)。上限の数は下の「前提」が製品の定数と突き合わせる —— describe の本体 (収集時) では製品の値を読まない。
-  // 続きの「完了した物を整理してください。」は留めない: 完了した物を計画から外す言い方がコーチに無く、利用者はその指示に従えない
-  // (2026-12-23 の監査で実測 —— 製品側の文の問題なので、検査が仕様として固定しない)。
-  const REFUSAL_HEAD = '計画が大きくなりすぎていて割れません (上限 200)。';
+  // 断りの文 (字面)。上限の数は下の「前提」が製品の定数と突き合わせる —— describe の本体 (収集時) では製品の値を読まない。
+  const REFUSAL = '計画が大きくなりすぎていて割れません (上限 200)。いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。';
   const CAUSE_ASK_HEAD = '原因はどれに近いですか？';
 
   it('前提: 計画の上限は 200 件 (断りの文が名乗る数)', () => {
@@ -327,7 +325,7 @@ describe('割る: 計画の上限 (MAX_NODES) の境目', () => {
     const before = crowded(plan(), MAX_NODES - 1);
     const t = say(before, '#5 できなかった 大きすぎた');
     expect(t.state).toStrictEqual(before);
-    expect(t.text.startsWith(REFUSAL_HEAD)).toBe(true);
+    expect(t.text).toBe(REFUSAL);
     expect(t.suggestions).toEqual(['全体を見せて']);
     expect(t.relatedServices).toEqual(related());
     // 同じ計画でも、2 つに割るタスク (1 件しか増えない) なら上限ちょうどに収まるので割る
@@ -340,7 +338,7 @@ describe('割る: 計画の上限 (MAX_NODES) の境目', () => {
     const before = crowded(plan(), MAX_NODES);
     const t = say(before, '#6 できなかった 大きすぎた');
     expect(t.state).toStrictEqual(before);
-    expect(t.text.startsWith(REFUSAL_HEAD)).toBe(true);
+    expect(t.text).toBe(REFUSAL);
     expect(t.suggestions).toEqual(['全体を見せて']);
   });
 
@@ -353,7 +351,7 @@ describe('割る: 計画の上限 (MAX_NODES) の境目', () => {
       const t = say(pending, answer);
       expect(t.state, answer).toStrictEqual(full);
       expect(Object.hasOwn(t.state, 'splitFor'), answer).toBe(false);
-      expect(t.text.startsWith(REFUSAL_HEAD), answer).toBe(true);
+      expect(t.text, answer).toBe(REFUSAL);
       expect(t.text, answer).not.toContain(CAUSE_ASK_HEAD);
       expect(t.suggestions, answer).toEqual(['全体を見せて']);
     }
