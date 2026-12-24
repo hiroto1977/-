@@ -61,6 +61,7 @@ describe('立場の番号', () => {
       ['5万円の投資', 'investor'],
       ['1億円の投資', 'investor'],
       ['3個の資格', 'student'],
+      ['3個目の資格', 'student'],
       ['2級の資格', 'student'],
       ['3回目の受験', 'student'],
       ['4月から大学生', 'student'],
@@ -109,6 +110,9 @@ describe('立場の番号', () => {
       ['1代表', 'owner'],
       ['1店長', 'owner'],
       ['1店主', 'owner'],
+      ['4店員です', 'employee'],
+      ['1個目', 'owner'],
+      ['3個目です', 'professional'],
       ['2個人事業主', 'freelancer'],
       ['4人事の仕事', 'employee'],
       ['4人材の仕事', 'employee'],
@@ -219,6 +223,7 @@ describe('期限: 1 つの発話に日付が 2 つ', () => {
       ['半年後、遅くとも1年後', null],
       ['3か月後じゃなくて半年後', null],
       ['1か月後か半年', null],
+      ['2028年3月5日、遅くとも年末', null],
     ]);
   });
   it('対照: 同じ日の言い直しは、その日として読む', () => {
@@ -282,7 +287,16 @@ describe('期限: 「N か月後」', () => {
   it('★ 数が 1 つに決まらない・別の日も言っている発話は読まない', () => {
     due([
       ['百日後', null],
+      ['二百十日後', null],
+      ['十百日後', null],
+      ['1年百日後', null],
+      ['百日後の12月25日', null],
       ['二三日後', null],
+      ['1か月後ろ倒し', null], // いまの期限から延ばす頼みで、今日からの日数ではない
+      ['1か月後ろにずらす', null],
+      ['3月後ろ倒し', null],
+      ['半年後ろ倒し', null],
+      ['1年半後ろ倒し', null],
       ['1,500日後', null],
       ['3651日後', null],
       ['1年3651日後', null],
@@ -361,7 +375,12 @@ describe('1 日に使える時間', () => {
       ['朝1時間と夜1時間', null],
       ['昼休み15分と夜30分', null],
       ['行き30分帰り30分', null],
+      ['朝30分・夜30分', null],
+      ['朝30分くらい、夜30分くらい', null],
+      ['朝の30分と夜の30分', null],
+      ['朝1時間ぐらいと夜1時間ぐらい', null],
       ['朝30分か夜30分', 30],
+      ['昼休みの30分', 30],
     ]);
   });
 
@@ -398,6 +417,11 @@ describe('1 日に使える時間', () => {
       ['週に大体5時間', null],
       ['週に合計2、3時間', null],
       ['週に1時間30分', null],
+      ['週に5から6時間', null],
+      ['1日1から2時間', 120],
+      ['1日1時間/週5日', 60], // 週 5 日
+      ['30分/週3回', 30],
+      ['1日1時間/週5時間', 60],
       ['週5、1時間', 60], // 週 5 日・1 日 1 時間
     ]);
   });
@@ -412,6 +436,11 @@ describe('1 日に使える時間', () => {
       ['週末5時間、平日1時間', 60],
       ['休みの日は60分、平日は30分', 30],
       ['休日は1時間、平日は無理', 60],
+      ['土日は3時間、平日は1日1時間', 60],
+      ['休日は5時間、平日は1〜2時間', 120],
+      ['土曜は3時間、平日は1時間', 60],
+      ['日曜は3時間、平日は1時間', 60],
+      ['祝日は3時間、平日は1時間', 60],
     ]);
   });
 
@@ -459,7 +488,7 @@ describe('障害が無いという答え', () => {
     for (const answer of [
       'なし', 'ない', '特になし', '無し', 'ありません', 'ナシ', '無い',
       'ないです', 'なし。', '特にない', '特にないです', '特にありません', '特にありません。', 'とくになし', '別にない', 'べつにない',
-      '今はない', 'いまはない', '今のところないです', 'いまのところ、ありません', 'まだない', '今、特にないです', 'いま ないです', '今ない',
+      '今はない', 'いまはない',  '今のところないです', '今の所ないです', '今の所特になし', 'いまのところ、ありません', 'まだない', '今、特にないです', 'いま ないです', '今ない',
       '何もない', 'なにもありません', '特に何もないです', 'ないですね', 'ないよ', 'ないかな', 'ないと思います', '「なし」', '『なし』です', 'なし!',
       '障害はありません', '障害はない', '障害は特にない', '特に問題ありません', '問題ない', '困りごとはないです', 'いえ、特にないです', 'いいえ、ありません', 'ないと思う',
       '現時点ではなし', '特段なし', 'なしで', 'なしでお願いします', 'ないです🙂',
@@ -547,6 +576,29 @@ describe('題に「取り消し」が在るタスクの完了の報告', () => {
     expect(say(left.state, `#${left.id} できなかった項目の整理 できなかった`).state?.splitFor).toBe(left.id);
   });
 
+  it('★ 題の中の「毎週」を周期と、「大きい」「時間を」「キャンセル」を原因や取りやめと読まない', () => {
+    const s = through([...START, '3か月後', '1時間', '月次の売上', '時間がない', '進めて']);
+    const task = (part: string) => {
+      const n = s.nodes.find((x) => x.kind === 'task' && x.title.includes(part));
+      if (n === undefined) throw new Error(`題が無い: ${part}`);
+      return n;
+    };
+    const weekly = task('毎週の測定日');
+    expect(say(s, `#${weekly.id} ${weekly.title} 毎日やる`).state?.nodes.find((n) => n.id === weekly.id)?.repeat).toBe('daily');
+    expect(say(s, `#${weekly.id} ${weekly.title} 毎週やる`).state?.nodes.find((n) => n.id === weekly.id)?.repeat).toBe('weekly');
+    const big = task('一番大きい費用');
+    const asked = say(s, `#${big.id} ${big.title} できなかった`);
+    expect(asked.state).toEqual(say(s, `#${big.id} できなかった`).state);
+    expect(asked.state?.splitFor).toBe(big.id);
+    // 原因を聞いている途中に、題を書いて完了と言えば完了 (題の「大きい」で割らない)
+    expect(isDone(say(asked.state, `#${big.id} ${big.title} 完了`), big.id)).toBe(true);
+    expect(say(asked.state, `#${big.id} 時間が取れなかった`).state?.nodes.length).toBeGreaterThan(s.nodes.length);
+    const cancel = withTask('キャンセル料の確認');
+    const pending = say(cancel.state, `#${cancel.id} できなかった`).state;
+    expect(isDone(say(pending, `#${cancel.id} キャンセル料の確認 完了`), cancel.id)).toBe(true);
+    expect(say(pending, 'キャンセル').state?.splitFor).toBeUndefined();
+  });
+
   it('★ 完了済みのタスク・前の日に済ませた習慣に、題を書いて完了と言っても、完了を消さない', () => {
     const { state, id } = withTask('予約の取り消し');
     const done = say(state, `#${id} 完了`).state as CoachState;
@@ -564,6 +616,11 @@ describe('題に「取り消し」が在るタスクの完了の報告', () => {
     const done = say(state, `#${id} 完了`).state as CoachState;
     expect(isDone(say(done, `#${id} 完了を取り消して`), id)).toBe(false);
     expect(isDone(say(done, `#${id} 取り消し`), id)).toBe(false);
+    // 題を先に言って、番号を後ろに付けても同じ
+    const app = withTask('習慣化アプリを調べる');
+    for (const line of [`習慣化アプリを調べる #${app.id} 完了`, `今日は #${app.id} 習慣化アプリを調べる 完了`, `# ${app.id} の「習慣化アプリを調べる」完了`]) {
+      expect(isDone(say(app.state, line), app.id), line).toBe(true);
+    }
     const other = withTask('5');
     expect(isDone(say(other.state, `#${other.id} 5 完了`), other.id)).toBe(true);
     // 別の番号のタスクの題は除かない
