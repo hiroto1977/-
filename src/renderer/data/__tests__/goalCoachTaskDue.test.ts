@@ -32,6 +32,10 @@ const patched = (state: CoachState, id: number, change: Partial<GoalNode>): Coac
 const moved = (state: CoachState, id: number, due: string): CoachState => patched(state, id, { due, ownDue: true });
 /** 期日を聞いた印・動かした印を除いた姿 (印は次の 1 手の読み方だけに効く)。 */
 const bare = ({ dueFor: _asked, dueMoved: _moved, ...rest }: CoachState): Omit<CoachState, 'dueFor' | 'dueMoved'> => rest;
+/** タスクの期日の話としての返事。 */
+const ABOUT_DUE = /の新しい期日|の期日は|をいつにしますか|1 つずつ/u;
+/** 期日を決め直す言い方 (と、読めない日)。 */
+const DUE_SAY = /の期日を変える|null/u;
 /** 何も変えていない。 */
 const unchanged = (t: Said, line: string, state = PLAN): void => expect(bare(t.state), line).toEqual(bare(state));
 const T4 = node(PLAN, 4).title;
@@ -826,8 +830,10 @@ describe('タスクの期日: ほかの頼みと混ざるとき', () => {
     ]) {
       const t = coachTurn(PLAN, line, TODAY);
       expect(t === null || planOf(t.state as CoachState) === planOf(PLAN), line).toBe(true);
-      expect(t?.text ?? '', line).not.toMatch(/の新しい期日|の期日は|をいつにしますか|1 つずつ/u);
+      expect(t?.text ?? '', line).not.toMatch(ABOUT_DUE);
     }
+    // 見本: 期日の話と読めば、この文が出る
+    expect(say(PLAN, '#4 の期日を変えたい').text).toMatch(ABOUT_DUE);
   });
 
   it('★ 期日の頼みが入った文で、言っていない完了・習慣・優先度・確定・やり直しをしない (組み合わせ)', () => {
@@ -896,7 +902,8 @@ describe('タスクの期日: 案内と引き継ぎ', () => {
     // 目標の期限が近ければ、入る長さで言う。過ぎていれば、日を決め直す言い方は出さない (通らないので)
     expect(say(PLAN, '今日の予定', '2027-06-26').text).toContain('「#4 の期日を変える: 3日後」');
     expect(say(PLAN, '今日の予定', '2027-06-29').text).toContain('「#4 の期日を変える: 1日後」');
-    for (const line of ['今日の予定', '今週の振り返り', 'コーチの使い方']) expect(say(PLAN, line, '2027-07-10').text, line).not.toMatch(/の期日を変える|null/u);
+    for (const line of ['今日の予定', '今週の振り返り', 'コーチの使い方']) expect(say(PLAN, line, '2027-07-10').text, line).not.toMatch(DUE_SAY);
+    expect(say(PLAN, '今日の予定', '2027-06-26').text).toMatch(DUE_SAY); // 見本: 期限の前なら言う
     // 対照: 過ぎた物が無ければ言わない
     expect(say(PLAN, '今日の予定').text).not.toContain('日を決め直すなら');
   });

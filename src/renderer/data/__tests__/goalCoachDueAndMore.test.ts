@@ -25,6 +25,8 @@ const taskOf = (state: CoachState, id: number): CoachState['nodes'][number] => {
   return n;
 };
 const dueOf = (state: CoachState, id: number): string | null => taskOf(state, id).due;
+/** 頼みを読み取れなかったと言う文。 */
+const UNREAD = /読めません|読み取れません/u;
 /** 計画そのもの (問いの印のほか)。 */
 const planOf = (s: CoachState): string => JSON.stringify([s.phase, s.answers, s.nodes]);
 
@@ -92,7 +94,7 @@ describe('1 つの文で言った 2 つの頼み', () => {
       expect(t.text, line).toContain('の期日を 2027-02-08 から 2027-02-15 に変えました。');
       expect(t.text, line).toContain('📆 期限を 2027-06-24 から 1か月延ばして 2027-07-24 にし');
       expect(t.text, line).toContain('自分で動かした期日 1 件も残しました');
-      expect(t.text, line).not.toMatch(/変えていません/u);
+      expect(t.text, line).not.toContain('変えていません');
     }
     // 目標の期限が先でも、#5 はいま見えている期日 (2027-02-08) から数える
     for (const line of ['期限を1か月延ばして。#5 を1週間延ばして', '期限を1か月延ばして、#5 も1週間延ばして']) {
@@ -124,7 +126,7 @@ describe('1 つの文で言った 2 つの頼み', () => {
         const t = say(from, line);
         expect([t.state.phase, t.state.answers.due], line).toEqual([from.phase, goal]);
         for (const [id, due] of Object.entries(dues)) expect(dueOf(t.state, Number(id)), `${line}: #${id}`).toBe(due);
-        expect(t.text, line).not.toMatch(/まだ何も変えていません/u);
+        expect(t.text, line).not.toContain('まだ何も変えていません');
       }
     }
     expect(say(PLAN, '期限を1か月延ばして、#4 の期日は変えないで').text).toContain('#4 の期日は 2027-02-08 のままです。');
@@ -184,10 +186,11 @@ describe('1 つの文で言った 2 つの頼み', () => {
         expect([t.state.phase, t.state.answers.goal, t.state.answers.due, dueOf(t.state, 4)], line).toEqual([from.phase, goal, '2027-06-24', '2027-02-15']);
         expect(t.text, line).toContain('の期日を 2027-02-08 から 2027-02-15 に変えました。');
         expect(t.text, line).toContain(`🎯 目標を「${goal}」に変えて`);
-        expect(t.text, line).not.toMatch(/読めません|読み取れません/u);
+        expect(t.text, line).not.toMatch(UNREAD);
       }
     }
-    // 番号だけの話は、読めなかったと言う。確認中の完了は、後で話してもらう
+    // 番号だけの話は、読めなかったと言う (上の `UNREAD` が当たる見本)。確認中の完了は、後で話してもらう
+    expect(say(PLAN, '目標を変える: 売上を月120万円にする。#5 も').text).toMatch(UNREAD);
     expect(say(PLAN, '目標を変える: 売上を月120万円にする。#5 も').text).toContain('(#5 の話は、読み取れませんでした)');
     expect(say(REVIEW, '#5 は完了。目標を変える: 売上を月120万円にする').text).toContain('「#5 完了」は、計画を確定した後に話してください (まだ何も記録していません)。');
     // 対照: 目標の言葉だけなら、今までと同じ
