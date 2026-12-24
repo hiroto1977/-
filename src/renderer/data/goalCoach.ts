@@ -331,7 +331,8 @@ const SPLIT_CAUSE_MARKERS: Readonly<Record<SplitCause, readonly string[]>> = {
 const CHANGE_GOAL_HEAD = /(?:目標|ゴール)を(?:変え|かえ|書き換え)/;
 const CHANGE_DUE_HEAD = /期限を(?:変え|かえ|延ば|伸ば|のば|ずら|更新)/;
 const CHANGE_GOAL_VALUE = /(?:目標|ゴール)を(?:変え|かえ|書き換え)[^:：\n]{0,6}[:：]\s*(.+)$/;
-const CHANGE_DUE_VALUE = /期限を(?:変え|かえ|延ば|伸ば|のば|ずら|更新)[^:：\n]{0,6}[:：]\s*(.+)$/;
+const CHANGE_DUE_VALUE =
+  /(?:期限を(?:変え|かえ|延ば|伸ば|のば|ずら|更新)[^:：\n]{0,6}|^期限を(?:(?:延長|延期)(?:する|して|したい)?|遅らせ(?:る|て|たい))\s*)[:：]\s*(.+)$/;
 
 const containsAny = (haystack: string, needles: readonly string[]): boolean => needles.some((n) => haystack.includes(n));
 
@@ -581,7 +582,7 @@ const MONTH_END = new RegExp(`${WHOLE_HEAD}(?:(?:${YEAR}\\s*の?\\s*)?([0-9]{1,2
 const YEAR_WHOLE = new RegExp(`${WHOLE_HEAD}(?:年内(?:\\s*いっぱい)?|${YEAR}\\s*(?:中(?!\\s*[頃ごこくぐ])|いっぱい))${WHOLE_TAIL}`, 'u');
 /** これからの長さ (「3か月以内」「3か月で」「1年」「あと2週間」)。「30日」は日付とも読めるので「30日間」「30日以内」だけ。「8年」は年号とも、「3年までに」は学年とも読めるので読まない。 */
 const LENGTH = new RegExp(
-  `${WHOLE_HEAD}(?:あと|残り|今から|今日から|これから)?\\s*((?:[1-5]|[一二三四五])\\s*年(?:\\s*半)?(?!\\s*(?:くらい|ぐらい)?\\s*(?:まで|ごろ|ころ|頃|に))|(?:10|[6-9]|[六七八九十])\\s*年(?=\\s*(?:間|以内))|(?:半年|${COUNT}\\s*(?:[かカヵケヶ箇]月)(?:\\s*半)?|${COUNT}\\s*週間|${COUNT}\\s*日(?=\\s*(?:間|以内))|(?<=(?:あと|残り)\\s*)${COUNT}\\s*日|[0-9]{3}\\s*日))\\s*間?\\s*(?:くらい|ぐらい|ほど|程度)?\\s*(?:以内|で)?${WHOLE_TAIL}`,
+  `${WHOLE_HEAD}(?:あと|残り|今から|今日から|これから)?\\s*((?:[1-5]|[一二三四五])\\s*年(?:\\s*半)?(?!\\s*(?:くらい|ぐらい)?\\s*(?:まで|ごろ|ころ|頃|に))|(?:10|[6-9]|[六七八九十])\\s*年(?:\\s*半|(?=\\s*(?:間|以内)))|(?:半年|${COUNT}\\s*(?:[かカヵケヶ箇]月)(?:\\s*半)?|${COUNT}\\s*週間|${COUNT}\\s*日(?=\\s*(?:間|以内))|(?<=(?:あと|残り)\\s*)${COUNT}\\s*日|[0-9]{3}\\s*日))\\s*間?\\s*(?:くらい|ぐらい|ほど|程度)?\\s*(?:以内|で)?${WHOLE_TAIL}`,
   'u',
 );
 
@@ -612,15 +613,48 @@ function readWhole(t: string, today: string): string | null {
   return length === undefined ? null : (readAfter(`${length}後`, today)?.date ?? null);
 }
 
-/**
- * 「期限を延ばす: 3か月」「期限を変える: あと3か月」の 3 か月は、いまの期限から延ばす長さとも読める (今日からの長さとして読むと、逆に縮む)。
- * 「期限を延ばす: 月末」が、いまの期限より早い日になるときも同じ。どちらも聞き返す。
- */
-function extendsBy(text: string, value: string, current: string, today: string): boolean {
-  const verb = /期限を[^:：]*[:：]\s*$/u.exec(text.slice(0, -value.length))?.[0] ?? '';
-  const v = oneSpace(fold(value));
-  if (LENGTH.test(v) && (/延|伸|のば|ずら|更新/u.test(verb) || v.includes('あと'))) return true;
-  return /延|伸|のば/u.test(verb) && (readWhole(v, today) ?? current) < current;
+/** 長さ 1 つ (「3か月」「1年半」「半年」「2週間」「10日」)。 */
+const ONE_LENGTH = `(?:半年|${COUNT}\\s*(?:年(?:\\s*半)?|[かカヵケヶ箇]月(?:\\s*半)?|週間?|日))`;
+const LENGTH_PARTS = new RegExp(`^(?:(半年)|(${COUNT})\\s*(?:(年)|([かカヵケヶ箇]月)|(週間?)|日)\\s*(半)?)$`, 'u');
+// 期限を延ばす頼みの文は、文全体がその頼みのときだけ読む (「期限を延長する連絡を追加」「納品の期限を3か月延長して」はほかの用件)。
+const DUE_WORD = '(?:目標の|計画の)?(?:期限|期日|締め?切り?)\\s*[をの]?\\s*';
+const EXTEND_STEM = '(?:(?:延ば|伸ば|のば)(?:す|して|したい|します|そう)|遅らせ(?:る|て|たい|ます|よう)|(?:延長|延期)(?:する|して|したい|します|しよう)?)';
+const PLEASE = '(?:です|ね|ください|下さい|ほしい|欲しい|お願いします|お願い|(?:くれる|もらえる|くれます|もらえます|いただけます)か?\\s*[?？]?|(?:くれません|もらえません|いただけません|くださいません)(?:か|\\s*[?？])\\s*[?？]?)?';
+/** 延ばす頼みの言い終わり (「延ばして」「延長したいです」「延ばしてもらえますか？」)。打ち消し (「延ばしてくれません」)・「延ばす？」には当たらない。 */
+const EXTEND_END = `${EXTEND_STEM}\\s*${PLEASE}[\\s。．.!！]*$`;
+const HOW_LONG = `(?:あと|さらに|もう)?\\s*(${ONE_LENGTH})\\s*間?\\s*(?:くらい|ぐらい|ほど|だけ)?\\s*`;
+/** 「期限を3か月延ばして」。「期限を」が無い「3か月延ばして」は、ほかの物を延ばす話でもありうるので確かめる。 */
+const EXTEND_BY = new RegExp(`^(${DUE_WORD})?${HOW_LONG}${EXTEND_END}`, 'u');
+/** 頼みか確かめる問いか決まらない「期限を3か月延ばす？」「期限を3か月延ばしてもいい？」の長さ。変えずに、何日になるかを言う。 */
+const EXTEND_BY_ASK = new RegExp(`^${DUE_WORD}${HOW_LONG}${EXTEND_STEM}`, 'u');
+/** 「期限を9月30日まで延ばして」。 */
+const EXTEND_TO = new RegExp(`^${DUE_WORD}(.{2,20}?)\\s*(?:まで|に)\\s*${EXTEND_END}`, 'u');
+/** 「今の期限から1年後」「契約から1年後」「もう1年後」の 1 年後は、今日からではない。 */
+const OTHER_START = /期限|期日|締|さらに|(?:もう|あと).*後|(?<!今日|今|いま|本日|これ)から.*後/u;
+/** 延ばす頼みとして言い切ったコロンの前 (「期限を延ばす:」)。「期限を延ばす理由:」「期限を延ばしていい？:」では変えない。 */
+const EXTEND_COLON = new RegExp(`${EXTEND_STEM}\\s*${PLEASE}\\s*[:：]\\s*$`, 'u');
+/** ほかの物の期限 (「#4 の期限を」「納品の期限を」「追加: 期限を」)。目標の期限ではない。 */
+const OTHER_OWNER = /(?:#[0-9]+\s*の?|追加.*|(?<!目標|計画|ゴール|全体|達成|最終|コーチ|今|いま|現在|今回|私|自分|こ|そ)の)\s*$/u;
+/** 「期限を1か月ずらして」。 */
+const SHIFT_BY = new RegExp(`^${DUE_WORD}${HOW_LONG}ずら(?:す|して|したい|します|そう)\\s*${PLEASE}[\\s。．.!！]*$`, 'u');
+/** 長さを 1 つに決めずに延ばす頼み (「期限を延ばしたい」「期限をもう少し延ばして」「期限を2〜3か月延ばしてもいい？」)。 */
+const EXTEND_ASK = new RegExp(
+  `^${DUE_WORD}(?:(?:もう)?(?:少し|ちょっと)|[0-9一二三四五六七八九十〜~、,・かカヵケヶ箇月年週日間半らとあもう\\s-]{1,14})?(?:だけ|ほど|くらい|ぐらい)?\\s*${EXTEND_STEM}\\s*(?:もらいたい|もいい|も大丈夫)?${PLEASE}(?:です|の?ですが|んですが|んです|んだけど|けど|(?<=たい)な|と思う|と思います|かな|か)*[\\s。．.!！?？:：]*$`,
+  'u',
+);
+
+/** 日付 `from` から、暦どおりに `length` だけ先の日 (6 月 30 日の 3 か月先は 9 月 30 日・1 月 31 日の 1 か月先は 2 月の末日)。読めなければ null。 */
+function extendedDay(from: string, length: string): string | null {
+  const m = LENGTH_PARTS.exec(length);
+  const n = m === null ? null : m[1] === undefined ? numberOf(String(m[2])) : 6;
+  if (m === null || n === null || !Number.isInteger(n) || n <= 0) return null;
+  if (m[1] === undefined && m[3] === undefined && m[4] === undefined) return addIsoDays(from, m[5] === undefined ? n : n * 7);
+  const months = m[3] === undefined ? n : n * 12 + (m[6] === undefined ? 0 : 6);
+  const at = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1 + months;
+  const year = Math.floor(at / 12);
+  const month = (at % 12) + 1;
+  const day = isoOf(year, String(month), from.slice(8)) ?? monthEnd(year, month);
+  return m[4] !== undefined && m[6] !== undefined ? addIsoDays(day, 15) : day;
 }
 
 /**
@@ -1136,7 +1170,64 @@ function changedPlanTurn(before: CoachState, answers: CoachState['answers'], tod
   );
 }
 
-/** 「目標を変える: ○○」「期限を変える: ○○」(review / active)。コロンが無ければ使い方を案内する。 */
+/** 延ばす言い方のボタン。延ばしても過ぎている・遠すぎるなら、代わりに今日から決め直すボタン (押しても断られる物は出さない)。 */
+function extendChips(state: CoachState, current: string | null, today: string): readonly string[] {
+  const usable = ['1か月', '3か月'].filter((l) => {
+    const due = current === null ? null : extendedDay(current, l);
+    return due !== null && dueRefusal(due, today) === null;
+  });
+  return usable.length === 0 ? changeDueChips(state, today) : usable.map((l) => `期限を延ばす: ${l}`);
+}
+/** 「期限を延ばす:」の後ろに書いて通じる長さ (「10日」「6年」「3週」は、それだけでは長さと読まないので「間」を付ける)。 */
+const spokenLength = (length: string): string => (/[日年週]$/u.test(length) ? `${length}間` : length);
+
+/** いまの期限 `current` から `length` だけ延ばす。`sure` でなければ、変えずに言い方を案内する。 */
+function extendTurn(state: CoachState, current: string | null, length: string, today: string, related: readonly ServiceId[], sure = true): CoachTurn {
+  const chips = [...extendChips(state, current, today), '全体を見せて'];
+  if (current === null) return turn(state, `いまの期限を日付として読めないので、${length}延ばした日を出せません。${changeDueExample(state, today)}のように、新しい期限を話してください。`, chips, related);
+  const due = extendedDay(current, length);
+  if (due === null) return turn(state, `「${length}」を延ばす長さとして読めませんでした。「${String(chips[0])}」のように教えてください。`, chips, related);
+  const refusal = dueRefusal(due, today);
+  if (refusal !== null) return turn(state, `いまの期限 ${current} から ${length}延ばすと ${due} です。${refusal}`, chips, related);
+  if (!sure) return turn(state, `期限を ${length}延ばすなら、「期限を延ばす: ${spokenLength(length)}」と話してください (${current} から ${due} になります)。期限はまだ変えていません。`, [`期限を延ばす: ${spokenLength(length)}`, '全体を見せて'], related);
+  return changedPlanTurn(state, { ...state.answers, due }, today, `📆 期限を ${current} から ${length}延ばして ${due} にし、逆算し直しました。`, related);
+}
+
+/** 「1か月ずらす」「あと1か月に変える」は、いまの期限からとも今日からとも読めるので、選んでもらう。 */
+function whichStartTurn(state: CoachState, current: string | null, length: string, today: string, related: readonly ServiceId[]): CoachTurn {
+  const due = current === null ? null : extendedDay(current, length);
+  const chips = [`期限を延ばす: ${spokenLength(length)}`, `期限を変える: ${length}後`];
+  if (due === null || dueRefusal(due, today) !== null) {
+    // 延ばせないわけを言い、今日から数えれば決められるなら、その言い方だけを出す。
+    const why = extendTurn(state, current, length, today, related);
+    const fromToday = parseDue(`${length}後`, today);
+    if (fromToday === null || dueRefusal(fromToday, today) !== null) return why;
+    return turn(state, `${why.text}\n今日から数えるなら「${chips[1]}」と話してください (${fromToday} になります)。`, [String(chips[1]), '全体を見せて'], related);
+  }
+  return turn(
+    state,
+    `「${length}」は、いまの期限から延ばす長さとも、今日からの長さとも読めるので、期限は変えていません。どちらかを選んでください。\n・いまの期限 (${String(current)}) から延ばして ${due} にする: 「${chips[0]}」\n・今日から数える: 「${chips[1]}」`,
+    [...chips, '全体を見せて'],
+    related,
+  );
+}
+
+/** 期限を延ばす頼みの文 (コロンの無い言い方) への返事。延ばす頼みでなければ null。 */
+function extendSentenceTurn(state: CoachState, t: string, current: string | null, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const by = EXTEND_BY.exec(t);
+  if (by !== null && (by[1] !== undefined || state.phase === 'active')) return extendTurn(state, current, String(by[2]), today, related, by[1] !== undefined);
+  const shift = SHIFT_BY.exec(t);
+  if (shift !== null) return whichStartTurn(state, current, String(shift[1]), today, related);
+  if (!EXTEND_ASK.test(t)) return null;
+  const asked = EXTEND_BY_ASK.exec(t)?.[1];
+  if (asked !== undefined) return extendTurn(state, current, asked, today, related, false);
+  const chips = extendChips(state, current, today);
+  const later = current === null ? null : extendedDay(current, '3か月');
+  const byDay = later === null || dueRefusal(later, today) !== null ? '' : `\n延ばした先の日が決まっていれば、「期限を延ばす: ${later}」のような日付でも読めます。`;
+  return turn(state, `どれだけ延ばしますか？ いまの期限は ${current ?? '未定'} です。「${chips[0] ?? '期限を変える: 1年後'}」のように教えてください。${byDay}`, [...chips, '全体を見せて'], related);
+}
+
+/** 「目標を変える: ○○」「期限を変える: ○○」「期限を延ばす: ○○」(review / active)。コロンが無ければ使い方を案内する。 */
 function changeTurn(state: CoachState, text: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
   // 確認中は「今日の予定」がまだ働かないので、確認のボタンを出す。
   const unchanged = state.phase === 'review' ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'];
@@ -1149,18 +1240,40 @@ function changeTurn(state: CoachState, text: string, today: string, related: rea
     const how = due !== null && due < today ? `ました。期限は過ぎているので、日付は今日から ${MIN_HORIZON_DAYS} 日で仮に置いています。` : 'て、期限から逆算し直しました。';
     return changedPlanTurn(state, { ...state.answers, goal: value }, today, `🎯 目標を「${value}」に変え${how}`, related);
   }
-  const dueV = CHANGE_DUE_VALUE.exec(text);
+  const current = parseDue(state.answers.due ?? '', state.startedOn);
+  const spoken = oneSpace(fold(text)).trim();
+  const said = EXTEND_TO.exec(spoken)?.[1];
+  const to = said !== undefined && !OTHER_START.test(said) && parseDue(said, today) !== null ? said : undefined;
+  const dueV = CHANGE_DUE_VALUE.exec(to === undefined ? text : `期限を延ばす: ${to}`);
   if (dueV !== null && dueV[1] !== undefined) {
-    const due = extendsBy(text, dueV[1], state.answers.due ?? '', today) ? null : parseDue(dueV[1], today);
+    const verb = dueV[0].slice(0, -dueV[1].length);
+    const value = oneSpace(fold(dueV[1]));
+    const length = LENGTH.exec(value)?.[1];
+    const extending = /延|伸|のば|遅ら/u.test(verb);
+    if (OTHER_OWNER.test(fold(text.slice(0, dueV.index)))) {
+      return turn(state, `変えられるのは目標の期限だけです。期限は変えていません。目標の期限のことなら「${clampText(dueV[0], 60)}」とだけ話してください。`, unchanged, related);
+    }
+    if (extending && /(?:ない|ないで|ません|な)\s*[:：]\s*$/u.test(verb)) return turn(state, '期限は変えていません。', unchanged, related);
+    if (length !== undefined) {
+      const fromToday = to !== undefined || /以内|今から|今日から|これから|残り/u.test(value); // 「1年に延ばして」も、今日から 1 年とも読める
+      if (extending && !fromToday) return extendTurn(state, current, length, today, related, EXTEND_COLON.test(fold(verb)));
+      if (extending || /ずら|更新/u.test(verb) || value.includes('あと')) return whichStartTurn(state, current, length, today, related);
+    }
+    const due = parseDue(dueV[1], today);
     if (due === null) {
       return turn(state, `期限を日付として読めませんでした。「3月31日」・「3か月後」・「半年後」・「年末」のどれかを、${changeDueExample(state, today)}のように話してください。\n(日付は推測しません。「2〜3か月後」のような幅や「4月1日から1年間」のような期間なら、終わりの日で教えてください)`, changeDueChips(state, today), related);
     }
     const refusal = dueRefusal(due, today);
     if (refusal !== null) return turn(state, `${refusal}\n${changeDueExample(state, today)}のように話してください。`, changeDueChips(state, today), related);
     if (due === state.answers.due) return turn(state, 'いまの期限と同じです。変えていません。', unchanged, related);
+    if (extending && current !== null && due < current) {
+      return turn(state, `「延ばす」と言われましたが、${due} はいまの期限 ${current} より早い日なので、変えていません。早めるなら「期限を変える: ${due}」と話してください。`, [`期限を変える: ${due}`, ...extendChips(state, current, today)], related);
+    }
     return changedPlanTurn(state, { ...state.answers, due }, today, `📆 期限を ${due} に変えて、逆算し直しました。`, related);
   }
   const t = fold(text);
+  const extended = extendSentenceTurn(state, spoken, current, today, related);
+  if (extended !== null) return extended;
   if (CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t)) {
     return turn(state, `変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」${changeDueExample(state, today)}(「3月31日」のような日付も読めます)`, [changeDueChip(state, today), '全体を見せて'], related);
   }
@@ -1298,7 +1411,7 @@ export function weeklyReview(state: CoachState, today: string): WeeklyReview {
   } else if (open > 0 && recent.length === 0 && gone !== null && gone >= REVIEW_WINDOW_DAYS) {
     question = `直近 ${REVIEW_WINDOW_DAYS} 日に完了した記録のあるタスクは 0 件です。最初の一手を止めているのは、タスクの大きさ・時間・始め方のどれですか？ 「#番号 できなかった」と答えると、割れるときは小さく割ります。`;
   } else if (elapsedPct !== null && donePct !== null && elapsedPct - donePct > LATE_GAP_PCT) {
-    question = `期間の ${elapsedPct}% が過ぎたのに、完了は ${donePct}% です。このペースで期限に間に合うと言える根拠は何ですか？ 根拠が言えないなら、範囲を削るか期限を延ばす (「期限を変える: ○○」) 判断が先です。`;
+    question = `期間の ${elapsedPct}% が過ぎたのに、完了は ${donePct}% です。このペースで期限に間に合うと言える根拠は何ですか？ 根拠が言えないなら、範囲を削るか期限を延ばす (「期限を延ばす: 1か月」) 判断が先です。`;
   } else if (elapsedPct === null && open > 0) {
     question = '期間の経過を出せないので、遅れているかどうかは言えません。達成の判断に使う数字 (聞き取りの「何で判断するか」) は、始めた時からどれだけ動きましたか？';
   } else if (done.length === 0) {
