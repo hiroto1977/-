@@ -343,7 +343,8 @@ describe('期限: 遠すぎる日', () => {
       const t = say(s, text);
       expect(t.state, text).toEqual(s);
       expect(t.text, text).toContain(`${MAX_DUE_DAYS} 日 (約 10 年) より先です`);
-      expect(t.text, text).toBe(say(active, `期限を変える: ${text}`).text);
+      // 進行中の返事は、同じ文の後ろに言い方を添える (進行中は日付だけの答えを読まない)
+      expect(say(active, `期限を変える: ${text}`).text, text).toBe(`${t.text}\n「期限を変える: 半年後」のように話してください。`);
       expect(t.suggestions, text).toEqual(['3か月後', '半年後', '1年後', '年末']);
     }
     expect(say(s, '2036-12-20').state?.answers.due).toBe('2036-12-20'); // ちょうど上限は受ける

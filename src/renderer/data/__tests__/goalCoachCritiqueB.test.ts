@@ -10,13 +10,6 @@
  * 手で組む状態は**木の組み立て (`buildTree`) が作る形に合わせる** —— 答えた期限が 7 日より近ければ
  * ゴールの節の期日は「組んだ日 + 7 日」。合わない組み合わせ (「7 日に延ばした」と言いながら 14 日ぶんの
  * 時間を数える) を期待値に置くと、コーチが自分と食い違う答えを仕様として留めることになる。
- *
- * ★ ここで**意図して留めていない**振る舞い (監査で実測した製品側の食い違い —— 直すのは製品で、検査で固定しない):
- *   - 答えた期限が過ぎた後も、時間の指摘は「期限までに使えるのは約 N 時間」と言う (過ぎた期限でも平日 1 日・
- *     延ばして置いたゴールの期日が先なら その日数ぶん)。「過ぎています」と同じ一覧に並ぶ。
- *   - 不足が 0.1 時間の丸めより小さいと「約 10 時間 … 約 10 時間で、足りません」と同じ数が並ぶ。
- *   - 「期限を変える」で 7 日より近い期限へ変えると、木は 7 日に延びるのに「延ばして置いています」が出ない
- *     (近さを聞き取りを始めた日から測っているため)。
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_TASK_MINUTES, PERSONAS, coachTurn, critique, newCoachState, type CoachState, type Critique, type GoalNode, type PersonaId } from '../goalCoach';
@@ -73,6 +66,8 @@ interface Shape {
  * 疑う所が 1 つも無い状態を土台に、渡した所だけを差し替える。
  * ペルソナは既定で null (失敗の形の 1 件を出さない —— その 1 件は専用の検査が見る)。
  */
+const withDue = (a: CoachState['answers'], due: string): CoachState['answers'] => (a.due === day(60) ? { ...a, due } : a);
+
 function stateOf(shape: Shape = {}): CoachState {
   const goalDue = shape.goalDue ?? day(60);
   const tasks = tasksOf(shape.needMinutes ?? 0, goalDue, 3, 4);
@@ -86,7 +81,8 @@ function stateOf(shape: Shape = {}): CoachState {
     v: 1,
     phase: 'active',
     persona: shape.persona === undefined ? null : shape.persona,
-    answers: shape.answers ?? soundAnswers(),
+    // 答えた期限は、別に言わない限り木の期日と同じ日 (使える時間は答えた期限までで数える)。
+    answers: withDue(shape.answers ?? soundAnswers(), goalDue),
     startedOn: shape.startedOn ?? day(-30),
     nodes,
     nextId: nodes.length + 1,
@@ -215,9 +211,8 @@ describe('ゴールコーチの見直し: 時間が足りるか', () => {
     const over = at(601);
     expect(over).toHaveLength(1);
     expect(over[0]?.severity).toBe('warn');
-    // 数字の部分は留めない —— 601 分も 600 分も 0.1 時間に丸めると同じ「10」で、「約 10 時間 … 約 10 時間で、足りません」と
-    // 並ぶ (製品側の表示の食い違い)。ここで見るのは「1 分の超過で警告が出る」ことだけ。
-    expect(over[0]?.message).toContain('時間で、足りません。時間を増やすか、範囲を削るか、期限を延ばすかのどれかを選ぶ必要があります。');
+    // 0.1 時間に丸めると同じ数になるときは、分で言う (「約 10 時間 … 約 10 時間で、足りません」と並べない)。
+    expect(over[0]?.message).toBe('必要な作業は601 分、期限までに使えるのは600 分で、足りません。時間を増やすか、範囲を削るか、期限を延ばすかのどれかを選ぶ必要があります。');
   });
 
   it('時間は 0.1 時間の単位に丸めて言う (500 分 → 8.3 時間・450 分 → 7.5 時間)', () => {
@@ -301,10 +296,10 @@ describe('ゴールコーチの見直し: 失敗の形 (pre-mortem)', () => {
       persona: 'owner',
       answers: { ...soundAnswers(), due: day(3), blocker: '営業の時間が取れない' },
       startedOn: TODAY,
-      // 3 日後の期限は 7 日に延ばして置く —— ゴールの期日は 7 日後 (平日 5 日 × 1 時間 = 5 時間)。
+      // 3 日後の期限は 7 日に延ばして置く。使える時間は、延ばした期日ではなく答えた 3 日後まで (平日 2 日 × 1 時間)。
       goalDue: day(7),
       needMinutes: 660,
     });
-    expect(critique(s, TODAY)).toEqual([STRETCHED, SHORT_OF_TIME('11', '5'), DOUBT_BLOCKER('営業の時間が取れない'), PRE_MORTEM(OWNER_RISK)]);
+    expect(critique(s, TODAY)).toEqual([STRETCHED, SHORT_OF_TIME('11', '2'), DOUBT_BLOCKER('営業の時間が取れない'), PRE_MORTEM(OWNER_RISK)]);
   });
 });

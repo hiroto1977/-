@@ -80,7 +80,8 @@ function reviewingWithoutPersona(): CoachState {
   );
 }
 
-const CHANGE_GUIDE = '変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: 2027-03-31」(「半年後」も読めます)';
+/** 例の期限は、いまの期限と違う日になる物 (同じ日を案内すると、押しても変わらない)。 */
+const changeGuide = (due: string): string => `変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: ${due}」(「3月31日」のような日付も読めます)`;
 
 describe('入口・終了・やり直しの返事', () => {
   it('★ 状態が無いときの入口の言葉には、自己紹介と立場の一覧を返し、立場の問いから始める', () => {
@@ -157,8 +158,8 @@ describe('目標・期限の変更は、計画ができてから (確認中・�
     const review = reviewing().state;
     expect(coachTurn(review, answer, TODAY)).toEqual({
       state: review,
-      text: CHANGE_GUIDE,
-      suggestions: ['期限を変える: 半年後', '全体を見せて'],
+      text: changeGuide('3か月後'),
+      suggestions: ['期限を変える: 3か月後', '全体を見せて'],
       relatedServices: EMPLOYEE_SERVICES(),
     });
   });
@@ -180,14 +181,14 @@ describe('目標・期限の変更は、計画ができてから (確認中・�
     expect(sanitizeCoachState(JSON.parse(JSON.stringify(state)))).toEqual(state);
     expect(coachTurn(state, '期限を変えたい', TODAY)).toEqual({
       state,
-      text: CHANGE_GUIDE,
+      text: changeGuide('半年後'),
       suggestions: ['期限を変える: 半年後', '全体を見せて'],
       relatedServices: [],
     });
     const active: CoachState = { ...state, phase: 'active' };
     expect(coachTurn(active, '目標を変えたい', TODAY)).toEqual({
       state: active,
-      text: CHANGE_GUIDE,
+      text: changeGuide('半年後'),
       suggestions: ['期限を変える: 半年後', '全体を見せて'],
       relatedServices: [],
     });
@@ -370,10 +371,9 @@ describe('タスクの追加 (進行中)', () => {
     expect(t.state).toEqual({ ...state, nodes: [...state.nodes, node], nextId: id + 1 });
     expect(t.suggestions).toEqual(['今日の予定']);
     expect(t.relatedServices).toEqual(EMPLOYEE_SERVICES());
-    // 返事は、番号・題・時間・期日を伝える 1 文目だけを留める。後ろに続く「時間が違えば作り直しの時に直します。」は留めない ——
-    // 作り直し (目標・期限の変更) は足したタスクを 30 分のまま引き継ぐので、その約束は守られていない (報告済みの疑い)。
+    // 番号・題・時間・期日だけを伝える (足したタスクの時間は作り直しでも変わらないので、直すとは約束しない)。
     const head = `#${id} 「資料を読む」を追加しました (30分・〜${milestone.due})。`;
-    expect(t.text.slice(0, head.length)).toBe(head);
+    expect(t.text).toBe(head);
     expect(milestone.due).toBe('2027-02-07');
 
     // 最初のマイルストーンのタスクがすべて済んでいれば、未完了が残る次のマイルストーンへ足す。

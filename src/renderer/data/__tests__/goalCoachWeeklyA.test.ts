@@ -47,19 +47,18 @@ const savable = (s: CoachState): void => {
 
 const ON_TRACK = '進みは今のところ遅れていません。ただ、順調な理由は来週も再現できる物ですか、それとも今週だけの事情ですか？ 達成の判断に使う数字 (聞き取りの「何で判断するか」) で実際に確かめましたか？';
 // 期待値は字面で持つ (製品の定数から組むと、定数が変わったときに期待値も一緒に動く)。7 = REVIEW_WINDOW_DAYS は窓の検査が別に留める。
-const STALLED = '直近 7 日に完了したタスクは 0 件です。最初の一手を止めているのは、タスクの大きさ・時間・始め方のどれですか？ 「#番号 できなかった」と答えると、小さく割ります。';
+const STALLED = '直近 7 日に完了した記録のあるタスクは 0 件です。最初の一手を止めているのは、タスクの大きさ・時間・始め方のどれですか？ 「#番号 できなかった」と答えると、割れるときは小さく割ります。';
+const NOT_STARTED = '完了したタスクはまだありません。最初の 1 件に手を付ける日と時間は決まっていますか？ 今日やる物は「今日の予定」で分かります。';
 const NO_TASKS = '計画にタスクがありません。このままでは今日やることが決まりません。何から始めるか、「追加: ○○」で 1 つ足してください。';
 /** `mixed()` の計画に返す問い (期日を過ぎた #14 を名指しする)。数える側と会話の返事の 2 つの検査が同じ字面を読む。 */
 const MIXED_QUESTION =
-  '期日を過ぎた「タスク 4」(〜2026-12-22) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#14 できなかった」と教えてください。原因を 1 つ聞いて、小さく割って組み直します。';
+  '期日を過ぎた「タスク 4」(〜2026-12-22) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#14 できなかった」と教えてください。割れるときは、原因を 1 つ聞いて小さく割ります。';
 
 /**
  * 完了・未完了・期日超過・習慣が混ざった計画 (どの数字も別々の値になるように分を変えてある)。
  *
- * ★ 習慣の「今日の分が済んだ物」は、毎日の習慣と、今日済ませた・1 度も済ませていない週次の習慣でだけ見る。
- * 「数日前に済ませた週次の習慣」は標本に入れない —— 振り返りは `doneOn === today` で数える (= 済んでいない側) のに、
- * 今日の予定 (`habitDue`) は周期が来るまで「今日の分は残っていない」と扱うので、同じ習慣に 2 つの答えが出る。
- * どちらが正しいかは製品の側で決めることで、ここで片方を仕様として留めない。
+ * 習慣の行は「今日済ませた物」を数える (`doneOn` が今日の物だけ)。数日前に済ませた毎週の習慣は、今日の予定には
+ * 出ないが、今日済ませた物でもない。
  */
 const mixed = (): CoachState =>
   mini([
@@ -106,7 +105,7 @@ describe('今週の振り返り: 数字の全体', () => {
         '・直近 7 日の完了: 2 件 (完了日が記録されていない完了が 1 件あります)',
         '・期日を過ぎた未完了: 1 件 (#14)',
         '・期間の経過: 50% (完了率との差 -7 ポイント)',
-        '・習慣: 3 件 (今日の分が済んだ物 1 件)',
+        '・習慣: 3 件 (今日済ませた物 1 件)',
         '',
         `❓ ${MIXED_QUESTION}`,
       ].join('\n'),
@@ -207,7 +206,7 @@ describe('今週の振り返り: 期日を過ぎた未完了', () => {
     expect(r.overdue.map((n) => n.due)).toEqual([day(-20), day(-10), day(-10), day(-3), day(-3)]);
     // 問いが名指しするのは、いちばん古い期日の 1 件
     expect(r.question).toBe(
-      '期日を過ぎた「遅れ 13」(〜2026-12-03) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#13 できなかった」と教えてください。原因を 1 つ聞いて、小さく割って組み直します。',
+      '期日を過ぎた「遅れ 13」(〜2026-12-03) は、やらないと決めたのですか、それとも着手できなかったのですか？ 着手できなかったなら「#13 できなかった」と教えてください。割れるときは、原因を 1 つ聞いて小さく割ります。',
     );
     // 返事は先頭 3 件の番号と「ほか」を言い、ボタンは先頭の 1 件
     const t = say(s, '今週の振り返り');
@@ -258,12 +257,7 @@ describe('今週の振り返り: 期間の経過', () => {
     const r = weeklyReview(s, TODAY);
     expect(r).toEqual({ total: 0, done: 0, donePct: null, minutesPct: null, doneThisWeek: 0, doneUndated: 0, overdue: [], elapsedPct: null, habits: 0, habitsDoneToday: 0, question: NO_TASKS });
     const t = say(s, '今週の振り返り');
-    // 理由の字面までは留めない —— 期限そのものが無い計画に「日付を読めないので」と言うのは原因の取り違えで
-    // (読めないのではなく無い)、その文面を仕様にしない。留めるのは「割合を出さず、算出していないと言う」こと。
-    const line = t.text.split('\n')[4] ?? '';
-    expect(line.startsWith('・期間の経過: ')).toBe(true);
-    expect(line.endsWith('算出していません')).toBe(true);
-    expect(line.includes('%')).toBe(false);
+    expect(t.text.split('\n')[4]).toBe('・期間の経過: 期限が無いので算出していません');
     expect(t.relatedServices).toEqual([]);
     // 対: ゴールに期限が在れば数字で言う
     expect(say(mini([]), '今週の振り返り').text.split('\n')[4]).toBe('・期間の経過: 50%');
@@ -284,7 +278,7 @@ describe('今週の振り返り: 問いの選び方 (止まっているか)', ()
   it('★ 未完了が在り、直近に完了が無く、開始から 7 日たっていれば「止めている物」を問う (6 日ではまだ問わない)', () => {
     const q = (startedOn: string): string => weeklyReview(mini([{}, {}], { startedOn }), TODAY).question;
     expect(REVIEW_WINDOW_DAYS).toBe(7);
-    expect(q(day(-6))).toBe(ON_TRACK);
+    expect(q(day(-6))).toBe(NOT_STARTED);
     expect(q(day(-7))).toBe(STALLED);
     expect(q(day(-8))).toBe(STALLED);
   });
@@ -314,7 +308,7 @@ describe('今週の振り返り: 習慣', () => {
     savable(s);
     const r = weeklyReview(s, TODAY);
     expect([r.habits, r.habitsDoneToday, r.total]).toEqual([3, 1, 1]);
-    expect(say(s, '今週の振り返り').text.split('\n')[5]).toBe('・習慣: 3 件 (今日の分が済んだ物 1 件)');
+    expect(say(s, '今週の振り返り').text.split('\n')[5]).toBe('・習慣: 3 件 (今日済ませた物 1 件)');
     // 翌日に見れば、今日済ませた物は「今日の分」ではなくなり、どれも済んでいない
     expect(weeklyReview(s, day(1)).habitsDoneToday).toBe(0);
     // 昨日の時点で見れば、昨日済ませた 1 件
@@ -324,8 +318,7 @@ describe('今週の振り返り: 習慣', () => {
   it('どれも今日済んでいれば件数と同じ・どれも済んでいなければ 0', () => {
     const all = weeklyReview(mini([{ repeat: 'daily', doneOn: TODAY }, { repeat: 'weekly', doneOn: TODAY }]), TODAY);
     expect([all.habits, all.habitsDoneToday]).toEqual([2, 2]);
-    // (数日前に済ませた週次の習慣は入れない —— `mixed()` の注記のとおり、今日の予定と答えが分かれる形)
-    const none = weeklyReview(mini([{ repeat: 'weekly' }, { repeat: 'daily', doneOn: day(-3) }]), TODAY);
+    const none = weeklyReview(mini([{ repeat: 'weekly', doneOn: day(-2) }, { repeat: 'daily', doneOn: day(-3) }]), TODAY);
     expect([none.habits, none.habitsDoneToday]).toEqual([2, 0]);
   });
 

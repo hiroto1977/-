@@ -214,9 +214,8 @@ describe('完了の報告: 番号が合わない・すでに済んでいる', ()
   it('周期の途中の毎週の習慣も、記録を変えずに「今日の予定」へ案内する', () => {
     const state = active(tree({}, { repeat: 'weekly', doneOn: '2026-12-17' })); // 6 日前
     const t = say(state, '#5 完了');
-    // 文は留めない: いまの答えは毎週の習慣にも「今日の分がすでに完了しています」と言う (済ませたのは 6 日前で、
-    // 記録するときは「今週の分」と言っている)。文の誤りを仕様として固定しないため、ここで見るのは状態とボタンだけ。
-    expect([t.state, t.suggestions, t.relatedServices]).toEqual([state, ['今日の予定'], related()]);
+    // 済ませたのは 6 日前なので「今日の分」とは言わない (記録するときの「今週の分」と同じ言い方をする)。
+    expect(t).toEqual({ state, text: `#5 「${T5}」は今週の分がすでに完了しています。`, suggestions: ['今日の予定'], relatedServices: related() });
   });
 });
 
@@ -280,9 +279,8 @@ describe('完了の報告: ふつうのタスク', () => {
     const next = active(tree(DONE, DONE));
     const t = say(state, '#5 完了');
     expect(t.state).toEqual(next);
-    // 文は「完了しました。」までを留める。その後ろの「「目標を決めたい」と話しかけてください」は留めない ——
-    // 計画が残っている間、その言葉はコーチが受けない (下のボタン「やり直し」が実際に働く道)。
-    expect(t.text.startsWith(`☑ #5 「${T5}」を完了にしました。残り 0 件。\n\n🎉 すべてのタスクが完了しました。`)).toBe(true);
+    // 次の目標の始め方は、下のボタン「やり直し」と同じ言葉で言う (計画が残っている間、「目標を決めたい」では始まらない)。
+    expect(t.text).toBe(`☑ #5 「${T5}」を完了にしました。残り 0 件。\n\n🎉 すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。次の目標を始めるときは「やり直し」と話しかけてください (今の計画は消えます)。`);
     // 予定の見出しは付かない (標本: 残りが在るときの答えには付く)
     expect(say(active(tree()), '#4 完了').text).toContain('📅');
     expect(t.text).not.toContain('📅');
@@ -330,26 +328,23 @@ describe('見直し・全体・使い方 (計画を確定した後)', () => {
     );
   });
 
-  it('★ 「コーチの使い方」は言い方の一覧を出し、挙げた言い方はどれもコーチが答える (番号の例は、実在のタスクの番号ならそのタスクとして読む)', () => {
+  it('★ 「コーチの使い方」は言い方の一覧を出し、挙げた言い方はどれもコーチが答える (番号の例は、実在のタスクの番号)', () => {
     const state = active(tree());
     const t = say(state, 'コーチの使い方');
     expect(t).toEqual({
       state,
-      text: '使える言い方: 「今日の予定」「全体を見せて」「#3 完了」「追加: ○○」「見直して」「#3 優先度を上げて」「#3 習慣にする」「#3 できなかった」「#3 取り消し」「今週の振り返り」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」',
+      text: '使える言い方: 「今日の予定」「全体を見せて」「見直して」「今週の振り返り」「追加: ○○」「#4 完了」「#4 優先度を上げて」「#4 習慣にする」「#4 できなかった」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」\n完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。',
       suggestions: ['今日の予定', '全体を見せて', '見直して'],
       relatedServices: related(),
     });
     expectPressable(t);
     const phrases = Array.from(t.text.matchAll(/「([^」]+)」/g), (m) => m[1] ?? '');
-    expect(phrases).toHaveLength(14);
+    expect(phrases).toHaveLength(15);
     for (const p of phrases) expect(coachTurn(state, p, TODAY), p).not.toBeNull();
-    // 例の番号 #3 は、この木では段階 (タスクではない) なので、そのまま言えば番号の確かめ方を案内される。
-    // 実在のタスクの番号 (#4) に置き換えた言い方は、どれもそのタスクについて答える。
-    const numbered = phrases.filter((p) => p.includes('#3'));
-    expect(numbered).toEqual(['#3 完了', '#3 優先度を上げて', '#3 習慣にする', '#3 できなかった', '#3 取り消し']);
-    for (const p of numbered) {
-      expect(say(state, p).text, p).toBe('#3 というタスクは見当たりません。「全体を見せて」で番号を確かめてください。');
-      expect(say(state, p.replace('#3', '#4')).text, p).toContain(`#4 「${T4}」`);
-    }
+    // 例の番号は、この計画に実在するタスク —— 挙げた言い方をそのまま打つと、どれもそのタスクについて答える。
+    const numbered = phrases.filter((p) => p.includes('#4'));
+    expect(numbered).toEqual(['#4 完了', '#4 優先度を上げて', '#4 習慣にする', '#4 できなかった']);
+    for (const p of numbered) expect(say(state, p).text, p).toContain('#4');
+    for (const p of numbered) expect(say(state, p).text, p).not.toContain('見当たりません');
   });
 });

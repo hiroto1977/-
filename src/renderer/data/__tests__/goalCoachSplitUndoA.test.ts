@@ -2,8 +2,6 @@
  * ゴールコーチ: 「できなかった」の原因の読み・完了の取り消し・割れないときの断り (2026-12-23)。
  *
  * ここで留めるのは **答えそのもの** である —— 文面・ボタン・返す状態を丸ごと比べる。
- * 例外は 2 か所で、どちらもその場に理由を書いた (習慣の案内の一部・すべて完了した計画での「できなかった」):
- * 利用者が従えない案内を、仕様として固定しないため。
  * - 原因の番号は「1」〜「3」を**それだけ**答えたときにだけ番号として読む (文の中の数字は番号ではない)。
  * - 取り消し・できなかったは、対象が無い / タスクでない / 完了していない / 完了済み / 習慣 / 小さすぎる、の
  *   それぞれに別の理由を言い、計画は変えない。
@@ -149,6 +147,9 @@ describe('完了の取り消し: 取り消せないときは理由を言い、�
   });
 });
 
+/** 割れる未完了のタスクが 1 つも無いときの返事。 */
+const NOTHING_TO_SPLIT = '小さく割れる未完了のタスクはありません (完了した物と習慣は割りません)。';
+
 describe('できなかった: 対象を決められないとき・割れないとき', () => {
   it('★ 番号が無く、今日の予定に割れる候補が無ければ、番号を聞く (計画は変えない)。聞いたとおりに番号を付ければ先へ進む', () => {
     const ask = 'どのタスクか分かりませんでした。「#番号 できなかった」と教えてください。(番号は「全体を見せて」で分かります)';
@@ -170,20 +171,18 @@ describe('できなかった: 対象を決められないとき・割れない�
     // 残っているのは習慣だけ (習慣は割らないので対象に選ばない。番号を付ければ習慣の案内へ進む)
     const habitOnly = patched(doneExcept(plan(), 4), 4, { repeat: 'daily' });
     expect(dailyPlan(habitOnly, TODAY).items.map((n) => n.id)).toEqual([4]);
-    expect(say(habitOnly, 'できなかった')).toStrictEqual(reply(habitOnly, ask, ['全体を見せて']));
+    // 番号を言わせても行き止まりなので、割れる物が無いことを言う
+    expect(say(habitOnly, 'できなかった')).toStrictEqual(reply(habitOnly, NOTHING_TO_SPLIT, ['全体を見せて']));
     expect(say(habitOnly, '#4 できなかった').text.startsWith('#4 は習慣なので割りません。')).toBe(true);
     // 標本: 今日の予定に未完了のタスクが在れば、番号が無くても先頭を対象にする
     expect(say(plan(), 'できなかった').state.splitFor).toBe(4);
   });
 
   it('すべて完了した計画で「できなかった」と言われても、計画は変えず、保留も作らない', () => {
-    // ここでは文面を留めない。この状態で「#番号 できなかった」と促しても、どの番号も「すでに完了しています」になる
-    // (同じ状態の「今日の予定」は「未完了のタスクはありません」と答える) —— 行き止まりの案内なので、仕様として固定しない。
+    // 「#番号 できなかった」とは促さない (どの番号も「すでに完了しています」になる行き止まり)。
     const finished = doneExcept(plan(), null);
     expect(dailyPlan(finished, TODAY).items).toEqual([]);
-    const t = say(finished, 'できなかった');
-    expect(t.state).toStrictEqual(finished);
-    expect(t.text.length).toBeGreaterThan(0);
+    expect(say(finished, 'できなかった')).toStrictEqual(reply(finished, NOTHING_TO_SPLIT, ['全体を見せて']));
   });
 
   it('★ 無い番号・タスクでない番号 (ゴール・段階) は「見当たりません」', () => {
@@ -202,11 +201,7 @@ describe('できなかった: 対象を決められないとき・割れない�
     const habit = say(plan(), '#5 習慣にする').state;
     expect(habit.nodes.find((n) => n.id === 5)?.repeat).toBe('daily');
     const t = say(habit, '#5 できなかった');
-    // 状態・ボタン・関連する画面は丸ごと比べる。文面は確かめられる部分だけを留める ——
-    // 「時間を短くするか」は留めない (コーチにはタスクの分を変える言い方が無く、案内として果たせない)。
-    expect({ ...t, text: '' }).toStrictEqual(reply(habit, '', ['全体を見せて']));
-    expect(t.text.startsWith('#5 は習慣なので割りません。')).toBe(true);
-    expect(t.text).toContain('「#5 習慣をやめる」で外してください。');
+    expect(t).toStrictEqual(reply(habit, '#5 は習慣なので割りません。続かないなら、「#5 習慣をやめる」で外してください。', ['全体を見せて']));
     // 標本: 案内した言い方は、そのまま通じる (習慣から外れ、ふつうの未完了のタスクに戻る)
     expect(say(habit, '#5 習慣をやめる').state).toStrictEqual(plan());
   });
@@ -216,7 +211,7 @@ describe('できなかった: 対象を決められないとき・割れない�
     expect(say(s, '#6 できなかった')).toStrictEqual(
       reply(
         s,
-        `#6 「メモを 1 行書く」は ${TOO_SMALL} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。割るより、「#6 優先度を上げて」今日の最初に置くか、「見直して」で時間が足りているか確かめてください。`,
+        `#6 「メモを 1 行書く」は ${TOO_SMALL} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。「#6 優先度を上げて」で予定の前のほうへ動かすか、「見直して」で期限と時間に無理が無いかを確かめてください。`,
         ['今日の予定', '見直して'],
       ),
     );

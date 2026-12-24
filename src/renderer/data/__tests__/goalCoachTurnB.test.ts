@@ -8,13 +8,6 @@
  *
  * 状態は 2 通りで用意する —— 聞き取りから実際に作った計画と、形を選んで手で組んだ計画。
  * 手で組んだ計画は、保存値として読める形であること (`sanitizeCoachState` が同じ物を返す) を先に確かめる。
- *
- * ★ 留めていない文が 2 つ在る (2026-12-23 の実測 —— どちらも今の製品では果たせない案内なので、仕様として固定しない):
- * - 足した文の 2 文目「時間が違えば作り直しの時に直します。」—— 作り直し (「期限を変える: …」「目標を変える: …」) は
- *   自分で足したタスクを 30 分のまま引き継ぎ、所要時間を変える言い方はコーチに 1 つも無い。
- * - 上限の断りの 2 文目「完了した物を整理するか、やり直しで作り直してください。」—— 完了した物を減らす言い方が
- *   コーチに無い (「完了した物を整理して」はコーチが応答しない)。押せる答えも、同じ上限の別の断り
- *   (作り直しの側は「全体を見せて」「やり直し」) と揃っていないので、「全体を見せて」が在ることだけを見る。
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_NODES, PERSONAS, coachTurn, sanitizeCoachState, type CoachState, type CoachTurn, type GoalNode, type NodeKind } from '../goalCoach';
@@ -228,7 +221,7 @@ describe('追加: 足せないときは、計画を変えずに理由と次の�
     expect(full.nodes).toHaveLength(MAX_NODES);
     const refused = say(full, '追加: もう一つ');
     expect(refused.state).toEqual(full);
-    expect(firstSentence(refused)).toBe('計画が大きくなりすぎています (上限 200)。');
+    expect(refused.text).toBe('計画が大きくなりすぎているので、足していません (上限 200)。いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。');
     expect(refused.suggestions).toContain('全体を見せて');
     expect(refused.relatedServices).toEqual(PERSONA.services);
 
