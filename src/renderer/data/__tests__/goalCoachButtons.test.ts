@@ -7,7 +7,7 @@ import { isBriefingCommand } from '../agentBriefing';
 import { isGuideCommand } from '../agentGuide';
 import { parseMemoryCommand } from '../agentMemory';
 import { EMOTION_MARKERS } from '../chatbot';
-import { MAX_PLAN_BUTTONS, coachTurn, dailyPlan, isSafeForCoach, newCoachState, sanitizeCoachState, type CoachState, type CoachTurn } from '../goalCoach';
+import { MAX_PLAN_BUTTONS, coachTurn, dailyPlan, isSafeForCoach, newCoachState, sanitizeCoachState, withoutAsked, type CoachState, type CoachTurn } from '../goalCoach';
 
 const TODAY = '2026-12-23';
 
@@ -17,8 +17,8 @@ function press(state: CoachState, label: string): CoachTurn & { readonly state: 
   expect([parseMemoryCommand(label), isBriefingCommand(label), isGuideCommand(label)], label).toEqual([null, false, false]);
   const t = coachTurn(state, label, TODAY);
   expect(t, label).not.toBeNull();
-  // 保存して読み戻しても同じ状態
-  expect(sanitizeCoachState(JSON.parse(JSON.stringify(t!.state))), label).toEqual(t!.state);
+  // 保存して読み戻しても同じ状態 (期日を聞いた印だけは、次の 1 言だけの物なので残らない)
+  expect(sanitizeCoachState(JSON.parse(JSON.stringify(t!.state))), label).toEqual(t!.state && withoutAsked(t!.state));
   return t as CoachTurn & { readonly state: CoachState };
 }
 function started(hours = '1時間'): CoachTurn & { readonly state: CoachState } {

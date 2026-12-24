@@ -5,7 +5,7 @@
  * 長さは**いまの期限から暦どおりに**足す。今日からとも読める言い方は選んでもらい、早まる日は「延ばす」では受け取らない。
  */
 import { describe, expect, it } from 'vitest';
-import { coachTurn, type CoachState, type CoachTurn } from '../goalCoach';
+import { coachTurn, withoutAsked, type CoachState, type CoachTurn } from '../goalCoach';
 
 const TODAY = '2026-12-24';
 type Said = CoachTurn & { readonly state: CoachState };
@@ -40,9 +40,25 @@ describe('期限を延ばす: いまの期限から、暦どおりに', () => {
 
   it('★ 文のままの頼みも読む', () => {
     const s = active('2027-06-30');
-    for (const line of ['期限を3か月延ばして', '期限を3か月延ばす', '期限をあと3か月延ばしたいです', '期限を３ヶ月ほど延長してください', '期限を3か月延長', '締め切りを3か月伸ばして', '期日を3か月遅らせて', '目標の期限を三か月間延ばしたい。', '期限3か月延ばして', '期限を3か月延ばしてもらえますか？', '期限を3か月延ばしてくれる？', '期限を3か月延ばしてくれませんか？', '期限を3か月延ばしてもらえません？', '期限を3か月延ばすね', '期限を9月30日まで延ばして', '期限を9月末まで延長したい', '締切を9月30日に延ばしてください']) expect(dueAfter(s, line), line).toBe('2027-09-30');
+    for (const line of ['期限を3か月延ばして', '期限を3か月延ばす', '期限をあと3か月延ばしたいです', '期限を３ヶ月ほど延長してください', '期限を3か月延長', '締め切りを3か月伸ばして', '締め切りを3か月遅らせて', '期限は3か月延ばして', '期限だけ3か月延ばして', '忙しいので期限を3か月延ばして', 'まだ終わりません。期限を3か月延ばして', '目標を消さずに期限だけ3か月延ばして', '目標の期限を三か月間延ばしたい。', '期限3か月延ばして', '期限を3か月延ばしてもらえますか？', '期限を3か月延ばしてくれる？', '期限を3か月延ばしてくれませんか？', '期限を3か月延ばしてもらえません？', '期限を3か月延ばすね', '期限を9月30日まで延ばして', '期限を9月末まで延長したい', '締切を9月30日に延ばしてください']) expect(dueAfter(s, line), line).toBe('2027-09-30');
     expect(dueAfter(s, '期限を10日延ばして')).toBe('2027-07-10');
     expect(dueAfter(s, '期限を1週間延ばして')).toBe('2027-07-07');
+  });
+
+  it('★ 番号の無い「期日」は、タスクの日か目標の期限かを聞く。「計画を1か月延ばして」「忙しいので5日延ばして」も、変えずに言い方を案内する', () => {
+    const s = active('2027-06-30');
+    for (const [line, says] of [
+      ['期日を1か月延ばして', ['#4 の期日を延ばす: 1か月', '期限を延ばす: 1か月']],
+      ['期日を7月10日まで延ばして', ['期限を変える: 2027-07-10']],
+      ['計画を1か月延ばして', ['期限を延ばす: 1か月']],
+      ['スケジュール全体を1か月延ばしてください', ['期限を延ばす: 1か月']],
+      ['忙しいので5日延ばして', ['期限を延ばす: 5日間']],
+    ] as const) {
+      const t = say(s, line);
+      expect(withoutAsked(t.state), line).toEqual(s);
+      expect(t.suggestions, line).toEqual([...says, '全体を見せて']);
+      for (const v of says) expect(t.text, line).toContain(`「${v}」`);
+    }
   });
 
   it('★ 何日から何日へ変えたかを言い、計画を作り直し、完了した物は残す。確認中でも使える', () => {
@@ -64,7 +80,7 @@ describe('期限を延ばす: 決めずに確かめる', () => {
   it('★ 今日からとも読める長さは、2 つの言い方から選んでもらう (どちらも押せば通る)', () => {
     for (const line of ['期限をずらす: 1か月', '期限を更新: 1か月', '期限を変える: あと1か月', '期限を変える: できればあと1か月で', '期限を延ばす: 1か月以内', '期限を延ばす: 今日から1か月', '期限を延ばす: 残り1か月', '期限を1か月ずらして', '期限を1か月に延ばして', '期限を1か月まで延長したい', '期限を1か月ほどずらしたいです']) {
       const t = say(s, line);
-      expect(t.state, line).toBe(s);
+      expect(withoutAsked(t.state), line).toEqual(s);
       expect(t.suggestions, line).toEqual(['期限を延ばす: 1か月', '期限を変える: 1か月後', '全体を見せて']);
       expect(t.text, line).toContain('いまの期限 (2027-06-30) から延ばして 2027-07-30 にする');
     }
@@ -98,7 +114,7 @@ describe('期限を延ばす: 決めずに確かめる', () => {
   it('★ 長さを言わない・1 つに決まらない頼みには、どれだけ延ばすかを聞く', () => {
     for (const line of ['期限を延ばしたい', '期限を延長したい', '期限を遅らせて', '期限を2〜3か月延ばして', '期限を2、3か月延長して', '期限延長して', '締め切りを延ばしたい', '期限をもう少し延ばして', '期限を延長したいんだけど', '期限を延ばしたいな', '期限を延ばしてもいい？', '期限を延ばす:']) {
       const t = say(s, line);
-      expect(t.state, line).toBe(s);
+      expect(withoutAsked(t.state), line).toEqual(s);
       expect(t.text, line).toContain('どれだけ延ばしますか');
       expect(t.suggestions, line).toEqual(['期限を延ばす: 1か月', '期限を延ばす: 3か月', '全体を見せて']);
     }
@@ -124,7 +140,7 @@ describe('期限を延ばす: 決めずに確かめる', () => {
     // 確かめる問いも同じ (何日になるかを言い、変えない)
     for (const line of ['期限を3か月延ばす？', '期限を3か月延ばしてもいい？', '期限を3か月延長しても大丈夫ですか']) expect(say(s, line), line).toEqual(say(s, '3か月延ばして'));
     const t = say(s, '3か月延ばして');
-    expect(t.state).toBe(s);
+    expect(withoutAsked(t.state)).toEqual(s);
     expect(t.text).toContain('2027-06-30 から 2027-09-30 になります');
     expect(t.suggestions).toEqual(['期限を延ばす: 3か月', '全体を見せて']);
     expect(dueAfter(s, String(say(s, 'あと10日延ばして').suggestions[0]))).toBe('2027-07-10');
@@ -154,17 +170,33 @@ describe('期限を延ばす: 決めずに確かめる', () => {
   it('★ 長さとして読めない数は、読めなかったと言い、変えない', () => {
     for (const line of ['期限を0か月延ばして', '期限を延ばす: 0日間', '期限を1.5年延ばして', '期限を二三か月延ばして', '期限を99999年延ばして', '期限をずらす: 1.5か月']) {
       const t = say(s, line);
-      expect(t.state, line).toBe(s);
+      expect(withoutAsked(t.state), line).toEqual(s);
       expect(t.text, line).toContain('を延ばす長さとして読めませんでした');
     }
   });
 
+  it('★ 「〆切」「後ろ倒し」「先送り」「先延ばし」も、くだけた言い終わりも、同じ頼みとして読む', () => {
+    for (const line of ['〆切を3か月延ばして', '締め切りを3か月延ばして', '期限を3か月後ろ倒しして', '期限を3か月先送りにして', '期限を3か月先延ばしにして', '期限を3か月後ろにずらして', '期限を3か月延長でお願いします', '期限を3か月延ばしておいて', '期限を3か月延ばしといて', '期限を3か月延ばしてよ', '期限を3か月延ばしてくれ', '期限を3か月延ばしてくださいね', '期限を3か月延ばしてくれない？', '期限を3か月延ばしてもらっていい？', '期限を3か月延ばして🙏🏻', '期限を後ろ倒しする: 3か月', '期限を先送りにする: 3か月', '〆切を延ばす: 3か月', '締め切りを延長: 3か月']) expect(dueAfter(s, line), line).toBe('2027-09-30');
+    // 対照: 番号の無い「期日を変える: ○○」は、どのタスクのことか決まらないので読まない
+    expect(coachTurn(s, '期日を変える: 4月10日', TODAY)).toBeNull();
+  });
+
   it('★ ほかの物の期限の話では、目標の期限を変えない', () => {
-    for (const line of ['#4 の期限を延ばす: 1週間', '#4の期限を延ばす: 9月30日', '#4 期限を変える: 9月30日', '納品の期限を延ばす: 9月30日', '家賃の期限を変える: 来年9月末', '追加: 期限を延ばす: 1週間']) {
+    for (const line of ['納品の期限を延ばす: 9月30日', '家賃の期限を変える: 来年9月末', '追加: 期限を延ばす: 1週間']) {
       const t = say(s, line);
       expect(t.state, line).toBe(s);
-      expect(t.text, line).toContain('変えられるのは目標の期限だけです。期限は変えていません。');
+      expect(t.text, line).toContain('変えられるのは、目標の期限と、番号から話すタスクの期日 (「#4 の期日を延ばす: 1週間」) です。期限は変えていません。');
     }
+    // 番号が在れば、そのタスクの期日を (前置きが付いているので) 変えずに確かめる
+    for (const line of ['メモ: #4 の期限を延ばす: 1週間', 'メモ: #4期限を変える: 9月30日']) {
+      const t = say(s, line);
+      expect([t.state.nodes, t.state.answers], line).toEqual([s.nodes, s.answers]);
+      expect(t.text, line).toMatch(/^#4 「[^」]+」の期日は、?(?:まだ)?変えていません/u);
+    }
+    // 番号から話せばタスクの期日 (`goalCoachTaskDue.test.ts`)。動かせるタスクが無ければ、目標の期限だけと言う
+    expect(say(s, '#4 の期限を延ばす: 1週間').state.answers.due).toBe('2027-06-30');
+    const finished: CoachState = { ...s, nodes: s.nodes.map((n) => (n.kind === 'task' ? { ...n, done: true } : n)) };
+    expect(say(finished, '納品の期限を延ばす: 9月30日').text).toContain('変えられるのは目標の期限だけです。期限は変えていません。');
     // 目標の期限のことだったなら、案内のとおりに話せば変わる
     expect(say(s, '納品の期限を延ばす: 9月30日').text).toContain('「期限を延ばす: 9月30日」とだけ話してください');
     expect(dueAfter(s, '期限を延ばす: 9月30日')).toBe('2027-09-30');
@@ -182,7 +214,7 @@ describe('期限を延ばす: 決めずに確かめる', () => {
     expect(say(s, '期限を延ばす: 1年', '2027-12-01').state.answers.due).toBe('2028-06-30');
     // 今日から数えれば決められるなら、その言い方だけを出す
     const again = say(s, '期限を変える: あと2週間', '2027-12-01');
-    expect(again.state).toBe(s);
+    expect(withoutAsked(again.state)).toEqual(s);
     expect(again.suggestions).toEqual(['期限を変える: 2週間後', '全体を見せて']);
     expect(again.text).toContain('2027-12-15 になります');
     // 今日から数えても決められない長さは、延ばせないわけだけを言う

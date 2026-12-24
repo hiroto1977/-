@@ -13,6 +13,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { ChatbotWidget } from '../ChatbotWidget';
 import { COACH_STATE_KEY } from '../../data/coachStore';
 import { waitForElement, waitForText } from '../../__tests__/jsdomWait';
+import { addIsoDays } from '../../../shared/isoDate';
+import { localIsoDate } from '../../../shared/localDate';
 
 if (!('scrollTo' in Element.prototype)) {
   (Element.prototype as unknown as Record<string, unknown>).scrollTo = () => {};
@@ -187,6 +189,51 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     expect(after.nodes.find((n) => n.kind === 'goal')?.due).toBe(after.answers.due);
     expect(after.nodes.find((n) => n.title === first.title)?.done).toBe(true);
     expect(after.phase).toBe('active');
+  });
+
+  it('★ タスク 1 つの期日だけを動かして端末へ残す。「もう1週間延ばして」と、元の日へ戻すボタンも効く', async () => {
+    const el = await open();
+    await reachActive(el);
+    const before = saved();
+    const first = before.nodes.find((n) => n.kind === 'task') as SavedNode;
+    const dueOf = (days: number): string => addIsoDays(String(first.due), days) as string;
+    const moved = async (days: number): Promise<void> => {
+      await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', `"due":"${dueOf(days)}"`);
+      const after = saved();
+      expect(after.nodes.map((n) => (n.id === first.id ? { ...n, due: first.due } : n)).map(({ id, due, done }) => [id, due, done])).toEqual(before.nodes.map(({ id, due, done }) => [id, due, done]));
+      expect([after.nodes.find((n) => n.id === first.id)?.due, after.answers.due]).toEqual([dueOf(days), before.answers.due]);
+    };
+    await say(el, `#${first.id} を1週間延ばして`);
+    await moved(7);
+    await say(el, 'もう1週間延ばして');
+    await moved(14);
+    await press(el, `#${first.id} の期日を変える: ${dueOf(7)}`);
+    await moved(7);
+  });
+
+  it('★ 期日を確かめる問いには、すぐの「はい」だけが効く。別の話をはさんだ後の「はい」では動かさない', async () => {
+    const el = await open();
+    await reachActive(el);
+    const before = saved();
+    const first = before.nodes.find((n) => n.kind === 'task') as SavedNode;
+    const tomorrow = addIsoDays(localIsoDate(new Date()), 1) as string;
+    const ask = async (): Promise<void> => {
+      await say(el, `#${first.id} を明日にしてもいい？`);
+      await waitForText(() => el.textContent ?? '', `${tomorrow} にするなら`);
+    };
+    // コーチの話でない言葉には、ふだんのチャットが応える
+    for (const other of ['最近ずっと疲れたなと感じる', '電卓']) {
+      await ask();
+      await say(el, other);
+      await say(el, 'はい');
+      await say(el, '今日の予定');
+      await waitForText(() => el.textContent ?? '', '📅');
+      expect(saved().nodes, other).toEqual(before.nodes);
+    }
+    await ask();
+    await say(el, 'はい');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', `"due":"${tomorrow}"`);
+    expect(saved().nodes.filter((n) => n.due === tomorrow).map((n) => n.id)).toEqual([first.id]);
   });
 
   it('★ 「できなかった」→ 原因を答えるとタスクが割れて保存され、保留は残らない', async () => {

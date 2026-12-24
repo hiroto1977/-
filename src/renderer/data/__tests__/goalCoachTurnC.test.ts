@@ -333,17 +333,17 @@ describe('見直し・全体・使い方 (計画を確定した後)', () => {
     const t = say(state, 'コーチの使い方');
     expect(t).toEqual({
       state,
-      text: '使える言い方: 「今日の予定」「全体を見せて」「見直して」「今週の振り返り」「追加: ○○」「#4 完了」「#4 優先度を上げて」「#4 習慣にする」「#4 できなかった」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」\n完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。',
+      text: '使える言い方: 「今日の予定」「全体を見せて」「見直して」「今週の振り返り」「追加: ○○」「#4 完了」「#4 優先度を上げて」「#4 習慣にする」「#4 できなかった」「#4 の期日を延ばす: 1週間」「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」\n完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。',
       suggestions: ['今日の予定', '全体を見せて', '見直して'],
       relatedServices: related(),
     });
     expectPressable(t);
     const phrases = Array.from(t.text.matchAll(/「([^」]+)」/g), (m) => m[1] ?? '');
-    expect(phrases).toHaveLength(15);
+    expect(phrases).toHaveLength(16);
     for (const p of phrases) expect(coachTurn(state, p, TODAY), p).not.toBeNull();
     // 例の番号は、この計画に実在するタスク —— 挙げた言い方をそのまま打つと、どれもそのタスクについて答える。
     const numbered = phrases.filter((p) => p.includes('#4'));
-    expect(numbered).toEqual(['#4 完了', '#4 優先度を上げて', '#4 習慣にする', '#4 できなかった']);
+    expect(numbered).toEqual(['#4 完了', '#4 優先度を上げて', '#4 習慣にする', '#4 できなかった', '#4 の期日を延ばす: 1週間']);
     for (const p of numbered) expect(say(state, p).text, p).toContain('#4');
     for (const p of numbered) expect(say(state, p).text, p).not.toContain('見当たりません');
   });
