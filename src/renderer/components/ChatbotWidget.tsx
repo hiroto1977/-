@@ -26,7 +26,7 @@ import { APP_KNOWLEDGE } from '../appKnowledgeIndex';
 import { findInApp, knowledgeHintForLlm } from '../data/appKnowledge';
 import { useShell } from '../shellContext';
 import { EMOTION_MARKERS, replyTo, type ChatReply } from '../data/chatbot';
-import { coachSuggestions, coachTurn, dailyPlan, isSafeForCoach, personaOf, withoutAsked, type CoachState } from '../data/goalCoach';
+import { besideTalk, coachAside, COACH_UNDO, coachSuggestions, coachTurn, dailyPlan, isSafeForCoach, personaOf, undoneTurn, type CoachState } from '../data/goalCoach';
 import { clearCoachState, loadCoachState, saveCoachState } from '../data/coachStore';
 import { localIsoDate } from '../../shared/localDate';
 import { useParameters } from '../data/parameterOverrides';
@@ -39,6 +39,8 @@ import {
   AGENT_MEMORY_COLLECTION,
   AGENT_MEMORY_LABEL,
   agentMemoryRecord,
+  confirmsForgetAll,
+  isWholeMemoryAsk,
   forgetAllConfirmText,
   forgetIndexRefusal,
   forgottenText,
@@ -513,6 +515,11 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     coachNow.current = next;
     setCoachState(next);
   };
+  // 終了・やり直しで消した目標と計画。「元に戻す」のために、次のコーチの聞き取りが始まるまで持つ (保存しない)。
+  // 広い言い方 (「間違えた、戻して」) を受けるのは、消した直後の 1 言だけ (`fresh`)。
+  const coachBefore = useRef<{ readonly state: CoachState; fresh: boolean } | null>(null);
+  // 提案のボタンを最後に押した時刻 (2 度押しの 2 度目を受けない)。
+  const chipAt = useRef(0);
   // 開き直したら、途中だったコーチの続きのボタンを出す (2026-12-23)。計画ができた後は、いつもの提案の前に予定を足す。
   const [coachChips, setCoachChips] = useState<readonly string[]>(() => {
     if (coachLoad.state === null) return [];
@@ -533,6 +540,8 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
   const [pendingIntent, setPendingIntent] = useState<VoiceIntent | null>(null);
   // パーソナルエージェントの記憶を全部忘れる前の確認 (2026-12-20)。次に話しかけた言葉で確定か取りやめかを決める。
   const [pendingForgetAll, setPendingForgetAll] = useState(false);
+  // 覚えたことの番号つきの一覧を見せた直後か。直後の「2 番を消して」は、計画のタスクではなく、一覧の番号。
+  const memoryListed = useRef(false);
   // 記憶の書き換えが走っている間は次を受けない (候補のボタンを素早く 2 度押すと、同じ記憶を 2 件書く —— `busy` の
   // state は描き直すまで古いので、同じ瞬間の 2 回目を止められない)。
   const memoryInFlight = useRef(false);
@@ -663,7 +672,9 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         if (refusal !== null) return refusal;
         const row = ordered[cmd.index - 1]!;
         await getRecordStore().remove(row.id);
-        return forgottenText(cmd.index, row.data);
+        // 後ろの番号が詰まるので、新しい番号の一覧を見せる (前の一覧の「3 番」は、別の物になっている)。
+        const rest = ordered.filter((r) => r !== row).map((r) => r.data);
+        return forgottenText(cmd.index, row.data) + (rest.length < cmd.index ? '' : `\n番号が変わりました。\n${formatMemoryList(rest)}`);
       }
       // 全部忘れる: 1 度目は確認だけ。続けて「はい、全部忘れて」と話しかけたときだけ消す。
       if (!confirmingForgetAll || ordered.length === 0) {
@@ -727,7 +738,10 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     showGuided([]);
     // コーチが期日を聞いた・動かした印は、次の 1 言だけ (下の `coach` は印の在るまま渡る)。コーチが応えなければ、外したままにする ——
     // 残すと、別の話の後の「はい」が期日を動かす。
-    if (coach !== null) setCoach(withoutAsked(coach));
+    if (coach !== null) setCoach(besideTalk(coach));
+    const removed = coachBefore.current;
+    const undoFresh = removed?.fresh === true;
+    if (removed !== null) removed.fresh = false;
 
     // 覚えたことを送るかを尋ねていたら、その答え (2026-12-20 · 段 3)。ほかの言葉なら、尋ねていた質問は送らない。
     const share = pendingShare;
@@ -744,8 +758,11 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     // パーソナルエージェントの記憶 (2026-12-20)。「覚えて」「何を覚えてる？」「N 番を忘れて」の言い回しのときだけ答え、
     // それ以外は今までの経路 (コーチ・操作・計算・数字・案内) へ渡す。**危機・他害の言葉は先に寄り添いへ** (下の replyTo)。
     const guiding = isGuideCommand(text);
-    const memoryCommand = guiding || detectCrisis(text) || detectHarmToOthers(text) ? null : parseMemoryCommand(text);
-    const confirmingForgetAll = pendingForgetAll;
+    const planned = (coach !== null && coach.phase !== 'persona') || removed !== null;
+    const memoryAsk = guiding || detectCrisis(text) || detectHarmToOthers(text) ? null : parseMemoryCommand(text, planned, memoryListed.current);
+    const memoryCommand = memoryAsk !== null && coach?.phase === 'interview' && !isWholeMemoryAsk(text, memoryAsk) ? null : memoryAsk;
+    memoryListed.current = false;
+    const confirmingForgetAll = pendingForgetAll && confirmsForgetAll(text);
     setPendingForgetAll(false);
     if (memoryCommand !== null) {
       if (memoryInFlight.current) return;
@@ -755,6 +772,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
         memoryInFlight.current = false;
       });
       setBusy(false);
+      memoryListed.current = /^\d+\. /mu.test(answer);
       append({ role: 'bot', text: answer, routedThrough: AGENT_MEMORY_LABEL });
       return;
     }
@@ -861,14 +879,28 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     // ゴールコーチ。**危機・感情の言葉は渡さない** (下の replyTo = 寄り添いへ回る)。
     // コーチの言い回しでなければ `null` で、他の依頼 (操作・計算・質問) をそのまま答える。
     if (isSafeForCoach(text, EMOTION_MARKERS)) {
-      const t = coachTurn(coach, text, localIsoDate());
+      const undone = removed === null ? null : undoneTurn(removed.state, text, coach, undoFresh);
+      // 消した後に別の画面で新しい計画ができていたら、上書きせずに、その計画を続ける。
+      const elsewhere = undone !== null && undone.before === undefined ? loadCoachState().state : null;
+      if (elsewhere !== null && elsewhere.phase !== 'persona' && (coach === null || coach.phase === 'persona')) {
+        coachBefore.current = null;
+        setCoach(elsewhere);
+        setCoachChips(coachSuggestions(elsewhere));
+        append({ role: 'bot', text: '別の画面で新しい計画が始まっているので、戻していません。その計画を続けます。', routedThrough: 'ゴールコーチ' });
+        return;
+      }
+      const t = undone ?? coachTurn(coach, text, localIsoDate());
       if (t !== null) {
-        const saved = saveCoachState(t.state);
+        // 何も動いていない画面の返事 (「まだ戻せます」) では、保存に触らない (別の画面で作った計画を消さない)。
+        const saved = coach === null && t.state === null ? ({ ok: true } as const) : saveCoachState(t.state);
         setCoach(t.state);
+        // 立場の問いまでは、まだ何も答えていない。続けて「やり直し」と言っても、戻せるままにする。
+        const kept = t.state === null || t.state.phase === 'persona';
+        coachBefore.current = t.before !== undefined ? { state: t.before, fresh: true } : kept ? removed : null;
         // 覚えたことから、答えの候補と今日の予定の手がかりを添える (2026-12-22)。読めなければ何も添えず、コーチは今までどおり。
         const memoryRows = await readRecordsNow<Record<string, unknown>>(AGENT_MEMORY_COLLECTION);
         const hint = coachMemoryHint(coach, t.state, t.text, memoryRows === null ? [] : orderMemories(memoryRows).map((r) => r.data), localIsoDate());
-        setCoachChips(t.state === null ? [] : [...new Set([...hint.chips, ...t.suggestions])]);
+        setCoachChips(t.state === null && coachBefore.current === null ? [] : [...new Set([...(coachBefore.current !== null && t.before === undefined ? [COACH_UNDO] : []), ...hint.chips, ...t.suggestions])]);
         // 保存できなかったら、**その返事に足す** (翌日の予定が消えるので黙らない)。
         const storeWarn = saved.ok ? '' : `\n\n⚠ ${saved.message}`;
         // 計画が出た瞬間 (確認・開始) にだけ、関連する画面を会話の中で案内する (探させない)。
@@ -924,7 +956,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       ollamaNote = note;
     }
 
-    append({ role: 'bot', text: reply.text + storeNote + ollamaNote, routedThrough: reply.routedThrough });
+    append({ role: 'bot', text: reply.text + coachAside(coach, text, EMOTION_MARKERS) + storeNote + ollamaNote, routedThrough: reply.routedThrough });
 
     if (reply.kind === 'action' && reply.intent) {
       // **起こり得ないことに承認を求めない** (パス 109)。書き込み操作の必須項目は
@@ -1015,8 +1047,12 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
             type="button"
             className="ghost"
             onClick={() => {
+              // 会話と一緒に、コーチの答えと計画も消える (戻せない)。ボタンの名前からは分からないので、先に聞く (別の画面で作った計画も)。
+              const held = [coach, loadCoachState().state].find((v) => v !== null && v.phase !== 'persona');
+              if (held && !window.confirm(`会話の履歴と一緒に、ゴールコーチの${held.phase === 'interview' ? 'いままでの答え' : '目標と計画'}も消します。元に戻せません。消しますか？`)) return;
               clearChatbotHistory();
               setCoach(null);
+              coachBefore.current = null;
               setCoachChips([]);
               // 消した会話に付いていたボタン (画面を開く・「今日の予定」・覚えたことを送るかの答え) も下げる。
               showGuided([]);
@@ -1138,7 +1174,16 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
 
       <div className="concierge-chips">
         {(pendingShare !== null ? [MEMORY_SHARE_YES, MEMORY_SHARE_NO] : guided.length > 0 || guidedExtra.length > 0 ? guidedChips(guided.map(guideOpenPhrase), guidedExtra, coachChips) : coachChips.length > 0 ? coachChips : STARTER_SUGGESTIONS).map((s) => (
-          <button key={s} type="button" onClick={() => void send(s)}>
+          <button
+            key={s}
+            type="button"
+            onClick={(e) => {
+              // 2 度押しの 2 度目は、入れ替わったボタンに当たる (「元に戻す」の後の「進めて」・「目標を決めたい」の後の立場)。`detail` は、指やマウスで押した回数。
+              if (e.detail > 1 || (e.detail > 0 && Date.now() - chipAt.current < 400)) return;
+              chipAt.current = Date.now();
+              void send(s);
+            }}
+          >
             {s}
           </button>
         ))}

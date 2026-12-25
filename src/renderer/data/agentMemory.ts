@@ -83,6 +83,20 @@ const FORGET_ONE = /(\d{1,4})\s*(?:番|番目|つ目|個目)?\s*(?:を|の記憶
 /** 全部忘れる。 */
 const FORGET_ALL = /(?:全部|すべて|全て|みんな)(?:の記憶|のメモ)?\s*(?:を)?\s*(?:忘れて|消して|削除して)/u;
 
+/** 全部忘れる確認への「はい、全部忘れて」。「全部消していいの？」「全部消してほしくない」は違う。 */
+const FORGET_ALL_YES = /^[「\s]*(?:(?:はい|うん|ok|お願いします)[、,。\s]*)?(?:全部|すべて|全て|みんな)(?:の記憶|のメモ)?\s*を?\s*(?:忘れて|消して|削除して)(?:ください|下さい|いい(?:です)?よ?|ね|よ)?[\s。！!」]*$/iu;
+export const confirmsForgetAll = (text: string): boolean => FORGET_ALL_YES.test(text);
+
+/** 全体が、覚えたことの一覧の頼みか (「何を覚えてる？」「覚えていることを教えて」)。 */
+const LIST_ONLY = /^[「\s]*(?:私(?:の|について|のこと)?)?(?:(?:何|なに)を?(?:覚えて|記憶して|知って)い?(?:る|ます)|今?覚えてい?ること|(?:記憶|メモ)(?:の一覧)?)[をは]?(?:見せて|教えて|出して)?(?:ください)?[\sかの?？。！!」]*$/u;
+/** ゴールコーチの聞き取り中は、発話の全体が記憶の頼みのときだけ記憶の話 (「嫌なことを全部忘れて過ごしたい」「顔と名前を覚えていること」は、コーチの問いの答え)。 */
+export const isWholeMemoryAsk = (text: string, c: MemoryCommand): boolean => (c.op === 'forget-all' ? confirmsForgetAll(text) : c.op !== 'list' || LIST_ONLY.test(text));
+
+/** ゴールコーチの計画の話の言葉。 */
+const PLAN_TALK = /計画|目標|タスク|コーチ|予定|やること|答え|スケジュール|プラン|ゴール/u;
+/** 覚えたことの話と、言い切っている言葉 —— 頼みが「忘れて」か、番号のすぐ隣に「記憶」「メモ」「覚えたこと」(「忘れてた、4番を消して」「メモしたから4番を消して」は、わけ)。 */
+const MEMORY_TALK = /忘れて(?:ください|下さい|ね)?[\s。！!]*$|(?:記憶|メモ|覚え(?:た|てい?る)(?:こと|物))(?:の|から)?\s*\d|\d\s*(?:番目?|つ目|個目)?の(?:記憶|メモ)/u;
+
 /** 「忘れて」で終わる (番号が無い) —— 何を忘れるかを尋ねる。 */
 const FORGET_BARE = /(?:記憶|メモ|覚えたこと)?(?:を)?\s*(?:忘れて|消して)(?:ください|下さい|ね)?\s*[。！!]*\s*$/u;
 
@@ -93,13 +107,18 @@ function halfWidthDigits(s: string): string {
 
 /**
  * 話しかけた文を記憶の言い回しとして読む。記憶の言い回しでなければ `null` (今までの経路へ渡す)。
+ * `planned` は、ゴールコーチの計画が在るか —— 在る間の「4 番を消して」「計画を全部消して」は計画の話かもしれないので、記憶を消さずに
+ * コーチへ渡す (コーチが「覚えたことを消すなら「4 番を忘れて」」と答える)。`listed` は、覚えたことの番号つきの一覧を見せた直後か —— 計画の語が
+ * 無い番号は、一覧の番号。
  */
-export function parseMemoryCommand(raw: string): MemoryCommand | null {
+export function parseMemoryCommand(raw: string, planned = false, listed = false): MemoryCommand | null {
   // 前後の空白は見ない (どの言い回しも前後の空白を許す形で書いてある)。空の文はどの言い回しにも当たらず null になる。
   const text = halfWidthDigits(raw);
 
-  if (FORGET_ALL.test(text)) return { op: 'forget-all' };
-  const one = FORGET_ONE.exec(text);
+  const plan = PLAN_TALK.test(text);
+  if (FORGET_ALL.test(text) && !(planned && plan)) return { op: 'forget-all' };
+  // 「#4 を消して」は、いつでも計画の番号の話。
+  const one = /[#＃♯]/u.test(text) || (planned && (plan || !(listed || MEMORY_TALK.test(text)))) ? null : FORGET_ONE.exec(text);
   if (one !== null) {
     const index = Number(one[1]);
     return { op: 'forget', index };
@@ -129,8 +148,8 @@ export function parseMemoryCommand(raw: string): MemoryCommand | null {
   }
 
   // 「〜を忘れて」で番号が無い。記憶の話であると読める形 (記憶 / メモ / 覚えたこと) のときだけ答える ——
-  // 「傘を忘れて困った」のような普通の文は今までの経路へ渡す。
-  if (/(?:記憶|メモ|覚えたこと)/u.test(text) && FORGET_BARE.test(text)) {
+  // 「傘を忘れて困った」のような普通の文は今までの経路へ渡す (計画が在る間の「メモしたから4番を消して」も、コーチへ)。
+  if (/(?:記憶|メモ|覚えたこと)/u.test(text) && FORGET_BARE.test(text) && !(planned && /\d/u.test(text))) {
     return { op: 'unclear', hint: '忘れる記憶の番号を教えてください (例:「2 番を忘れて」)。「何を覚えてる？」で番号つきの一覧を出します。' };
   }
   return null;

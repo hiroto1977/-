@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  isWholeMemoryAsk,
   agentMemoryRecord,
   forgetAllConfirmText,
   orderMemories,
@@ -19,6 +20,7 @@ import {
   parseMemoryCommand,
   recallMemoriesText,
   rememberedText,
+  confirmsForgetAll,
 } from '../agentMemory';
 
 describe('parseMemoryCommand — 記憶の言い回し', () => {
@@ -67,6 +69,22 @@ describe('parseMemoryCommand — 記憶の言い回し', () => {
       op: 'unclear',
       hint: '忘れる記憶の番号を教えてください (例:「2 番を忘れて」)。「何を覚えてる？」で番号つきの一覧を出します。',
     });
+  });
+
+  it('★ 「#4 を消して」は、計画の番号の話なので記憶を消さない。計画が在る間は「4 番を消して」「計画を全部消して」も消さない (「忘れて」なら消す)', () => {
+    for (const raw of ['#4 を消して', '＃4 を削除して', '#45 を消して', '# 4 を忘れて']) for (const planned of [false, true]) expect(parseMemoryCommand(raw, planned), raw).toBeNull();
+    for (const raw of ['4 番を消して', '4番を削除して', '4を消して', '計画を全部消して', '目標もタスクも全部削除して']) expect(parseMemoryCommand(raw, true), raw).toBeNull();
+    // 標本: 計画が無ければ、または「忘れて」「記憶」と言えば、今までどおり消す
+    expect(parseMemoryCommand('4 番を消して')).toEqual({ op: 'forget', index: 4 });
+    for (const raw of ['4 番を忘れて', '4番を忘れてください！', '4 番の記憶を消して', '4 番のメモを削除して', '4番目のメモを消して', '4つ目の記憶を消して', '記憶の4番を消して', 'メモから4番を消して', '覚えたことの4番を消して', '覚えていることの4番を消して']) expect(parseMemoryCommand(raw, true), raw).toEqual({ op: 'forget', index: 4 });
+    for (const raw of ['全部忘れて', 'すべての記憶を消して', 'メモを全部消して']) expect(parseMemoryCommand(raw, true), raw).toEqual({ op: 'forget-all' });
+    // わけの「忘れた」「覚える」・タスクや計画と名指しした番号は、記憶の話ではない
+    for (const raw of ['言い忘れてたけど4番を消して', '忘れてた、4番を消して', '忘れてました。4番を消してください', 'やるのを忘れていたので4番を消して', '忘れてしまったので4番を消して', 'メモを見ながらやったので4番を消して', 'メモしたから4番を消して', 'メモに書いたので5番を削除して', 'メモ済みなので4番を消して', '記憶にないので4番を消して', 'やるの忘れたので4番を削除して', '忘れそうなので4番を消して', '覚えられないので4番を消して', '英単語を覚えるタスク4番を消して', 'タスク4を忘れて', '計画の4番を忘れて', '#4 と 5 を忘れて', '♯4 を忘れて', '予定を全部消して', 'やることを全部消して', '今までの答えを全部消して', 'スケジュールを全部消して']) expect(parseMemoryCommand(raw, true), raw).toBeNull();
+  });
+
+  it('★ 全部忘れる確認は、言い切ったときだけ「はい」と読む (問い・打ち消し・ためらいでは消さない)', () => {
+    for (const raw of ['はい、全部忘れて', '全部忘れて', 'はい、全部消して', 'うん、全部消して', '全部消してください', '全部忘れてください！', '全部消していいよ', '「はい、全部忘れて」', 'すべての記憶を消して']) expect(confirmsForgetAll(raw), raw).toBe(true);
+    for (const raw of ['はい', '全部消していいの？', '全部消してもいい？', 'いや、全部消してほしくない', '全部消して、いや待って', 'やっぱり全部消して', '計画を全部消して', '全部忘れてしまった']) expect(confirmsForgetAll(raw), raw).toBe(false);
   });
 
   it('★ 記憶の言い回しでない文は null (今までの経路 —— 案内・操作・計算・質問 —— へ渡す)', () => {
@@ -170,6 +188,25 @@ describe('文', () => {
     expect(forgetIndexRefusal(3, 3)).toBeNull();
     expect(forgetIndexRefusal(4, 3)).toContain('4 番の記憶はありません (いま覚えているのは 1〜3 番)');
     expect(forgetIndexRefusal(0, 3)).toContain('0 番の記憶はありません');
+  });
+});
+
+describe('一覧を見せた直後と、ゴールコーチの聞き取り中', () => {
+  it('★ 一覧を見せた直後 (`listed`) の番号は、計画の語が無ければ一覧の番号 (「計画の3番」「#3」は、直後でも計画の番号)', () => {
+    for (const raw of ['3番を消して', '3 を削除して']) {
+      expect(parseMemoryCommand(raw, true, true), raw).toEqual({ op: 'forget', index: 3 });
+      expect(parseMemoryCommand(raw, true, false), raw).toBeNull();
+    }
+    for (const raw of ['計画の3番を消して', 'タスクの3番を忘れて', '#3 を消して', '計画を全部消して']) expect(parseMemoryCommand(raw, true, true), raw).toBeNull();
+  });
+
+  it('★ 聞き取り中は、発話の全体が記憶の頼みのときだけ記憶の話 (「嫌なことを全部忘れて過ごしたい」「顔と名前を覚えていること」は、答え)', () => {
+    const whole = (raw: string): boolean | null => {
+      const c = parseMemoryCommand(raw, true);
+      return c === null ? null : isWholeMemoryAsk(raw, c);
+    };
+    for (const raw of ['全部忘れて', 'はい、全部忘れて', '何を覚えてる？', '私のこと何を覚えてる？', '覚えていることを教えて', '記憶を見せて', 'メモの一覧を見せてください', '「朝は 9 時から」と覚えて', '2 番を忘れて', '歯医者について覚えてる？']) expect(whole(raw), raw).toBe(true);
+    for (const raw of ['借金を全部消して家を買う', '嫌なことを全部忘れて笑って過ごしたいから', '習ったことを全部忘れてしまう', 'お客さんの顔と名前を覚えていること', '年で覚えていることが少ない', '先生に言われたことを覚えていること']) expect(whole(raw), raw).toBe(false);
   });
 });
 

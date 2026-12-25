@@ -13,7 +13,7 @@ import { PERSONAS, coachTurn, dailyPlan, newCoachState, type CoachState } from '
 import { COACH_STATE_KEY } from '../../data/coachStore';
 import { ChatbotWidget, guidedChips } from '../ChatbotWidget';
 import { getRecordStore } from '../../data/store';
-import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL } from '../../data/agentMemory';
+import { AGENT_MEMORY_COLLECTION, AGENT_MEMORY_LABEL, agentMemoryRecord } from '../../data/agentMemory';
 import { AGENT_BRIEFING_LABEL } from '../../data/agentBriefing';
 import { AGENT_GUIDE_LABEL } from '../../data/agentGuide';
 import { CLAIM_CASES_COLLECTION } from '../../data/claimCases';
@@ -139,9 +139,81 @@ describe('AI コンシェルジュ — パーソナルエージェントの記�
     await say(el, 'はい、全部忘れて');
     await waitForText(() => (el.textContent ?? '').split('すべて忘れます').length > 2 ? 'twice' : '', 'twice');
     expect(await memories()).toEqual(['A', 'B']);
+    // 聞き返し・打ち消しでは消さず、もう一度確かめる (直す前は「全部消して」が入っていれば消した)
+    for (const [i, line] of ['全部消していいの？', 'いや、全部消してほしくない'].entries()) {
+      await say(el, line);
+      await waitForText(() => ((el.textContent ?? '').split('すべて忘れます').length > 3 + i ? '聞いた' : ''), '聞いた');
+      expect(await memories(), line).toEqual(['A', 'B']);
+    }
     await say(el, 'はい、全部忘れて');
     await waitForText(() => el.textContent ?? '', '覚えていたこと 2 件をすべて忘れました');
     expect(await memories()).toEqual([]);
+  });
+
+  it('★ 計画が在る間の「#4 を消して」「4番を消して」では、覚えたことを消さない (直す前は 4 番目を確認なしで消していた)。「4 番を忘れて」なら消す', async () => {
+    const plan = ['目標を決めたい', '会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて'].reduce<CoachState | null>((s, l) => coachTurn(s, l, localIsoDate())!.state, null);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(plan));
+    for (const n of [1, 2, 3, 4, 5]) await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord(`記憶${n}`, `2026-12-0${n}`));
+    const el = await ask('#4 を消して');
+    await waitForText(() => el.textContent ?? '', 'タスクを消すことは、まだできません。#4 「');
+    await say(el, '4番を消して');
+    await waitForText(() => el.textContent ?? '', '覚えたことを消すなら「4 番を忘れて」と話してください。');
+    expect((await memories()).length).toBe(5);
+    expect(JSON.parse(localStorage.getItem(COACH_STATE_KEY)!)).toEqual(JSON.parse(JSON.stringify(plan)));
+    await say(el, '4 番を忘れて');
+    await waitForText(() => el.textContent ?? '', '🧠 4 番「');
+    expect((await memories()).length).toBe(4);
+    // 番号が詰まるので、新しい番号の一覧を見せる (直す前は、前の一覧の「5 番」のつもりで言うと、別の物が消えるか断られた)
+    await waitForText(() => el.textContent ?? '', '番号が変わりました。\n🧠 覚えていること (4 件');
+    // 一覧を見せた直後の「2番を消して」は、一覧の番号
+    await say(el, '2番を消して');
+    await waitForText(() => el.textContent ?? '', '番号が変わりました。\n🧠 覚えていること (3 件');
+    expect((await memories()).length).toBe(3);
+    // 計画の話だと言えば、一覧の直後でも計画の番号
+    await say(el, '計画の2番を消して');
+    await waitForText(() => el.textContent ?? '', '2 番のタスクは、計画にありません。覚えたことを消すなら「2 番を忘れて」と話してください。');
+    expect((await memories()).length).toBe(3);
+    // 一覧の後に 1 言はさんだら、もう一覧の番号ではない
+    const lists = (): string => `一覧 ${String((el.textContent ?? '').split('🧠 覚えていること (3 件').length - 1)} 回`;
+    expect(lists()).toBe('一覧 1 回');
+    await say(el, '何を覚えてる？');
+    await waitForText(lists, '一覧 2 回');
+    await say(el, '今日の予定');
+    await waitForText(() => el.textContent ?? '', '📅');
+    await say(el, '3番を消して');
+    await waitForText(() => el.textContent ?? '', '覚えたことを消すなら「3 番を忘れて」と話してください。');
+    expect((await memories()).length).toBe(3);
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ 一覧が出なかった返事の直後の「1番を消して」は、計画の番号。最後の番号を忘れたときは、番号が変わらないので一覧を足さない', async () => {
+    const plan = ['目標を決めたい', '会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて'].reduce<CoachState | null>((s, l) => coachTurn(s, l, localIsoDate())!.state, null);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(plan));
+    for (const n of [1, 2]) await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord(`記憶${n}`, `2026-12-0${n}`));
+    const el = await ask('歯医者について覚えてる？');
+    await waitForText(() => el.textContent ?? '', '「歯医者」について覚えていることはありません。');
+    await say(el, '1番を消して');
+    await waitForText(() => el.textContent ?? '', '覚えたことを消すなら「1 番を忘れて」と話してください。');
+    expect((await memories()).length).toBe(2);
+    await say(el, '2 番を忘れて');
+    await waitForText(() => el.textContent ?? '', '🧠 2 番「');
+    expect((await memories()).length).toBe(1);
+    expect(el.textContent ?? '').not.toContain('番号が変わりました');
+  });
+
+  it('★ コーチの聞き取り中は、発話の全体が記憶の頼みのときだけ記憶の話と読む (直す前は「嫌なことを全部忘れて…」が、何度言っても答えに残らなかった)', async () => {
+    const goal = ['目標を決めたい', '会社員'].reduce<CoachState | null>((s, l) => coachTurn(s, l, localIsoDate())!.state, null);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(goal));
+    await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord('記憶1', '2026-12-01'));
+    const el = await ask('全部忘れて');
+    await waitForText(() => el.textContent ?? '', '1 件をすべて忘れます。元に戻せません');
+    await say(el, '何を覚えてる？');
+    await waitForText(() => el.textContent ?? '', '覚えていること (1 件');
+    await say(el, 'お客さんの顔と名前を覚えていること');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', 'お客さんの顔と名前を覚えていること');
+    await say(el, '嫌なことを全部忘れて笑って過ごしたいから');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '嫌なことを全部忘れて笑って過ごしたいから');
+    expect((await memories()).length).toBe(1);
   });
 
   it('★ 範囲外の番号は断り、何も消さない', async () => {
@@ -509,6 +581,7 @@ describe('AI コンシェルジュ — 「おはよう」にゴールコーチ�
     await briefing(el, 1);
     await waitForText(() => chips(el).join('|'), 'を開いて');
     expect(chips(el)).toContain('今日の予定'); // 針が的に当たる標本
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     const erase = await waitForElement(() => el.querySelector<HTMLButtonElement>('button[aria-label="会話履歴を消去"]'), '「🗑 履歴」のボタン');
     await act(async () => { erase.click(); });
     await waitForText(() => String(localStorage.getItem(COACH_STATE_KEY)), 'null');
@@ -533,6 +606,7 @@ describe('AI コンシェルジュ — 「おはよう」にゴールコーチ�
       const b = el.querySelector<HTMLButtonElement>('button[aria-label="会話履歴を消去"]');
       return b !== null && !b.disabled ? b : null;
     }, '押せる「🗑 履歴」');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     await act(async () => { erase.click(); });
     expect(localStorage.getItem(COACH_STATE_KEY)).toBeNull();
     await act(async () => { open(); });

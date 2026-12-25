@@ -124,11 +124,11 @@ describe('計画の全体: 木を 1 行 1 ノードで、深さの分だけ字�
     expect(renderTree(state).split('\n')).toHaveLength(TREE_NODES.length);
   });
 
-  it('「全体を見せて」と話すと、同じ木がそのまま返る (計画の確認中でも、進めている途中でも)', () => {
+  it('「全体を見せて」と話すと、同じ木が返る (計画の確認中は、進め方も言う)', () => {
     const active = stateOf('active', 'owner', TREE_NODES);
     expect(say(active, '全体を見せて')).toEqual({ state: active, text: TREE_TEXT, suggestions: ['今日の予定', '見直して'], relatedServices: personaOf('owner').services });
     const review = stateOf('review', 'owner', TREE_NODES);
-    expect(say(review, '全体を見せて')).toEqual({ state: review, text: TREE_TEXT, suggestions: ['進めて', 'やり直し'], relatedServices: personaOf('owner').services });
+    expect(say(review, '全体を見せて')).toEqual({ state: review, text: `${TREE_TEXT}\n\nこの計画で進めてよければ「進めて」と答えてください。`, suggestions: ['進めて', 'やり直し'], relatedServices: personaOf('owner').services });
   });
 
   it('親を持たないノードだけが根になる (根が 2 つあれば、それぞれを左端から始める)', () => {
@@ -286,7 +286,7 @@ describe('自分で疑ってみた点: 疑いは 1 行 1 つ、強い疑い (⚠
     expect(critique(review, TODAY)).toEqual([]);
     // 前提: この控えには期日を過ぎた未完了が無い (在れば、その件数を疑う点として挙げる)。
     expect(dailyPlan(review, TODAY).overdue).toEqual([]);
-    expect(say(review, '見直して')).toEqual({ state: review, text: `${CRITIQUE_HEAD}\n今の情報の範囲では、大きな穴は見当たりません。`, suggestions: ['進めて', 'やり直し'], relatedServices: [] });
+    expect(say(review, '見直して')).toEqual({ state: { ...review, dueFor: { ids: [], yes: null, later: false, farewell: null } }, text: `${CRITIQUE_HEAD}\n今の情報の範囲では、大きな穴は見当たりません。`, suggestions: ['進めて', 'やり直し'], relatedServices: [] });
     const active = stateOf('active', null, SMALL_NODES);
     expect(say(active, '見直して')).toEqual({ state: active, text: `${CRITIQUE_HEAD}\n今の情報の範囲では、大きな穴は見当たりません。`, suggestions: ['今日の予定', '全体を見せて'], relatedServices: [] });
   });
@@ -397,16 +397,16 @@ describe('立場の一覧: 1 から始まる番号つきで 1 行 1 つ。その
       expect(detectPersona(String(n)), id).toBe(id);
       const t = say(newCoachState(TODAY), String(n));
       expect(t.state?.persona, id).toBe(id);
-      expect(t.text.split('\n')[0], id).toBe(`「${label}」で進めます。いくつか質問します。(1/6)`);
+      expect(t.text.split('\n')[0], id).toBe(`「${label}」で進めます。いくつか質問します (やめるときは「コーチを終了」とだけ話してください)。(1/6)`);
     });
   });
 
-  it('読み取れない答えには、番号の範囲と一覧をもう一度見せる', () => {
+  it('読み取れない答えには、番号の範囲と一覧をもう一度見せ、やめ方も言う', () => {
     const state = newCoachState(TODAY);
     expect(say(state, 'うーん')).toEqual({
       state,
-      text: `読み取れませんでした。番号 (1〜7) か、あてはまる言葉で答えてください。\n${PERSONA_MENU}`,
-      suggestions: PERSONA_LABELS,
+      text: `読み取れませんでした。番号 (1〜7) か、あてはまる言葉で答えてください。\n${PERSONA_MENU}\n(やめるなら「コーチを終了」とだけ話してください)`,
+      suggestions: [...PERSONA_LABELS, 'コーチを終了'],
       relatedServices: [],
     });
   });
@@ -421,9 +421,10 @@ describe('関連する画面: 立場が決まっている間だけ出す。立�
     expect(say(active, '全体を見せて').relatedServices).toEqual(['kpi', 'business', 'funding', 'tax-accountant']);
     expect(say(active, 'やり直し')).toEqual({
       state: newCoachState(TODAY),
-      text: `最初からやり直します。\n${PERSONA_MENU}\n\n番号か、あてはまる言葉で答えてください。`,
-      suggestions: PERSONA_LABELS,
+      text: `最初からやり直します。間違えたときは、すぐ次に「元に戻す」と話すと戻せます。\n${PERSONA_MENU}\n\n番号か、あてはまる言葉で答えてください。`,
+      suggestions: [...PERSONA_LABELS, '元に戻す'],
       relatedServices: [],
+      before: active,
     });
   });
 
@@ -431,9 +432,10 @@ describe('関連する画面: 立場が決まっている間だけ出す。立�
     const active = stateOf('active', 'owner', TREE_NODES);
     expect(say(active, 'コーチをやめる')).toEqual({
       state: null,
-      text: 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。',
-      suggestions: ['目標を決めたい', '何ができる？'],
+      text: 'コーチを終了し、保存していた目標と計画を消しました。間違えたときは、すぐ次に「元に戻す」と話すと戻せます。また始めるときは「目標を決めたい」と話しかけてください。',
+      suggestions: ['元に戻す', '目標を決めたい', '何ができる？'],
       relatedServices: [],
+      before: active,
     });
   });
 });
