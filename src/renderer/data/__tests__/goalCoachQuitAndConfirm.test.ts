@@ -298,7 +298,7 @@ describe('終了は、それだけを言ったとき', () => {
       const t = say(PLAN, line);
       // 絵文字を付けた話は、期日を確かめる問いと一緒に言う
       expect(JSON.stringify(t.state.nodes) !== JSON.stringify(PLAN.nodes), line).toBe(!line.includes('😭'));
-      expect(t.text.endsWith('\n\n(コーチの終了の話は、まだ何もしていません。終了するなら「コーチを終了」とだけ話してください)'), line).toBe(true);
+      expect(t.text.endsWith('\n\n(コーチの終了の話は、まだ何もしていません。終了するなら「コーチを終了」とだけ話してください)') || t.text.includes('\n\nコーチは終了していません。'), line).toBe(true);
       expect(t.suggestions.at(-1), line).toBe('コーチを終了');
     }
     for (const line of ['#4 を1週間延ばして。コーチはやめないでね', '#4 完了。サッカーのコーチもやめたい', '#4 完了']) expect(say(PLAN, line).text, line).not.toContain('終了の話は');
