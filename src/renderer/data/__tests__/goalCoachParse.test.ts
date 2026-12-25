@@ -23,6 +23,7 @@ import {
   type CoachState,
   type CoachTurn,
   type PersonaId,
+  withoutAsked,
 } from '../goalCoach';
 
 const TODAY = '2026-12-23';
@@ -318,7 +319,7 @@ describe('英字の言い回しは大文字・小文字・全角を区別しな�
     for (const word of ['ok', 'OK', 'Ok', 'ＯＫ', 'ｏｋ', 'OK です']) expect(coachTurn(review, word, TODAY), word).toEqual(confirmed);
     // 標本: 確定の言葉でなければ、確認の段階に留まる
     const stay = say(review, 'うーん');
-    expect(stay.state).toBe(review);
+    expect(withoutAsked(stay.state)).toEqual(review);
     expect(stay.text).toBe('計画の確認中です。「進めて」で確定、「見直して」で疑う点の再確認、「やり直し」で最初からになります。');
   });
 });

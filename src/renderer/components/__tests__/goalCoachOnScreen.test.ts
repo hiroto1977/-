@@ -7,7 +7,7 @@
  * 端末に残り「🗑 履歴」で消えること・**つらい言葉はコーチに渡らず寄り添いへ回る**こと。
  * 純ロジックは `goalCoach.test.ts` が持つ。ここは配線 (描いて打つ) だけを留める。
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChatbotWidget } from '../ChatbotWidget';
@@ -143,15 +143,207 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     expect(localStorage.getItem(COACH_STATE_KEY)).toBeNull();
   });
 
-  it('★ 「🗑 履歴」は会話と一緒に預かった目標も消す', async () => {
+  const state = (): unknown => JSON.parse(localStorage.getItem(COACH_STATE_KEY) ?? 'null');
+  const chipsOf = (el: HTMLElement): (string | null)[] => Array.from(el.querySelectorAll('.concierge-chips button')).map((b) => b.textContent);
+  /** 進行中の計画まで進めた画面と、端末に残った計画。 */
+  async function withPlan(upTo: 'review' | 'active' = 'active'): Promise<{ el: HTMLElement; plan: unknown }> {
+    const el = await open();
+    for (const line of INTERVIEW) await say(el, line);
+    if (upTo === 'active') await say(el, 'これで進める');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', `"phase":"${upTo}"`);
+    return { el, plan: state() };
+  }
+
+  it('★ 終了・やり直しで消した計画は、「元に戻す」で端末へ戻る。ほかの話や、もう 1 度の「やり直し」をはさんでも戻せる', async () => {
+    const { el, plan } = await withPlan();
+    // 終了 → ボタンで戻す
+    await say(el, 'コーチを終了');
+    await waitForText(() => el.textContent ?? '', 'コーチを終了し、保存していた目標と計画を消しました。');
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBeNull();
+    await press(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', '元に戻しました。目標と計画は、そのままです。');
+    expect(state()).toEqual(plan);
+    expect(chipsOf(el)).toEqual(['今日の予定', '全体を見せて']);
+
+    // やり直し → もう 1 度やり直し → 言葉で戻す
+    await say(el, 'やり直し');
+    await waitForText(() => el.textContent ?? '', '最初からやり直します。');
+    expect(state()).toMatchObject({ phase: 'persona', nodes: [] });
+    await say(el, 'やり直し');
+    await waitForText(() => el.textContent ?? '', 'まだ戻せます。');
+    await say(el, '間違えた、元に戻して');
+    await waitForText(() => JSON.stringify(state()), JSON.stringify(plan));
+
+    // 終了 → ほかの話 → ボタンが残っていて、押せば戻る
+    await say(el, 'コーチを終了');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', '(消えた)');
+    await say(el, '額面40万の手取りは？');
+    await waitForText(() => el.textContent ?? '', '手取り');
+    expect(chipsOf(el)).toContain('元に戻す');
+    await press(el, '元に戻す');
+    await waitForText(() => JSON.stringify(state()), JSON.stringify(plan));
+  });
+
+  it('★ 次の聞き取りを始めたら、前の計画は戻せない。効かないボタンを残さず、そう言う', async () => {
+    const { el } = await withPlan();
+    await say(el, 'コーチを終了');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', '(消えた)');
+    await say(el, '目標を決めたい');
+    await waitForText(() => String(chipsOf(el)), '元に戻す');
+    await press(el, '会社員');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"phase":"interview"');
+    expect(chipsOf(el)).not.toContain('元に戻す');
+    const now = state();
+    await say(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', '消した目標と計画は、もう戻せません (戻せるのは、消した直後だけです)。');
+    expect(state()).toEqual(now);
+  });
+
+  it('★ ボタンの 2 度押しの 2 度目は、入れ替わったボタンに当たっても受けない (「元に戻す」の後の「進めて」・「目標を決めたい」の後の立場)', async () => {
+    const clock = vi.spyOn(Date, 'now');
+    /** 指やマウスで押す (`detail` は、ブラウザが数えた続けて押した回数)。 */
+    const tap = async (el: HTMLElement, label: string, detail = 1): Promise<void> => {
+      const chip = await waitForElement(() => Array.from(el.querySelectorAll<HTMLButtonElement>('.concierge-chips button')).find((b) => b.textContent === label) ?? null, `候補のボタン「${label}」`);
+      await act(async () => { chip.dispatchEvent(new MouseEvent('click', { bubbles: true, detail })); });
+    };
+    try {
+      const { el, plan } = await withPlan('review');
+      let at = 1_800_000_000_000;
+      clock.mockImplementation(() => at);
+      await say(el, 'コーチをやめるとどうなる？');
+      await tap(el, 'コーチを終了');
+      await waitForText(() => el.textContent ?? '', 'コーチを終了し、保存していた目標と計画を消しました。');
+      at += 300;
+      await tap(el, '目標を決めたい');
+      expect(state()).toBeNull();
+      expect(chipsOf(el)).toContain('元に戻す');
+      at += 200;
+      await tap(el, '元に戻す');
+      await waitForText(() => JSON.stringify(state()), JSON.stringify(plan));
+      at += 300;
+      await tap(el, '進めて');
+      expect(state()).toEqual(plan);
+      // ゆっくりした 2 度押しも、ブラウザが 2 回目と数えたら受けない
+      at += 450;
+      await tap(el, '進めて', 2);
+      expect(state()).toEqual(plan);
+      // 対照: 間を置けば、ふつうに押せる。キーボード (`detail` が 0) は、いつでも押せる
+      await tap(el, '進めて');
+      await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"phase":"active"');
+      await press(el, '全体を見せて');
+      await waitForText(() => el.textContent ?? '', '🌱');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('★ 消した後に別の画面で新しい計画ができていたら、「元に戻す」で上書きせず、その計画を続ける', async () => {
+    const { el, plan } = await withPlan();
+    const other = { ...(plan as Record<string, unknown>), answers: { goal: '別の画面の目標' } };
+    for (const [line, saved] of [['コーチを終了', '(消えた)'], ['やり直し', '"phase":"persona"']] as const) {
+      await say(el, line);
+      await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', saved);
+      localStorage.setItem(COACH_STATE_KEY, JSON.stringify(other));
+      await say(el, '元に戻す');
+      await waitForText(() => ((el.textContent ?? '').split('別の画面で新しい計画が始まっているので、戻していません。その計画を続けます。').length > (line === 'やり直し' ? 2 : 1) ? '言った' : ''), '言った');
+      expect(state(), line).toEqual(other);
+      // 残ったボタンで、その計画を上書きしない
+      expect(chipsOf(el), line).toEqual(['今日の予定', '全体を見せて']);
+    }
+  });
+
+  const eraser = (el: HTMLElement): Promise<HTMLButtonElement> => waitForElement(() => el.querySelector<HTMLButtonElement>('button[aria-label="会話履歴を消去"]'), '「🗑 履歴」のボタン');
+
+  it('★ 計画の無い画面の返事では、別の画面で作った計画を消さない (「え？」「元に戻す」に答えるだけで、保存に触らない)', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { el, plan } = await withPlan();
+    const other = JSON.stringify({ ...(plan as Record<string, unknown>), answers: { goal: '別の画面の目標' } });
+    await say(el, 'コーチを終了');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', '(消えた)');
+    localStorage.setItem(COACH_STATE_KEY, other);
+    await say(el, 'え？');
+    await waitForText(() => el.textContent ?? '', 'まだ戻せます。「元に戻す」と話すと、消す前の続きに戻ります。');
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBe(other);
+    // 控えも無い画面 (🗑 履歴の後) でも同じ
+    await act(async () => { (await eraser(el)).click(); });
+    localStorage.setItem(COACH_STATE_KEY, other);
+    await say(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', '消した目標と計画は、もう戻せません');
+    expect(localStorage.getItem(COACH_STATE_KEY)).toBe(other);
+    confirm.mockRestore();
+  });
+
+  it('★ 気持ちの話で終わらせない・確定しない。コーチの続け方を添え、その後の「はい」でも計画は確定しない', async () => {
+    const { el, plan } = await withPlan('review');
+    await say(el, '不安でつらいので、コーチをやめたい');
+    await waitForText(() => el.textContent ?? '', '(コーチは続いています。終了するなら「コーチを終了」とだけ話してください)');
+    await say(el, 'はい');
+    await waitForText(() => el.textContent ?? '', '計画はまだ確認中です。この計画で進めてよければ「進めて」とだけ答えてください。');
+    expect(state()).toEqual(plan);
+    await say(el, '進めて');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"phase":"active"');
+  });
+
+  it('★ 「🗑 履歴」は会話と一緒に預かった目標も消す。答えや計画が在れば、消す前に聞く (直す前は、聞かずに計画ごと消した)', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { el, plan } = await withPlan();
+    await act(async () => { (await eraser(el)).click(); });
+    expect(confirm.mock.calls).toEqual([['会話の履歴と一緒に、ゴールコーチの目標と計画も消します。元に戻せません。消しますか？']]);
+    expect(state()).toEqual(plan);
+    expect(el.textContent ?? '').toContain('月の売上を 100 万円にする');
+    confirm.mockReturnValue(true);
+    await act(async () => { (await eraser(el)).click(); });
+    expect(state()).toBeNull();
+    // 消した計画は「元に戻す」でも戻らない (押せるボタンも出さない)
+    expect(chipsOf(el)).not.toContain('元に戻す');
+    await say(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', '消した目標と計画は、もう戻せません');
+    expect(state()).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it('★ 終了した後に「🗑 履歴」を押したら、画面が持っている控えも消える (「元に戻す」で戻らない)', async () => {
+    const { el } = await withPlan();
+    await say(el, 'コーチを終了');
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', '(消えた)');
+    expect(chipsOf(el)).toContain('元に戻す');
+    await act(async () => { (await eraser(el)).click(); });
+    expect(chipsOf(el)).not.toContain('元に戻す');
+    await say(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', '消した目標と計画は、もう戻せません');
+    expect(state()).toBeNull();
+  });
+
+  it('★ 「🗑 履歴」は、別の画面で作った計画も、消す前に聞く (直す前は、この画面で始めていなければ聞かずに消した)', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { el, plan } = await withPlan();
+    for (const [line, saved] of [['コーチを終了', '(消えた)'], ['目標を決めたい', '"phase":"persona"']] as const) {
+      await say(el, line);
+      await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '(消えた)', saved);
+      localStorage.setItem(COACH_STATE_KEY, JSON.stringify(plan));
+      confirm.mockClear();
+      await act(async () => { (await eraser(el)).click(); });
+      expect(confirm.mock.calls, line).toEqual([['会話の履歴と一緒に、ゴールコーチの目標と計画も消します。元に戻せません。消しますか？']]);
+      expect(state(), line).toEqual(plan);
+    }
+    confirm.mockRestore();
+  });
+
+  it('「🗑 履歴」は、まだ何も答えていなければ聞かずに消し、聞き取りの途中なら、消える物を言って聞く', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const el = await open();
     await say(el, '目標を決めたい');
     await waitForText(() => el.textContent ?? '', '経営者・事業主');
-    expect(localStorage.getItem(COACH_STATE_KEY)).not.toBeNull();
-    const clear = Array.from(el.querySelectorAll('button')).find((b) => b.getAttribute('aria-label') === '会話履歴を消去');
-    expect(clear).toBeDefined();
-    await act(async () => { clear!.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
-    expect(localStorage.getItem(COACH_STATE_KEY)).toBeNull();
+    expect(state()).not.toBeNull();
+    await act(async () => { (await eraser(el)).click(); });
+    expect(state()).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+    for (const line of ['目標を決めたい', '1', '月の売上を 100 万円にする']) await say(el, line);
+    await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '100 万円');
+    await act(async () => { (await eraser(el)).click(); });
+    expect(confirm.mock.calls).toEqual([['会話の履歴と一緒に、ゴールコーチのいままでの答えも消します。元に戻せません。消しますか？']]);
+    expect(state()).toMatchObject({ phase: 'interview' });
+    confirm.mockRestore();
   });
 
   it('★ つらい言葉はコーチに渡さない (目標の質問へ進まず、保存もしない)', async () => {

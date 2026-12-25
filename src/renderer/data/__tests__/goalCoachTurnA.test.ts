@@ -83,6 +83,11 @@ function reviewingWithoutPersona(): CoachState {
 /** 例の期限は、いまの期限と違う日になる物 (同じ日を案内すると、押しても変わらない)。 */
 const changeGuide = (due: string): string => `変える内容をコロンの後ろに書いてください。\n例: 「目標を変える: 月の売上を 120 万円にする」「期限を変える: ${due}」(「3月31日」のような日付も読めます)`;
 
+/** 確認中に別の事を聞いた印 (次の「はい」「わかりました」で、計画を確定しない)。保存はしない。 */
+const asked = (state: CoachState, more: object = {}): CoachState => ({ ...state, dueFor: { ids: [], yes: null, later: false, ...more } });
+/** 確認中に読み取れない話をした印 (次の「はい」では確定しないが、「はい、進めてください」なら確定する)。 */
+const UNREAD = { farewell: null };
+
 describe('入口・終了・やり直しの返事', () => {
   it('★ 状態が無いときの入口の言葉には、自己紹介と立場の一覧を返し、立場の問いから始める', () => {
     expect(coachTurn(null, '目標を決めたい', TODAY)).toEqual({
@@ -99,21 +104,23 @@ describe('入口・終了・やり直しの返事', () => {
     const t = coachTurn(running().state, 'コーチをやめる', TODAY);
     expect(t).toEqual({
       state: null,
-      text: 'コーチを終了し、保存していた目標と計画を消しました。また始めるときは「目標を決めたい」と話しかけてください。',
-      suggestions: ['目標を決めたい', '何ができる？'],
+      text: 'コーチを終了し、保存していた目標と計画を消しました。間違えたときは、すぐ次に「元に戻す」と話すと戻せます。また始めるときは「目標を決めたい」と話しかけてください。',
+      suggestions: ['元に戻す', '目標を決めたい', '何ができる？'],
       relatedServices: [],
+      before: running().state,
     });
-    // 案内した言葉・1 つ目のボタンで、本当にまた始められる。
+    // 案内した言葉・2 つ目のボタンで、本当にまた始められる。
     expect(isCoachEntry('目標を決めたい')).toBe(true);
-    expect(coachTurn(null, t!.suggestions[0]!, TODAY)?.state).toEqual(newCoachState(TODAY));
+    expect(coachTurn(null, t!.suggestions[1]!, TODAY)?.state).toEqual(newCoachState(TODAY));
   });
 
   it('★ 「やり直し」は立場の問いへ戻り、立場の一覧をもう一度見せる', () => {
     expect(coachTurn(reviewing().state, 'やり直し', TODAY)).toEqual({
       state: newCoachState(TODAY),
-      text: `最初からやり直します。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`,
-      suggestions: personaChips(),
+      text: `最初からやり直します。間違えたときは、すぐ次に「元に戻す」と話すと戻せます。\n${personaMenu()}\n\n番号か、あてはまる言葉で答えてください。`,
+      suggestions: [...personaChips(), '元に戻す'],
       relatedServices: [],
+      before: reviewing().state,
     });
   });
 });
@@ -157,7 +164,7 @@ describe('目標・期限の変更は、計画ができてから (確認中・�
     // 案内を返すだけで、計画は変えない。
     const review = reviewing().state;
     expect(coachTurn(review, answer, TODAY)).toEqual({
-      state: review,
+      state: asked(review),
       text: changeGuide('3か月後'),
       suggestions: ['期限を変える: 3か月後', '全体を見せて'],
       relatedServices: EMPLOYEE_SERVICES(),
@@ -168,8 +175,8 @@ describe('目標・期限の変更は、計画ができてから (確認中・�
     const start = newCoachState(TODAY);
     expect(coachTurn(start, '期限を変えたい', TODAY)).toEqual({
       state: start,
-      text: `読み取れませんでした。番号 (1〜${PERSONAS.length}) か、あてはまる言葉で答えてください。\n${personaMenu()}`,
-      suggestions: personaChips(),
+      text: `読み取れませんでした。番号 (1〜${PERSONAS.length}) か、あてはまる言葉で答えてください。\n${personaMenu()}\n(やめるなら「コーチを終了」とだけ話してください)`,
+      suggestions: [...personaChips(), 'コーチを終了'],
       relatedServices: [],
     });
   });
@@ -180,7 +187,7 @@ describe('目標・期限の変更は、計画ができてから (確認中・�
     // 標本: この状態は、保存値としてそのまま読める (作り物の状態ではない)。
     expect(sanitizeCoachState(JSON.parse(JSON.stringify(state)))).toEqual(state);
     expect(coachTurn(state, '期限を変えたい', TODAY)).toEqual({
-      state,
+      state: asked(state),
       text: changeGuide('半年後'),
       suggestions: ['期限を変える: 半年後', '全体を見せて'],
       relatedServices: [],
@@ -275,7 +282,7 @@ describe('計画の確認中の返事', () => {
   it('★ 「見直して」は疑う点だけをもう一度見せ、進める・やり直すのボタンを出す', () => {
     const state = reviewing().state;
     expect(coachTurn(state, '見直して', TODAY)).toEqual({
-      state,
+      state: asked(state, UNREAD),
       text: `--- 自分で疑ってみた点 ---\n${critiqueText(state)}`,
       suggestions: ['進めて', 'やり直し'],
       relatedServices: EMPLOYEE_SERVICES(),
@@ -283,11 +290,11 @@ describe('計画の確認中の返事', () => {
     expect(critique(state, TODAY).length).toBeGreaterThan(0);
   });
 
-  it('★ 「全体を見せて」は木だけを見せ、進める・やり直すのボタンを出す', () => {
+  it('★ 「全体を見せて」は木と進め方を見せ、進める・やり直すのボタンを出す', () => {
     const state = reviewing().state;
     expect(coachTurn(state, '全体を見せて', TODAY)).toEqual({
       state,
-      text: renderTree(state),
+      text: `${renderTree(state)}\n\nこの計画で進めてよければ「進めて」と答えてください。`,
       suggestions: ['進めて', 'やり直し'],
       relatedServices: EMPLOYEE_SERVICES(),
     });
@@ -298,7 +305,7 @@ describe('計画の確認中の返事', () => {
     const state = reviewing().state;
     const t = coachTurn(state, 'こんにちは', TODAY);
     expect(t).toEqual({
-      state,
+      state: asked(state, UNREAD),
       text: '計画の確認中です。「進めて」で確定、「見直して」で疑う点の再確認、「やり直し」で最初からになります。',
       suggestions: ['進めて', '見直して', 'やり直し'],
       relatedServices: EMPLOYEE_SERVICES(),
@@ -311,7 +318,7 @@ describe('計画の確認中の返事', () => {
   it('立場の欠けた保存値でも、確認中の返事の関連画面は空で返す', () => {
     const state = reviewingWithoutPersona();
     expect(coachTurn(state, '見直して', TODAY)).toEqual({
-      state,
+      state: asked(state, UNREAD),
       text: `--- 自分で疑ってみた点 ---\n${critiqueText(state)}`,
       suggestions: ['進めて', 'やり直し'],
       relatedServices: [],
@@ -322,7 +329,7 @@ describe('計画の確認中の返事', () => {
 describe('「できなかった」の保留の後始末', () => {
   it('保留が無く、状態を変えない返事は、渡した状態をそのまま返す (組み直さない)', () => {
     const review = reviewing().state;
-    expect(coachTurn(review, '見直して', TODAY)?.state).toBe(review);
+    expect(coachTurn(review, '全体を見せて', TODAY)?.state).toBe(review);
     const active = running().state;
     expect(coachTurn(active, '全体を見せて', TODAY)?.state).toBe(active);
   });

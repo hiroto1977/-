@@ -84,7 +84,7 @@ describe('問いの出し方', () => {
   it('★ どの問いにも選び方と候補を添える (2026-12-23)', () => {
     const ask = (key: string) => QUESTIONS.find((q) => q.key === key)!.ask;
     const goal = run('owner');
-    expect(goal.text).toBe(`「経営者・事業主」で進めます。いくつか質問します。(1/6)\n${ask('goal')}\n${OPTIONS_NOTE}`);
+    expect(goal.text).toBe(`「経営者・事業主」で進めます。いくつか質問します (やめるときは「コーチを終了」とだけ話してください)。(1/6)\n${ask('goal')}\n${OPTIONS_NOTE}`);
     expect(goal.suggestions).toEqual(COACH_OPTIONS.owner.goal);
     expect(run('owner', ...BEFORE.why).text).toBe(`(2/6) ${ask('why')}\n${OPTIONS_NOTE}`);
     const due = run('owner', '続ける', '続けると変わるから');
@@ -103,7 +103,8 @@ describe('問いの出し方', () => {
   it('★ 立場のボタンは名前で出し、押すとその立場になる', () => {
     const start = coachTurn(null, '目標を決めたい', TODAY)!;
     expect(start.suggestions).toEqual(PERSONAS.map((p) => p.label));
-    expect(coachTurn(start.state, 'どれでもない', TODAY)!.suggestions).toEqual(start.suggestions);
+    // 読み取れなかったときは、やめ方のボタンも出す (最後に)
+    expect(coachTurn(start.state, 'どれでもない', TODAY)!.suggestions).toEqual([...start.suggestions, 'コーチを終了']);
     for (const p of PERSONAS) {
       expect(isSafeForCoach(p.label, EMOTION_MARKERS), p.label).toBe(true);
       expect(coachTurn(start.state, p.label, TODAY)!.state!.persona, p.label).toBe(p.id);

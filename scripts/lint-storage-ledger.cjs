@@ -226,7 +226,7 @@ const STORES = {
   'chatbot-requests': { medium: 'localstorage', holds: 'チャットの要求履歴', backedUp: false, sensitive: true },
   'chatbot-ollama-model': { medium: 'localstorage', holds: 'チャットで使うモデル名', backedUp: false },
   // ゴールコーチの状態 (目標・その理由・障害・使える時間・逆算した計画)。利用者の私的な目標なので sensitive。
-  // 外へは送らない (AI を使わない純ロジック)。消す手は会話の「コーチをやめる」と「すべてのデータを削除」。
+  // 外へは送らない (AI を使わない純ロジック)。消す手は会話の「コーチを終了」・「🗑 履歴」・「すべてのデータを削除」。
   'coach-state': { medium: 'localstorage', holds: 'ゴールコーチの目標と計画 (目標・理由・障害・計画)', backedUp: false, sensitive: true },
   'emotions.store': { medium: 'localstorage', holds: '気分の記録', backedUp: false, sensitive: true },
   'stocks.watchlist': { medium: 'localstorage', holds: '銘柄のウォッチリスト', backedUp: false },
