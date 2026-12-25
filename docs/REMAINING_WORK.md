@@ -1,6 +1,17 @@
 # Service Hub — 残りの作業手順書
 
 
+## ゴールコーチ: 「来週の月曜」「3月上旬」を日付に替えて読む (2026-12-25 · 利用者の答え「終わったらマージして進めて」)
+
+`src/renderer/data/goalCoach.ts` の `datedText` (日の言い方を日付に替える)・`datedTurn` (替えた話で行うか、確かめる)。検査は `goalCoachDayWords.test.ts` (新設)。
+
+「来週の月曜」「再来週の水曜」「金曜」は日付に替えて行う。週は月曜に始まる。タスクの期日・目標の期限・聞き取りの期限の答えで同じ。
+**1 日に決まらない言い方は決めない** —— 「3月上旬」「今週末」「来週中」「年度末」「2週間後の月曜」は、計画を変えずに「2027年3月10日にして」でよいかを、押せる形で聞く。
+今日と同じ曜日 (金曜に言う「金曜」) は、今日か来週か決まらないので今までどおり日を聞く。足すタスクの題とくり返しの曜日は替えない。
+
+- **まだ読まない**: 「来週」「来月」だけ・「来週の頭」「3月の頭」・祝日や連休の名前。
+
+
 ## ゴールコーチ: 番号の無い頼みを、題の言葉から読む (2026-12-25 · 利用者の答え「終わったらマージして進めて」)
 
 `src/renderer/data/goalCoach.ts` の `namedBy` (言葉が指すタスク)・`numberedClause` (話の頭でタスクを指した言葉を番号に替える)・`titledTurn` (番号の付いた頼みとして行う)・`whichTurn` (2〜3 個を指したら聞く)。
@@ -22859,12 +22870,12 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **120 ファイル / 324 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **120 ファイル / 326 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
+| `src/renderer/data/goalCoach.ts` | 15 |
 | `src/renderer/pages/TaxPage.tsx` | 14 |
-| `src/renderer/data/goalCoach.ts` | 13 |
 | `src/shared/funding.ts` | 13 |
 | `src/renderer/data/investments.ts` | 10 |
 | `src/shared/taxDeductions.ts` | 9 |
