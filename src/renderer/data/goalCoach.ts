@@ -3920,6 +3920,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string): Coa
   const talk = taskDueTalk(state, rawText, today, servicesOf(state));
   if (talk?.mode === 'now') return heldTurn(state, nameUnread(state, rawText, nameExit(rawText, talk.turn)));
   const other = otherTurn(withoutAsked(state), rawText, today);
+  const named = other === null || (other.state !== null && !changesPlan(state, other.state)) || SEVERAL.test(v) ? titledTurn(state, rawText, today) : null;
+  if (named !== null) return named;
   if (other === null || other.state === null) return other;
   // 別の事を聞いた直後の「はい」「このままでいい」は、計画の確定ではない (「期限を1か月延ばして進めて」は、変えてから確定する)。
   if (state.phase === 'review' && state.dueFor !== undefined && other.state.phase === 'active' && !changesPlan(state, other.state) && !/この(?:計画|プラン|内容)で/u.test(v) && (!agreesWith(v).go || (said !== null && /^(?:はい|うん|ええ|ok|オッケー|了解|承知|わか|分か|お願い|よろしく|大丈夫|いいです|どうぞ|そう|じゃあ?|では|あ[、,\s])|それで/u.test(v)))) return turn(withoutAsked(state), REVIEW_ASK, REVIEW_CHIPS);
@@ -4297,6 +4299,14 @@ interface Guess {
   /** 報告の後ろの話。 */
   readonly rest: string;
 }
+/** 題の言葉 (長い順)。「合わない」「やらない」も 1 つの言葉。 */
+const titleWords = (title: string): readonly string[] => [...new Set([...(title.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? []), ...thingWords(title)])].sort((a, b) => b.length - a.length);
+/** 話の中の題の言葉を印に替える (動きは ヰ・2 字以上は ヱ・1 字は ヮ)。題の中の「合わない」「目標」を、打ち消しや予定と読まない。 */
+const marked = (t: string, words: readonly string[], doing: string): string => words.reduce((v, w) => v.replaceAll(w, w === doing ? 'ヰ' : w.length > 1 ? 'ヱ' : 'ヮ'), t);
+/** 印の数。 */
+const marksIn = (t: string, mark: string): number => t.split(mark).length - 1;
+/** 題に無い言葉。 */
+const otherWords = (t: string): readonly string[] => [...thingWords(t.replace(/[ヰヱヮ]/gu, ' ').replace(NOT_THING, ' ')), ...(t.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? [])];
 /** 話の切れ目。 */
 const CLAUSE_END = /[。.!、,\s]+|(?:けど|のに|ので(?!き)|から)(?=.)|$/gu;
 /** 番号の無い話を、タスク 1 つの報告として読む。題と合わない・済んだと言い切らないなら null。 */
@@ -4310,10 +4320,8 @@ function guessNode(node: GoalNode, spoken: string): Guess | null {
   // 「見積書送ったよ」は、「見積書」の話と、題の動きが済んだ話。
   const past = pastOf(action);
   const did = past.test(t);
-  let said = did ? t.replace(past, (m) => (/ました$/u.test(m) ? '終わりました' : '終わった')) : t;
-  // 題の言葉を印に替える (動きは ヰ・2 字以上は ヱ・1 字は ヮ)。題の中の「合わない」「目標」を、打ち消しや予定と読まない。
-  const words = [...new Set([...(title.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? []), ...thingWords(title)])].sort((a, b) => b.length - a.length);
-  for (const w of words) said = said.replaceAll(w, w === doing ? 'ヰ' : w.length > 1 ? 'ヱ' : 'ヮ');
+  const words = titleWords(title);
+  const said = marked(did ? t.replace(past, (m) => (/ました$/u.test(m) ? '終わりました' : '終わった')) : t, words, doing);
   const ends = [...t.matchAll(CLAUSE_END)];
   for (const [i, m] of [...said.matchAll(CLAUSE_END)].entries()) {
     const cut = said.slice(0, m.index + m[0].length);
@@ -4321,10 +4329,9 @@ function guessNode(node: GoalNode, spoken: string): Guess | null {
     const rest = said.slice(cut.length);
     if (own === null) continue;
     if ((own !== '完了' && own !== 'できなかった') || TAKEN_BACK.test(rest) || NOT_YET.test(rest)) return null;
-    const count = (mark: string): number => cut.split(mark).length - 1;
-    const doings = count('ヰ') + (did ? 1 : 0);
-    const known = doings + count('ヱ') + (did ? count('ヮ') / 2 : 0);
-    const others = [...thingWords(cut.replace(/[ヰヱヮ]/gu, ' ').replace(NOT_THING, ' ')), ...(cut.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? [])];
+    const doings = marksIn(cut, 'ヰ') + (did ? 1 : 0);
+    const known = doings + marksIn(cut, 'ヱ') + (did ? marksIn(cut, 'ヮ') / 2 : 0);
+    const others = otherWords(cut);
     if ((known < 2 && doings === 0) || others.length > (known >= 2 ? 2 : 0)) return null;
     const all = others.length === 0;
     const whole = words.every((w) => (w === doing && did) || t.includes(w));
@@ -4354,6 +4361,55 @@ function guessTurn(state: CoachState, t: string, today: string, related: readonl
   const says = same.map((v) => [v.node, `#${v.node.id} ${v.say}`] as const).filter(([, say]) => works(state, say, today) || say.endsWith('できなかった')).slice(0, 3);
   if (says.length === 0) return null;
   return turn(state, `まだ何も変えていません。\n${says.map(([n, say]) => `「${n.title}」のことなら「${say}」`).join('、')}と話してください。`, [...says.map(([, say]) => say), '今日の予定'], related);
+}
+/** 番号の無い話が 2 つ以上続くか (「売上の一覧できた。費用の書き出しは明日にして」)。 */
+const SEVERAL = /[。、,!\n]\s*[^\s。、,!]/u;
+/** 頼みの頭の、タスクを指す言葉の後ろ。 */
+const AFTER_NAME = /(?:やつ|件|分|タスク)?(?:の(?=(?:期日|期限|締め?切|〆切|納期|優先|習慣|完了|チェック|やつ|件|分|タスク))|[をはも]|だけ|[、,\s]+)/gu;
+/** 言葉が指すタスク。題の言葉が 2 つ以上 (か、題のぜんぶ) で、題に無い言葉が無い物。 */
+function namedBy(state: CoachState, ref: string): readonly GoalNode[] {
+  const v = evened(ref).trim().replace(/の$/u, '');
+  if (v.length < 2 || v.length > 40) return [];
+  const tasks = state.nodes.filter((n) => n.kind === 'task');
+  const same = tasks.filter((n) => evened(fold(n.title)).replace(/\s/gu, '') === v.replace(/\s/gu, ''));
+  if (same.length > 0) return same;
+  return tasks.filter((n) => {
+    const title = evened(fold(n.title));
+    const said = marked(v, titleWords(title), thingWords(actionOf(title))[0] ?? '#');
+    return marksIn(said, 'ヰ') + marksIn(said, 'ヱ') + marksIn(said, 'ヮ') / 2 >= 2 && otherWords(said).length === 0;
+  });
+}
+/** 話の頭でタスクを指した言葉を、番号に替える (「売上の一覧を明日にして」→「#4 を明日にして」)。1 つに決まらなければ null。 */
+function numberedClause(state: CoachState, clause: string): string | null {
+  const report = guessesIn(state, clause.replace(/[。、,!\s]+$/u, ''));
+  if (report.length > 0) return isSureGuess(report) ? `#${String(report[0]?.node.id)} ${String(report[0]?.say)}。` : null;
+  for (const m of [...clause.matchAll(AFTER_NAME)].reverse()) {
+    const ref = clause.slice(0, m.index);
+    const refs = [[ref], ref.split(/と|、/u)].find((list) => list.every((v) => namedBy(state, v).length === 1));
+    if (refs !== undefined) return `${refs.map((v) => `#${String(namedBy(state, v)[0]?.id)}`).join('と')} ${clause.slice(m.index).replace(/^(?:やつ|件|分|タスク)/u, '')}`;
+  }
+  return null;
+}
+/** 2 つか 3 つのタスクを指す頼み (題「売上の集計」と「売上の集計を送る」が在るときの「売上の集計を明日にして」)。番号の付いた言い方を並べて聞く。 */
+function whichTurn(state: CoachState, t: string, today: string): CoachTurn | null {
+  for (const m of [...t.matchAll(AFTER_NAME)].reverse()) {
+    const nodes = namedBy(state, t.slice(0, m.index));
+    if (nodes.length === 0) continue;
+    const says = nodes.map((n) => [n, `#${n.id} ${t.slice(m.index)}`] as const).filter(([, say]) => works(state, say, today));
+    return nodes.length > 3 || says.length === 0 ? null : turn(state, `まだ何も変えていません。\n${says.map(([n, say]) => `「${n.title}」のことなら「${say}」`).join('、')}と話してください。`, says.map(([, say]) => say), servicesOf(state));
+  }
+  return null;
+}
+/** 番号の無い頼み (「売上の一覧を1週間延ばして」「費用の書き出しの優先度を上げて」) を、番号の付いた頼みとして行う。計画が変わらず、日も聞かないなら null。 */
+function titledTurn(state: CoachState, text: string, today: string): CoachTurn | null {
+  const t = oneSpace(fold(text)).trim();
+  if (t.length > 100 || /#|[0-9]\s*番/u.test(t) || ASKS_HELP.test(t)) return null;
+  const clauses = t.split(/(?<=[。!\n])|(?<=(?:て|た|よ|です|ます|けど|から|ので|で)[、,])/u);
+  const numbers = clauses.map((v) => numberedClause(state, v));
+  // 後ろの、どのタスクとも決まらない話は、番号で言ったときと同じに読む。
+  if (numbers[0] == null) return clauses.length === 1 ? whichTurn(state, t, today) : null;
+  const next = stepTurn(state, clauses.map((v, i) => numbers[i] ?? v).join(''), today);
+  return next === null || next.state === null || next.state.phase !== state.phase || !(changesPlan(state, next.state) || (next.state.dueFor !== undefined && next.state.dueFor !== state.dueFor)) ? null : next;
 }
 /** 番号の話が、頼みとも報告とも決まらないとき (「#4 が終わりません」「#4 は半分できた」「#4 終わった？」) の返事。何も変えずに、いまの様子と、通じる言い方を返す。 */
 function unclearTurn(state: CoachState, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
