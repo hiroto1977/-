@@ -33,6 +33,13 @@
  * `run` は原文を書き換えるので CI の門には載せない (判定の時間も掛かる —— 1 件 5〜60 秒)。
  * 書き換えは必ず `finally` で戻し、**内容で照合**して戻ったことを確かめる (戻らなければ exit 2)。
  * 毎日の dependency-audit は `run` の結果を報告に載せる (落ちた物は要対応)。
+ *
+ * **起動の回数が上限を決める (2026-12-25)。** 名指しは 279 件の書き換えに対して延べ 771 件
+ * (alsoRegressions 込み) + 原文の確かめ 302 件で、題名ごとに vitest を起動すると 1,073 回。
+ * workflow の 45 分上限では 1 回 2.5 秒しか許されず、2026-12-23・24 は上限で落ち、
+ * 25 日は完走した —— 境界の上で揺れていた。同じファイルの名指しは 1 回の vitest に束ね
+ * (判定は JSON 報告から題名ごとに読むので変わらない)、起動は 412 回になる。
+ * あわせて `npx` 経由 (1 回 0.4 秒前後) をやめ、node_modules の実体を直接起動する。
  */
 'use strict';
 
@@ -117,6 +124,36 @@ function titlePattern(title) {
  */
 function titleMatcher(title) {
   return new RegExp(titlePattern(title), 'u');
+}
+
+/** 複数の題名を 1 回の vitest の `-t` に束ねる形 (どれか 1 つに当たれば走る)。 */
+function titlesPattern(titles) {
+  return titles.map((t) => `(?:${titlePattern(t)})`).join('|');
+}
+
+/**
+ * 名指しの回帰検査をファイルごとに束ねる (純関数)。同じファイル・同じ題名の重複は 1 つにし、
+ * 最初に現れた順序を保つ。束ねた 1 回の報告から `verdictOf` が題名ごとに判定を読む。
+ */
+function groupRegsByFile(regs) {
+  const groups = [];
+  const byFile = new Map();
+  for (const reg of regs) {
+    let g = byFile.get(reg.file);
+    if (g === undefined) {
+      g = { file: reg.file, tests: [] };
+      byFile.set(reg.file, g);
+      groups.push(g);
+    }
+    if (!g.tests.includes(reg.test)) g.tests.push(reg.test);
+  }
+  return groups;
+}
+
+/** vitest の起動形。`npx` は 1 回ごとに解決の手間が掛かるので、実体が在れば直接起動する。 */
+function vitestArgv() {
+  const bin = path.join(WORK, 'node_modules', '.bin', 'vitest');
+  return fs.existsSync(bin) ? [bin] : ['npx', 'vitest'];
 }
 
 /** 1 行の書き換えの束。`find` / `replace` の 1 組でも、同じファイルへの `edits` の列でもよい。 */
@@ -251,7 +288,8 @@ function triage(ablations, ledger, args) {
 /** vitest を走らせ、落ちた検査 (場所と題名) を返す。報告が読めなければ null。 */
 function failedTests(argv) {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ablation-triage-')), 'report.json');
-  spawnSync('npx', [...argv, '--reporter=json', `--outputFile=${out}`], {
+  const [cmd, ...pre] = vitestArgv();
+  spawnSync(cmd, [...pre, ...argv.slice(1), '--reporter=json', `--outputFile=${out}`], {
     cwd: WORK,
     env: { ...process.env, CI: '' },
     encoding: 'utf8',
@@ -282,12 +320,13 @@ function applyEdits(text, edits) {
   return out;
 }
 
-/** vitest を名指しの 1 ファイル・名指しの題名だけで走らせ、JSON 報告を返す。 */
-function runVitest(file, title) {
+/** vitest を名指しの 1 ファイル・名指しの題名 (複数可) だけで走らせ、JSON 報告を返す。 */
+function runVitest(file, titles) {
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ablation-')), 'report.json');
+  const [cmd, ...pre] = vitestArgv();
   const res = spawnSync(
-    'npx',
-    ['vitest', 'run', file, '-t', titlePattern(title), '--reporter=json', `--outputFile=${out}`],
+    cmd,
+    [...pre, 'run', file, '-t', titlesPattern(Array.isArray(titles) ? titles : [titles]), '--reporter=json', `--outputFile=${out}`],
     // CI を空にする: vitest.config.ts は CI のとき失敗した検査を 2 回やり直すので、
     // 1 回目で状態を消費する検査が「通った」に化ける (パス 501 の実測)。
     { cwd: WORK, env: { ...process.env, CI: '' }, encoding: 'utf8', timeout: RUN_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
@@ -349,6 +388,16 @@ function combineVerdicts(list) {
   const broken = list.find((v) => v.verdict === 'load-error' || v.verdict === 'unmatched');
   if (broken !== undefined) return { verdict: broken.verdict, matched, failed, ...(broken.message ? { message: broken.message } : {}) };
   return { verdict: 'missed', matched, failed };
+}
+
+/** 名指しの回帰検査すべてを、ファイルごとに束ねて走らせ、題名ごとの判定を返す。 */
+function runRegs(regs) {
+  const verdicts = new Map();
+  for (const g of groupRegsByFile(regs)) {
+    const report = runVitest(g.file, g.tests).report;
+    for (const test of g.tests) verdicts.set(`${g.file}\u0000${test}`, verdictOf(report, test));
+  }
+  return regs.map((reg) => ({ test: reg.test, ...verdicts.get(`${reg.file}\u0000${reg.test}`) }));
 }
 
 function parseArgs(argv) {
@@ -439,19 +488,22 @@ function runAll(ablations, ledger, args) {
     console.error(problem);
     return 2;
   }
+  // 原文の確かめは、選ばれた書き換えの名指しすべてをファイルごとに束ねて先に済ませる
+  // (書き換えごとに題名単位で起動し直さない —— 上限の話は冒頭)。
   const baselines = new Map();
+  const allRegs = chosen.flatMap((a) => regressionsOf(threats.get(a.threat)));
+  for (const g of groupRegsByFile(allRegs)) {
+    const report = runVitest(g.file, g.tests).report;
+    for (const test of g.tests) {
+      const b = verdictOf(report, test);
+      // 原文では検査が「通る」= missed の形でなければならない。
+      baselines.set(`${g.file}\u0000${test}`, b.verdict === 'missed' ? 'ok' : `baseline-${b.verdict === 'caught' ? 'failed' : b.verdict}`);
+    }
+  }
   const rows = [];
   for (const a of chosen) {
     const regs = regressionsOf(threats.get(a.threat));
-    const bases = regs.map((reg) => {
-      const key = `${reg.file}\u0000${reg.test}`;
-      if (!baselines.has(key)) {
-        const b = verdictOf(runVitest(reg.file, reg.test).report, reg.test);
-        // 原文では検査が「通る」= missed の形でなければならない。
-        baselines.set(key, b.verdict === 'missed' ? 'ok' : `baseline-${b.verdict === 'caught' ? 'failed' : b.verdict}`);
-      }
-      return baselines.get(key);
-    });
+    const bases = regs.map((reg) => baselines.get(`${reg.file}\u0000${reg.test}`));
     const base = bases.find((b) => b !== 'ok');
     if (base !== undefined) {
       rows.push({ id: a.id, threat: a.threat, verdict: base, file: a.file });
@@ -463,7 +515,7 @@ function runAll(ablations, ledger, args) {
     let result;
     try {
       fs.writeFileSync(abs, applyEdits(original, editsOf(a)));
-      result = combineVerdicts(regs.map((reg) => ({ test: reg.test, ...verdictOf(runVitest(reg.file, reg.test).report, reg.test) })));
+      result = combineVerdicts(runRegs(regs));
     } finally {
       fs.writeFileSync(abs, original);
     }
@@ -489,7 +541,7 @@ function runAll(ablations, ledger, args) {
 }
 
 module.exports = {
-  selectAblations, ablationStatus, renderAblation, regressionsOf, combineVerdicts, editsOf, applyEdits, occurrences, titlePattern, titleMatcher, staticProblems, verdictOf, parseArgs, RUN_TIMEOUT_MS };
+  selectAblations, ablationStatus, renderAblation, regressionsOf, combineVerdicts, groupRegsByFile, titlesPattern, editsOf, applyEdits, occurrences, titlePattern, titleMatcher, staticProblems, verdictOf, parseArgs, RUN_TIMEOUT_MS };
 
 if (require.main === module) {
   process.exitCode = main(process.argv.slice(2));

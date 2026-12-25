@@ -27,6 +27,8 @@ const tool = req('../../../scripts/threat-ablation.cjs') as {
   staticProblems: (ablations: unknown[], ledger: unknown, readFile: (rel: string) => string) => string[];
   verdictOf: (report: unknown, title: string) => Verdict;
   combineVerdicts: (list: Verdict[]) => Verdict;
+  groupRegsByFile: (regs: { file: string; test: string }[]) => { file: string; tests: string[] }[];
+  titlesPattern: (titles: string[]) => string;
   regressionsOf: (threat: unknown) => { file: string; test: string }[];
   editsOf: (a: unknown) => { find: string; replace: string }[];
   applyEdits: (text: string, edits: { find: string; replace: string }[]) => string;
@@ -78,6 +80,16 @@ describe('判定 —— 名指しの検査の状態だけで決める (threat: T
     expect(tool.combineVerdicts([v('missed'), v('missed')]).verdict).toBe('missed');
     expect(tool.combineVerdicts([v('missed'), v('unmatched')]).verdict).toBe('unmatched');
     expect(tool.combineVerdicts([v('caught'), v('caught')])).toMatchObject({ matched: 2, failed: 2 });
+    // 同じファイルの名指しは 1 回の vitest に束ねる (題名ごとに起動し直すと 45 分の上限を超える —— 2026-12-23/24 実測)。
+    // 束ねても判定は題名ごとに読むので、束ね方は順序と重複の扱いだけを留める。
+    expect(tool.groupRegsByFile([
+      { file: 'a.test.ts', test: '一' }, { file: 'b.test.ts', test: '二' },
+      { file: 'a.test.ts', test: '三' }, { file: 'a.test.ts', test: '一' },
+    ])).toEqual([{ file: 'a.test.ts', tests: ['一', '三'] }, { file: 'b.test.ts', tests: ['二'] }]);
+    const re = new RegExp(tool.titlesPattern(['★ 一 (x)', '★ 二 %s']), 'u');
+    expect(re.test('★ 一 (x)')).toBe(true);
+    expect(re.test('★ 二 何か')).toBe(true);
+    expect(re.test('★ 三')).toBe(false);
   });
 
   it('書き換えは順に当たり、`$` を置換の記法として読まない', () => {
