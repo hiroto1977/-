@@ -1032,6 +1032,33 @@ function datedText(text: string, today: string, spans = false): string {
 }
 /** 日の言い方を日付に替えずに読む話 (足すタスクの題・くり返しの曜日)。 */
 const KEEPS_WORDS = /追加|足し|加え|登録|毎[日週月]|隔週|習慣/u;
+/** 日を言わずに、週や月だけで言った期日 (「来週にして」「来月まで延ばして」「3月にして」)。「来週やります」は、これからの話。 */
+const WHOLE_SPAN = /(?<![0-9一-龠かの])(?:(来週|再来週)|(来月|再来月)|([0-9]{1,2})\s*月)(?=(?:中|くらい|ぐらい|頃|ごろ)?(?:まで)?(?:に|へ|で|を)?\s*(?:し(?!か|ます)|変|かえ|延|伸|のば|ずら|お?願|頼|[。、,!?]|$))/u;
+/** 週や月だけで言った期日の、選べる日 (週は月・水・金曜、月は 1 日・15 日・末日)。先に選ぶ名前と日付。 */
+function daysOfSpan(span: RegExpExecArray, today: string): readonly (readonly [string, string])[] {
+  if (span[1] !== undefined) return ['月曜', '水曜', '金曜'].map((v) => [`${String(span[1])}の${v}`, datedText(`${String(span[1])}の${v}`, today)]);
+  const month = Number(today.slice(5, 7));
+  const ahead = span[3] === undefined ? month + (span[2] === '来月' ? 1 : 2) : Number(span[3]) < month ? Number(span[3]) + 12 : Number(span[3]);
+  const [year, mm] = [Number(today.slice(0, 4)) + (ahead > 12 ? 1 : 0), ((ahead - 1) % 12) + 1];
+  if (Number(span[3] ?? 1) < 1 || Number(span[3] ?? 1) > 12) return [];
+  const head = `${year}-${String(mm).padStart(2, '0')}`;
+  return [['1日', `${head}-01`], ['15日', `${head}-15`], ['末日', lastOfMonth(year, mm)]].map(([name, iso]) => [`${mm}月${String(name)}`, inKanji(String(iso))]);
+}
+/** 週や月だけで言った期日を読めなかった返事 (`unread`) の代わりに、選べる日を押せる形で出す。計画が変わる返事や、使える日が無いときは、その返事のまま。 */
+function withDays(unread: CoachTurn, before: CoachState, text: string, today: string): CoachTurn {
+  const t = text.normalize('NFKC');
+  const state = unread.state;
+  const span = state === null || t.length > 300 || !unread.text.includes('日付として読めませんでした') ? null : WHOLE_SPAN.exec(t);
+  const moves = (v: CoachTurn | null): boolean => state !== null && v?.state != null && (changesPlan(state, v.state) || v.state.answers.due !== state.answers.due);
+  if (state === null || span === null || changesPlan(before, state)) return unread;
+  const open = daysOfSpan(span, today).flatMap(([name, day]) => {
+    const say = `${t.slice(0, span.index)}${day}${t.slice(span.index + span[0].length)}`;
+    return moves(stepTurn(state, say, today)) ? [{ line: `・${name}: 「${say}」`, say }] : [];
+  });
+  if (open.length === 0) return unread;
+  const task = /^#[0-9]+ 「.+?」(?=の新しい期日)/u.exec(unread.text)?.[0];
+  return { ...unread, text: `まだ何も変えていません。${task === undefined ? '' : `${task}を、`}${span[0]}のどの日にしますか？\n${open.map((v) => v.line).join('\n')}\nほかの日なら、「3月5日」のように日付で話してください。`, suggestions: [...open.map((v) => v.say), '今日の予定'] };
+}
 /** 日の言い方を日付に替えて行う。1 日に決まらない言い方 (「3月上旬」) は、計画を変えずに、その日でよいかを聞く。替える言葉が無ければ null。 */
 function datedTurn(state: CoachState, text: string, today: string): CoachTurn | null {
   if ((state.phase !== 'active' && state.phase !== 'review') || KEEPS_WORDS.test(text.normalize('NFKC'))) return null;
@@ -3837,7 +3864,8 @@ export function coachSuggestions(state: CoachState): readonly string[] {
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
   const t = (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
-  return t === null || t.state === null ? t : { ...t, state: settlePending(t.state) };
+  if (t === null || t.state === null) return t;
+  return { ...(state === null ? t : withDays(t, state, rawText, today)), state: settlePending(t.state) };
 }
 
 /**
