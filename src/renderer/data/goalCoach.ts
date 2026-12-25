@@ -4271,6 +4271,90 @@ function sayTurn(state: CoachState, { id, words, say }: Told, today: string, rel
   if (say === '完了') return doneTurn(state, id, today, related);
   return String(say).startsWith('優先') ? priorityTurn(state, id, String(say).includes('上げ') ? 1 : -1, related) : habitTurn(state, id, say, related);
 }
+/** 題と照らさない言葉 (いつ・どのように・「やつ」・済んだと言う言葉)。 */
+const NOT_THING =
+  /今[日朝晩回週月]?|本日|昨[日夜晩]|一昨日|先[週月程日]|朝|昼|夜|夕方?|午[前後]|全[部て]|一[応旦気人通]|無[事理]|最後|結局|自分|何|作業|仕事|タスク|件|分|方|用|事|時|中|間|後|前|早|頑張|頼|大変|疲|作|書|数|終|完[了成]|済|片付|出来|達成|仕上|駄目|ダメ|失敗|断念|挫折|合|手|回|進|クリア|コンプリート|ok/gu;
+/** 話の中の、物や動きを指す字 (漢字・カタカナ・英字の並び)。 */
+const thingWords = (v: string): readonly string[] => v.match(/[一-龠々]+|[ァ-ヶー]{2,}|[a-z]{2,}/gu) ?? [];
+/** 題の終わりの動き (「一覧にする」の「一覧にする」、「候補を 5 つ書く」の「書く」)。 */
+const actionOf = (title: string): string => /(?:[一-龠々ァ-ヶーa-z]+にする|[一-龠々ァ-ヶーa-z](?![をがでへはものに])(?:[ぁ-ん一-龠々ァ-ヶーa-z0-9](?<![をがでへはものに]))*)$/u.exec(title)?.[0] ?? '';
+/** 動きを済ませたと言う形 (「一覧にした」「書きました」)。動きが名前 (「請求書の整理」の「整理」) なら「整理した」。 */
+function pastOf(action: string): RegExp {
+  const stem = action.slice(0, -1);
+  const pasts: Readonly<Record<string, string>> = { う: '(?:った|いました)', つ: '(?:った|ちました)', る: '(?:っ|り?まし)?た', く: '(?:い|っ|きまし)た', ぐ: '(?:いだ|ぎました)', す: 'し(?:まし)?た', む: '(?:んだ|みました)', ぶ: '(?:んだ|びました)', ぬ: '(?:んだ|にました)' };
+  const past = pasts[action.slice(-1)];
+  if (/する$/u.test(action)) return new RegExp(`${action.slice(0, -2)}[をも]?し(?:まし)?た`, 'gu');
+  return new RegExp(past === undefined ? `${action}[をも]?し(?:まし)?た` : `${stem}${past}`, 'gu');
+}
+/** 番号の無い報告 (「売上の一覧できたよ」「見積書送った」) が、どのタスクの話か。 */
+interface Guess {
+  readonly node: GoalNode;
+  readonly say: '完了' | 'できなかった';
+  /** 話の言葉が、どれも題に在るか。 */
+  readonly all: boolean;
+  /** 題の言葉が 2 つ以上と、終わりの動きが合うか (題の言葉をぜんぶ言ったときも)。 */
+  readonly sure: boolean;
+  /** 報告の後ろの話。 */
+  readonly rest: string;
+}
+/** 話の切れ目。 */
+const CLAUSE_END = /[。.!、,\s]+|(?:けど|のに|ので(?!き)|から)(?=.)|$/gu;
+/** 番号の無い話を、タスク 1 つの報告として読む。題と合わない・済んだと言い切らないなら null。 */
+function guessNode(node: GoalNode, spoken: string): Guess | null {
+  // 「行ってきた」は「行った」。
+  const t = spoken.replace(/(?<=[っいし])てき(?=た|ました)/gu, '');
+  const title = evened(fold(node.title));
+  const action = actionOf(title);
+  const doing = thingWords(action)[0] ?? '';
+  if (doing === '') return null;
+  // 「見積書送ったよ」は、「見積書」の話と、題の動きが済んだ話。
+  const past = pastOf(action);
+  const did = past.test(t);
+  let said = did ? t.replace(past, (m) => (/ました$/u.test(m) ? '終わりました' : '終わった')) : t;
+  // 題の言葉を印に替える (動きは ヰ・2 字以上は ヱ・1 字は ヮ)。題の中の「合わない」「目標」を、打ち消しや予定と読まない。
+  const words = [...new Set([...(title.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? []), ...thingWords(title)])].sort((a, b) => b.length - a.length);
+  for (const w of words) said = said.replaceAll(w, w === doing ? 'ヰ' : w.length > 1 ? 'ヱ' : 'ヮ');
+  const ends = [...t.matchAll(CLAUSE_END)];
+  for (const [i, m] of [...said.matchAll(CLAUSE_END)].entries()) {
+    const cut = said.slice(0, m.index + m[0].length);
+    const own = clearCommand(cut) ?? (FAIL_END.test(cut) && !IF_SAID.test(mainOf(cut)) ? 'できなかった' : null);
+    const rest = said.slice(cut.length);
+    if (own === null) continue;
+    if ((own !== '完了' && own !== 'できなかった') || TAKEN_BACK.test(rest) || NOT_YET.test(rest)) return null;
+    const count = (mark: string): number => cut.split(mark).length - 1;
+    const doings = count('ヰ') + (did ? 1 : 0);
+    const known = doings + count('ヱ') + (did ? count('ヮ') / 2 : 0);
+    const others = [...thingWords(cut.replace(/[ヰヱヮ]/gu, ' ').replace(NOT_THING, ' ')), ...(cut.match(/[一-龠々]?[ぁ-ん]{1,2}ない/gu) ?? [])];
+    if ((known < 2 && doings === 0) || others.length > (known >= 2 ? 2 : 0)) return null;
+    const all = others.length === 0;
+    const whole = words.every((w) => (w === doing && did) || t.includes(w));
+    const end = ends[i];
+    return { node, say: own, all, sure: all && (whole || (doings > 0 && known >= 2)), rest: end === undefined ? '' : t.slice(end.index + end[0].length) };
+  }
+  return null;
+}
+/** 番号の無い話が、どのタスクの報告か (言葉がどれも題に在るタスクが在れば、それだけ)。 */
+function guessesIn(state: CoachState, t: string): readonly Guess[] {
+  if (t.length > 100 || t.includes('#') || ASKS_HELP.test(t)) return [];
+  const found = state.nodes.flatMap((n) => (n.kind === 'task' ? (guessNode(n, t) ?? []) : []));
+  return found.some((v) => v.all) ? found.filter((v) => v.all) : found;
+}
+/** 番号の無い話が、1 つのタスクの報告と決まるか。 */
+const isSureGuess = (same: readonly Guess[]): boolean => same.length === 1 && same[0]?.sure === true;
+/** 番号の無い報告の返事。1 つに決まれば行い (続けて話した報告も)、決まらなければ、番号の付いた言い方を返す。どの題とも合わなければ null。 */
+function guessTurn(state: CoachState, t: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const same = guessesIn(state, t);
+  const [first] = same;
+  if (first === undefined) return null;
+  if (isSureGuess(same)) {
+    const one = sayTurn(state, { id: first.node.id, words: t, say: first.say }, today, related);
+    const next = one.state === null || one.state.splitFor !== undefined ? null : guessTurn(one.state, first.rest, today, related);
+    return next === null ? one : { ...next, text: `${firstPart(one.text)}\n\n${next.text}` };
+  }
+  const says = same.map((v) => [v.node, `#${v.node.id} ${v.say}`] as const).filter(([, say]) => works(state, say, today) || say.endsWith('できなかった')).slice(0, 3);
+  if (says.length === 0) return null;
+  return turn(state, `まだ何も変えていません。\n${says.map(([n, say]) => `「${n.title}」のことなら「${say}」`).join('、')}と話してください。`, [...says.map(([, say]) => say), '今日の予定'], related);
+}
 /** 番号の話が、頼みとも報告とも決まらないとき (「#4 が終わりません」「#4 は半分できた」「#4 終わった？」) の返事。何も変えずに、いまの様子と、通じる言い方を返す。 */
 function unclearTurn(state: CoachState, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
   const about = told.filter((v) => TASK_TALK.test(v.words));
@@ -4329,7 +4413,7 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
       return next === null ? cut : { ...next, text: `${firstPart(cut.text)}\n\n${next.text}` };
     }
     if (containsAny(said, CANCEL_MARKERS)) return turn(withoutPending(state), '割るのをやめました。タスクはそのままです。', ['今日の予定', '全体を見せて'], related);
-    const cause = told.some((v) => v.say !== null && v.say !== 'できなかった') ? null : parseSplitCause(said);
+    const cause = told.some((v) => v.say !== null && v.say !== 'できなかった') || (told.length === 0 && isSureGuess(guessesIn(state, t))) ? null : parseSplitCause(said);
     // 「2番」「6 完了まで遠い。大きすぎた」の数は、タスクの番号ではない。
     const named = told.filter((v) => v.say !== null || t.includes('#') || (t.includes('番') && !NO_WORDS.test(v.words)));
     if (cause !== null) {
@@ -4343,6 +4427,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   }
   const own = toldTurn(state, told, today, related);
   if (own !== null) return own;
+  const guessed = told.length > 0 ? null : guessTurn(state, t, today, related);
+  if (guessed !== null) return guessed;
   // 「終わった」「今日の分終わった」だけなら、どのタスクかを聞く。「洗濯完了」「12時に終わった」「終了して」「コーチ終わりました」は、タスクの報告とは決まらない。
   const plain = told.length > 0 ? null : clearCommand(said);
   const say = plain === '完了' && (!/^(?:[ぁ-んー\s]*|.*(?:今日|本日|昨日|全[部て]|タスク)(?:の分)?)[はがも]?$/u.test(doneThing(said) ?? '') || /[0-9]|コーチ|#\s*番号|終了(?!し(?:まし)?た)|終わらせ(?!た|まし)|終わりに/u.test(t)) ? null : plain;
