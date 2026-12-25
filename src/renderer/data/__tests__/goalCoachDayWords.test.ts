@@ -70,6 +70,38 @@ describe('ゴールコーチ: 日の言い方', () => {
     expect(dues(say, '2026-12-24')).toBe(`4=${want}`);
   });
 
+  it.each([
+    ['#4 を来週にして', ['2026-12-28', '2026-12-30', '2027-01-01']],
+    ['#4 は来週までに', ['2026-12-28', '2026-12-30', '2027-01-01']],
+    ['#4 を再来週にして', ['2027-01-04', '2027-01-06', '2027-01-08']],
+    ['#4 の期日を変える: 来月', ['2027-01-01', '2027-01-15', '2027-01-31']],
+    ['売上の一覧を2月にして', ['2027-02-01', '2027-02-15', '2027-02-28']],
+    // 過ぎた日は出さない
+    ['#4 を12月にして', ['2026-12-31']],
+    // 延ばす頼みなら、今の期日 (2027-03-26) より後だけ
+    ['#4 を3月まで延ばして', ['2027-03-31']],
+  ])('★ 「%s」は変えずに、選べる日を押せる形で出す', (line, days) => {
+    const t = coachTurn(PLAN, line, '2026-12-24');
+    expect(t?.text).toMatch(/^まだ何も変えていません。#4 「[^」]+」を、.+のどの日にしますか？\n・/u);
+    expect(t?.state?.nodes).toEqual(PLAN.nodes);
+    expect(t?.suggestions.at(-1)).toBe('今日の予定');
+    const says = t?.suggestions.slice(0, -1) ?? [];
+    for (const say of says) expect(t?.text).toContain(`「${say}」`);
+    expect(says.map((say) => coachTurn(t?.state ?? null, say, '2026-12-24')?.state?.nodes.find((n) => n.id === 4)?.due)).toEqual(days);
+  });
+
+  it('続けて答えた「来月」にも、目標の期限にも、選べる日を出す。使える日が無い・これからの話なら出さない', () => {
+    const today = '2026-12-24';
+    const asked = coachTurn(talk(PLAN, ['#4 を延ばしたい'], today), '来月', today);
+    expect(asked?.suggestions).toEqual(['2027年1月1日', '2027年1月15日', '2027年1月31日', '今日の予定']);
+    expect(coachTurn(asked?.state ?? null, '2027年1月15日', today)?.state?.nodes.find((n) => n.id === 4)?.due).toBe('2027-01-15');
+    const goal = coachTurn(PLAN, '期限を変える: 3月', today);
+    expect(goal?.suggestions).toEqual(['期限を変える: 2027年3月1日', '期限を変える: 2027年3月15日', '期限を変える: 2027年3月31日', '今日の予定']);
+    expect(coachTurn(PLAN, String(goal?.suggestions[1]), today)?.state?.answers.due).toBe('2027-03-15');
+    for (const line of ['#4 を来週まで延ばして', '#4 は来週やります', '#4 を13月にして']) expect(coachTurn(PLAN, line, today)?.text, line).toContain('日付として読めませんでした');
+    for (const line of ['#4 は来月の売上を見てから', '来週、会議があります', '#4 は3月の売上を使う']) expect(coachTurn(PLAN, line, today), line).toBeNull();
+  });
+
   it('読んだ日付を、返事で言う', () => {
     expect(coachTurn(PLAN, '#4 を今週の月曜にして', '2026-12-24')?.text).toContain('2026-12-21');
     expect(coachTurn(PLAN, '#4 を来週の月曜にして', '2026-12-24')?.text).toContain('2026-12-28 に変えました');
