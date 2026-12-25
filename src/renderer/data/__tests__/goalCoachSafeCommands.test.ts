@@ -906,7 +906,7 @@ describe('作り直しは、途中まで済ませた部品を割ったまま引�
     const over = extra(room + 1);
     const refused = say(over, '期限を変える: 2027-06-30');
     expect(refused.state).toEqual(over);
-    expect(refused.text).toBe(`計画を作り直すと大きくなりすぎるので、変えていません (上限 ${MAX_NODES})。いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。`);
+    expect(refused.text).toBe(`計画を作り直すと大きくなりすぎるので、変えていません (上限 ${MAX_NODES})。要らないタスクを「#番号 を計画から外す」で外すか、「やり直し」で最初から作り直してください (今の計画は消えます)。`);
   });
 });
 

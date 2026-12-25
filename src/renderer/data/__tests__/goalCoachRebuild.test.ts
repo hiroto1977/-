@@ -315,7 +315,7 @@ describe('ゴールコーチの作り直し: 上限 (MAX_NODES)', () => {
     expect(t.state).toBe(s);
     expect(stateOf(t).answers.due).toBe('2027-03-31');
     // 断りは、理由 (上限) と、実際に使える逃げ口 (「やり直し」—— 下のボタンにも在る) を名指しする。
-    expect(t.text).toBe(`計画を作り直すと大きくなりすぎるので、変えていません (上限 ${MAX_NODES})。いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。`);
+    expect(t.text).toBe(`計画を作り直すと大きくなりすぎるので、変えていません (上限 ${MAX_NODES})。要らないタスクを「#番号 を計画から外す」で外すか、「やり直し」で最初から作り直してください (今の計画は消えます)。`);
     expect(t.suggestions).toEqual(['全体を見せて', 'やり直し']);
     expect(t.relatedServices).toEqual(owner().services);
 

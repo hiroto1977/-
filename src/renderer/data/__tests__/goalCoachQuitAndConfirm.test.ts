@@ -475,11 +475,17 @@ describe('計画の確定は、「この計画でよい」と言う言葉だけ�
   });
 
   it('★ 日や目標を変えられなかった返事・ほかの係の返事の後の「わかりました」「お願いします」でも、確定しない (直した言い方では確定していた)', () => {
-    for (const first of ['期限を延ばして', '期限を1か月延ばして、目標も変えたい', '期限を変える: 2〜3か月後', '期限を変える: 昨日', '期限を変える: 100年後', '期限を延ばす: 2026-12-31', '全部1週間延ばして', '目標を変える: 売上を月100万円にする', '#4 を消して']) {
+    for (const first of ['期限を延ばして', '期限を1か月延ばして、目標も変えたい', '期限を変える: 2〜3か月後', '期限を変える: 昨日', '期限を変える: 100年後', '期限を延ばす: 2026-12-31', '全部1週間延ばして', '目標を変える: 売上を月100万円にする']) {
       const asked = say(REVIEW, first);
       expect(withoutAsked(asked.state), first).toEqual(REVIEW);
       for (const line of ['お願いします', 'わかりました', 'はい']) expect([say(asked.state, line).state, say(asked.state, line).text], `${first} → ${line}`).toEqual([REVIEW, ASK]);
     }
+    // 計画から外すかを聞いた後の「わかりました」も、確定ではない (「はい」は、外す返事)
+    const drop = say(REVIEW, '#4 を消して');
+    expect(withoutAsked(drop.state)).toEqual(REVIEW);
+    for (const line of ['わかりました', '了解です']) expect([say(drop.state, line).state, say(drop.state, line).text], line).toEqual([REVIEW, ASK]);
+    // 「大丈夫です」は、外さなくてよいという返事
+    expect([say(drop.state, '大丈夫です').state, say(drop.state, '大丈夫です').text]).toEqual([REVIEW, '#4 は、そのままです。何も変えていません。']);
     // ほかの係 (寄り添い・案内・記憶) が答えた後
     for (const line of ['お願いします', 'わかりました', 'はい']) expect([say(besideTalk(REVIEW), line).state, say(besideTalk(REVIEW), line).text], line).toEqual([REVIEW, ASK]);
     expect(say(besideTalk(REVIEW), '進めて').state.phase).toBe('active');
@@ -516,33 +522,39 @@ describe('計画の確定は、「この計画でよい」と言う言葉だけ�
     }
   });
 
-  it('★ 「#4 を消して」「4番はいらない」には、消せないことと、代わりの言い方を返す (何も変えない)', () => {
+  it('★ 「#4 を消して」「4番はいらない」には、何も変えずに、計画から外すかを聞く (外す言い方とボタンを返す)', () => {
     const task = REVIEW.nodes.find((n) => n.id === 4)?.title;
-    for (const line of ['#4 を消して', '#4 を削除して', '#4 はいらない', '#4 はやらなくていい', '#4 はやらないことにした', '#4 をやめたい', '#4 はなしで', '#4 はいらないです、すみません', '4番を消して', '4番はいらない']) {
+    const ASK_DROP = `まだ何も変えていません。#4 「${String(task)}」を計画から外しますか？\n外すなら「#4 を計画から外す」と話すか、「はい」と答えてください。`;
+    for (const line of ['#4 を消して', '#4 を削除して', '#4 はいらない', '#4 はやらなくていい', '#4 はやらないことにした', '#4 をやめたい', '#4 はなしで', '#4 はいらないです、すみません', '4番を消して', '4番はいらない', '#4 を外して', '#4 を計画から外して', '#4 を計画から外したい', '#4 を計画から消して']) {
       const t = say(PLAN, line);
-      expect(t.state, line).toEqual(PLAN);
-      expect(t.text, line).toBe(`タスクを消すことは、まだできません。#4 「${String(task)}」は、そのままです。終わった物は「#4 完了」、大きすぎる物は「#4 できなかった」と話してください。${line === '4番を消して' ? '覚えたことを消すなら「4 番を忘れて」と話してください。' : ''}`);
+      expect(withoutAsked(t.state), line).toEqual(PLAN);
+      expect(t.text, line).toBe(`${ASK_DROP}\n終わった物は「#4 完了」、大きすぎる物は「#4 できなかった」と話してください。${line === '4番を消して' ? '覚えたことを消すなら「4 番を忘れて」と話してください。' : ''}`);
+      expect(t.suggestions, line).toEqual(['#4 を計画から外す', '今日の予定', '全体を見せて']);
       const r = say(REVIEW, line);
       expect(withoutAsked(r.state), line).toEqual(REVIEW);
-      expect(r.text.startsWith(`タスクを消すことは、まだできません。#4 「${String(task)}」は、そのままです。`), line).toBe(true);
+      expect(r.text.startsWith(ASK_DROP), line).toBe(true);
+      expect(r.suggestions, line).toEqual(['#4 を計画から外す', '進めて', '見直して', 'やり直し']);
     }
     // 言われた言い方は、そのまま通る
     expect(say(PLAN, '#4 完了').text).toContain('☑ #4');
     expect(say(PLAN, '#4 できなかった').state.splitFor).toBe(4);
+    expect(say(PLAN, '#4 を計画から外す').state.nodes.some((n) => n.id === 4)).toBe(false);
     // 計画に無い番号は、無いと言う (在る番号を、無いとは言わない)
     for (const line of ['#99 を消して', '計画の #99 を消して', '#4 と #99 を消して']) expect([say(PLAN, line).state, say(PLAN, line).text], line).toEqual([PLAN, '99 番のタスクは、計画にありません。']);
-    // 習慣には「習慣をやめる」だけを言う。済んだタスクには、通らない言い方を言わない
+    // 習慣には「習慣をやめる」も言う。済んだタスクには、通らない言い方を言わない
     const habit = say(PLAN, '#4 毎日やる').state as CoachState;
     const done = say(PLAN, '#4 完了').state as CoachState;
-    for (const [plan, rest] of [[habit, '続けないなら「#4 習慣をやめる」と話してください。'], [done, '']] as const) {
+    for (const [plan, rest] of [[habit, '\n続けないだけなら「#4 習慣をやめる」と話してください。'], [done, '']] as const) {
       const t = say(plan, '#4 を消して');
-      expect([t.state, t.text]).toEqual([plan, `タスクを消すことは、まだできません。#4 「${String(task)}」は、そのままです。${rest}`]);
+      expect([withoutAsked(t.state), t.text]).toEqual([plan, `${ASK_DROP}${rest}`]);
     }
     expect((say(habit, '#4 習慣をやめる').state as CoachState).nodes).toEqual(PLAN.nodes);
-    expect(say(PLAN, '#4 と #5 を消して').text).toBe('タスクを消すことは、まだできません。#4・#5は、そのままです。終わった物は「#4 完了」、大きすぎる物は「#4 できなかった」と話してください。');
+    expect(say(PLAN, '#4 と #5 を消して').text).toBe('まだ何も変えていません。#4・#5を計画から外しますか？\n外すなら「#4 と #5 を計画から外す」と話すか、「はい」と答えてください。');
     expect(say(PLAN, '1番を消して').text).toBe('1 番のタスクは、計画にありません。覚えたことを消すなら「1 番を忘れて」と話してください。');
+    // 計画の段階は外せない
+    expect([say(PLAN, '#3 を消して').state, say(PLAN, '#3 を消して').text]).toEqual([PLAN, `計画の段階は外せません。#3 「${String(PLAN.nodes.find((n) => n.id === 3)?.title)}」は、そのままです。`]);
     // 問い・ほかの物は、コーチが答えない
-    for (const line of ['#4 の期日を消す方法は？', '4番目の写真を消して', '古いメモを消して', '#4 やらなかった', '4番やらなきゃ', '#4 をやらないといけない', '#5 不要な費用も書いた方がいい？']) expect(coachTurn(PLAN, line, TODAY)?.text ?? '', line).not.toContain('消すことは');
+    for (const line of ['#4 の期日を消す方法は？', '4番目の写真を消して', '古いメモを消して', '#4 やらなかった', '4番やらなきゃ', '#4 をやらないといけない', '#5 不要な費用も書いた方がいい？']) expect(coachTurn(PLAN, line, TODAY)?.text ?? '', line).not.toContain('計画から外');
   });
 
   it('★ 番号の話と一緒に「進めて」と言われたら、確定して、番号の話はまだだと言う (いまのままでよい話なら、言わない)', () => {
