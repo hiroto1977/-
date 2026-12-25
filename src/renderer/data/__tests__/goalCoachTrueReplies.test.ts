@@ -352,7 +352,8 @@ describe('言い方の例', () => {
     expect(say(five, '習慣にする').text).toContain('習慣は 5 件までです');
     expect(say(five, 'コーチの使い方').text).not.toContain('習慣にする');
     const fresh = active();
-    expect(say(fresh, '#5 と #6 は毎日やるのをやめる').text).toBe('習慣にしたタスクはありません。');
+    expect(say(fresh, '#5 と #6 は毎日やるのをやめる').text).toBe('#5 は習慣ではありません。\n\n#6 は習慣ではありません。');
+    expect(say(fresh, '習慣をやめる').text).toBe('習慣にしたタスクはありません。');
     expect(say(fresh, '完了を取り消して').text).toContain('取り消せる完了はありません');
   });
 

@@ -161,9 +161,10 @@ describe('完了の取り消し', () => {
     const added = press(state, '追加: 解約の取り消し連絡').state;
     const extra = added.nodes.at(-1)!;
     expect(node(press(added, `#${extra.id} 取り消し連絡 完了`).state, extra.id).done).toBe(true);
-    // 標本: 完了済みなら、同じ文でも取り消しとして読む
+    // 完了済みでも、題を言って完了と話せば、取り消しとは読まない。標本: 取り消しだけを言えば取り消す
     const done = press(added, `#${extra.id} 完了`).state;
-    expect(node(press(done, `#${extra.id} 取り消し連絡 完了`).state, extra.id).done).toBe(false);
+    expect(press(done, `#${extra.id} 取り消し連絡 完了`).text).toBe(`#${extra.id} はすでに完了しています。`);
+    expect(node(press(done, `#${extra.id} 完了を取り消して`).state, extra.id).done).toBe(false);
   });
 });
 

@@ -340,22 +340,8 @@ const HELP_MARKERS: readonly string[] = ['コーチの使い方', 'コーチ 使
 // 以下の合図もコーチ固有の言い回しに絞る (「振り返り」「習慣」だけの一般語は拾わない)。
 const WEEKLY_MARKERS: readonly string[] = ['今週の振り返り', '今週のふりかえり', '週次の振り返り', '週の振り返り', '週次レビュー', '週間レビュー', '1週間の振り返り'];
 const FAIL_MARKERS: readonly string[] = ['できなかった', '出来なかった', '終わらなかった', 'やれなかった', '間に合わなかった', '進まなかった'];
-const PRIORITY_UP_MARKERS: readonly string[] = ['優先度を上げ', '優先順位を上げ', '優先を上げ', '優先度アップ'];
-const PRIORITY_DOWN_MARKERS: readonly string[] = ['優先度を下げ', '優先順位を下げ', '優先を下げ', '優先度ダウン'];
-// 完了の取り消し。番号 (#) が付いた「取り消し」と、完了を戻すとはっきり言う言い回しだけを読む。
-const UNDO_MARKERS: readonly string[] = ['取り消', '取消'];
-const UNDO_PHRASE = /(?:完了|済み?)(?:を|の|は)?(?:取り?消|戻)|未完了に戻/u;
-/** タスクの題と取り消しの言い回しを除いた残り (同じ発話に、別の完了・できなかったの報告が在るかを見るため)。題の中の「取り消し」「済み」は報告ではない。 */
-const withoutUndoWords = (t: string, title: string): string => t.replace(fold(title), '').replace(/取り?消\S*/gu, '');
-const HABIT_ON_MARKERS: readonly string[] = ['習慣にする', '習慣にして', '習慣化', '毎日やる', '毎週やる'];
-const HABIT_OFF_MARKERS: readonly string[] = ['習慣をやめ', '習慣を外', '習慣にしない', '習慣解除'];
-// 「毎週やるのをやめる」のように、習慣にする言い方の**すぐ後ろ**に「やめる」の語を言って、そこで**言い終わる**発話は、外す頼み (2026-12-23)。
-// 文のほかの場所に在る語 (「先延ばししないよう毎日やる」)・打ち消し (「やめない」「やめたくない」「解除しないで」)・
-// 先へ続く文 (「毎日やるのはやめて毎週やる」「習慣にしないと続かない」) は読まない。
-const HABIT_STOP_AT_END =
-  /(?:習慣にする|習慣にして|習慣化|毎日やる|毎週やる)(?:の|こと)?(?:を|は|も)?\s*(?:(?:やめ|止め|辞め)(?:る|ます|たい|て|よう|とく|ておく)?|やらない|しない|外す|外して|外します|外したい|解除(?:する|して|します|したい)?)(?:です|ください|下さい|ほしい|欲しい|お願いします|お願い)?[\s。．.！!]*$/u;
 // 毎週と読む言い方 (今までどおり「毎週」と「週1」)。語の中の「週1」(「来週12日」「週10分」) は読まない。
-const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週1(?![0-9])/u;
+const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:1(?![0-9])|いち)/u;
 const CANCEL_MARKERS: readonly string[] = ['キャンセル', 'やめておく', '今はいい'];
 const SPLIT_CAUSE_MARKERS: Readonly<Record<SplitCause, readonly string[]>> = {
   large: ['大きすぎ', '大きい', '重すぎ', '多すぎ'],
@@ -892,40 +878,100 @@ const NUMBER_AND_GOAL = new RegExp(`^(.*#\\s*[0-9]+)\\s*(?:と\\s*(?:${GOAL_NAME
 /** 目標の期限を、番号の話と並べて言う言葉 (「期限と」「目標の期限も」)。頼みは番号の話と同じ。 */
 const GOAL_TOO = new RegExp(`^(?:${GOAL_NAME}|(?:目標|計画|全体|スケジュール)(?:全体)?)\\s*(?:と|も(?:\\s*(?:(?:同じ(?:だけ|く|よう(?:に)?|で|に(?:して)?)?|同様に?|一緒に)(?:です|お願い(?:します)?)?|(?:同じ(?:だけ|く|よう(?:に)?)|同様に?|一緒に)\\s*${EXTEND_END}))?)$`, 'u');
 /** 番号を並べるつなぎだけ (「#4 と #5 を…」の「と」)。 */
-const TASK_LIST = /^[\sとやも、,・&+/]*(?:および|及び|から|それと|それから|[〜~-])?[\sとやも、,・]*$/u;
+const TASK_LIST = /^[\sとやも、,・&+/]*(?:および|及び|から|それと|それから|あと|[〜~-])?[\sとやも、,・]*$/u;
 /** 「#4 と5を」「#4、5番は」のように、# を付けずに続けた番号の並び。 */
-const LOOSE_LIST = /#\s*[0-9]+(?:\s*番目?)?(?:\s*(?:と|や|[、,・&+〜~-]|から)\s*[0-9]{1,4}(?:\s*番目?)?(?=\s*(?:と|や|[、,・&+〜~]|を|は|も|の|だけ)))+/gu;
+const LOOSE_LIST = /#\s*[0-9]+(?:\s*番目?)?(?:\s*(?:と|や|[、,・&+〜~-]|から)\s*[0-9]{1,4}(?:\s*番目?)?(?=\s*(?:と|や|[、,・&+〜~]|を|は|も|の|が|だけ|まで|完了|済|終|おわ|でき|出来|片付|全|ぜん|両|ど[っち]|まと|や[っり]|クリア)))+/gu;
+const asHashed = (list: string): string => list.replace(/(?<![#0-9]\s*)[0-9]+/gu, (n) => `#${n}`);
 /** 頼みの形 (「延ばして」「ずらして」「にして」) の後ろに、まだ言葉が続く所。 */
 const ASK_INSIDE = new RegExp(
   `^(.*?(?:(?:延ば|伸ば|のば|ずら|移|回|越)して|遅らせて|(?:${MOVE_NOUN})に?して|(?:変え|かえ)て|(?:に|へ)して))(?!い(?:る|た|ない|ます)|しま|から(?!\\s*(?:進め|確定|始め|開始))|は|も|以来|ばかり|おいた|もらった|もらえ(?:ない|ません)|くれ(?:た(?!ら)|ない|ません))(.+)$`,
   'u',
 );
-/** 頼みの言い終わり (「…上げてください」)。後ろに話が続けば (「上げてもいい？」「毎日やるのは無理」)、頼みとは決まらない。 */
-const SAID_END = '(?:です|ね|よ|ください|下さい|ほしい|欲しい|お願い(?:します)?|おいて|[、,。．.!！\\s])*$';
-const PRIORITY_SAID = new RegExp(`優先(?:度|順位)?(?:\\s*[をもは]?\\s*(上げ|下げ)(?:て|る|たい|ます)|(アップ|ダウン)(?:して|する|したい|します|で)?)${SAID_END}`, 'u');
-const HABIT_SAID = new RegExp(`(?:(?:毎日|毎週)やる(?:(?:こと|よう)に(?:する|して|します|したい))?|習慣(?:に(?:する|して|します|したい)|化(?:する|して|します|したい|で)?))${SAID_END}`, 'u');
-/** 完了の取り消しだけを言う言葉 (「取り消し」「を取り消して」)。 */
-const UNDO_SAID = /^[をはの]?\s*(?:.{1,30}?(?:ので|から|ため(?:に)?|て|[、,\s])\s*)?(?:完了を?\s*)?取り?消(?:す|し(?:て|ます|たい)?)(?:です|ください|下さい|お願いします|ほしい|欲しい|[、,。\s])*$/u;
+/** 言い方の違いをそろえる (「出来た」「おわった」「終わったー！」「上げといて」「終わらせておきました」「官僚」「✅」)。 */
+const evened = (v: string): string =>
+  v
+    .replace(/[✅☑✔]/gu, '。完了。')
+    .replace(/\([?。!]+\)/gu, '?')
+    .replace(/m?\([^ぁ-んァ-ヶ一-龠0-9#()]{1,12}\)m?|\([0-9][^()]{0,10}\)|\(?笑\)?|(?<=[ぁ-ん])w+(?![a-z])/gu, '。')
+    .replace(/[「」]/gu, '')
+    .replace(/(?:すみません|すいません|申し訳(?:ありません|ございません|ない(?:です)?)|ごめん(?:なさい|ね)?|お手数です)(?:でした)?(?:が|けど)?[、,。\s]*/gu, '')
+    // 「終わってねー」「できねー」は打ち消し (「終わったねー」は違う)。
+    .replace(/(?<=て|で|く|き|せ|(?<!か)ら)ね[ーえぇ~〜]+/gu, 'ない')
+    .replace(/[^\p{L}\p{N}\s#?、。,.!:/%「」()~〜・ー-]+|\.{2,}/gu, '。')
+    .replace(/(?<=[ぁ-ん一-龠])[~〜]+(?=[一-龠ァ-ヶa-z])/gu, '。')
+    .replace(/(?<=[ぁ-ん一-龠])[ー~〜]+(?![0-9#])|(?<=た)[ぁあ]+(?![ぁ-ん])/gu, '')
+    .replace(/官僚|かんりょう/gu, '完了')
+    .replace(/出来(?!事)/gu, 'でき')
+    .replace(/おわ(?=[っりらるれんせ])|終(?=[っりられ])/gu, '終わ')
+    .replace(/終わら(?:せる|す)ことができ/gu, '終わらせ')
+    .replace(/(?:かた|片)づ/gu, '片付')
+    .replace(/とりけ|取り?消/gu, '取り消')
+    .replace(/取り消(?![しすさせそ])/gu, '取り消し')
+    .replace(/繰り?返/gu, 'くり返')
+    .replace(/デイリー(?:タスク)?/gu, '毎日')
+    .replace(/(?<![0-9一-龠]\s*)週間(?=に(?:し|す)|を?やめ)/gu, '習慣')
+    .replace(/(?<=やる)\s+(?=[や止]め)/gu, '')
+    .replace(/とい(?=[てた])|てお(?:い(?=[てた])|き(?=まし))/gu, '');
+/** 頼みの言い終わり (「…上げてください」「…上げてもらえますか？」)。後ろに話が続けば (「上げてもいい？」「毎日やるのは無理」)、頼みとは決まらない。 */
+const SAID_END =
+  '(?:(?<=て)(?:ちょうだい|や|いい(?=よ|です))|です|だ|よ|ね|わ|ぞ|んです|んだ|けど|を?お願い(?:(?:し|致し|いたし)ます)?|頼(?:む|みます)|よろしく|ください|下さい|ほしい|欲しい|おいて|[、,。．.!！\\s])*$';
+const DO_SO = '(?:して|する|します|したい)';
+const RANK = '優先(?:度|順位)?\\s*[をもは、]?\\s*(?:(?:もう(?:一|1)段|いちばん|一番|最も|両方|どちらも|どっちも)\\s*)?';
+/** 先にやる頼み (「優先度を上げて」「最優先で」「優先して」) と、後に回す頼み (「優先度を下げて」「後回しで」)。 */
+const RANK_UP = new RegExp(`(?:${RANK}(?:[上挙あ]げ(?:て|る|ます|たい)|(?:高(?:く|め[にで]?)|アップ[にで]?|(?:トップ|上)に)(?:${DO_SO}|持ってきて)?)|(?:最|いちばん|一番)優先[にで]?(?:変更)?${DO_SO}?|優先(?:で|して|する|します|したい))${SAID_END}`, 'u');
+const RANK_DOWN = new RegExp(`(?:${RANK}(?:[下さ]げ(?:て|る|ます|たい)|落とし(?:て|たい)|(?:低(?:く|め[にで]?|で(?:いい)?)|ダウン[にで]?|下に)${DO_SO}?)|(?:後回し|後まわし|あとまわし)(?:に|で(?:いい)?)?${DO_SO}?|後でも?いい)${SAID_END}`, 'u');
+/** くり返す間隔 (「毎日」「毎週」「週1」)。 */
+const CYCLE = '(?:毎[日週朝晩]|(?<![来今先翌])週(?:1(?![0-9])|いち)回?)';
+const HABIT_ON = new RegExp(
+  `(?:(?:習慣|日課|ルーティン|リピート|くり返し)(?:[にで化]|設定|オン)+を?(?:追加|登録)?${DO_SO}?|${CYCLE}(?:[^。、]{0,12}(?:や(?:る|り(?=た|ま))|くり返[すし])(?:たい|ます)?(?:(?:こと|よう|やつ|感じ|設定|タスク)に|[にで])?|[にで])(?:変えて|し(?:まし)?た|${DO_SO})?)${SAID_END}`,
+  'u',
+);
+/** 持てない間隔 (「毎月」「週3回」「隔週」)。 */
+const OTHER_CYCLE = /毎月|月(?:に\s*)?[1一]回?の|隔[日週月]|[0-9]\s*日(?:に|おき|ごと)|週(?:に)?\s*[2-7二三四五六]\s*(?:回|日|で|の)/u;
+const HABIT_OFF = new RegExp(
+  `(?:習慣|日課|くり返[しす]|${CYCLE})[^。]{0,12}?(?:[や止辞]め(?:て(?:おく)?|る|ます|たい|よう|と[くこ]う?|に(?:して|します))?|外(?:して|す|します|したい)|抜いて|解除${DO_SO}?|(?:オフ|なし|無し|キャンセル)[にで]?${DO_SO}?|(?:取り)?消し(?:て|たい|ます)?|終わりに${DO_SO}|(?:やら|し)ない)${SAID_END}`,
+  'u',
+);
+/** 完了の取り消しだけを言う言葉 (「取り消し」「を取り消して」「完了はなしで」「未完了に戻して」)。 */
+const UNDO_SAID = new RegExp(
+  `^(?:だけ|[をはのもが、\\s])*(?:(?:やっぱり?|さっきの|[今先]の|両方|どちらも|どっちも|全部|まだ)\\s*)*(?:(?:完了|できた|済み?|チェック)(?:マーク|報告|記録|扱い)?\\s*(?:だけ)?(?:[、をはのも]|から)?\\s*(?:やっぱり?\\s*)?(?:取り消(?:し(?:て|たい|ます|で|済み?|に(?:して)?)?|す)?|(?:戻|もど)(?:し(?:て|たい|ます)|す)|(?:なし|無し|キャンセル)[にで]?${DO_SO}?|外(?:して|す|します))|(?:元に|未完了に)?\\s*(?:戻|もど)(?:し(?:て|たい|ます)|す)|取り消(?:し(?:て|たい|ます|で|済み?|に(?:して)?)?|す)?|未完了[にで](?:変更)?${DO_SO}?)(?:\\s+完了)?${SAID_END}`,
+  'u',
+);
 /** 期日の話で使う言葉 (読み切れなくても、計画の確定や完了とは取らない)。 */
 const DUE_TALK = new RegExp(`期日|期限|締め?切|〆切|納期|日程|延ば|伸ば|のば|ずら|遅ら|${MOVE_NOUN}|いつ(?!も)`, 'u');
 /** 期日のほかの頼みで使う言葉。 */
 const UNREAD_SAID = /完了|済|終わ|でき(?:た|ました|なかった)|取り?消|優先|習慣|毎[日週]やる/u;
 /** 日か長さを言う言葉。 */
 const SOME_DAY = /[0-9]\s*(?:[月/]\s*[0-9]|日|週|[かカヵケヶ箇]月)|明日|あした|明後日|あさって|来週|来月|今週|今月|月末|年末/u;
+/** できなかったと言い切る言葉 (「できませんでした」「間に合わなかった」「無理だった」「終わらずじまい」「途中で挫折した」)。 */
+const FAIL_WORD =
+  '(?:(?:でき|終わ(?:[らりん]|らせ(?:られ)?)|間に[合会][わい]|進[まみ]|や(?:ら|れ|り)|済ませ(?:られ)?|手が回[らり]|手[がもを]?つけられ|持って[い行]け|歯が立た|片付[けかき](?:られ)?|書き出[せし])(?:なか[っつ]た|な[っか]かた|ません?でした|んかった|ひんかった|んやった)|(?:でき|終わら|間に合わ|手がつか)ず(?:じまい|に(?:[^。、]{0,6}終わ(?:っ(?:ちゃっ)?た|りました))?)?|(?:無理|むり|だめ|ダメ|駄目)(?:だった|でした)|(?:失敗|断念|挫折)(?:し(?:まし)?た|でした)|手(?:付|つ)かず(?:でした|で終わ(?:っ(?:ちゃっ)?た|りました))|未達(?:でした)?|全滅)';
 /** できなかったと、それだけを言う言葉 (「できなかった」「忙しくてできませんでした」「大きすぎてできなかった」)。「準備ができなかった」は、何ができなかったのか決まらない。 */
-const FAIL_SAID = /^[はがもを]?\s*(?:.{1,40}?(?:[てで]|から|ので|ため(?:に)?|[、,\s]))?\s*(?:(?:今日|昨日)[はも]?|全然|まったく|全く|どうしても|結局|やっぱり|[、,\s])*(?:できなかった|出来なかった|終わらなかった|やれなかった|間に合わなかった|進まなかった|(?:でき|出来|終わり|やれ|間に合い|進み)ませんでした)(?:です|よ|ね)*$/u;
-/** 済んだ報告で終わる言葉 (「完了」「昨日終わりました」「今日の分は終わり」)。途中・予定・打ち消し (「半分はできた」「終わりそうにない」) は違う。 */
-const DONE_REPORT =
-  /^(?!.*(?:半分|少し|一部|途中|ほとんど|ほぼ|だいたい|だいぶ|大分|[こそ]こまで|ある程度|おおむね|概ね|おおよそ|おおかた|大方|大半|大部分|あらかた|かなり|けっこう|結構|そこそこ|わりと|割と|まだ|そう|つもり|予定(?!どおり|通り|より)|見込み|目標|ない|ません|[0-9一二三四五六七八九]\s*割|%|[?？]|までに\s*(?:完了|終わり)(?:です)?$|[てで]から|(?:(?:明日|あした|明後日|あさって|来週|来月)[^、。]{0,60}(?:完了|終わり)|(?:[0-9]\s*日|[月年]末)[^、。]{0,60}完了)(?:に(?:する|し(?:ます|て|たい|よう)|変え|変更|なり|なる)|で(?:お願い|頼))|(?:明日|あした|明後日|あさって|来週|来月)[^、。]{0,60}(?:完了|終わり)(?:します|する)$)|(?:今日|本日|今週)は\s*(?:もう|これで)?\s*終わり)(?:.*[^未])?(?:完了|終わり|終わった|できた|済み|済んだ|済ませた|終えた|(?:終わり|でき|済み|済ませ|終え)ました|(?:終わっ|済ませ|終え)て|済んで)(?:です|でした|だ|しました|した|します|して|い?(?:ます|る)|に(?:します|して)|扱い(?:で|に(?:します|して))|とします|とする|こと|よ|ね|ので|から|けど|けれども?|が|し|お願いします|ください|\s)*$/u;
-/** 済んだと言う言葉の前に付く、いつ・どのように済んだかの言葉 (「本日」「思ったより早く」「30分で」「午前中に」)。 */
-const DONE_HOW =
-  '(?:もう|既に|すでに|無事に?|(?:昨日|きのう|今日|きょう|本日)(?:の(?:うち|夜|朝|昼|午前|午後)に|中に)?|一昨日|おととい|先日|昨夜|昨晩|ゆうべ|今朝|(?:つい)?さっき|さきほど|先ほど|(?:たった)?今|先週|今週|やっと|ようやく|ついに|何とか|なんとか|どうにか|結局|その後|一応|すぐに?|意外と|(?:思ったより|予想より|予定より|想定より)も?|予定(?:どおり|通り)に?|おかげさまで|おかげで|順調に|先に|一気に|早めに|早く|遅れて|遅く|(?:午前|午後)(?:中)?に?|(?:朝|昼|夕方|夜)(?:のうち)?(?:に|まで(?:に)?)?|[0-9]+(?:\\.[0-9]+)?\\s*(?:分|時間|日)(?:半|くらい|ぐらい|ほど)?で)[、,\\s]*';
-/** 済んだと言う言葉の、手前まで。 */
-const BEFORE_DONE = new RegExp(`^(?:${DONE_HOW})*(.*?)(?:完了|終わ|でき|出来|済|終え)`, 'u');
-/** 済んだのがほかの物の話 (「急用ができた」「会議がやっと終わった」「下書きはできた」)。「作業が終わった」「今日の分は終わった」は、そのタスクの報告。 */
-const OTHER_DONE =
-  /^(?!(?:[をはも]\s*)?(?:これ|それ|作業|タスク|全部|全て|すべて)?が|[をはも]?\s*(?:これ|それ|作業|タスク|全部|全て|すべて|今日|昨日|今朝|今週|(?:今日|昨日|今週)の分)は).+[がは]\s*(?:もう|やっと|また|急に|昨日|今日|今朝|さっき|全部|無事に?|なんとか|\s)*(?:でき|終わ|済)/u;
-
+const FAIL_SAID = new RegExp(`^[はがもを]?\\s*(?:.{1,40}?(?:[てで]|から|ので|ため(?:に)?|[、,\\s]))?\\s*(?:(?:今日|昨日)(?:の分|中に)?[はも]?|何も|なんも|全然|ぜんぜん|まったく|全く|どうしても|結局|やっぱり|[、,\\s])*${FAIL_WORD}(?:です|よ|ね|わ|んだ|んです|けど|[、,\\s])*$`, 'u');
+/** 番号を言った話の、できなかったと言い終わる言葉 (何ができなかったかは、そのタスクのこと)。 */
+const FAIL_END = new RegExp(`${FAIL_WORD}(?:です|よ|ね|わ|んだ|んです|ので|から|けど|が|し|[、,。\\s])*$`, 'u');
+/** 番号を言わない「できなかったので明日に延ばして」。 */
+const FAIL_THEN_MOVE = new RegExp(`${FAIL_WORD}(?:ので|から|[、,。\\s]).{0,20}(?:延ば|伸ば|ずら)`, 'u');
+/** わけの中に在っても、済んでいない話 (「途中まで作って終わった」)。 */
+const PARTLY = /半分|途中(?!で|だけど)|途中で(?:終|$)|どうやって|どこまで|中途|まだ|つもり|手(?:付|つ)かず|(?:(?<!確認)だけ|時間切れ)で/u;
+/** 途中・予定・打ち消し・推し量り (「半分はできた」「終わりそうにない」「終わったはず」)。済んだ報告ではない。 */
+const NOT_DONE =
+  /(?:急?用事?|予定|都合|仕事)が\s*(?:急に\s*)?でき[たま]|するな(?!ら)|部分的|よ[ねな]|でしょ|っけ|どこ|いつ(?!も|の間|か)|誰(?!も)|どう(?:やって|した)|(?:どの|どれ)(?:くらい|ぐらい)|どんな|なんで|なぜ|何(?:時|分|日|割|で|が|を|人)|(?:くれ|もらえ|いただけ)ます|んやった|(?<![0-9])[123]\/[234](?![0-9]|\s*(?:に|日))|すこ?し|少し|ちょっと|一部|ほとんど|ほぼ|だいたい|だいぶ|大分|[こそ]こまで|このへん|ある程度|おおむね|概ね|おおよそ|おおかた|大方|大半|大部分|あらかた|かなり|けっこう|結構|そこそこ|わりと|割と|そろそろ|もうすぐ|あと(?![、,で])|そう|たぶん|多分|おそらく|きっと|予定(?!どおり|通り|より)|見込み|目標|ない|ません|失敗|坊主|ずに|[0-9一二三四五六七八九]\s*割|(?<!100)%|[?？]|までに\s*(?:完了|終わり)(?:です)?$|(?:今日|本日|今[週月]|年内|来[週月])の?(?:うち|中)に(?!.*[ただ])|[てで]から|(?:(?:明日|あした|明後日|あさって|来週|来月)[^、。]{0,60}(?:完了|終わり)|(?:[0-9]\s*日|[月年]末)[^、。]{0,60}完了)(?:に(?:する|し(?:ます|て|たい|よう)|変え|変更|なり|なる)|で(?:お願い|頼))|(?:明日|あした|明後日|あさって|来週|来月)[^、。]{0,60}(?:完了|終わり)(?:します|する)?$|(?:今日|本日|今週)は\s*(?:もう|これで)?\s*終わり(?!ま)/u;
+/** 済んだと言い切る言葉 (「終わりました」「できてます」「片付いた」「済み」) と、済みにする頼み (「完了にして」「チェックを入れて」)。 */
+const DONE_SAID = new RegExp(
+  '(?<![未仮])(?:(?:完了|終了|達成|完成|対応|クリア|コンプリート|提出)(?:いた)?(?:し|させ)(?:まし)?た' +
+    '|(?:(?:完了|終了|達成|完成|クリア)し|終わ(?:っ|らせ)|でき|片付い|仕上がっ|終え|済ませ)て(?:い?(?:る|ます|た|ました)|おり(?:ます|ました)|あ(?:る|ります|った|りました)|(?<!らせて)(?!\\s*(?:ちょうだい|や|いい|欲しい|ほしい|下さい|ください|お?願|頼|よろしく)))|済んで(?:い?(?:る|ます|た|ました)|おります)?|やってあ(?:る|ります)' +
+    '|(?:終わ(?:(?:っ|らせ)(?:ちゃっ)?|り|ら(?:せる|す)ことができ)|でき(?:上が[っり]|ちゃっ)?|済(?:み|ませ)|片付[いきけ]|仕上(?:が[っり]|げ)|終え|や(?:[っり]|り?[切き][っり]|り(?:終え|遂げ|とげ)|っつけ)|こなし|(?:書き|洗い)出[しせ])(?:まし)?た|済んだ' +
+    '|(?:(?:完了|済み?|終わった(?:こと|もの)|終わり)(?:扱い|マーク)?[にでと]|(?:チェック|マーク)[をに]?(?:つけ|付け|入れ)?|(?:終わった|済んだ|完了)って(?:記録)?)(?:変え|変更|記録)?(?:して|する|します|て)' +
+    '|(?:完了|終了|達成|完成|クリア|コンプリート|済み?|終わり|done)(?:扱い)?(?:で(?:いい|ok|大丈夫))?|完了日\\s*[はが:]?\\s*(?:昨日|きのう|一昨日|おととい|(?:[0-9]{1,2}\\s*[/月]\\s*)?[0-9]{1,2}\\s*日?))' +
+    `(?:で(?:した)?|な|っす|ばい|ところ|から|ので|のに|けれども?|けど|んだ|が|し|こと)*${SAID_END}`,
+  'u',
+);
+/** タスクの一部や、別の物・別の段の名前 (「下書き」「先方への連絡」「午前中」)。これが済んだ話は、そのタスクの完了ではない。 */
+const PART_NAME =
+  /(?:下書き|準備|用意|連絡|素?案|たたき台|骨子|構成|目次|会議|打ち?合わ?せ|ミーティング|発注|注文|見積もり?|予約|印刷|申請|相談|質問|材料|設定|了解|承認|許可|前半|後半|表紙|[0-9一二三]+(?:章|枚目|ページ|問|月分)|一部|最初|出だし|急用|用事|仕事|(?:掃除|洗濯|買い?物))中?$/u;
+/** そのタスク自体を指す言葉 (「今日は」「残りも」「3か月分」「全部」)。 */
+const OWN_NAME = /(?:今日|本日|昨日|一昨日|先日|[今先]週|今月|今[朝回]|残り|続き|全[部て]|両方|作業|タスク|何|誰|問題|一応|[0-9]\s*(?:つ|件|個|か?月|日|週間?|年|日目)分?)$/u;
 /** 日付 `from` から、暦どおりに `length` だけ先の日 (6 月 30 日の 3 か月先は 9 月 30 日・1 月 31 日の 1 か月先は 2 月の末日)。読めなければ null。 */
 function extendedDay(from: string, length: string): string | null {
   const m = LENGTH_PARTS.exec(length);
@@ -1498,7 +1544,10 @@ const NUMBER_LEAD = new RegExp(
 /** 頼み・条件・待ってほしい話 (「#8 を減らしてほしいですけど、」)。番号の話の文に在れば、後ろの「進めて」だけでは確定しない。 */
 const NOT_SETTLED = /ください|下さい|ほしい|欲しい|(?<!守り|頑張り|がんばり|続け|やり)たい|待[っち]|やめ|たら|れば|なら|以外/u;
 /** 「4番」「タスク4」も「#4」と同じに読む。「4番目」「1番いい」は違う。 */
-const hashed = (t: string): string => t.replace(/(?<![0-9])([0-9]{1,4})\s*番(?!目|いい|よい|良|大|最|(?:忘|消|削)[ぁ-ん除]{1,12}(?:のは|こと|もの|のが))|タスク\s*([0-9]{1,4})(?![0-9])/gu, '#$1$2');
+/** 漢数字の「二番」〜「九十九番」を数にする (「一番」は「いちばん」かもしれないので読まない)。 */
+const withDigits = (t: string): string => t.replace(/(?<![一-龠])(?:([二三四五六七八九])?(十)([一二三四五六七八九])?|([二三四五六七八九]))(?=番(?![一-龠]*(?:煎|手|打)|バッター))/gu, (_m, tens?: string, ten?: string, ones?: string, one?: string) => String(ten === undefined ? KANJI.indexOf(String(one)) : 10 * (tens === undefined ? 1 : KANJI.indexOf(tens)) + (ones === undefined ? 0 : KANJI.indexOf(ones))));
+const KANJI = '〇一二三四五六七八九';
+const hashed = (t: string): string => withDigits(t).replace(/(?<![一-龠])#?\s{0,3}番号\s{0,3}(?:は|:)?\s{0,3}(?=[0-9]{1,4}(?![0-9]))/gu, '#').replace(/(?<![0-9]|#\s*)([0-9]{1,4})\s*(?:番|ばん(?!め))(?!目|線|組|地|館|席|台|号|出口|窓口|テーブル|バッター|ホーム|レジ|ゲート|勘定|いい|よい|良|大(?!変)|最|(?:忘|消|削)[ぁ-ん除]{1,12}(?:のは|こと|もの|のが))|(?:タスク|シャープ|no\.?)\s*([0-9]{1,4})(?![0-9]|\s*[つ個件])/gu, (m: string, a?: string, b?: string, at = 0, all = '') => `#${a ?? String(b)}${/[0-9]/u.test(all.charAt(at + m.length)) ? ' ' : ''}`);
 /** 話の全部が、上の言葉だけでできているか。できていれば、出てきた組 (`ASIDE_WORD` より前の「はい」「これで」は、その話への返事かもしれないので数えない)。 */
 function agreeWords(text: string): ReadonlySet<RegExp> | null {
   const seen = new Set<RegExp>();
@@ -1562,12 +1611,6 @@ function agreesWith(text: string): { readonly yes: boolean; readonly go: boolean
 // 番号は**数の並びを丸ごと**読む (2026-12-23)。直す前は先頭 3 桁で切っていて、「#1234 完了」が #123 を完了にしていた。
 // 桁数では切らない —— 長すぎる番号は、どのタスクにも当たらない番号として「見当たりません」と答える
 // (読めない番号として捨てると、「#1234567890 できなかった」が今日の予定の先頭のタスクを割る)。
-/** # の無い番号 (文の最初の数の並び)。# の付いた番号が無いときだけ使う。日付・時刻・長さ・量の数 (「8時に」「12/28」「5日」「3 つ」) は番号ではない。 */
-const looseTaskId = (t: string): number | null => {
-  const m = /(?<![0-9.,/:月])[0-9]+(?![0-9]|\s*(?:[年月日時分週秒%円割万千億人件個回枚本歳つ]|[かカヵケヶ箇]月|[./:][0-9]))/u.exec(t);
-  return m === null ? null : Number(m[0]);
-};
-
 /** # の付いた番号を、言った順にすべて。 */
 const taskIdsIn = (t: string): number[] => [...t.matchAll(/#\s*([0-9]+)/g)].map((m) => Number(m[1]));
 
@@ -1993,35 +2036,74 @@ function readTaskDue(rest: string, today: string, bare: boolean): TaskDueAsk | n
   return day === null ? null : unsure(day);
 }
 
-/** 済んだ報告か (ほかの物が済んだ話は違う)。 */
-function isDoneReport(v: string): boolean {
-  const t = v.trim().replace(LINE_END, '');
-  return DONE_REPORT.test(t) && !OTHER_DONE.test(t);
-}
+/** 言い直した後ろ (「昨日はできなかったけど、今日終わった」の「今日終わった」)。言い方の違いもそろえる。長すぎる話は、頼みとも報告とも決めない。 */
+const mainOf = (v: string): string =>
+  evened(v.length > 300 ? '' : v.trim())
+    .replace(LINE_END, '')
+    .replace(/(?<=て)(?:(?:もらえ|くれ|いただけ)(?:る|ます|ません|ない|へん)(?:でしょう)?|もらっても?いい(?:です)?)か?[?]?$/u, '')
+    .replace(/^.*(?:(?:けれども?|けど|のに|(?:じゃ|では)なくて|(?:です|ます|[しだっ]た)が)[、,\s]*|[だいる]が[、,\s]+|[。!]\s*)(?=.)/u, '');
+/** わけの後ろの、言い終わりの句 (「手伝ってもらって終わりました」の「終わりました」)。 */
+const lastOf = (v: string): string =>
+  v.replace(/^.*(?:(?:ので(?!き)|から|ながら|つつ)[、,\s]*|(?<!なく|あさっ|すべ|はじめ)(?<=[ぁ-ん一-龠])て(?!い|る|ま|お|あ[るり]|く[だれ]|下さ|もら|いただ|ほし|欲し|ちょ|ね|よ|や|た|な|ん|き|記録)[、,\s]*|(?:[たるういすくねよわでにの]|です|ます|延期|延長|変更)[、,\s]+|(?:よう(?:に)?|ために|範囲で|ないで)[、,\s]*(?=を?\s*(?:毎|週1|習慣|優先)))(?=.)/u, '');
 /** 報告の頭の、このタスクを指す言葉 (「は」「の作業は」「これは」「全部」)。 */
-const OWN_WORDS = /^(?:の?\s*(?:作業|タスク|件|分)\s*)?(?:だけ|のみ)?\s*[はがをもの]?\s*(?:(?:これ|それ|作業|タスク|全部|全て|すべて)\s*(?:の\s*(?:作業|タスク))?\s*[はがをも]?\s*)?/u;
-/** ほかの物が済んだ報告か (「先方には連絡済み」「下書きは完了」「準備完了」)。何が済んだのか決まらないので、このタスクの完了にしない。 */
-function isOtherDone(v: string): boolean {
-  const thing = !isDoneReport(v) ? '' : (BEFORE_DONE.exec(v.trim().replace(OWN_WORDS, ''))?.[1] ?? '').trim();
-  // 「すんなり」「さくっと」「予定より早く」「1週間で」のような言葉は、済ませ方。「会議が早く」は会議の話で、「下書きまで」は途中。
-  return thing !== '' && !/^(?:[ぁ-んー]*[ぁ-ぇお-のひ-ん]|[^がはもを]*(?:く|めに|的に|(?<!ま)で))$/u.test(thing);
+const OWN_WORDS = /^[、,。:\s]*(?:(?:の?\s*(?:作業|タスク|件|分|やつ|方|ほう)|の\s*(?:仕事|しごと))\s*)?(?:だけ|のみ)?\s*[はがをもの]?\s*(?:(?:これ|それ|作業|タスク|全部|全て|すべて)\s*(?:の\s*(?:作業|タスク))?\s*[はがをも]?\s*)?/u;
+/** 頼みの後ろに添えたわけ (「今日にして、仕事が早く終わったから」)。 */
+const BY_REASON = /[にへ](?:し(?:て|たい|ます)|変え(?:て|たい|ます))[、,。\s]+.+(?:から|ので)$/u;
+/** 済んだ報告なら、済んだと言う言葉の前の言葉 (「先方には連絡済み」の「先方には連絡」)。報告でなければ null (ほかの物が済んだ話も)。 */
+function doneThing(v: string): string | null {
+  const main = mainOf(v);
+  const last = lastOf(main);
+  const m = PARTLY.test(main) || /途中(?:だ|です)けど/u.test(v) || BY_REASON.test(main) || NOT_DONE.test(last) ? null : DONE_SAID.exec(last);
+  return m === null ? null : last.slice(0, m.index).replace(OWN_WORDS, '').trim();
 }
+/** 済んだ報告か (ほかの物が済んだ話は違う)。 */
+const isDoneReport = (v: string): boolean => doneThing(v) !== null;
+/** 済んだと言った物が、題の物か (題「一番大きい費用を 3 つ書き出す」の「書き出し」、題「完了報告書を書く」の「報告書」)。題の一部だけ (「売上と費用」の「費用」) は違う。 */
+function inTitle(thing: string, title: string): boolean {
+  const whole = evened(title);
+  const wo = whole.lastIndexOf('を');
+  const at = wo < 0 ? whole.search(/[にで][^にで]*$/u) : wo;
+  const named = at < 0 ? whole : whole.slice(0, at);
+  const doing = /[一-龠ァ-ヶー]+(?:[きしちりいえけせ][一-龠]+)?/u.exec(whole.slice(at + 1))?.[0] ?? '';
+  return (doing !== '' && thing.includes(doing)) || (thing.length >= 3 && named.endsWith(thing) && !/[とや・、]\s*$/u.test(named.slice(0, -thing.length)));
+}
+/** 済んだと言った物が、そのタスクか (「昨日の夜」「大変だったけど」は、いつ・どのようにの話)。別の物の名前か、「○○が」「○○まで」と言えば違う。 */
+function isOwnThing(said: string, title: string): boolean {
+  const thing = said.replace(DAY_PART, '').replace(/^[はがもの\s]+/u, '');
+  const bare = thing.replace(/(?:[はがもを、\s]|で$)+$/u, '');
+  if (bare === '' || inTitle(bare, title)) return true;
+  if (/(?<!最後|限界|さ)まで(?:は|を)?$|だけ(?:は)?$|しか$/u.test(thing) || (!/(?:会議|合わ?せ|ミーティング|連絡|相談)で$/u.test(thing) && PART_NAME.test(bare))) return false;
+  return /も.*も$/u.test(thing) || [...thing.matchAll(/([^はがも、,。\s]*[一-龠ァ-ヶa-z0-9ー々][いきしちにみりえけせてねめれげ]?)\s*[はがも]/gu)].every((m) => OWN_NAME.test(String(m[1])));
+}
+/** ほかの物が済んだ報告か (「先方には連絡済み」「下書きは完了」「準備完了」)。何が済んだのか決まらないので、このタスクの完了にしない。 */
+const isOtherDone = (v: string): boolean => {
+  const thing = doneThing(v);
+  return thing !== null && (DAY_PART.test(thing) || /(?<![0-9])分|[0-9]\s*件/u.test(thing) || !isOwnThing(thing, ''));
+};
 /** 「今日の分完了」。続きの日を言わなければ、そのタスクの報告。 */
 const DAY_PART = /^\s*[はの]?\s*(?:今日|きょう|本日|昨日|きのう|今週|今回)の?\s*分/u;
 /** このタスクが済んだ報告か。 */
 const isOwnDone = (v: string): boolean => isDoneReport(v) && !isOtherDone(v);
+/** 先の事・もしもの話。 */
+const IF_SAID = /もし|たら|れば|なら(?!べ)|場合|とき(?!どき)|かも|つもり|予定/u;
 /** 済んだ・優先度・習慣の、はっきりした頼みを、番号を付ければそのまま打てる形で返す。違えば null。 */
 function clearCommand(v: string): string | null {
-  // 「優先度を上げてもらえますか？」は「上げて」と同じ頼み。
-  const t = v.trim().replace(LINE_END, '').replace(/(?<=て)(?:もらえ|くれ|いただけ)(?:る|ます|ません|ない)(?:でしょう)?か?[?？]?$/u, '');
-  if (UNDO_SAID.test(t) || (UNDO_PHRASE.test(t) && !/取り?消さ|戻さ/u.test(t))) return '取り消し';
-  if (isDoneReport(t)) return '完了';
-  if (FAIL_SAID.test(t)) return 'できなかった';
-  if (isHabitOff(t)) return '習慣をやめる';
-  if (t.length > 60 || NOT_PLAIN.test(t)) return null;
-  const priority = PRIORITY_SAID.exec(t);
-  if (priority !== null) return `優先度を${priority[1] === '下げ' || priority[2] === 'ダウン' ? '下げて' : '上げて'}`;
-  return !HABIT_SAID.test(t) ? null : WEEKLY_CYCLE.test(t) ? '毎週やる' : '毎日やる';
+  const main = mainOf(v);
+  const last = lastOf(main).replace(/^[をはのもが、\s]*(?:やっぱり?|やはり)[、,\s]*/u, '');
+  if (HABIT_OFF.test(last) && !IF_SAID.test(main)) return '習慣をやめる';
+  if (UNDO_SAID.test(last)) return '取り消し';
+  if (isDoneReport(v)) return '完了';
+  if (FAIL_SAID.test(main)) return 'できなかった';
+  const plain = (re: RegExp): boolean => {
+    const m = re.exec(last);
+    return m !== null && last.length <= 60 && !NOT_PLAIN.test(last.slice(0, m.index));
+  };
+  // 「優先度を上げすぎたので、下げて」
+  const plainRank = (re: RegExp): boolean => /優先/u.test(v) && /^[上下]げ/u.test(last) && re.test(`優先度を${last}`);
+  if (OTHER_CYCLE.test(main)) return null;
+  if (plain(RANK_UP) || plainRank(RANK_UP)) return '優先度を上げて';
+  if (plain(RANK_DOWN) || plainRank(RANK_DOWN)) return '優先度を下げて';
+  return !plain(HABIT_ON) ? null : WEEKLY_CYCLE.test(/毎[日朝晩]/u.test(main) ? main : v) ? '毎週やる' : '毎日やる';
 }
 /** 日も番号も言わず、打ち消し・取り下げ・ほかの頼みでもない、短い言葉か。 */
 const isMild = (v: string): boolean => v.length <= 60 && !/[0-9#]|明日|あした|明後日|あさって|来週|来月|今週|月末|年末|^の(?!で|に)/u.test(v) && !NOT_PLAIN.test(v);
@@ -2268,7 +2350,7 @@ function shareWords(state: CoachState, said: readonly Said[]): readonly Said[] {
     if (too) words = 'も';
     else if (v.words.length > 40 || !TASK_LIST.test(v.words)) words = v.words.replace(LINE_END, '').replace(/(?:そして|それから|それと|あと|次に|でも|ただし?)$/u, '').replace(LINE_END, '');
     else if (/[〜~-]|から/u.test(v.words) && next !== undefined) {
-      const between = openTasks(state.nodes).map((n) => n.id).filter((id) => v.id < id && id < next.id).sort((x, y) => y - x);
+      const between = (/取り?消|戻/u.test(words) ? state.nodes.filter((n) => n.kind === 'task') : openTasks(state.nodes)).map((n) => n.id).filter((id) => v.id < id && id < next.id).sort((x, y) => y - x);
       out.push(...between.map((id) => ({ id, words })));
     }
     out.push({ id: v.id, words });
@@ -2345,10 +2427,10 @@ function taskDueTalk(state: CoachState, text: string, today: string, related: re
   const t = oneSpace(fold(text))
     .trim()
     .replace(LAST_COURTESY, '')
-    .replace(LOOSE_LIST, (m) => m.replace(/(?<![#0-9]\s*)[0-9]+/gu, (n) => `#${n}`));
+    .replace(LOOSE_LIST, asHashed);
   const at = t.search(/#\s*[0-9]/u);
   const lead = t.slice(0, Math.max(at, 0));
-  const add = readAddRequest(text);
+  const add = readAddRequest(asHabitWish(text));
   // 聞いた日の答えを待っていても、「明日までに請求書を送るを追加して」は足す頼み。
   if ((add.named && !MORE_WORK.test(lead)) || (at < 0 && add.request !== null)) return null;
   const picked = state.dueFor?.picks === undefined ? undefined : pickOf(state.dueFor.picks, plainAsk(t).replace(ANSWER_LEAD, ''));
@@ -2520,7 +2602,7 @@ function readsTalk(state: CoachState, t: string, lead: string, reads: readonly R
   const first = asks[0];
   const rest = restDue(state, reads, today, related);
   if (rest !== null) return rest;
-  if (first === undefined) return eitherDue(state, reads, today, related) ?? lastEither(state, reads, lead, today, related) ?? laterNumbers(state, reads, lead, today, related) ?? unreadDue(state, t, reads, lead, go, today, related);
+  if (first === undefined) return eitherDue(state, reads, today, related) ?? lastEither(state, reads, lead, today, related) ?? unreadDue(state, t, reads, lead, go, today, related);
   const mode = OTHER_USE.test(lead) ? 'guard' : 'now';
   // 同じタスクの「できなかった」は、期日の頼みのわけ。
   const others = reads.flatMap((r) => r.others.filter((o) => o !== 'できなかった' || !asks.some((a) => a.id === r.id)).map((o) => ({ id: r.id, say: sayOf(r, o) })));
@@ -2629,8 +2711,8 @@ interface Done {
 /** 計画の確認中は、完了・優先度・習慣を記録できない。 */
 const notYet = (says: readonly string[]): string => `${says.map((v) => `「${v}」`).join('')}は、計画を確定した後に話してください (まだ何も記録していません)。`;
 /** はっきりした頼みを、それだけを打ったときと同じに順に行う (応えない物が在れば、何もせずに null)。 */
-function runSays(state: CoachState, says: readonly string[], today: string): Done | null {
-  if (says.length > MAX_DOES) return null;
+function runSays(state: CoachState, says: readonly string[], today: string, max = MAX_DOES): Done | null {
+  if (says.length > max) return null;
   let done: Done = { state: withoutAsked(state), texts: [], chips: [] };
   for (const say of says) {
     const next = otherTurn(withoutAsked(done.state), say, today);
@@ -2910,20 +2992,6 @@ function lastEither(state: CoachState, reads: readonly Read[], lead: string, tod
   const talk = done === null ? null : eitherDue(done.state, [last], today, related);
   return done === null || talk === null ? null : { turn: afterSays(done, talk.turn), mode: 'now' };
 }
-/** 番号ごとに、はっきりした頼みが在る文 (「#4 は後回しで、#5 は完了」「#4 できなかった。#5 は終わりました」)。先頭の番号の頼みだけにせず、その番号の頼みとして行う。 */
-function laterNumbers(state: CoachState, reads: readonly Read[], lead: string, today: string, related: readonly ServiceId[]): DueTalk | null {
-  const head = reads[0];
-  if (state.phase !== 'active' || head === undefined || reads.length < 2 || !isPlainLead(lead) || TASK_LIST.test(head.words)) return null;
-  const own = reads.flatMap((r) => r.others.map((o) => ({ failed: o === 'できなかった', say: sayOf(r, o) })));
-  // 原因を聞くことになる「できなかった」は、終わりに置く。
-  const says = [...new Set([...own.filter((o) => !o.failed), ...own.filter((o) => o.failed)].map((o) => o.say))];
-  // 「#5 は続ける。#6 は毎日やるのをやめる」は、今までどおり、番号を 1 つだけ聞く。
-  const single = head.others.length > 0 && !reads.some((r) => r.id !== head.id && r.others.length > 0);
-  const done = says.length === 0 || single || own.filter((o) => o.failed).length > 1 || reads.some((r) => r.others.includes('習慣をやめる')) ? null : runSays(state, says, today);
-  if (done === null) return null;
-  const left = reads.filter(isUnread).map((r) => `#${r.id}`);
-  return { turn: turn(done.state, `${done.texts.map((v, i) => (i === done.texts.length - 1 ? v : String(v.split('\n\n')[0]))).join('\n\n')}${unreadNote(left)}`, done.chips, related), mode: 'now' };
-}
 /** 済んだ報告の後ろの、ほかのタスクを延ばす頼み。 */
 const OTHERS_LATER = new RegExp(`(?:残り|ほか|他|それ以外)(?:の(?:タスク|分|物|もの|作業))?(?:全部|すべて|全て)?(?:の(?:期日|予定|日程))?\\s*[をはも][^。]*(?:延ば|伸ば|のば|ずら|遅ら|${MOVE_NOUN})`, 'u');
 /** 「#4 完了。残りのタスクを1週間延ばして」。完了を記録し、残りは番号で言ってもらう。 */
@@ -2952,7 +3020,7 @@ function unreadDue(state: CoachState, text: string, reads: readonly Read[], lead
   const unread = reads.find((r) => !settled(r) && asksDue(r.words) && !isDoneReport(r.words) && !OTHER_OBJECT.test(r.words) && !/目標|計画|全体/u.test(r.words));
   if (unread === undefined) return null;
   const other = UNREAD_ASK.test(unread.words) ? null : otherTurn(withoutAsked(state), text, today);
-  if (state.phase === 'active' && other?.state != null && !changesPlan(state, other.state)) return null;
+  if (state.phase === 'active' && other?.state != null && !changesPlan(state, other.state) && !(SOME_DAY.test(unread.words) && isDoneLater(unread.words))) return null;
   return { turn: moveTaskDue(state, unread.id, { kind: 'ask' }, today, related), mode: UNREAD_ASK.test(unread.words) && !OTHER_USE.test(lead) ? 'now' : 'guard' };
 }
 
@@ -3312,8 +3380,7 @@ const HABIT_LIMIT = `習慣は ${MAX_HABITS} 件までです (毎日の時間を
 const habitsFull = (state: CoachState): boolean => state.nodes.filter((n) => n.repeat !== undefined).length >= MAX_HABITS;
 
 /** 優先度の上げ下げ (`#番号` 必須)。幅は ±MAX_PRIORITY。 */
-function priorityTurn(state: CoachState, t: string, delta: 1 | -1, related: readonly ServiceId[]): CoachTurn {
-  const id = taskIdIn(t);
+function priorityTurn(state: CoachState, id: number | null, delta: 1 | -1, related: readonly ServiceId[]): CoachTurn {
   if (id === null) {
     const e = movable(state, delta);
     return turn(state, e === undefined ? '優先度を変えられる未完了のタスクがありません。' : `番号を付けて教えてください。例: 「#${e.id} 優先度を${delta > 0 ? '上げ' : '下げ'}て」(番号は「全体を見せて」で分かります)`, ['全体を見せて'], related);
@@ -3333,12 +3400,9 @@ function priorityTurn(state: CoachState, t: string, delta: 1 | -1, related: read
 
 const cycleLabel = (c: HabitCycle): string => (c === 'weekly' ? '毎週' : '毎日');
 
-/** 習慣を外す頼みか (外す言い方、または習慣にする言い方のすぐ後ろに「やめる」の語を言って言い終わる形)。 */
-const isHabitOff = (t: string): boolean => containsAny(t, HABIT_OFF_MARKERS) || HABIT_STOP_AT_END.test(t);
-
 /** 習慣にする / やめる (`#番号` 必須)。習慣は終わらず、周期が来るとまた予定へ戻る。 */
-function habitTurn(state: CoachState, t: string, on: boolean, related: readonly ServiceId[]): CoachTurn {
-  const id = taskIdIn(t);
+function habitTurn(state: CoachState, id: number | null, say: string | null, related: readonly ServiceId[]): CoachTurn {
+  const on = say !== '習慣をやめる';
   if (id === null) {
     if (!on) {
       const h = state.nodes.find((n) => n.kind === 'task' && isHabit(n));
@@ -3366,7 +3430,7 @@ function habitTurn(state: CoachState, t: string, on: boolean, related: readonly 
   }
   if (node.done) return turn(state, `#${id} はすでに完了しています。習慣にするのは未完了のタスクだけです。`, ['全体を見せて'], related);
   if (habitsFull(state)) return turn(state, HABIT_LIMIT, ['全体を見せて'], related);
-  const cycle: HabitCycle = WEEKLY_CYCLE.test(t) ? 'weekly' : 'daily';
+  const cycle: HabitCycle = say === '毎週やる' ? 'weekly' : 'daily';
   const nodes = state.nodes.map((n) => (n.id === id ? { ...n, repeat: cycle } : n));
   return turn(
     { ...state, nodes },
@@ -3591,6 +3655,8 @@ function hasUnreadAddWord(text: string): boolean {
   if (rest.trim() === '') return false;
   return !ADD_WORD_NOT_A_REQUEST.test(rest) || hasUnreadAddWord(rest);
 }
+/** 「習慣に追加して」は、タスクを足す頼みではない。 */
+const asHabitWish = (text: string): string => text.replace(/(習慣|日課|ルーティン)[にへ]\s*(?:追加|登録)/gu, '$1に');
 /** 返事が計画 (タスクの並び・原因を聞いている途中のタスク) を書き換えるか。 */
 function changesPlan(before: CoachState, after: CoachState): boolean {
   return after.splitFor !== before.splitFor || JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
@@ -3637,10 +3703,9 @@ const splitLimitTurn = (state: CoachState, related: readonly ServiceId[]): Coach
   turn(withoutPending(state), `計画が大きくなりすぎていて割れません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
 
 /** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。 */
-function failTurn(state: CoachState, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
+function failTurn(state: CoachState, said: number | null, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
   const plan = dailyPlan(state, today);
-  // 番号は畳んだ文から読む (全角の「＃５」も #5 —— 完了・取り消しと同じ読み方 · 2026-12-23)。
-  const id = taskIdIn(fold(text)) ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
+  const id = said ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
   if (id === null) {
     // 割れるのは未完了のふつうのタスクだけ。1 つも無ければ、番号を言わせても行き止まりになる。
     const ask = openTasks(state.nodes).length > 0 ? 'どのタスクか分かりませんでした。「#番号 できなかった」と教えてください。(番号は「全体を見せて」で分かります)' : '小さく割れる未完了のタスクはありません (完了した物と習慣は割りません)。';
@@ -3912,7 +3977,7 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
   // 「追加: やり直しの手順を書く」がタスクを足さずに計画ごと捨てていた (題に終了・やり直しの言葉が在るだけで)。
   // 足すのは計画が動いている間だけ。聞き取り中・確認中も、名乗った発話では終了・やり直しをしない (その段階の答えとして読む)。
   // 後ろに言う形 (「○○を追加して」) は名乗った形ではないので、終了・やり直しを先に読む (「目標を消して新しい目標を追加」には、終了の言い方を案内する)。
-  const add = readAddRequest(text);
+  const add = readAddRequest(asHabitWish(text));
   const adding = add.request;
   const plain = oneSpace(withoutNamedTitle(state, t));
   // 「やめたい」「もういいです」だけの話 (計画が動き出した後は、ほかの頼みへの返事かもしれないので読まない)。
@@ -4046,12 +4111,13 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     return turn(next, `#${node.id} 「${node.title}」を追加しました (30分・〜${node.due ?? '期日なし'})。`, ['今日の予定'], related);
   }
   // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
-  if (endsAsAddRequest(text)) return noted(turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related));
-  const later = laterActiveTurn(state, t, today, related);
+  if (endsAsAddRequest(asHabitWish(text))) return noted(turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related));
+  const told = toldIn(state, t);
+  const later = laterActiveTurn(state, t, told, today, related);
   // 足す言葉の後ろに字が続くのに題を読めなかった発話 (「…を追加で」「…を足してください」) は、後ろの読みが計画を書き換えるなら、
   // 書き換えずに題を聞き返す (題の中の数や「済」「できなかった」で、言っていないタスクを変えない)。書き換えない返事はそのまま返す。
   const inTitle = taskIdIn(t) === null && /[0-9]/u.test(t) && containsAny(t, DONE_MARKERS);
-  if (hasUnreadAddWord(text) && (inTitle || (later?.state != null && changesPlan(state, later.state)))) {
+  if (hasUnreadAddWord(asHabitWish(text)) && (inTitle || told.length > 0 || new RegExp(FAIL_WORD, 'u').test(t) || (later?.state != null && changesPlan(state, later.state)))) {
     return noted(turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related));
   }
   if (farewell !== null) {
@@ -4066,7 +4132,7 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     return noteTurn(farewell, ids.length === 0 ? '' : `\n(${numbers(ids, '・')} の話は、まだ何もしていません)`, ['今日の予定', '全体を見せて']);
   }
   const drop = later === null ? dropNote(state, t) : null;
-  return drop === null ? later : turn(state, drop, ['今日の予定', '全体を見せて'], related);
+  return drop === null ? (later ?? unclearTurn(state, told, today, related)) : turn(state, drop, ['今日の予定', '全体を見せて'], related);
 }
 /** 「#4 を消して」「4番はいらない」「#4 と #5 はなしで」には、消せないことと、代わりの言い方を返す。そうでなければ null。 */
 function dropNote(state: CoachState, t: string): string | null {
@@ -4092,12 +4158,160 @@ function withoutNamedTitle(state: CoachState, t: string): string {
   // 題として言っているのは、発話の頭か番号のすぐ後ろに在るときだけ (題が「取り消し」のタスクの「#7 完了を取り消して」を崩さない)。
   if (at < 0 || !/^(?:[^0-9a-z]*#\s*[0-9]+)?[\s「『の]*$/u.test(t.slice(0, at))) return t;
   const rest = `${t.slice(0, at)} ${t.slice(at + title.length)}`;
-  const asks = [UNDO_MARKERS, DONE_MARKERS, FAIL_MARKERS, HABIT_ON_MARKERS, HABIT_OFF_MARKERS, PRIORITY_UP_MARKERS, PRIORITY_DOWN_MARKERS].some((m) => containsAny(rest, m));
-  return asks && taskIdIn(rest) === id ? rest : t;
+  return TASK_TALK.test(rest) && taskIdIn(rest) === id ? rest : t;
 }
 
-/** 進行中の、足す読みより後ろの読み (原因の答え・取り消し・できなかった・習慣・優先度・完了・表示)。コーチの言い回しでなければ null。 */
-function laterActiveTurn(state: CoachState, t: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+/** 番号の印を付けずに言った番号 (「4おわった」「4と5は完了」「4は終わったけど、5はまだ」)。数える語の付いた数 (「4時に」「5件」) と、ほかの物の番号 (「第5章」「Q4」) は違う。 */
+const LOOSE_START =
+  /(?<=^|[、。,.!?\s]|けど|ので|から|のに|[てで]|[0-9]\s*[もとや])[0-9]+(?!\s*(?:つ|個|件|人|回))(?=(?:\s*(?:と|、|,|・|〜|~)\s*[0-9]{1,4}){0,20}[、\s]*(?:は|が|も|を(?!\s*取り?消)|って|まで|だけ|の\s*(?:完了|済|チェック|やつ|分|方|ほう|件|タスク)|全部|ぜんぶ|両方|ど[っち]|まとめ|もう|まだ|やっと|昨日|今日|さっき|無事|完了|済|終|おわ|でき|出来|片付|無理|クリア|や[っり]|取り?消))/gu;
+/** 文の途中の、印の無い番号 (「#4 は完了、5を優先して」の 5)。 */
+const LOOSE_NEXT = /(?<=[、。,.!?\s]|けど|ので|から|のに)[0-9]{1,3}(?=(?:\s*[とや、,・]\s*[0-9]{1,3}){0,9}\s*(?:はもう|は(?![0-9])|も|を(?!\s*取り?消)|まだ|完了|済|途中|でき))/gu;
+/** 番号の印をそろえた発話 (「4番」「タスク4」「4と5は」「#4と5」「4〜6番」を「#4」「#5」と読む)。 */
+const numbered = (t: string): string => {
+  const h = hashed(t).replace(/(?<![0-9#/月:.]\s*)([0-9]{1,4})(?=\s*(?:と|、|,|・|〜|~)\s*#)/gu, '#$1');
+  return (h.includes('#') ? h.replace(LOOSE_NEXT, '#$&') : h.replace(LOOSE_START, '#$&').replace(/(?<=^|[、。\s])([0-9]{1,3})(?=を\s*取り?消.*#)/gu, '#$1')).replace(LOOSE_LIST, asHashed);
+};
+/** 頼みと報告を取り下げたり、打ち消したりする、後ろの話 (「完了。あ、でも11月ぶんがまだ」)。 */
+const TAKEN_BACK = /^(?:と(?!りあえず)|って|なんて|とは|か(?![一-龠])|[や止]め(?!な|ず|ま)|中止)|やっぱ|しないで|待って|間違(?!いが)|まちが|じゃな|訂正|嘘|冗談|取り?消/u;
+/** 済んだ報告の後ろで、済んでいないと分かる話。 */
+const NOT_YET = /まだ(?!時間|元気|余裕|早い|いける)|本当|(?<!全部)かな|^かも|違う|戻し|やり直|抜けて|漏れ|つもり|はず(?![らすし])|未完|途中|半分|わけ|反映|残(?:って|り(?!は[^。]{0,12}(?:回|ます)))|足り|差し戻|全部じゃ|だけ$|消え|[られ]れな|(?:終わ[っら]|でき|やっ|済ん)(?:[てで]は?い?)?(?:な|ません)|しなくて(?!大丈夫)|たぶん|多分|気がする/u;
+/** 取り消しを、やめる話 (「取り消し、いややめとく」)。 */
+const KEEPS_DONE = /やめと|そのまま|しなくて|やっぱ/u;
+/** 番号の話の全部 (番号と題を除いた言葉) から、言い切った頼みか報告を言った順に読む (「完了。次は？」「終わったんだけど、次どれ？」)。決まらなければ空。 */
+function saidOut(lead: string, words: string, title: string): readonly string[] {
+  const before = evened(lead);
+  const t = `${before}${evened(words)}`;
+  if (t.length > 200) return [];
+  const cuts = [...t.matchAll(/[。.!?、,\s]+|(?:けど|のに|ので(?!き)|から)(?=[^。.!?、,\s])|て(?=全体|今日の|次[をのへ])|$/gu)].map((m) => m.index + m[0].length).filter((at) => at > before.length || words === '').reverse();
+  for (const at of cuts) {
+    const said = t.slice(0, at);
+    const own = clearCommand(said) ?? (FAIL_END.test(said) && !IF_SAID.test(mainOf(said)) ? 'できなかった' : null);
+    const say = own === '完了' && !isOwnThing(doneThing(said) ?? '', title) ? null : own;
+    const rest = t.slice(at);
+    if (say === '毎日やる' && !/毎[日朝晩]/u.test(said) && WEEKLY_CYCLE.test(t)) return ['毎週やる'];
+    if (say !== null && !(say === '取り消し' ? KEEPS_DONE : TAKEN_BACK).test(rest) && !(say === '完了' && NOT_YET.test(rest))) {
+      // 「毎日の習慣にして優先度を上げて」は 2 つの頼み。
+      const at = said.lastIndexOf(lastOf(mainOf(said)));
+      const first = at <= before.length ? [] : saidOut('', said.slice(0, at), title).filter((v) => v !== say && v !== 'できなかった' && !(v === '完了' && say === '取り消し') && ![v, say].every((c) => /習慣|毎/u.test(c)));
+      return [...first, say];
+    }
+  }
+  return [];
+}
+/** 番号の後ろに話が無いか (「完了 #4」「終わったのは4番です」「洗い出し(#6)」)。 */
+const NO_WORDS = /^[、,。)」』\s]*(?:の(?:方|ほう|やつ|件|タスク|分))?\s*(?:だけ|のみ)?\s*(?:[をはがもにね]|です|だ|よ|お願い(?:します)?|[。、,.!\s])*$/u;
+/** 番号の前の、頼みを変えない言葉 (「ごめん、」「そういえば、」「報告:」「あと」「さっき完了にした」)。 */
+const BY_THE_WAY = /(?:[、,:。!\s]|ですが|ますが|まずは?|あと|それと|それから|ついでに|できれば|(?:さっき|昨日|間違えて|間違って)?完了に?した|[いるただすん](?:が|けれども?|けど|ので|から))$/u;
+/** どれのことか決めていない話 (「#4 か #5」「どっちか」)・そのタスクを外す話 (「#5 を除いて」)・言い直し (「あ、#5 の間違い」)。 */
+const [EITHER, NOT_THIS, WRONG_ONE] = [/ど(?:ちら|っち|れ)か|#\s*[0-9]+\s*か\s*#/u, /^\s*(?:を除|以外)/u, /^\s*の\s*(?:間違|まちが)/u];
+/** ほかの日の話 (「昨日はやった」)。毎日の習慣の、今日の分ではない。 */
+const PAST_DAY = /昨日|きのう|一昨日|おととい|先週|前に/u;
+/** 番号 1 つの話。`say` は、言い切った頼みか報告 (決まらなければ null)。 */
+interface Told extends Said {
+  readonly say: string | null;
+}
+/** 番号ごとの話 (1 つの番号に頼みが 2 つ在れば 2 つ)。番号の後ろに話が無ければ、番号の前で言ったことを読む。 */
+function toldIn(state: CoachState, t: string): readonly Told[] {
+  const h = numbered(t);
+  const at = h.search(/#\s*[0-9]/u);
+  const said = at < 0 ? [] : shareWords(state, saidByNumber(state, h.slice(at))).slice(0, MAX_SAID);
+  const lead = h.slice(0, Math.max(0, at)).replace(titleOf(state, said[0]?.id ?? 0), '').replace(/^[「『\s]+|(?<![(「『\s])[(「『\s]+$/gu, '').replace(/^(?:(?:コーチ|えー?っ?と|あの|はい|すみません|では|じゃあ?)[、,!。\s]+)+/u, '');
+  const bare = said.every(({ words }) => NO_WORDS.test(words));
+  const unsure = EITHER.test(h) || said.some(({ words }) => WRONG_ONE.test(words));
+  const out: Told[] = [];
+  let waits = unsure;
+  for (const [i, { id, words }] of said.entries()) {
+    const title = titleOf(state, id);
+    // 「#16から#18まで全部」の「まで」と「#4 と #5 の2つとも」は、並び全体の話。「#4 完了 と #5 完了」の「と」は、並べる言葉。
+    const all = said.length > 1 ? words.replace(/^\s*(?:まで|[、,の\s]*(?:両方|[0-9]\s*[つ件個])(?:とも)?\s*[がはも]?)/u, '').replace(/[、,\s]*と[、,\s]*$/u, '') : words;
+    const own = all.replace(/^[」』)\s]+/u, '');
+    const head = i === 0 ? lead : '';
+    const [before, after] = bare ? [lead.replace(/(?:の|やつ|もの|番号)?[はが]?[→:。、\s]*$/u, ''), ''] : [head, head !== '' && !/^[、,。]/u.test(own) ? own.replace(OWN_WORDS, '') : own];
+    const daily = state.nodes.some((n) => n.id === id && n.repeat === 'daily') && PAST_DAY.test(own);
+    let says: readonly (string | null)[] = [];
+    if (saysToo(words) && i > 0) says = out.filter((v) => v.id === said[i - 1]?.id).map((v) => v.say);
+    else if (!waits && !NOT_THIS.test(words) && !(NO_WORDS.test(after) && !bare)) {
+      says = saidOut(before, after, title);
+      if (says.length === 0 && !bare && head !== '' && BY_THE_WAY.test(head) && ![NOT_DONE, IF_SAID].some((re) => re.test(evened(head).replace(/そういえば|できれば|あと/gu, '')))) says = saidOut('', own, title);
+    }
+    // 題が頼みの語そのものなら (「#20 取り消し」)、題ではなく頼み。
+    if (says.length === 0 && words === '' && !h.includes('」')) says = saidOut('', title, '');
+    const does = says.filter((v) => !(daily && v === '完了'));
+    for (const say of does.length === 0 ? [null] : does) out.push({ id, words: `${before}${after}`, say });
+    // 「#4 が終わったら #5 を優先して」は、先の話。
+    waits = unsure || /(?:たら|れば|なら|次第|たあと|た後)(?:に|で)?[、,\s]*$/u.test(words);
+  }
+  return out;
+}
+/** 番号の話が、コーチへの報告ではなく相談か (「#4 を早く終わらせるコツを教えて」)。AI が答える。 */
+const ASKS_HELP = /教えて|コツ|方法|どう(?:すれば|したら|やったら|しよう)|一緒に|作って|手伝って|なぜ|なんで|理由|相談|例[をは]|やり方|進め方|考えて|って何|とは[?]?$/u;
+/** 番号の話の語 (決まらない話に、いまの様子と言い方を返すか)。 */
+const TASK_TALK = /完了|終[わえ了]|おわ|でき|出来|(?<![一-龠])済|片付|間に合|無理|だめ|ダメ|取り?消|戻[しす]|優先|後回し|習慣|くり返|繰り?返|毎[日週朝晩]|週1|まだ|クリア|達成|完成|仕上|済ま/u;
+/** 番号と一緒に言い切った頼みと報告 (完了・できなかった・取り消し・習慣・優先度) を行う。1 つも無ければ null。 */
+function toldTurn(state: CoachState, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const fails = told.filter((v) => v.say === 'できなかった');
+  const own = [...told.filter((v) => v.say !== null && v.say !== 'できなかった'), ...fails.slice(0, 1)];
+  const [first] = own;
+  if (first === undefined) return null;
+  const left = told.filter((v) => v.say === null && (TASK_TALK.test(v.words) || DUE_TALK.test(v.words)) && !/まだ|ない|ません|途中/u.test(v.words)).map((v) => `#${v.id}`);
+  const later = [...new Set(fails.slice(1).map((v) => `#${v.id}`))];
+  const note = `${unreadNote(left)}${later.length === 0 ? '' : `\n(${later.join('・')} の「できなかった」は、この後でもう一度話してください)`}`;
+  const says = [...new Set(own.map((v) => `#${v.id} ${v.say === 'できなかった' ? v.words : v.say}`))];
+  if (says.length === 1) {
+    const one = sayTurn(state, first, today, related);
+    return note === '' ? one : { ...one, text: `${one.text}${note}` };
+  }
+  const done = runSays(state, says, today, MAX_SAID);
+  return done === null ? null : turn(done.state, `${done.texts.map((v, i) => (i === done.texts.length - 1 ? v : firstPart(v))).join('\n\n')}${note}`, done.chips, related);
+}
+/** 番号 1 つの、言い切った頼みか報告を行う。 */
+function sayTurn(state: CoachState, { id, words, say }: Told, today: string, related: readonly ServiceId[]): CoachTurn {
+  if (say === '取り消し') return undoTurn(state, id, today, related);
+  if (say === 'できなかった') return failTurn(state, id, words, today, related);
+  if (say === '完了') return doneTurn(state, id, today, related);
+  return String(say).startsWith('優先') ? priorityTurn(state, id, String(say).includes('上げ') ? 1 : -1, related) : habitTurn(state, id, say, related);
+}
+/** 番号の話が、頼みとも報告とも決まらないとき (「#4 が終わりません」「#4 は半分できた」「#4 終わった？」) の返事。何も変えずに、いまの様子と、通じる言い方を返す。 */
+function unclearTurn(state: CoachState, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const about = told.filter((v) => TASK_TALK.test(v.words));
+  const nodes = [...new Set(about.map((v) => v.id))].flatMap((id) => state.nodes.filter((n) => n.id === id && n.kind === 'task')).slice(0, 3);
+  const words = about.map((v) => v.words).join(' ');
+  if (nodes.length === 0 || ASKS_HELP.test(words)) return null;
+  const [rank, habit] = [/優先|後回し/u.test(words), /習慣|くり返|繰り?返|毎[日週朝晩]|週1/u.test(words)];
+  const tells = nodes.map((n) => {
+    const done = n.done || (isHabit(n) && !habitDue(n, today));
+    const how: readonly (readonly [string, string])[] = rank
+      ? [['先にやるなら', '優先度を上げて'], ['後に回すなら', '優先度を下げて']]
+      : habit
+        ? isHabit(n) ? [['習慣をやめるなら', '習慣をやめる']] : [['習慣にするなら', '毎日やる'], ['週に 1 回なら', '毎週やる']]
+        : done ? [['まだ終わっていないなら', '取り消し']] : [['終わったら', '完了'], ['進まないときは', 'できなかった']];
+    const says = how.map(([when, say]) => [when, `#${n.id} ${say}`] as const).filter(([, say]) => works(state, say, today));
+    const now = [done ? '完了' : '未完了', ...(isHabit(n) ? [`${cycleLabel(n.repeat as HabitCycle)}の習慣`] : []), ...(rank || priorityOf(n) !== 0 ? [`優先度 ${priorityOf(n)}`] : [])].join('・');
+    return { text: `#${n.id} 「${n.title}」は、いま${now}です。${says.length === 0 ? '' : `${says.map(([when, say]) => `${when}「${say}」`).join('、')}と話してください。`}`, chips: says.map(([, say]) => say) };
+  });
+  return turn(state, `まだ何も変えていません。\n${tells.map((v) => v.text).join('\n')}`, [...tells.flatMap((v) => v.chips).slice(0, 4), '今日の予定'], related);
+}
+/** 完了の報告。習慣は、その回の分だけを済みにする。 */
+function doneTurn(state: CoachState, id: number, today: string, related: readonly ServiceId[]): CoachTurn {
+  const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
+  if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  if (node.repeat !== undefined) {
+    if (!habitDue(node, today)) return turn(state, `#${id} 「${node.title}」は${node.repeat === 'weekly' ? '今週' : '今日'}の分がすでに完了しています。`, ['今日の予定'], related);
+    const nextHabit: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, doneOn: today } : n)) };
+    return turn(nextHabit, `🔁 #${id} 「${node.title}」の${node.repeat === 'weekly' ? '今週' : '今日'}の分を完了にしました。習慣なので、${node.repeat === 'weekly' ? '7 日後' : '翌日'}にまた予定へ戻ります。\n\n${renderPlan(nextHabit, today)}`, planChips(nextHabit, today, id), related);
+  }
+  if (node.done) return turn(state, `#${id} はすでに完了しています。`, ['今日の予定'], related);
+  const next: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, done: true, doneOn: today } : n)) };
+  const left = openTasks(next.nodes).length;
+  if (left > 0) return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。\n\n${renderPlan(next, today)}`, planChips(next, today, id), related);
+  const head = `☑ #${id} 「${node.title}」を完了にしました。残り 0 件。\n\n🎉 `;
+  if (next.nodes.some(isHabit)) {
+    return turn(next, `${head}習慣のほかのタスクは、すべて完了しました。目標を振り返りましょう。\n\n${renderPlan(next, today)}`, [...planChips(next, today, id), 'やり直し'], related);
+  }
+  return turn(next, `${head}すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。${NEXT_GOAL_HINT}`, [undoChip(id), 'やり直し'], related);
+}
+/** 進行中の、足す読みより後ろの読み (原因の答え・番号の話・表示)。コーチの言い回しでなければ null。 */
+function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
   // 頼みの合図・原因・周期は、名指したタスクの題を除いた発話で見る (番号は元の発話から読む)。
   const said = withoutNamedTitle(state, t);
   // 「できなかった」の原因を聞いている途中: 原因が読めれば割る・「キャンセル」なら保留をやめる。
@@ -4105,69 +4319,46 @@ function laterActiveTurn(state: CoachState, t: string, today: string, related: r
   // ★ 原因として読むのは、**ほかの頼みでない発話だけ** (2026-12-23)。直す前はどの発話も先に原因として読み、
   //   「#7 は時間がかかったけど完了」が #7 を完了にせず、保留中のタスクを割っていた。
   if (state.splitFor !== undefined) {
+    // 「大きすぎた。あと #5 は完了」: 前半は原因の答え、後ろは別のタスクの話。
+    const h = numbered(t);
+    const head = h.slice(0, Math.max(0, h.search(/#\s*[0-9]/u)));
+    const first = told.some((v) => v.id === state.splitFor) || !/(?:た|ので|から|[1-3]番?)\s*(?:あと|と)?[、,。\s]*(?:あと)?\s*$/u.test(head) ? null : parseSplitCause(head.replace(/(?:[、,。\s]*(?:あと|と))?[、,。\s]*$/u, ''));
+    if (first !== null) {
+      const cut = splitTurn(state, state.splitFor, first, related);
+      const next = cut.state === null ? null : toldTurn(cut.state, told, today, related);
+      return next === null ? cut : { ...next, text: `${firstPart(cut.text)}\n\n${next.text}` };
+    }
     if (containsAny(said, CANCEL_MARKERS)) return turn(withoutPending(state), '割るのをやめました。タスクはそのままです。', ['今日の予定', '全体を見せて'], related);
-    const cause = parseSplitCause(said);
+    const cause = told.some((v) => v.say !== null && v.say !== 'できなかった') ? null : parseSplitCause(said);
+    // 「2番」「6 完了まで遠い。大きすぎた」の数は、タスクの番号ではない。
+    const named = told.filter((v) => v.say !== null || t.includes('#') || (t.includes('番') && !NO_WORDS.test(v.words)));
     if (cause !== null) {
-      // # で名指しが在れば、保留中のタスクの番号を含むときだけ原因の答え (別のタスクだけを名指しした発話は、下でその頼みとして読む)。
-      const named = taskIdsIn(t);
-      if (named.includes(state.splitFor)) return splitTurn(state, state.splitFor, cause, related);
+      // 番号の名指しが在れば、保留中のタスクの番号を含むときだけ原因の答え (別のタスクだけを名指しした発話は、下でその頼みとして読む)。
+      if (named.some((v) => v.id === state.splitFor)) return splitTurn(state, state.splitFor, cause, related);
       if (named.length === 0) {
         // コーチの使い方を聞く発話 (「コーチの使い方が分からない」) は、「分からない」を原因と読まずに使い方を答える。
         return containsAny(t, HELP_MARKERS) ? helpTurn(state, today, related) : splitTurn(state, state.splitFor, cause, related);
       }
     }
   }
-  // 完了の取り消し。「完了を取り消して」「未完了に戻して」は番号だけでも読み (完了の報告と読み違えると逆になる)、
-  // ただの「取り消し」は # の付いた番号が在るときだけ読む (「予約を取り消して」のような別の依頼を飲み込まない)。
-  const undoPhrase = UNDO_PHRASE.test(said);
-  const undoId = undoPhrase ? (taskIdIn(t) ?? looseTaskId(t)) : containsAny(said, UNDO_MARKERS) ? taskIdIn(t) : null;
-  if (undoPhrase && undoId === null) {
+  const own = toldTurn(state, told, today, related);
+  if (own !== null) return own;
+  // 「終わった」「今日の分終わった」だけなら、どのタスクかを聞く。「洗濯完了」「12時に終わった」「終了して」「コーチ終わりました」は、タスクの報告とは決まらない。
+  const plain = told.length > 0 ? null : clearCommand(said);
+  const say = plain === '完了' && (!/^(?:[ぁ-んー\s]*|.*(?:今日|本日|昨日|全[部て]|タスク)(?:の分)?)[はがも]?$/u.test(doneThing(said) ?? '') || /[0-9]|コーチ|#\s*番号|終了(?!し(?:まし)?た)|終わらせ(?!た|まし)|終わりに/u.test(t)) ? null : plain;
+  // 番号の無い「完了を取り消して」。ただの「取り消して」は、別の依頼 (「予約を取り消して」の続き) かもしれないので読まない。
+  if (say === '取り消し' && /完了|済/u.test(said)) {
     if (!state.nodes.some((n) => n.kind === 'task' && (n.done || n.doneOn !== undefined))) return turn(state, '取り消せる完了はありません (完了にしたタスクがまだありません)。', ['全体を見せて'], related);
     return turn(state, 'どのタスクの完了を取り消すか分かりませんでした。「#番号 取り消し」と教えてください。(番号は「全体を見せて」で分かります)', ['全体を見せて'], related);
   }
-  if (undoId !== null) {
-    // 未完了のタスクで、同じ発話に別の報告が在るなら、取り消しではなくその報告として読む
-    // (題に「取り消し」を含むタスクの「#7 取り消しの連絡 完了」を、完了として記録する)。
-    const target = state.nodes.find((n) => n.id === undoId && n.kind === 'task');
-    const completed = target !== undefined && (target.done || target.doneOn !== undefined);
-    const rest = withoutUndoWords(said, target?.title ?? '');
-    if (undoPhrase || completed || !(containsAny(rest, DONE_MARKERS) || containsAny(rest, FAIL_MARKERS))) return undoTurn(state, undoId, today, related);
+  if ((say === 'できなかった' && !/無理|むり|だめ|ダメ|駄目|失敗|断念|挫折|未達|全滅/u.test(said)) || (told.length === 0 && FAIL_THEN_MOVE.test(said))) return failTurn(state, null, said, today, related);
+  if (say === '完了') {
+    const chips = dailyPlan(state, today).items.slice(0, 3).map((n) => `#${n.id} 完了`);
+    return turn(state, chips.length === 0 ? noOpenTask(state) : `どのタスクのことか、番号を付けて話してください。例: 「${String(chips[0])}」(番号は「全体を見せて」で分かります)`, [...chips, '全体を見せて'], related);
   }
-  if (containsAny(said, FAIL_MARKERS)) return failTurn(state, said, today, related);
-  if (isHabitOff(said)) {
-    // 番号を 2 つ以上言って「…のをやめる」で言い終わる発話は、どのタスクの話か形で決まらない (「#5 完了。#6 は毎日やるのをやめる」)。どれも変えずに聞き返す。
-    if (!containsAny(said, HABIT_OFF_MARKERS) && new Set(taskIdsIn(t)).size > 1) {
-      const h = state.nodes.find((n) => n.kind === 'task' && isHabit(n));
-      if (h === undefined) return turn(state, NO_HABIT, ['全体を見せて'], related);
-      return turn(state, `習慣をやめるタスクの番号を 1 つだけ言ってください。例: 「#${h.id} 習慣をやめる」`, ['全体を見せて'], related);
-    }
-    return habitTurn(state, t, false, related);
-  }
-  if (containsAny(said, HABIT_ON_MARKERS)) return habitTurn(state, said, true, related);
-  if (containsAny(said, PRIORITY_UP_MARKERS)) return priorityTurn(state, t, 1, related);
-  if (containsAny(said, PRIORITY_DOWN_MARKERS)) return priorityTurn(state, t, -1, related);
+  if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said)) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
+  if (told.length === 0 && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
   if (containsAny(t, WEEKLY_MARKERS)) return weeklyTurn(state, today, related);
-  // 番号は # の付いた物を先に読む (「12/23 の #4 完了」で 12 を掴まない · 2026-12-23)。# が無ければ最初の数。
-  const doneId = containsAny(said, DONE_MARKERS) ? (taskIdIn(t) ?? looseTaskId(t)) : null;
-  if (doneId !== null) {
-    const id = doneId;
-    const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
-    if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
-    if (node.repeat !== undefined) {
-      if (!habitDue(node, today)) return turn(state, `#${id} 「${node.title}」は${node.repeat === 'weekly' ? '今週' : '今日'}の分がすでに完了しています。`, ['今日の予定'], related);
-      const nextHabit: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, doneOn: today } : n)) };
-      return turn(nextHabit, `🔁 #${id} 「${node.title}」の${node.repeat === 'weekly' ? '今週' : '今日'}の分を完了にしました。習慣なので、${node.repeat === 'weekly' ? '7 日後' : '翌日'}にまた予定へ戻ります。\n\n${renderPlan(nextHabit, today)}`, planChips(nextHabit, today, id), related);
-    }
-    if (node.done) return turn(state, `#${id} はすでに完了しています。`, ['今日の予定'], related);
-    const next: CoachState = { ...state, nodes: state.nodes.map((n) => (n.id === id ? { ...n, done: true, doneOn: today } : n)) };
-    const left = openTasks(next.nodes).length;
-    if (left > 0) return turn(next, `☑ #${id} 「${node.title}」を完了にしました。残り ${left} 件。\n\n${renderPlan(next, today)}`, planChips(next, today, id), related);
-    const head = `☑ #${id} 「${node.title}」を完了にしました。残り 0 件。\n\n🎉 `;
-    if (next.nodes.some(isHabit)) {
-      return turn(next, `${head}習慣のほかのタスクは、すべて完了しました。目標を振り返りましょう。\n\n${renderPlan(next, today)}`, [...planChips(next, today, id), 'やり直し'], related);
-    }
-    return turn(next, `${head}すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。${NEXT_GOAL_HINT}`, [undoChip(id), 'やり直し'], related);
-  }
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
   }

@@ -626,6 +626,8 @@ describe('題に「取り消し」が在るタスクの完了の報告', () => {
     expect(isDone(say(other.state, `#${other.id} 5 完了`), other.id)).toBe(true);
     // 別の番号のタスクの題は除かない
     const a = withTask('習慣化アプリを調べる');
-    expect(say(a.state, '#5 習慣化アプリを調べる').state?.nodes.find((n) => n.id === 5)?.repeat).toBe('daily');
+    const wrong = say(a.state, '#5 習慣化アプリを調べる');
+    expect(wrong.state).toEqual(a.state);
+    expect(wrong.text).toContain('習慣にするなら「#5 毎日やる」');
   });
 });

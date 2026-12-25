@@ -698,7 +698,11 @@ describe('原因を聞いている途中でも、ほかの頼みを原因とし�
       expect(next.nodes.filter((n) => n.done), text).toEqual([]);
     }
     // 針が的に当たる標本: 原因の問いが無ければ、# の無い数と「完了」は完了の報告 (上の答えを原因として読むのは、問いの途中だから)
-    expect(nodeOf(stateOf(say(active(), '6 完了まで遠い。大きすぎた')), 6).done).toBe(true);
+    expect(nodeOf(stateOf(say(active(), '6 完了')), 6).done).toBe(true);
+    // 「完了まで遠い」は、問いの途中でなくても完了の報告ではない (直す前は #6 を完了にした)
+    const far = say(active(), '6 完了まで遠い。大きすぎた');
+    expect(stateOf(far)).toEqual(active());
+    expect(far.text).toContain('まだ何も変えていません。');
   });
   it('★ 「全体」「見直し」「今日の予定」「振り返り」を含む原因の答えは、原因として読む (木・予定・見直しを出して問いを宙に浮かせない)', () => {
     const s = asking();
