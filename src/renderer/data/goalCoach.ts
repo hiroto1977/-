@@ -986,6 +986,62 @@ function extendedDay(from: string, length: string): string | null {
   return m[4] !== undefined && m[6] !== undefined ? addIsoDays(day, 15) : day;
 }
 
+/** 日の言い方の後ろ (「来週の月曜にして」「3月上旬まで延ばして」)。「月曜に会議がある」は、期日の話ではない。 */
+const DAY_ASKED = '(?=(?:まで|くらい|ぐらい|頃|ごろ)*(?:に|へ|で|を)?\\s*(?:し(?!か)|変|かえ|延|伸|のば|ずら|移|や[るりっ]|お?願|頼|終わ|完了|済|です|が?いい|[。、,!?]|$))';
+/** 週の中の日 (「来週の月曜」「2週間後の月曜」「今週末」「金曜」)。 */
+const WEEK_DAY = new RegExp(`(?<![毎隔かの]\\s?|[0-9一-龠])(?:(今週|来週|再来週|次|今度|([0-9]{1,2})\\s*週間?後)\\s*の?\\s*)?(?:([月火水木金土日])曜日?|(?<=週)(末|中)|(?<!週\\s?)(週末))${DAY_ASKED}`, 'gu');
+/** 月の中の 10 日ずつ (「3月上旬」「来月中旬」) と年度の終わり。 */
+const MONTH_THIRD = new RegExp(`(?<![0-9一-龠])(?:(?:([0-9]{4})\\s*年\\s*|(来年)\\s*の?\\s*)?([0-9]{1,2})\\s*月|(今月|来月|再来月))\\s*の?\\s*([上中下])旬${DAY_ASKED}`, 'gu');
+const FISCAL_END = new RegExp(`(?<![0-9一-龠])(今|来)?年度(?:の?末|末日|の?終わり|内|中)${DAY_ASKED}`, 'gu');
+const inKanji = (iso: string): string => `${Number(iso.slice(0, 4))}年${Number(iso.slice(5, 7))}月${Number(iso.slice(8))}日`;
+/** 月の終わりの日。 */
+const lastOfMonth = (year: number, month: number): string => String(addIsoDays(`${month === 12 ? year + 1 : year}-${String((month % 12) + 1).padStart(2, '0')}-01`, -1));
+/**
+ * 日の言い方を、日付に替える (「来週の月曜」→「2027年1月4日」)。週は月曜に始まる。
+ * 今日と同じ曜日 (金曜に言う「金曜」) は、今日か来週か決まらないので、そのまま返す。
+ * `spans` なら、1 日に決まらない「週末」「週中」(その週の日曜)・「上旬」(10 日)・「中旬」(20 日)・「下旬」(末日)・「2週間後の月曜」(その週の月曜)・「年度末」(3 月 31 日。会社ごとに違う) も、その終わりの日に替える (決めずに確かめるため)。
+ */
+function datedText(text: string, today: string, spans = false): string {
+  const t = text.normalize('NFKC');
+  if (t.length > 300) return text;
+  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  const sunday = isoWeekday(today);
+  if (sunday === null) return text;
+  const weekday = (sunday + 6) % 7;
+  const day = (n: number): string => inKanji(String(addIsoDays(today, n)));
+  const out = t
+    .replace(WEEK_DAY, (whole: string, week?: string, count?: string, name?: string, end?: string, weekend?: string) => {
+      const at = name === undefined ? 6 : '月火水木金土日'.indexOf(name);
+      const weeks = count !== undefined ? Number(count) : week === '来週' ? 1 : week === '再来週' ? 2 : 0;
+      if ((name === undefined || (count !== undefined && at !== weekday)) && !spans) return whole;
+      if (end !== undefined || weekend !== undefined || week === '今週' || weeks > 0) return day(weeks * 7 + at - weekday);
+      return at === weekday ? whole : day((at - weekday + 7) % 7);
+    })
+    .replace(MONTH_THIRD, (whole: string, y?: string, next?: string, m?: string, rel?: string, part?: string) => {
+      if (!spans) return whole;
+      const ahead = month + (rel === '来月' ? 1 : rel === '再来月' ? 2 : 0);
+      const mm = m === undefined ? ((ahead - 1) % 12) + 1 : Number(m);
+      if (mm < 1 || mm > 12) return whole;
+      const inYear = (yy: number): string => (part === '下' ? lastOfMonth(yy, mm) : `${yy}-${String(mm).padStart(2, '0')}-${part === '上' ? '10' : '20'}`);
+      const first = y !== undefined ? Number(y) : next !== undefined || (m === undefined && ahead > 12) ? year + 1 : year;
+      const iso = m !== undefined && y === undefined && next === undefined && inYear(first) < today ? inYear(first + 1) : inYear(first);
+      return iso < today ? whole : inKanji(iso);
+    })
+    .replace(FISCAL_END, (whole: string, which?: string) => (!spans ? whole : inKanji(`${year + (today.slice(5) > '03-31' ? 1 : 0) + (which === '来' ? 1 : 0)}-03-31`)));
+  return out === t ? text : out;
+}
+/** 日の言い方を日付に替えずに読む話 (足すタスクの題・くり返しの曜日)。 */
+const KEEPS_WORDS = /追加|足し|加え|登録|毎[日週月]|隔週|習慣/u;
+/** 日の言い方を日付に替えて行う。1 日に決まらない言い方 (「3月上旬」) は、計画を変えずに、その日でよいかを聞く。替える言葉が無ければ null。 */
+function datedTurn(state: CoachState, text: string, today: string): CoachTurn | null {
+  if ((state.phase !== 'active' && state.phase !== 'review') || KEEPS_WORDS.test(text.normalize('NFKC'))) return null;
+  const [sure, span] = [datedText(text, today), datedText(text, today, true)];
+  if (span === sure) return sure === text ? null : stepTurn(state, sure, today);
+  const t = stepTurn(state, span, today);
+  if (t === null || t.state === null || !(changesPlan(state, t.state) || t.state.answers.due !== state.answers.due)) return t;
+  return turn(withoutAsked(state), `まだ何も変えていません。日が 1 つに決まらないので、確かめさせてください。\nこれでよければ「${span}」と話してください。ほかの日なら、「3月5日」のように日付で話してください。`, [span, '今日の予定'], servicesOf(state));
+}
+
 /**
  * 期限を ISO 日付にする。読めるのは日付 (「2028-03-05」「2028/3/5」「2028年3月5日」「令和10年3月5日」「来年3月5日」)・
  * 年を言わない「M月D日」「M/D」(次に来るその日)・「N日後 / N週間後 / Nか月後 / N年後 / 1年半後 / 1年3か月後」・「半年後 / 年末 / 来年末」と、
@@ -994,7 +1050,7 @@ function extendedDay(from: string, length: string): string | null {
  * 1 つの発話が 2 つの違う日を言っているとき (「2年後の3月5日」)・幅 (「2〜3か月後」)・起点 (「4月1日から1年間」) も null。
  */
 export function parseDue(text: string, today: string): string | null {
-  const t = oneSpace(fold(text));
+  const t = oneSpace(fold(datedText(text, today)));
   return readDue(t, today) ?? readWhole(t, today);
 }
 
@@ -3779,7 +3835,8 @@ export function coachSuggestions(state: CoachState): readonly string[] {
  * - 状態が有れば、**利用者の言葉をまず終了・やり直しとして読み**、次にいまの段階として読む。
  */
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
-  const t = stepTurn(state, rawText, today);
+  // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
+  const t = (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   return t === null || t.state === null ? t : { ...t, state: settlePending(t.state) };
 }
 
