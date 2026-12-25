@@ -150,16 +150,42 @@ describe('AI コンシェルジュ — パーソナルエージェントの記�
     expect(await memories()).toEqual([]);
   });
 
+  it('★ 「#4 を消して」に「はい」と答えると、計画から #4 だけを外す (覚えたことは消さない)。すぐ次の「元に戻す」で戻る', async () => {
+    const plan = ['目標を決めたい', '会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて'].reduce<CoachState | null>((s, l) => coachTurn(s, l, localIsoDate())!.state, null);
+    localStorage.setItem(COACH_STATE_KEY, JSON.stringify(plan));
+    for (const n of [1, 2, 3, 4, 5]) await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord(`記憶${n}`, `2026-12-0${n}`));
+    const saved = (): readonly number[] => (JSON.parse(localStorage.getItem(COACH_STATE_KEY)!) as CoachState).nodes.map((n) => n.id);
+    const all = plan!.nodes.map((n) => n.id);
+    const el = await ask('#4 を消して');
+    await waitForText(() => el.textContent ?? '', 'を計画から外しますか？');
+    // 外す言い方のボタンが出る
+    expect(Array.from(el.querySelectorAll('button')).some((b) => b.textContent === '#4 を計画から外す')).toBe(true);
+    expect(saved()).toEqual(all);
+    await say(el, 'はい');
+    await waitForText(() => el.textContent ?? '', 'を計画から外しました。');
+    expect(saved()).toEqual(all.filter((id) => id !== 4));
+    expect(Array.from(el.querySelectorAll('button')).some((b) => b.textContent === '#4 を計画に戻す')).toBe(true);
+    await say(el, '元に戻す');
+    await waitForText(() => el.textContent ?? '', 'を計画に戻しました。');
+    expect(saved()).toEqual(all);
+    await say(el, '#5 を計画から外す');
+    await waitForText(() => el.textContent ?? '', '#5 「');
+    expect(saved()).toEqual(all.filter((id) => id !== 5));
+    expect((await memories()).length).toBe(5);
+  });
+
   it('★ 計画が在る間の「#4 を消して」「4番を消して」では、覚えたことを消さない (直す前は 4 番目を確認なしで消していた)。「4 番を忘れて」なら消す', async () => {
     const plan = ['目標を決めたい', '会社員', '評価を上げる', '自信を持って働けるようになる', '半年後', '1時間', '1 週間に学んだ時間', 'なし', '進めて'].reduce<CoachState | null>((s, l) => coachTurn(s, l, localIsoDate())!.state, null);
     localStorage.setItem(COACH_STATE_KEY, JSON.stringify(plan));
     for (const n of [1, 2, 3, 4, 5]) await getRecordStore().insert(AGENT_MEMORY_COLLECTION, agentMemoryRecord(`記憶${n}`, `2026-12-0${n}`));
     const el = await ask('#4 を消して');
-    await waitForText(() => el.textContent ?? '', 'タスクを消すことは、まだできません。#4 「');
+    await waitForText(() => el.textContent ?? '', 'まだ何も変えていません。#4 「');
     await say(el, '4番を消して');
     await waitForText(() => el.textContent ?? '', '覚えたことを消すなら「4 番を忘れて」と話してください。');
     expect((await memories()).length).toBe(5);
-    expect(JSON.parse(localStorage.getItem(COACH_STATE_KEY)!)).toEqual(JSON.parse(JSON.stringify(plan)));
+    // 計画は変えていない (外すかを聞いた印だけが付く)
+    const { dueFor: _asked, ...kept } = JSON.parse(localStorage.getItem(COACH_STATE_KEY)!) as Record<string, unknown>;
+    expect(kept).toEqual(JSON.parse(JSON.stringify(plan)));
     await say(el, '4 番を忘れて');
     await waitForText(() => el.textContent ?? '', '🧠 4 番「');
     expect((await memories()).length).toBe(4);

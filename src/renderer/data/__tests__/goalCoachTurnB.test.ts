@@ -221,7 +221,7 @@ describe('追加: 足せないときは、計画を変えずに理由と次の�
     expect(full.nodes).toHaveLength(MAX_NODES);
     const refused = say(full, '追加: もう一つ');
     expect(refused.state).toEqual(full);
-    expect(refused.text).toBe('計画が大きくなりすぎているので、足していません (上限 200)。いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。');
+    expect(refused.text).toBe('計画が大きくなりすぎているので、足していません (上限 200)。要らないタスクを「#番号 を計画から外す」で外すか、「やり直し」で最初から作り直してください (今の計画は消えます)。');
     expect(refused.suggestions).toContain('全体を見せて');
     expect(refused.relatedServices).toEqual(PERSONA.services);
 

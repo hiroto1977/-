@@ -22,6 +22,7 @@
 
 import type { ServiceId } from '../../shared/serviceId';
 import { addIsoDays, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
+import { moreThanChars } from '../../shared/inputCeiling';
 import { isFiniteNumber } from '../../shared/num';
 import { DUE_OPTIONS, HOURS_OPTIONS, coachOptions } from './goalCoachOptions';
 import { detectCrisis, detectHarmToOthers, detectDestructiveUrge } from './counseling';
@@ -85,6 +86,10 @@ export interface DueAsked {
   readonly farewell?: Farewell | null;
   /** 案内を返した言葉。すぐ次に同じ言葉をもう一度言われたら、問いの答えとして読む (答えたい人が、同じ案内から出られなくなるため)。 */
   readonly heard?: string;
+  /** 計画から外すかを聞いた言い方 (「はい」と答えたら、これを話したことにする)。 */
+  readonly drop?: string;
+  /** 計画から外したばかりのタスクと、元の並びの位置 (すぐ次の「元に戻す」で戻す)。 */
+  readonly gone?: readonly { readonly at: number; readonly node: GoalNode }[];
 }
 /** 動かしたばかりの期日 (動かす前の日つき)。 */
 export interface DueMoved {
@@ -109,6 +114,8 @@ export interface CoachState {
   readonly dueFor?: DueAsked;
   /** 期日を動かしたばかりのタスク (次の「もう1週間延ばして」「元に戻して」を、そのタスクの話として読む)。 */
   readonly dueMoved?: readonly DueMoved[];
+  /** 計画から外したタスクの題 (目標や期限を変えて計画を作り直しても、戻さない)。 */
+  readonly dropped?: readonly string[];
 }
 
 export interface CoachTurn {
@@ -1401,8 +1408,8 @@ export function renderTree(state: CoachState): string {
 
 /** 次の目標の始め方 (計画が残っている間、「目標を決めたい」では始まらない)。 */
 const NEXT_GOAL_HINT = '次の目標を始めるときは「やり直し」と話しかけてください (今の計画は消えます)。';
-/** 計画の上限で断るときの、次の手 (タスクを消す言い方はコーチに無い)。 */
-const RESTART_HINT = 'いまの計画のまま進めるか、「やり直し」で最初から作り直してください (今の計画は消えます)。';
+/** 計画の上限で断るときの、次の手。 */
+const RESTART_HINT = '要らないタスクを「#番号 を計画から外す」で外すか、「やり直し」で最初から作り直してください (今の計画は消えます)。';
 
 /** 今日やる物が無いときの文 (タスクが無い・習慣だけが残る・すべて完了を言い分ける)。 */
 function nothingToday(state: CoachState): string {
@@ -1709,6 +1716,7 @@ const withoutPending = (state: CoachState): CoachState => ({
   startedOn: state.startedOn,
   nodes: state.nodes,
   nextId: state.nextId,
+  ...(state.dropped === undefined ? {} : { dropped: state.dropped }),
 });
 
 /** 期限として受けてよいか。断る理由 (利用者へ言う文) を返し、受けてよければ null。 */
@@ -1740,7 +1748,9 @@ export function withoutAsked(state: CoachState): CoachState {
 function rebuildKeeping(state: CoachState, today: string): { state: CoachState; keptDone: number; keptExtra: number; keptDue: number; lostDue: number } | null {
   const oldTasks = state.nodes.filter((n) => n.kind === 'task');
   const blockerTitle = blockerTaskTitle(clampText(state.answers.blocker ?? '', MAX_TITLE_CHARS));
-  const hadBlocker = oldTasks.some((n) => n.title === blockerTitle || n.title.startsWith(`${blockerTitle}（`));
+  // 計画から外した題は、作り直しても戻さない (割った部品を全部外した題も)。番号は、外す前と同じに数える。
+  const gone = state.dropped ?? [];
+  const hadBlocker = [...oldTasks.map((n) => n.title), ...gone].some((title) => title === blockerTitle || title.startsWith(`${blockerTitle}（`));
   const fresh = buildTree({ ...withoutPending(state), nodes: [], nextId: 1 }, today, hadBlocker);
   const used = new Set<number>();
   // 引き継ぐタスクは**元の番号のまま**にする (作り直した木の番号と重なるときだけ新しい番号を取る)。
@@ -1763,6 +1773,8 @@ function rebuildKeeping(state: CoachState, today: string): { state: CoachState; 
   };
   const merged: GoalNode[] = fresh.nodes.flatMap((n): GoalNode[] => {
     if (n.kind !== 'task') return [n];
+    // 外した後に同じ題で足し直した物は、足した番号のまま引き継ぐ (下の「自分で足した物」)。
+    if (gone.includes(n.title) || (gone.some((title) => title.startsWith(`${n.title}（`)) && !oldTasks.some((o) => o.title.startsWith(`${n.title}（`)))) return [];
     const same = oldTasks.find((o) => !used.has(o.id) && o.title === n.title);
     if (same !== undefined) {
       used.add(same.id);
@@ -3994,14 +4006,16 @@ export function coachAside(state: CoachState | null, rawText: string, emotionMar
   if (EXIT_WORD.test(t)) return '\n\n(コーチは続いています。終了するなら「コーチを終了」とだけ話してください)';
   return state.phase === 'review' && /進め|始め/u.test(t) ? `\n\n(${REVIEW_ASK})` : '';
 }
-/** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。 */
-function stepTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
+/** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。 */
+function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
   const [said, v] = [state.dueFor?.farewell, oneSpace(fold(rawText)).trim()];
   const sure = state.dueFor?.heard === v;
   const answer = said && !sure ? noteAnswer(withoutAsked(state), said, rawText, v, today) : null;
   if (answer !== null) return answer;
   if (state.phase !== 'review' && state.phase !== 'active') return otherTurn(withoutAsked(state), rawText, today, sure);
+  const dropped = dropTurn(state, rawText, guess);
+  if (dropped !== null) return dropped;
   const talk = taskDueTalk(state, rawText, today, servicesOf(state));
   if (talk?.mode === 'now') return heldTurn(state, nameUnread(state, rawText, nameExit(rawText, talk.turn)));
   const other = otherTurn(withoutAsked(state), rawText, today);
@@ -4126,7 +4140,7 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     const again = `${q.ask}${heard === '' ? '' : '\n(いまの言葉が答えなら、もう一度そのまま話してください)'}`;
     if (farewell !== null && !sure && (ABOUT_COACH.test(plain) || bare)) return noteTurn(farewell, `\n\n続けるなら、質問に答えてください。${again}`, coachOptions(state, q.key).chips, heard);
     const drop = sure ? null : dropNote(state, plain);
-    if (drop !== null) return turn(askedState(state, { farewell: null, heard }), `${drop}\n\n${again}`, coachOptions(state, q.key).chips, related);
+    if (drop !== null) return turn(askedState(state, { farewell: null, heard }), `${drop.text}\n\n${again}`, coachOptions(state, q.key).chips, related);
     // あいづち・お礼・コーチの始め方だけの話は、答えにしない (「なし」「大丈夫」は答え)。
     if (/^(?:はい|うん|ok|了解|(?:わか|分か)(?:りました|った)|ありがとう(?:ございま(?:す|した))?|目標を決めたい|(?:ゴール)?コーチの使い方)[。.!！〜~ー\s]*$/u.test(plain)) return keptOnTurn(state, '');
     let value: string | null = clampText(text, MAX_ANSWER_CHARS);
@@ -4180,7 +4194,8 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     // よいと言う言葉だけの話 (「いいですね」)・「進めてもいい？」には、進めてよいかを聞く (続く「はい」で確定する)。ほかの話の後の「はい」では確定しない。
     const open = fine || (goes && !wants && !/ない|ません|待[っち]|まだ|やめ|[な無]し|無理|だめ|ダメ|駄目|違|嫌|困|中止|却下|見送|断|反対|(?:後|あと)で/u.test(plain));
     const ask = `${open || goes ? REVIEW_ASK : WAITING}${wants ? REVISE : ''}`;
-    return turn(open ? state : askedState(state, { farewell: null }), drop === null ? ask : `${drop}\n${ask}`, REVIEW_CHIPS, related);
+    if (drop?.say != null) return turn(askedState(state, { farewell: null, drop: drop.say }), drop.text, [drop.say, ...REVIEW_CHIPS], related);
+    return turn(open ? state : askedState(state, { farewell: null }), drop === null ? ask : `${drop.text}\n${ask}`, REVIEW_CHIPS, related);
   }
 
   // active
@@ -4219,20 +4234,81 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     return noteTurn(farewell, ids.length === 0 ? '' : `\n(${numbers(ids, '・')} の話は、まだ何もしていません)`, ['今日の予定', '全体を見せて']);
   }
   const drop = later === null ? dropNote(state, t) : null;
-  return drop === null ? (later ?? unclearTurn(state, told, today, related)) : turn(state, drop, ['今日の予定', '全体を見せて'], related);
+  if (drop === null) return later ?? unclearTurn(state, told, today, related);
+  return drop.say === null ? turn(state, drop.text, ['今日の予定', '全体を見せて'], related) : turn(askedState(state, { drop: drop.say }), drop.text, [drop.say, '今日の予定', '全体を見せて'], related);
 }
-/** 「#4 を消して」「4番はいらない」「#4 と #5 はなしで」には、消せないことと、代わりの言い方を返す。そうでなければ null。 */
-function dropNote(state: CoachState, t: string): string | null {
+/** 「#4 を消して」「4番はいらない」「#4 と #5 はなしで」には、何も変えずに、計画から外すかを聞く (`say` は、外す言い方。外せないなら null)。そうでなければ null。 */
+function dropNote(state: CoachState, t: string): { readonly text: string; readonly say: string | null } | null {
   const m =
-    /^[^0-9#]{0,8}(#\s*[0-9]+(?:\s*(?:と|や|、|,)\s*#\s*[0-9]+)*)\s*(?:を|は|も|って)?\s*(?:もう|やっぱり?|特に)?\s*(消(?:し|す|去)|削除|忘れ(?=て(?:くだ|ほし|ね|[。.!！\s]|$))|いらな|いりま|要らな|不要(?!な)|必要(?:は|も)?な(?=い|し)|やらな(?=い(?!と)|くて)|やめ(?=たい|る|ます|て)|スキップ|[な無]し(?=で|に))[ぁ-ん]{0,14}(?![ぁ-んァ-ヶ一-龠a-z0-9])/u.exec(oneSpace(hashed(t)));
+    /^[^0-9#]{0,8}(#\s*[0-9]+(?:\s*(?:と|や|、|,)\s*#\s*[0-9]+)*)\s*(?:を|は|も|って)?\s*(?:もう|やっぱり?|特に)?\s*((?:計画から\s*)?(?:消(?:し|す|去)|削除|外(?=[しすせ]))|忘れ(?=て(?:くだ|ほし|ね|[。.!！\s]|$))|いらな|いりま|要らな|不要(?!な)|必要(?:は|も)?な(?=い|し)|やらな(?=い(?!と)|くて)|やめ(?=たい|る|ます|て)|スキップ|[な無]し(?=で|に))[ぁ-ん]{0,14}(?![ぁ-んァ-ヶ一-龠a-z0-9])/u.exec(oneSpace(hashed(t)));
   if (m === null) return null;
-  const ids = taskIdsIn(String(m[1]));
+  const ids = [...new Set(taskIdsIn(String(m[1])))];
   const nodes = ids.map((id) => state.nodes.find((n) => n.id === id && (n.kind === 'task' || n.kind === 'milestone')));
   const [node, lost] = [nodes[0], ids.filter((_, i) => nodes[i] === undefined)];
   const memo = /#/u.test(t) || !/消|削|忘/u.test(String(m[2])) ? '' : `覚えたことを消すなら「${String(ids[0])} 番を忘れて」と話してください。`;
-  if (node === undefined || lost.length > 0) return memo === '' && !/#/u.test(t) ? null : `${lost.join('・')} 番のタスクは、計画にありません。${memo}`;
+  if (node === undefined || lost.length > 0) return memo === '' && !/#/u.test(t) ? null : { text: `${lost.join('・')} 番のタスクは、計画にありません。${memo}`, say: null };
   const kept = nodes.length === 1 ? `#${node.id} 「${node.title}」` : nodes.map((n) => `#${String(n?.id)}`).join('・');
-  return `タスクを消すことは、まだできません。${kept}は、そのままです。${state.phase !== 'active' || node.kind !== 'task' || node.done ? '' : isHabit(node) ? `続けないなら「#${node.id} 習慣をやめる」と話してください。` : `終わった物は「#${node.id} 完了」、大きすぎる物は「#${node.id} できなかった」と話してください。`}${memo}`;
+  if (nodes.some((n) => n?.kind !== 'task')) return { text: `計画の段階は外せません。${kept}は、そのままです。${memo}`, say: null };
+  const say = dropSay(ids);
+  const other = state.phase !== 'active' || nodes.length > 1 || node.done ? '' : isHabit(node) ? `\n続けないだけなら「#${node.id} 習慣をやめる」と話してください。` : `\n終わった物は「#${node.id} 完了」、大きすぎる物は「#${node.id} できなかった」と話してください。`;
+  return { text: `まだ何も変えていません。${kept}を計画から外しますか？\n外すなら「${say}」と話すか、「はい」と答えてください。${other}${memo}`, say };
+}
+/** タスクを計画から外す言い方・戻す言い方 (これだけを話したときに行う)。 */
+const dropSay = (ids: readonly number[]): string => `${numbers(ids)} を計画から外す`;
+const backSay = (ids: readonly number[]): string => `${numbers(ids)} を計画に戻す`;
+const [DROP_SAY, BACK_SAY] = [/^(#\s*[0-9]+(?:\s*と\s*#\s*[0-9]+){0,9})\s*を\s*計画から外す$/u, /^#\s*[0-9]+(?:\s*と\s*#\s*[0-9]+){0,9}\s*を\s*計画に戻す$/u];
+/** 「外しますか？」への、外してよいという返事 (「わかりました」「大丈夫です」は、外す返事と決まらない)。 */
+const DROP_YES = /^(?:はー*い|うん|ええ|ok|お願い(?:します)?)(?:[、,。\s]*(?:外して(?:ください)?|お願いします))?$|^外(?:す|して(?:ください)?|します)$/u;
+/** 外した題の控えを替えた状態 (空なら欄ごと外す)。 */
+function withDropped(state: CoachState, titles: readonly string[]): CoachState {
+  const { dropped: _dropped, ...rest } = state;
+  return titles.length === 0 ? rest : { ...rest, dropped: titles };
+}
+/**
+ * タスクを計画から外す 1 手 (2026-12-25)。外すのは、外す言い方だけを話したときと、外すかを聞かれて「はい」と答えたとき。
+ * 外したタスクは、すぐ次の「元に戻す」で元の位置に戻せる。番号は使い回さない。ほかの話なら null。
+ * 題の言葉から番号を当てた話 (`guess`。「売上の一覧を計画から外す」) では、外さずに確かめる。
+ */
+function dropTurn(state: CoachState, rawText: string, guess: boolean): CoachTurn | null {
+  const asked = state.dueFor;
+  const spoken = plainAsk(rawText);
+  const v = oneSpace(hashed(spoken)).trim();
+  const related = servicesOf(state);
+  const chips = afterMove(state);
+  const tail = state.phase === 'review' ? `\n\n${GO_ASK}答えてください。` : '';
+  const gone = asked?.gone;
+  if (gone !== undefined && (MOVE_BACK.test(spoken) || v.replace(/\s/gu, '') === backSay(gone.map((g) => g.node.id)).replace(/\s/gu, ''))) {
+    const nodes = [...state.nodes];
+    const back: GoalNode[] = [];
+    for (const { at, node } of gone) {
+      // 同じ番号が在る・親の段階が無い・上限 (タスクの数・習慣の数) を超えるなら、戻さない (読めない保存値を作らない)。
+      const full = nodes.length >= MAX_NODES || (node.repeat !== undefined && nodes.filter((n) => n.repeat !== undefined).length >= MAX_HABITS);
+      if (full || nodes.some((n) => n.id === node.id) || !nodes.some((n) => n.id === node.parent)) continue;
+      nodes.splice(Math.min(at, nodes.length), 0, node);
+      back.push(node);
+    }
+    if (back.length === 0) return turn(withoutAsked(state), '戻せるタスクがありません。何も変えていません。', chips, related);
+    const titles = back.map((n) => n.title);
+    const next = withDropped({ ...withoutAsked(state), nodes }, (state.dropped ?? []).filter((title) => !titles.includes(title)));
+    return turn(next, `${back.map((n) => `#${n.id} 「${n.title}」`).join('・')}を計画に戻しました。${tail}`, chips, related);
+  }
+  if (BACK_SAY.test(v)) return turn(withoutAsked(state), '戻せるのは、外したすぐ後だけです。何も変えていません。同じ題で足すなら「追加: ○○」と話してください。', chips, related);
+  if (asked?.drop !== undefined && NO_ONLY.test(spoken)) return turn(withoutAsked(state), `${String(DROP_SAY.exec(asked.drop)?.[1])} は、そのままです。何も変えていません。`, chips, related);
+  const m = DROP_SAY.exec(asked?.drop !== undefined && DROP_YES.test(spoken) ? asked.drop : v);
+  if (m === null) return null;
+  const ids = [...new Set(taskIdsIn(String(m[1])))];
+  const lost = ids.filter((id) => !state.nodes.some((n) => n.id === id));
+  if (lost.length > 0) return turn(withoutAsked(state), `${lost.join('・')} 番のタスクは、計画にありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const out = state.nodes.flatMap((node, at) => (ids.includes(node.id) ? [{ at, node }] : []));
+  const fixed = out.filter(({ node }) => node.kind !== 'task' || state.nodes.some((n) => n.parent === node.id));
+  if (fixed.length > 0) return turn(withoutAsked(state), `${fixed.map(({ node }) => `#${node.id} 「${node.title}」`).join('・')}は、タスクではないので外せません。何も変えていません。`, chips, related);
+  const name = out.length === 1 ? `#${String(out[0]?.node.id)} 「${String(out[0]?.node.title)}」` : numbers(ids, '・');
+  const say = dropSay(ids);
+  if (guess) return turn(askedState(state, { drop: say, ...(state.phase === 'review' ? { farewell: null } : {}) }), `まだ何も変えていません。${name}を計画から外しますか？\n外すなら「${say}」と話すか、「はい」と答えてください。`, [say, ...chips], related);
+  const titles = [...new Set([...(state.dropped ?? []), ...out.map(({ node }) => node.title)])].slice(-MAX_NODES);
+  const next = withDropped({ ...withoutAsked(state), nodes: state.nodes.filter((n) => !ids.includes(n.id)) }, titles);
+  const back = backSay(ids);
+  return turn({ ...next, dueFor: { ids: [], yes: null, later: false, gone: out } }, `${name}を計画から外しました。\n間違えたときは、すぐ次に「${back}」と話すと戻せます。${tail}`, [back, ...chips], related);
 }
 
 /** # で名指したタスクの題を除いた発話 (題の中の「取り消し」「習慣化」「できなかった」を頼みと読まない)。除くと頼みの語が残らなければ、発話のまま。 */
@@ -4340,7 +4416,7 @@ function toldTurn(state: CoachState, told: readonly Told[], today: string, relat
   const own = [...told.filter((v) => v.say !== null && v.say !== 'できなかった'), ...fails.slice(0, 1)];
   const [first] = own;
   if (first === undefined) return null;
-  const left = told.filter((v) => v.say === null && (TASK_TALK.test(v.words) || DUE_TALK.test(v.words)) && !/まだ|ない|ません|途中/u.test(v.words)).map((v) => `#${v.id}`);
+  const left = told.filter((v) => v.say === null && (TASK_TALK.test(v.words) || DUE_TALK.test(v.words) || /計画から\s*外/u.test(v.words)) && !/まだ|ない|ません|途中/u.test(v.words)).map((v) => `#${v.id}`);
   const later = [...new Set(fails.slice(1).map((v) => `#${v.id}`))];
   const note = `${unreadNote(left)}${later.length === 0 ? '' : `\n(${later.join('・')} の「できなかった」は、この後でもう一度話してください)`}`;
   const says = [...new Set(own.map((v) => `#${v.id} ${v.say === 'できなかった' ? v.words : v.say}`))];
@@ -4493,7 +4569,7 @@ function titledTurn(state: CoachState, text: string, today: string): CoachTurn |
   const numbers = clauses.map((v) => numberedClause(state, v));
   // 後ろの、どのタスクとも決まらない話は、番号で言ったときと同じに読む。
   if (numbers[0] == null) return clauses.length === 1 ? whichTurn(state, t, today) : null;
-  const next = stepTurn(state, clauses.map((v, i) => numbers[i] ?? v).join(''), today);
+  const next = stepTurn(state, clauses.map((v, i) => numbers[i] ?? v).join(''), today, true);
   return next === null || next.state === null || next.state.phase !== state.phase || !(changesPlan(state, next.state) || (next.state.dueFor !== undefined && next.state.dueFor !== state.dueFor)) ? null : next;
 }
 /** 番号の話が、頼みとも報告とも決まらないとき (「#4 が終わりません」「#4 は半分できた」「#4 終わった？」) の返事。何も変えずに、いまの様子と、通じる言い方を返す。 */
@@ -4728,6 +4804,9 @@ export function sanitizeCoachState(raw: unknown): CoachState | null {
     const target = isFiniteNumber(splitFor) ? nodes.find((n) => n.id === splitFor) : undefined;
     if (target === undefined || target.kind !== 'task' || target.done || target.repeat !== undefined) return null;
   }
+  // 外した題の控えは、読める物だけを残す (読めない控えのために、計画を捨てない)。
+  const droppedRaw = own(raw, 'dropped');
+  const dropped = Array.isArray(droppedRaw) ? droppedRaw.filter((title): title is string => typeof title === 'string' && title !== '' && !moreThanChars(title, MAX_TITLE_CHARS)).slice(-MAX_NODES) : [];
   return {
     v: 1,
     phase: phase as CoachPhase,
@@ -4737,5 +4816,6 @@ export function sanitizeCoachState(raw: unknown): CoachState | null {
     nodes,
     nextId,
     ...(splitFor === undefined ? {} : { splitFor: splitFor as number }),
+    ...(dropped.length === 0 ? {} : { dropped }),
   };
 }
