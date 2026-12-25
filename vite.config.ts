@@ -2,7 +2,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import { defineConfig, parseAst, transformWithEsbuild, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron';
 import renderer from 'vite-plugin-electron-renderer';
@@ -136,6 +136,28 @@ function directJsxRuntime(): Plugin {
   };
 }
 
+// 同じ見た目の指定 (`style={{ … }}`) が軽量版に 57 KB 分くり返されていたので、束ねた後に 1 つへまとめる (2026-12-25)。
+// 値がすべて決まっている物だけを、構文木で選ぶ (中身と限界は `scripts/lib/hoist-styles.cjs`)。
+function hoistFixedStyles(): Plugin {
+  const { hoistStyles } = createRequire(import.meta.url)('./scripts/lib/hoist-styles.cjs') as {
+    hoistStyles: (code: string, parse: (code: string) => unknown) => { code: string; styles: number; uses: number };
+  };
+  return {
+    name: 'hoist-fixed-styles',
+    apply: 'build',
+    enforce: 'post',
+    generateBundle(_options, bundle) {
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== 'chunk') continue;
+        const before = chunk.code.length;
+        const done = hoistStyles(chunk.code, (code) => parseAst(code));
+        chunk.code = done.code;
+        this.warn(`${chunk.fileName}: 同じ style ${done.uses} か所を ${done.styles} 個にまとめました (${before - done.code.length} 字減)`);
+      }
+    },
+  };
+}
+
 // Vite HMR は 5173 へ WebSocket を張るので、開発時だけ CSP にその origin が要る。
 // index.html には**書かない** — Electron 版はあの meta をそのまま同梱するので、
 // 書いておくと製品版のレンダラが 5173 を握るローカルプロセスへ通信できてしまう
@@ -161,6 +183,7 @@ export default defineConfig({
   plugins: [
     academicJsonParse(),
     directJsxRuntime(),
+    hoistFixedStyles(),
     devCspOrigins(),
     react(),
     electron([

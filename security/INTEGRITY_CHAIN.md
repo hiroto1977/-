@@ -4,10 +4,10 @@
 > 仕組みの全体像は [[SECURITY_CHAIN]] / `docs/SECURITY_CHAIN.md` を参照。
 
 - アルゴリズム: `sha256`
-- ブロック数: 606
+- ブロック数: 607
 - 先頭(genesis)ハッシュ: `773e7442591bb2286a73553c29b46d049e5f92927a69c38e7075d89496d15ec9`
-- 末尾(tip)ハッシュ: `a4cd37471d1100f78f667fc51ae301f8818d4cbcadaf402f2c1eb0ab55bfd843`
-- 保護対象: 226 ファイル
+- 末尾(tip)ハッシュ: `ac6585613c6aa25689cb5da165d2869c409f67151430cc15212d5ec27257d733`
+- 保護対象: 227 ファイル
 
 ## ブロック
 
@@ -619,6 +619,7 @@
 | 603 | `7971d1d3663a2716` | `728141aee6fcc00d` | `2e87a0d40c53ae4d` | update browserPasswordSave.ts |
 | 604 | `47ec19f3f6623950` | `2e87a0d40c53ae4d` | `57ff2907cf68214d` | update build-landing.cjs |
 | 605 | `700bfef3708a3795` | `57ff2907cf68214d` | `a4cd37471d1100f7` | update ci.yml |
+| 606 | `871f5e25a3479b5b` | `a4cd37471d1100f7` | `ac6585613c6aa256` | update integrity-chain.cjs,artifact-freshness.cjs,hoist-styles.cjs,vite.config.ts |
 
 ## 保護対象ファイル
 
@@ -660,6 +661,7 @@
 - `scripts/integrity-chain.cjs`
 - `scripts/knowledge-autopilot.cjs`
 - `scripts/lib/artifact-freshness.cjs`
+- `scripts/lib/hoist-styles.cjs`
 - `scripts/lib/json-for-script.cjs`
 - `scripts/lib/population-floor.cjs`
 - `scripts/lib/pure-data-module.cjs`
