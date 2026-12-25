@@ -310,6 +310,7 @@ const MIGRATED: readonly string[] = [
   'src/shared/__tests__/e2eWaitMargin.test.ts',
   'src/shared/__tests__/externalUrlGate.test.ts',
   'src/shared/__tests__/finiteShapeGuards.test.ts',
+  'src/shared/__tests__/hoistStyles.test.ts',
   'src/shared/__tests__/hostChromeColorCensus.test.ts',
   'src/shared/__tests__/hostInterpolationCensus.test.ts',
   'src/shared/__tests__/huntCycle.test.ts',

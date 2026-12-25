@@ -326,6 +326,7 @@ const PROTECTED = [
   'scripts/inline-html.cjs',
   'scripts/inject-pwa.cjs',
   'scripts/verify-e2e-playwright-pin.cjs', // threat: T-125 —— e2e.yml が install 直後に走らせる門で、台帳 (integrity) を持つ。書き換えれば差し替えを通せる
+  'scripts/lib/hoist-styles.cjs', // 束ねた後のコードを書き換える側 (vite.config.ts が読む · 2026-12-25)
   'scripts/lib/pure-data-module.cjs', // threat: T-088 —— ビルドが実行するデータ・モジュールを構文木で確かめる (vite.config.ts が読む)
   'assets/manifest.webmanifest',
   // threat: T-071 —— pages.yml が `_site/` へそのまま公開する 2 つ (2026-10-15 · パス 523)。

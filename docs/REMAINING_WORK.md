@@ -1,6 +1,16 @@
 # Service Hub — 残りの作業手順書
 
 
+## 同じ見た目の指定を、組み立てのときに 1 つへまとめる (2026-12-25)
+
+`scripts/lib/hoist-styles.cjs` (新設) を `vite.config.ts` の `hoistFixedStyles` が読む。検査は `src/shared/__tests__/hoistStyles.test.ts`。
+
+スマホ版 (LITE) は上限 4,200,000 B まで 8 KB しか残っていなかった。中身を見ると、画面の部品が `style={{ fontSize: 11, color: 'var(--text-mute)' }}` のような
+決まった値だけの指定を要素ごとに書いていて、同じ物が何十回も並んでいた。束ねて縮めた後のコードを構文木で読み、**値がすべて決まっている** `style` で
+2 回以上出る物だけを頭の定数へ向ける (1,888 か所 → 348 個)。スマホ版は **4,191,917 B → 4,144,235 B** (上限まで残り約 56 KB)。画面の見た目は変わらない。
+変数・計算・展開の入る `style` と、文字列の中の似た字には触れない。
+
+
 ## ゴールコーチ: 終了・やり直し・計画の確定は、それだけを言ったとき (2026-12-24 · 利用者の答え「終わったらマージして進めて」)
 
 `src/renderer/data/goalCoach.ts` の「元に戻せない頼み」の節 (`EXIT_ONLY` / `REDO_ONLY` / `agreesWith` / `noteAnswer` / `undoneTurn`)・`agentMemory.ts` の `parseMemoryCommand`・`ChatbotWidget.tsx` ·
