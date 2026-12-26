@@ -980,17 +980,17 @@ const PART_NAME =
 /** そのタスク自体を指す言葉 (「今日は」「残りも」「3か月分」「全部」)。 */
 const OWN_NAME = /(?:今日|本日|昨日|一昨日|先日|[今先]週|今月|今[朝回]|残り|続き|全[部て]|両方|作業|タスク|何|誰|問題|一応|[0-9]\s*(?:つ|件|個|か?月|日|週間?|年|日目)分?)$/u;
 /** 日付 `from` から、暦どおりに `length` だけ先の日 (6 月 30 日の 3 か月先は 9 月 30 日・1 月 31 日の 1 か月先は 2 月の末日)。読めなければ null。 */
-function extendedDay(from: string, length: string): string | null {
+function extendedDay(from: string, length: string, sign: 1 | -1 = 1): string | null {
   const m = LENGTH_PARTS.exec(length);
   const n = m === null ? null : m[1] === undefined ? numberOf(String(m[2])) : 6;
   if (m === null || n === null || !Number.isInteger(n) || n <= 0) return null;
-  if (m[1] === undefined && m[3] === undefined && m[4] === undefined) return addIsoDays(from, m[5] === undefined ? n : n * 7);
+  if (m[1] === undefined && m[3] === undefined && m[4] === undefined) return addIsoDays(from, sign * (m[5] === undefined ? n : n * 7));
   const months = m[3] === undefined ? n : n * 12 + (m[6] === undefined ? 0 : 6);
-  const at = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1 + months;
+  const at = Number(from.slice(0, 4)) * 12 + Number(from.slice(5, 7)) - 1 + sign * months;
   const year = Math.floor(at / 12);
   const month = (at % 12) + 1;
   const day = isoOf(year, String(month), from.slice(8)) ?? monthEnd(year, month);
-  return m[4] !== undefined && m[6] !== undefined ? addIsoDays(day, 15) : day;
+  return m[4] !== undefined && m[6] !== undefined ? addIsoDays(day, sign * 15) : day;
 }
 
 /** 日の言い方の後ろ (「来週の月曜にして」「3月上旬まで延ばして」)。「月曜に会議がある」は、期日の話ではない。 */
@@ -2810,7 +2810,8 @@ function runSays(state: CoachState, says: readonly string[], today: string, max 
   if (says.length > max) return null;
   let done: Done = { state: withoutAsked(state), texts: [], chips: [] };
   for (const say of says) {
-    const next = otherTurn(withoutAsked(done.state), say, today);
+    // 「期限を1か月早めて」は、`otherTurn` の外で先に読む (`soonerTurn` —— 確認中の `otherTurn` は、読めない話にも返事を返す)。
+    const next = soonerTurn(withoutAsked(done.state), say, today) ?? otherTurn(withoutAsked(done.state), say, today);
     if (next === null || next.state === null) return null;
     // 続けて完了にした物は、どれも取り消せるようにする。
     done = { state: next.state, texts: [...done.texts, next.text], chips: [...new Set([...done.chips.filter((c) => c.endsWith('取り消し') || (next.state?.splitFor !== undefined && CAUSE_CHIPS.includes(c))), ...next.suggestions])] };
@@ -2928,7 +2929,7 @@ function sameAsGoal(state: CoachState, tasks: string, say: string, ask: TaskDueA
 }
 /** 目標の期限の頼みへの返事 (読み取れない頼みなら、そう言う)。期限の頼みでなければ null。 */
 function goalAsk(state: CoachState, goal: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
-  const t = changeTurn(state, goal, today, related);
+  const t = changeTurn(state, goal, today, related) ?? soonerTurn(state, goal, today) ?? null;
   if (t !== null || !GOAL_MOVE.test(goal)) return t;
   return turn(state, '目標の期限の話は、読み取れませんでした。期限は変えていません。', extendChips(state, periodEnd(state), today), related);
 }
@@ -4019,6 +4020,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (dropped !== null) return heldTurn(state, dropped);
   const others = plain ? undefined : exceptTurn(state, rawText, today);
   if (others !== undefined) return others === null ? null : heldTurn(state, others);
+  const sooner = soonerTurn(state, rawText, today);
+  if (sooner !== undefined) return heldTurn(state, sooner);
   const talk = taskDueTalk(state, rawText, today, servicesOf(state));
   if (talk?.mode === 'now') return heldTurn(state, nameUnread(state, rawText, nameExit(rawText, talk.turn)));
   const other = otherTurn(withoutAsked(state), rawText, today);
@@ -4374,6 +4377,81 @@ function exceptTurn(state: CoachState, rawText: string, today: string): CoachTur
     [...says, ...chips],
     related,
   );
+}
+
+/** 早める頼みの言い終わり (「早めて」「前倒しして」「繰り上げて」)。 */
+const SOONER = '(?:早め(?:て|る|たい|ます)|早く(?:して|する|したい|します)|前倒し(?:に)?(?:して|する|したい|します|で)?|繰り?上げ(?:て|る|たい|ます))';
+/** 「#4 を1週間早めて」「#4 と #5 の期日を3日前倒しして」「期限を1か月早めて」「#4 を2月1日に早めて」。話の全部がこの頼みのときだけ読む。 */
+const SOONER_ASK = new RegExp(
+  `^(?:(#\\s*[0-9]+(?:\\s*(?:と|、|,|・)\\s*#\\s*[0-9]+){0,9})\\s*(?:の(?:期日|期限|締め?切り?|〆切り?|納期|日付?))?|(${GOAL_NAME}))\\s*[をはも]?\\s*(?:(?:あと|さらに|もう)?\\s*(${ONE_LENGTH})\\s*間?\\s*分?\\s*(?:だけ|ほど|くらい|ぐらい)?|([^。、#]{2,16}?)\\s*(?:に|へ|まで))?\\s*${SOONER}\\s*${PLEASE}$`,
+  'u',
+);
+/** 早める長さの候補 (どれだけ早めるかを聞くとき)。 */
+const SOONER_LENGTHS: readonly string[] = ['1日', '3日', '1週間', '1か月'];
+/**
+ * 期日・期限を早める頼み (2026-12-26)。いまの日から数えて前の日にする (「#4 の期日を変える: 日付」「期限を変える: 日付」と話したのと同じに行う)。
+ * 長さを言わなければ、何も変えずに、どれだけ早めるかを聞く。今日より前になる・いまより前にならないなら、変えずにわけを言う。
+ * 直す前は、コーチが応えなかった。早める頼みでなければ undefined。
+ */
+function soonerTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
+  const t = numbered(plainAsk(rawText));
+  const m = t.length > 100 || /[?]\s*$/u.test(oneSpace(fold(rawText)).trim()) ? null : SOONER_ASK.exec(t);
+  if (m === null) return undefined;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const chips = afterMove(state);
+  const ids = m[1] === undefined ? [] : [...new Set(taskIdsIn(m[1]))];
+  const [length, day] = [m[3], m[4]];
+  const who = ids.length === 0 ? '期限を' : `${numbers(ids)} の期日を`;
+  const name = ids.length === 0 ? '目標の期限' : `${numbers(ids, '・')} の期日`;
+  // いまの日 (タスクは、済んでいない・習慣でないタスクの期日)。読めない物が在れば、ふつうの期日の話として返す (見当たらない・完了している・習慣)。
+  const nodes = ids.map((id) => state.nodes.find((n) => n.id === id && n.kind === 'task'));
+  const odd = ids.find((_, i) => nodes[i] === undefined || nodes[i]?.done === true || nodes[i]?.repeat !== undefined || nodes[i]?.due == null);
+  if (odd !== undefined) return moveTaskDue(from, odd, { kind: 'ask' }, today, related);
+  const dues = ids.length === 0 ? [periodEnd(state)] : nodes.map((n) => n?.due ?? null);
+  const now = dues[0] ?? null;
+  if (now === null) return turn(from, `いまの期限を日付として読めないので、早めた日を出せません。${changeDueExample(state, today)}のように、新しい期限を話してください。`, chips, related);
+  /** 「期日を変える: 日付」と話して、どれも前の日になるか。 */
+  const earlier = (say: string): CoachTurn | null => {
+    const next = stepTurn(from, say, today);
+    const after = next?.state ?? null;
+    const moved = after === null ? [] : ids.length === 0 ? [periodEnd(after)] : ids.map((id) => dueOfTask(after, id) ?? null);
+    return next !== null && moved.every((d, i) => d !== null && d < String(dues[i])) ? next : null;
+  };
+  const sayFor = (l: string): string | null => {
+    const days = dues.map((d) => (d === null ? null : extendedDay(d, l, -1)));
+    return days[0] == null || days.some((d) => d !== days[0]) ? null : `${who}変える: ${days[0]}`;
+  };
+  if (day !== undefined) {
+    const say = `${who}変える: ${day}`;
+    const done = earlier(say);
+    if (done !== null) return done;
+    return turn(from, `${name} (いまは ${[...new Set(dues)].join('・')}) は、変えていません。「${day}」が、いまより前の日として読めませんでした。「${who}変える: 」に続けて、日付を話してください。`, chips, related);
+  }
+  if (length === undefined) {
+    const ways = SOONER_LENGTHS.flatMap((l) => {
+      const say = sayFor(l);
+      return say !== null && earlier(say) !== null ? [{ l, say }] : [];
+    });
+    if (ways.length === 0) return turn(from, `${name} (いまは ${[...new Set(dues)].join('・')}) は、変えていません。これより前にできる日が見つかりませんでした。「${who}変える: 」に続けて、日付を話してください。`, chips, related);
+    return turn(
+      askedState(state, { picks: ways.map((w) => w.say), ...(state.phase === 'review' ? { farewell: null } : {}) }),
+      `まだ何も変えていません。${name} (いまは ${[...new Set(dues)].join('・')}) を、どれだけ早めますか？\n${ways.map((w) => `・${w.l}早める: 「${w.say}」`).join('\n')}\n下のボタンから 1 つ選べます。`,
+      [...ways.map((w) => w.say), ...chips],
+      related,
+    );
+  }
+  const say = sayFor(length);
+  if (say === null) {
+    // いまの期日が違うタスクは、早めた日も違う。1 つずつの言い方を返す。
+    const each = ids.map((id) => `#${id} を${length}早めて`).filter((v) => works(from, v, today));
+    return each.length === 0 ? turn(from, `${name}は、変えていません。${length}早めた日にできませんでした。`, chips, related) : oneByOne(state, `いまの期日がそろっていないので、まとめては早められません。まだ何も変えていません。`, each, related);
+  }
+  const done = earlier(say);
+  if (done !== null) return done;
+  const to = say.slice(say.lastIndexOf(' ') + 1);
+  const why = to < today ? `今日 (${today}) より前になります` : 'その日にはできませんでした';
+  return turn(from, `${name}は、変えていません (いまは ${now})。${length}早めると ${to} で、${why}。ほかの日にするなら、「${who}変える: 」に続けて、日付を話してください。`, chips, related);
 }
 
 /** # で名指したタスクの題を除いた発話 (題の中の「取り消し」「習慣化」「できなかった」を頼みと読まない)。除くと頼みの語が残らなければ、発話のまま。 */
