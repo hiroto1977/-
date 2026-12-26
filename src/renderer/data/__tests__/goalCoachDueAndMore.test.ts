@@ -153,9 +153,16 @@ describe('1 つの文で言った 2 つの頼み', () => {
     const fail = say(PLAN, '#4 は終わりませんでした。期限を8月31日にして');
     expect(planOf(fail.state)).toBe(planOf(PLAN));
     expect(fail.text).toContain('「#4 できなかった」は、期限を決めた後に話してください (まだ何も記録していません)。');
+    const vague = say(PLAN, '#4 が終わったので期限を少し変えて');
+    expect([taskOf(vague.state, 4).done, vague.state.answers.due]).toEqual([true, '2027-06-24']);
+    expect(vague.text).toContain('目標の期限の話は、読み取れませんでした。期限は変えていません。');
+    // 「早めて」は読める (2026-12-26): 済んだ報告を記録して、期限も早める。長さが無ければ、記録してから聞く。
     const early = say(PLAN, '#4 が終わったので期限を1か月早めて');
-    expect([taskOf(early.state, 4).done, early.state.answers.due]).toEqual([true, '2027-06-24']);
-    expect(early.text).toContain('目標の期限の話は、読み取れませんでした。期限は変えていません。');
+    expect([taskOf(early.state, 4).done, early.state.answers.due]).toEqual([true, '2027-05-24']);
+    const ask = say(PLAN, '#4 が終わったので期限を早めて');
+    expect([taskOf(ask.state, 4).done, ask.state.answers.due]).toEqual([true, '2027-06-24']);
+    expect(ask.text).toContain('目標の期限 (いまは 2027-06-24) を、どれだけ早めますか？');
+    expect(ask.suggestions).toContain('期限を変える: 2027-05-24');
   });
 
   it('★ 行わなかった話・記録していない完了・読めなかった番号を、目標の期限の返事にも添える', () => {
