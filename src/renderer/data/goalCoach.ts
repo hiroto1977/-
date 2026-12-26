@@ -3209,6 +3209,8 @@ function askedDueTalk(state: CoachState, t: string, today: string, related: read
     // 「…にするなら「#4 の期日を変える: …」と話してください」への「はい」。言い方が 1 つでなければ、日を聞く。
     if (asked?.yes != null) return now(stepTurn(withoutAsked(state), asked.yes, today) ?? all(asked.ids, { kind: 'ask' }));
     if (asked !== undefined && asked.ids.length > 0) return now(all(asked.ids, { kind: 'ask' }));
+    // いくつかから選ぶ問いへの「はい」は、どれのことかが決まらない (直す前は、コーチが応えなかった)。
+    if (state.phase === 'active' && asked?.picks !== undefined && asked.picks.length > 1) return now(turn(state, 'どれにするかが決まらないので、まだ何も変えていません。下のボタンから 1 つ選んでください。', [...asked.picks, ...afterMove(state)], related));
     // 期日の話への「はい」「了解」を、計画の確定と取らない (「延ばしてください」は、「はい」ではなく頼み)。
     return state.phase === 'review' && !/変え|[ばらか]して/u.test(spoken) ? now(turn(withoutAsked(state), REVIEW_ASK, REVIEW_CHIPS, related)) : null;
   }
@@ -3216,6 +3218,11 @@ function askedDueTalk(state: CoachState, t: string, today: string, related: read
     const again = asked.yes === null ? '' : `変えるときは「${asked.yes}」と話してください。`;
     const split = state.splitFor === undefined ? '' : `#${state.splitFor} を割るのもやめました。`;
     return now(turn(state.splitFor === undefined ? withoutAsked(state) : withoutPending(state), `${numbers(asked.ids)} の期日は変えていません。${split}${again}`, [...(asked.yes === null ? [] : [asked.yes]), ...afterMove(state)], related));
+  }
+  // 番号を聞いていない問い (「はい」で行う言い方・選ぶ言い方・目標の期限) への「いいえ」(2026-12-26。直す前は、コーチが応えなかった)。
+  // 原因の問い (「やめておく」は、割るのをやめる返事)・外した直後・計画の確認中は、今までどおり。
+  if (!cause && state.phase === 'active' && asked !== undefined && asked.gone === undefined && NO_ONLY.test(spoken)) {
+    return now(turn(withoutAsked(state), `そのままにします。何も変えていません。${asked.yes === null ? '' : `変えるときは「${asked.yes}」と話してください。`}`, [...(asked.yes === null ? [] : [asked.yes]), ...afterMove(state)], related));
   }
   if (asked?.picks !== undefined && asked.picks.length > 1 && v === '' && !cause) return now({ ...turn(state, '両方を 1 度には変えられません。どちらか 1 つを選んでください。まだ何も変えていません。', [...asked.picks, '全体を見せて'], related) });
   if (moved.length > 0 && asked === undefined && NOT_MOVED.test(v)) {
