@@ -4036,7 +4036,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
   if (dropped !== null) return heldTurn(state, dropped);
-  const others = plain ? undefined : exceptTurn(state, rawText, today);
+  const except = plain ? undefined : exceptTurn(state, rawText, today);
+  const others = plain || except !== undefined ? except : allTurn(state, rawText, today);
   if (others !== undefined) return others === null ? null : heldTurn(state, others);
   const sooner = soonerTurn(state, rawText, today);
   if (sooner !== undefined) return heldTurn(state, sooner);
@@ -4420,34 +4421,59 @@ function exceptTurn(state: CoachState, rawText: string, today: string): CoachTur
   if (ask === '' || /#\s*[0-9]/u.test(after)) return undefined;
   // 問い (「#5 を除いて延ばせる？」) は、ほかの係へ (飾りを外す前の言葉で見る)。
   if (/[?]\s*$/u.test(oneSpace(fold(rawText)).trim()) || ASKS_HELP.test(t)) return null;
-  const related = servicesOf(state);
-  const chips = afterMove(state);
   const out = [...new Set(taskIdsIn(String(m[2])))];
   const lost = out.filter((id) => !state.nodes.some((n) => n.id === id && n.kind === 'task'));
-  if (lost.length > 0) return turn(withoutAsked(state), `${lost.join('・')} 番のタスクは、計画にありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  if (lost.length > 0) return turn(withoutAsked(state), `${lost.join('・')} 番のタスクは、計画にありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], servicesOf(state));
+  return someTurn(state, rawText, today, out, ask);
+}
+
+/** 「全部」「残り」で始まる頼みの頭 (「全部1週間延ばして」「残りを全部完了にして」「今日は全部やらない」)。 */
+const ALL_TASKS = /^((?:今日|本日)は?[、,\s]*)?(?:(?:残り|のこり)(?:の(?:タスク|もの|やつ|分))?[をはも]?[、,\s]*(?:全部|ぜんぶ|すべて|全て)?|(?:全部|ぜんぶ|すべて|全て|全タスク)(?:の(?:タスク|もの|やつ|分))?|(?:タスク|期日)[をはも]?[、,\s]*(?:全部|ぜんぶ|すべて|全て))(?:の(?:期日|期限|締め?切り?))?[、,\s]*([をはもが]?)[、,\s]*/u;
+/**
+ * 「全部1週間延ばして」「残りを全部完了にして」(2026-12-26)。「全部」が、今日の予定の残りか、済んでいない物ぜんぶか、
+ * 目標の期限ごとかは決まらないので、何も変えずに、そのまま話して通る言い方を返す。今までの読みが計画を変える話・番号の付いた話・
+ * 通る言い方が 1 つも無い話 (問いも、こちら) は、今までどおり (undefined)。直す前は、コーチが応えなかった。
+ */
+function allTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
+  const t = numbered(plainAsk(rawText));
+  // 計画の確認中は、今までどおり (どの日を延ばすのかを聞く)。
+  const m = state.phase !== 'active' || t.length > 100 || /#\s*[0-9]/u.test(t) ? null : ALL_TASKS.exec(t);
+  const ask = m === null ? '' : `${m[1] ?? ''}${String(m[2])}${t.slice(m[0].length)}`.trim();
+  return ask === '' ? undefined : someTurn(state, rawText, today, [], ask);
+}
+
+/** `out` のほかのタスク (`out` が空なら、全部) への頼み `ask` を、変えずに確かめる。 */
+function someTurn(state: CoachState, rawText: string, today: string, out: readonly number[], ask: string): CoachTurn | undefined {
+  const related = servicesOf(state);
+  const chips = afterMove(state);
+  const all = out.length === 0;
   const name = numbers(out, '・');
   const open = openTasks(state.nodes).map((n) => n.id).filter((id) => !out.includes(id));
-  if (open.length === 0) return turn(withoutAsked(state), `${name} のほかに、済んでいないタスクはありません。何も変えていません。`, chips, related);
+  if (open.length === 0) return all ? undefined : turn(withoutAsked(state), `${name} のほかに、済んでいないタスクはありません。何も変えていません。`, chips, related);
   const todays = state.phase !== 'active' ? [] : dailyPlan(state, today).items.map((n) => n.id).filter((id) => !out.includes(id));
   const from = withoutAsked(state);
+  /** 計画 (期限を変えると、計画も変わる)・今日だけ外す印のどちらかが変わったか。 */
+  const moves = (next: CoachState | null): boolean => next !== null && (changesPlan(from, next) || JSON.stringify(next.rest) !== JSON.stringify(from.rest));
+  const base = stepTurn(from, rawText, today, false, true)?.state ?? null;
+  // 「全部…」は、今までの読みが変える話なら、任せる。
+  if (all && moves(base)) return undefined;
   // そのまま話して通る言い方だけを出す。
   const sayFor = (ids: readonly number[]): string | undefined =>
     ids.length === 0 || ids.length > MAX_SAID
       ? undefined
-      : (/^[をはもの]|^(?:完了|済|でき|出来|終わ|おわ|やった)/u.test(ask) ? [`${numbers(ids)} ${ask}`] : [`${numbers(ids)} を${ask}`, `${numbers(ids)} ${ask}`]).find((say) => {
-          const next = stepTurn(from, say, today)?.state ?? null;
-          return next !== null && changesPlan(from, next);
+      : (/^[をはものが]|^(?:完了|済|でき|出来|終わ|おわ|やった)/u.test(ask) ? [`${numbers(ids)} ${ask}`] : [`${numbers(ids)} を${ask}`, `${numbers(ids)} ${ask}`]).find((say) => {
+          return moves(stepTurn(from, say, today)?.state ?? null);
         });
   const same = todays.length === open.length;
   const ways = [
     ...(same ? [] : [{ label: `今日の予定の残り (${numbers(todays, '・')})`, say: sayFor(todays) }]),
     { label: `済んでいないタスクぜんぶ (${open.length} 件)`, say: sayFor(open) },
+    ...(all ? [{ label: '目標の期限ごと (計画を逆算し直す)', say: [`期限${/^[をはも]/u.test(ask) ? '' : 'を'}${ask}`].find((say) => moves(stepTurn(from, say, today)?.state ?? null)) }] : []),
   ].flatMap(({ label, say }) => (say === undefined ? [] : [{ label, say }]));
   if (ways.length === 0) {
     // ほかの読みが、計画を変えず、タスクのことも聞かないなら、任せる (「#4 以外は問題ないので、進めて」)。言われた番号を変える・聞く読みには、任せない。
-    const base = stepTurn(from, rawText, today, false, true)?.state ?? null;
     const asked = base?.dueFor;
-    if (base === null || !(changesPlan(from, base) || base.answers.due !== from.answers.due || (asked !== undefined && (asked.ids.length > 0 || asked.yes !== null || asked.picks !== undefined || asked.drop !== undefined)))) return undefined;
+    if (all || base === null || !(changesPlan(from, base) || base.answers.due !== from.answers.due || (asked !== undefined && (asked.ids.length > 0 || asked.yes !== null || asked.picks !== undefined || asked.drop !== undefined)))) return undefined;
     return turn(from, `まだ何も変えていません (${name} も変えていません)。${name} のほかのタスクを、まとめては変えられませんでした。\n変えるタスクを、番号で話してください。済んでいないタスクは ${numbers(open.slice(0, MAX_SAID), '・')}${open.length > MAX_SAID ? ' ほか' : ''} です。`, chips, related);
   }
   const says = ways.map((w) => w.say);
@@ -4455,7 +4481,7 @@ function exceptTurn(state: CoachState, rawText: string, today: string): CoachTur
   return turn(
     // 外す言い方は、「わかりました」では行わない (`drop` の印は「はい」だけを受ける)。
     askedState(state, { ...(says.length > 1 ? { picks: says } : DROP_SAY.test(String(says[0])) ? { drop: String(says[0]) } : { yes: String(says[0]) }), ...(state.phase === 'review' ? { farewell: null } : {}) }),
-    `まだ何も変えていません (${name} は変えません)。${name} のほかの、どのタスクのことかを確かめさせてください。\n${ways.map((w) => `・${w.label}: 「${w.say}」`).join('\n')}\n${how}`,
+    `まだ何も変えていません${all ? '。' : ` (${name} は変えません)。${name} のほかの、`}どのタスクのことかを確かめさせてください。\n${ways.map((w) => `・${w.label}: 「${w.say}」`).join('\n')}\n${all && !/^(?:今日|本日)/u.test(ask) && !ways.some((w) => w.label.startsWith('済んで')) ? `(済んでいないタスク ${open.length} 件を、まとめては変えられませんでした。変えるなら、番号で分けて話してください)\n` : ''}${how}`,
     [...says, ...chips],
     related,
   );
