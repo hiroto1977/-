@@ -4869,6 +4869,8 @@ function doneTurn(state: CoachState, id: number, today: string, related: readonl
   }
   return turn(next, `${head}すべてのタスクが完了しました。目標を振り返り、次の目標を決めましょう。${NEXT_GOAL_HINT}`, [undoChip(id), 'やり直し'], related);
 }
+/** 割らなくてよいという言い終わり (「割らなくていい」「時間が取れなかったので、分けないで」)。 */
+const NO_SPLIT = /(?:割ら|分け)(?:なくて(?:も)?(?:いい|大丈夫|結構)(?:です)?|ないで(?:ください)?)$/u;
 /** 進行中の、足す読みより後ろの読み (原因の答え・番号の話・表示)。コーチの言い回しでなければ null。 */
 function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], today: string, related: readonly ServiceId[]): CoachTurn | null {
   // 頼みの合図・原因・周期は、名指したタスクの題を除いた発話で見る (番号は元の発話から読む)。
@@ -4887,7 +4889,10 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
       const next = cut.state === null ? null : toldTurn(cut.state, told, today, related);
       return next === null ? cut : { ...next, text: `${firstPart(cut.text)}\n\n${next.text}` };
     }
-    if (containsAny(said, CANCEL_MARKERS)) return turn(withoutPending(state), '割るのをやめました。タスクはそのままです。', ['今日の予定', '全体を見せて'], related);
+    // 「いいえ」「そのままで」「大丈夫です」だけの返事も、割るのをやめる返事 (2026-12-27。直す前は、コーチが応えなかった)。
+    if (containsAny(said, CANCEL_MARKERS) || NO_ONLY.test(plainAsk(t)) || NO_SPLIT.test(plainAsk(t))) return turn(withoutPending(state), '割るのをやめました。タスクはそのままです。', ['今日の予定', '全体を見せて'], related);
+    // 「はい」だけでは、どの原因かが決まらない (もう一度、選んでもらう)。
+    if (YES_ONLY.test(plainAsk(t))) return turn(state, 'どの原因かが決まらないので、まだ何も変えていません。番号 (1〜3) か言葉で教えてください (やめるときは「キャンセル」)。', CAUSE_CHIPS, related);
     const cause = told.some((v) => v.say !== null && v.say !== 'できなかった') || (told.length === 0 && isSureGuess(guessesIn(state, t))) ? null : parseSplitCause(said);
     // 「2番」「6 完了まで遠い。大きすぎた」の数は、タスクの番号ではない。
     const named = told.filter((v) => v.say !== null || t.includes('#') || (t.includes('番') && !NO_WORDS.test(v.words)));

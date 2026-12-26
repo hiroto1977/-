@@ -99,3 +99,51 @@ describe('ゴールコーチ: 聞き返しへの「いいえ」', () => {
     }
   });
 });
+
+/**
+ * 「#5 できなかった」の原因を聞いた後の「いいえ」「はい」(2026-12-27)。
+ * 直す前は、「やめておく」「キャンセル」のほかの断りと、「はい」に、コーチが応えなかった。
+ */
+describe('ゴールコーチ: 原因の問いへの「いいえ」「はい」', () => {
+  const ASKED = say(PLAN, '#5 できなかった').state;
+  const STOPPED = '割るのをやめました。タスクはそのままです。';
+
+  it('標本: 「#5 できなかった」は、割る前に原因を聞く (保留は #5)', () => {
+    expect([ASKED.splitFor, JSON.stringify(ASKED.nodes) === JSON.stringify(PLAN.nodes)]).toEqual([5, true]);
+  });
+
+  it('★ 「いいえ」「そのままで」「割らなくていい」は、割るのをやめる返事 (直す前は、コーチが応えなかった)', () => {
+    for (const line of ['いいえ', '大丈夫です', 'そのままで', 'やっぱりいいです', '違います', 'やめる', '結構です', '割らなくていい', '分けないでください', '時間が取れなかったので、割らないで', 'やめておく', 'キャンセル']) {
+      const t = say(ASKED, line);
+      expect([t.text, core(t.state), t.state.dueFor, t.suggestions], line).toEqual([STOPPED, core(PLAN), undefined, ['今日の予定', '全体を見せて']]);
+      // 保留は閉じたので、続く「1」では割らない
+      const after = coachTurn(t.state, '1', TODAY);
+      expect(after === null || after.state === null ? core(PLAN) : core(after.state), `${line} → 1`).toBe(core(PLAN));
+    }
+  });
+
+  it('★ 「はい」だけでは、どの原因かが決まらないので、割らずにもう一度聞く (その後の答えで割る)', () => {
+    for (const line of ['はい', 'わかりました', 'お願いします']) {
+      const t = say(ASKED, line);
+      expect([t.text, core(t.state), t.suggestions], line).toEqual([
+        'どの原因かが決まらないので、まだ何も変えていません。番号 (1〜3) か言葉で教えてください (やめるときは「キャンセル」)。',
+        core(ASKED),
+        ['大きすぎた', '時間が取れなかった', '何から始めるか分からなかった', 'キャンセル'],
+      ]);
+      for (const answer of ['1', String(t.suggestions[1])]) expect(say(t.state, answer).text, `${line} → ${answer}`).toContain('を 3 つに割りました');
+      expect(say(t.state, 'キャンセル').text, line).toBe(STOPPED);
+    }
+  });
+
+  it('★ 原因やほかの頼みが続く返事は、今までどおり (断りや「はい」だけとは読まない)', () => {
+    for (const line of ['いや、時間が取れなかった', 'いいえ、大きすぎた', 'はい、大きすぎた', '割らなくていいと思ったけど、時間が取れなかった', '2']) expect(say(ASKED, line).text, line).toContain('を 3 つに割りました');
+    const other = say(ASKED, 'いいえ、#4 は完了');
+    expect(other.state.nodes.find((n) => n.id === 4)?.done).toBe(true);
+    // 原因を聞いていないときの「割らなくていい」「はい」は、この読みではない
+    const never = /割るのをやめました|どの原因か/u;
+    for (const line of ['割らなくていい', 'はい']) {
+      expect(say(ASKED, line).text, line).toMatch(never);
+      expect(coachTurn(PLAN, line, TODAY)?.text ?? '', line).not.toMatch(never);
+    }
+  });
+});
