@@ -485,7 +485,7 @@ describe('計画の確定は、「この計画でよい」と言う言葉だけ�
     expect(withoutAsked(drop.state)).toEqual(REVIEW);
     for (const line of ['わかりました', '了解です']) expect([say(drop.state, line).state, say(drop.state, line).text], line).toEqual([REVIEW, ASK]);
     // 「大丈夫です」は、外さなくてよいという返事
-    expect([say(drop.state, '大丈夫です').state, say(drop.state, '大丈夫です').text]).toEqual([REVIEW, '#4 は、そのままです。何も変えていません。']);
+    expect([withoutAsked(say(drop.state, '大丈夫です').state), say(drop.state, '大丈夫です').text]).toEqual([REVIEW, '#4 は、そのままです。何も変えていません。']);
     // ほかの係 (寄り添い・案内・記憶) が答えた後
     for (const line of ['お願いします', 'わかりました', 'はい']) expect([say(besideTalk(REVIEW), line).state, say(besideTalk(REVIEW), line).text], line).toEqual([REVIEW, ASK]);
     expect(say(besideTalk(REVIEW), '進めて').state.phase).toBe('active');

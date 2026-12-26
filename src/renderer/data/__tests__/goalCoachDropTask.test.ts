@@ -219,6 +219,13 @@ describe('ゴールコーチ: タスクを計画から外す', () => {
       expect(say(t.state, '進めて').state.phase, line).toBe('active');
       expect(withoutAsked(say(t.state, '元に戻す').state), line).toEqual(REVIEW);
     }
+    // 外さなかった返事 (「いいえ」・計画に無い番号・段階) の後の「はい」でも、確定しない (直す前は確定していた)
+    for (const lines of [['#4 を消して', 'いいえ'], ['#99 を計画から外す'], ['#3 を計画から外す'], ['#4 を計画に戻す']]) {
+      const held = talk(REVIEW, lines);
+      expect(withoutAsked(held), lines.join(' → ')).toEqual(REVIEW);
+      expect(say(held, 'はい').state.phase, lines.join(' → ')).toBe('review');
+      expect(say(held, '進めて').state.phase, lines.join(' → ')).toBe('active');
+    }
   });
 
   it('★ 上限で断る返事が言う「#番号 を計画から外す」は、そのまま働く (外すと、足せるようになる)', () => {
