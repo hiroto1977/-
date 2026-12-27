@@ -118,6 +118,8 @@ export interface CoachState {
   readonly dropped?: readonly string[];
   /** 今日の予定からだけ外したタスク (`day` の日だけ効く。期日も計画も変えない)。 */
   readonly rest?: { readonly day: string; readonly ids: readonly number[] };
+  /** 今日の予定から外したばかりのタスク (すぐ次の「元に戻して」で、今日の予定に戻す。次の 1 手だけ使う。保存値からは読まない)。 */
+  readonly restJust?: readonly number[];
 }
 
 export interface CoachTurn {
@@ -1751,10 +1753,10 @@ function withoutOwnDue(node: GoalNode): GoalNode {
   const { ownDue: _ownDue, ...rest } = node;
   return rest;
 }
-/** 期日を聞いた印・動かした印 (`dueFor`・`dueMoved`) を外した状態。コーチが応えなかった発話の後もこれにする (後の「はい」で期日を動かさない)。 */
+/** 期日を聞いた印・動かした印・今日の予定から外したばかりの印 (`dueFor`・`dueMoved`・`restJust`) を外した状態。コーチが応えなかった発話の後もこれにする (後の「はい」で期日を動かさない)。 */
 export function withoutAsked(state: CoachState): CoachState {
-  if (state.dueFor === undefined && state.dueMoved === undefined) return state;
-  const { dueFor: _dueFor, dueMoved: _dueMoved, ...rest } = state;
+  if (state.dueFor === undefined && state.dueMoved === undefined && state.restJust === undefined) return state;
+  const { dueFor: _dueFor, dueMoved: _dueMoved, restJust: _restJust, ...rest } = state;
   return rest;
 }
 
@@ -4377,6 +4379,7 @@ const REST_BACK_ALL = new RegExp(
  * 直す前は、「今日は #4 をやらない」に「計画から外しますか？」と聞き、「#4 を今日の予定から外して」には、#4 が並んだままの予定を返していた。
  * 番号を言わない「今日は何もしない」「今日は休む」(2026-12-27) は、今日の予定の候補 (済んでいないタスクと、今日の分が残る習慣) を
  * 全部、今日だけ外す (予定に並んだ分だけを外すと、次の候補が繰り上がる)。「全部を今日の予定に戻す」で戻す。直す前は、コーチが応えなかった。
+ * 外したすぐ次の「元に戻して」(2026-12-27) は、いま外した物だけを今日の予定に戻す。直す前は、コーチが応えなかった。
  */
 function restTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
   const t = numbered(plainAsk(rawText));
@@ -4387,7 +4390,11 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   // 外してある物が無ければ、番号が 1 つも無いので、戻す頼みとしては読まない (今までどおり、今日の予定を見せる)。
   const wholeBack = off === null && back === null && REST_BACK_ALL.test(t);
   const open = wholeOff ? [...openTasks(state.nodes), ...state.nodes.filter((n) => n.kind === 'task' && habitDue(n, today))].map((n) => n.id).filter((id) => !now.includes(id)) : [];
-  const ids = wholeOff ? open : wholeBack ? [...now] : [...new Set(taskIdsIn(String((off ?? back)?.slice(1).find((v) => v !== undefined) ?? '')))];
+  // 外したすぐ次の「元に戻して」「取り消して」は、いま外した物を今日の予定に戻す (期日の話は、期日の係へ)。
+  const just = (state.restJust ?? []).filter((id) => now.includes(id));
+  const spoken = plainAsk(rawText);
+  const undo = MOVE_BACK.test(spoken) && !/期日|日付|延期|延長|変更/u.test(spoken);
+  const ids = wholeOff ? open : wholeBack ? [...now] : undo ? just : [...new Set(taskIdsIn(String((off ?? back)?.slice(1).find((v) => v !== undefined) ?? '')))];
   // 「#4 は今日やる」は、外してある物のときだけ、戻す頼みとして読む (ほかは、期日の話)。
   if (!wholeOff && (ids.length === 0 || (off === null && back?.[2] !== undefined && !ids.every((id) => now.includes(id))))) return undefined;
   const from = withoutAsked(state);
@@ -4420,7 +4427,7 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   // 番号を言わない頼みは、予定に並ばなかった候補も外す。
   const absent = wholeOff ? [] : ids.filter((id) => !listed.includes(id));
   if (absent.length > 0) return still(`${numbers(absent, '・')} は、今日の予定に入っていません${listed.length === 0 ? '' : ` (今日の予定: ${numbers(listed, '・')})`}。`);
-  const next = kept([...now, ...ids]);
+  const next: CoachState = { ...kept([...now, ...ids]), restJust: ids };
   if (wholeOff) {
     const due = ids.filter((id) => (dueOfTask(state, id) ?? '9999-12-31') <= today);
     const warn = due.length === 0 ? '' : `\n⚠ ${someNumbers(due)} の期日は、今日か、もう過ぎています。`;

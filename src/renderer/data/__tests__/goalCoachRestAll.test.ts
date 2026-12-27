@@ -10,7 +10,7 @@
  * - 話の全部がこの頼みのときだけ読む。問い・ほかの日・「今日は」の無い話は読まない。
  */
 import { describe, expect, it } from 'vitest';
-import { coachTurn, dailyPlan, type CoachState, type CoachTurn } from '../goalCoach';
+import { coachTurn, dailyPlan, sanitizeCoachState, withoutAsked, type CoachState, type CoachTurn } from '../goalCoach';
 
 const TODAY = '2026-12-24';
 const TOMORROW = '2026-12-25';
@@ -150,5 +150,74 @@ describe('ゴールコーチ: 番号を言わずに今日を休む', () => {
     // 「今日は全部やらない」は、今までどおり、どのタスクかを確かめる
     const all = say(PLAN, '今日は全部やらない');
     expect([all.state.rest, all.text.startsWith('まだ何も変えていません。')]).toEqual([undefined, true]);
+  });
+});
+
+/**
+ * 外したすぐ次の「元に戻して」(2026-12-27)。いま外した物だけを、今日の予定に戻す。
+ * 直す前は、コーチが応えなかった (「#4 を今日の予定に戻す」と言い直す必要が在った)。
+ */
+describe('ゴールコーチ: 今日の予定から外したすぐ次の「元に戻して」', () => {
+  const OFF = say(PLAN, '#4 は今日は休む').state;
+
+  it('★ 外したすぐ次の「元に戻して」「取り消して」は、いま外した物を今日の予定に戻す (直す前は、コーチが応えなかった)', () => {
+    expect([OFF.restJust, todays(OFF)]).toEqual([[4], [5, 6]]);
+    for (const line of ['元に戻して', '戻して', 'やっぱり戻して', '取り消して', '間違えた、元に戻して', 'さっきのを取り消して', '元の予定に戻してください', '元に戻して！', '元に戻してもらえますか']) {
+      const t = say(OFF, line);
+      expect([todays(t.state), t.state.rest, t.state.restJust, nodes(t.state) === nodes(PLAN)], line).toEqual([[4, 5], undefined, undefined, true]);
+      expect(t.text, line).toContain('#4 「直近 3 か月の売上と費用を一覧にする」を、今日の予定に戻しました。');
+    }
+    // 番号を言わずに休んだ後も同じ
+    const all = say(PLAN, '今日は休む').state;
+    expect(all.restJust).toEqual(open(PLAN));
+    const back = say(all, '元に戻して');
+    expect([todays(back.state), back.state.rest]).toEqual([[4, 5], undefined]);
+  });
+
+  it('★ 戻すのは、いま外した物だけ (先に外していた物は、外したまま)', () => {
+    const both = say(OFF, '今日は休む').state;
+    expect(both.restJust).toEqual(open(PLAN).filter((id) => id !== 4));
+    const t = say(both, '元に戻して');
+    expect([t.state.rest, todays(t.state)]).toEqual([{ day: TODAY, ids: [4] }, [5, 6]]);
+    expect(t.text).toContain('#5・#6・#8・#9・#10・#12・#13・#14 ほか 3 件を、今日の予定の候補に戻しました');
+  });
+
+  it('★ 効くのは、すぐ次の 1 手だけ (ほかの話の後・読み直した後・次の日・2 度目は、今までどおり)', () => {
+    // コーチが応えた後
+    expect(coachTurn(say(OFF, '今日の予定').state, '元に戻して', TODAY)).toBeNull();
+    // コーチが応えなかった話の後 (画面は、印を外した状態にする)
+    expect(withoutAsked(OFF).restJust).toBeUndefined();
+    expect(withoutAsked(OFF).rest).toEqual({ day: TODAY, ids: [4] });
+    expect(coachTurn(withoutAsked(OFF), '元に戻して', TODAY)).toBeNull();
+    // 保存して読み直した後 (印は、保存値からは読まない)
+    const reloaded = sanitizeCoachState(JSON.parse(JSON.stringify(OFF))) as CoachState;
+    expect([reloaded.rest, reloaded.restJust]).toEqual([{ day: TODAY, ids: [4] }, undefined]);
+    expect(coachTurn(reloaded, '元に戻して', TODAY)).toBeNull();
+    // 次の日 (外した印は、もう効いていない)
+    expect(coachTurn(OFF, '元に戻して', TOMORROW)).toBeNull();
+    // 2 度目
+    expect(coachTurn(say(OFF, '元に戻して').state, '元に戻して', TODAY)).toBeNull();
+    // 問いは、頼みではない
+    expect(coachTurn(OFF, '元に戻せる？', TODAY)).toBeNull();
+    // 戻した後・外していないときの「元に戻して」
+    expect(coachTurn(PLAN, '元に戻して', TODAY)).toBeNull();
+    expect(say(OFF, '#4 を今日の予定に戻す').state.restJust).toBeUndefined();
+  });
+
+  it('★ 期日の話 (「期日を元に戻して」「延期を取り消して」) は、今日の予定を戻す頼みにしない', () => {
+    for (const line of ['期日を元に戻して', '延期を取り消して', '元の日付に戻して', '変更を取り消して']) {
+      const t = coachTurn(OFF, line, TODAY);
+      expect(t === null ? OFF.rest : t.state?.rest, line).toEqual({ day: TODAY, ids: [4] });
+    }
+  });
+
+  it('★ いちばん新しい変更を戻す (外した後に期日を動かしたら、期日を戻す。期日を動かした後に外したら、今日の予定に戻す)', () => {
+    const moved = say(OFF, '#4 を1週間延ばして').state;
+    expect(moved.restJust).toBeUndefined();
+    const due = say(moved, '元に戻して');
+    expect([due.text.includes('の期日を 2027-02-15 から 2027-02-08 に変えました。'), due.state.rest]).toEqual([true, { day: TODAY, ids: [4] }]);
+    const rested = talk(PLAN, ['#4 を1週間延ばして', '#5 は今日は休む']);
+    const t = say(rested, '元に戻して');
+    expect([t.state.rest, todays(t.state), t.state.nodes.find((n) => n.id === 4)?.due]).toEqual([undefined, [5, 6], '2027-02-15']);
   });
 });
