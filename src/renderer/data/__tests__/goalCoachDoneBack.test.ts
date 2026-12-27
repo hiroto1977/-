@@ -5,7 +5,7 @@
  * (番号を付けて「#4 取り消し」と言い直す必要が在った)。
  *
  * - いま完了にしたタスクの完了を取り消す (「#4 取り消し」と話したのと同じ)。まとめて完了にした物は、まとめて取り消す。
- * - 効くのは、計画が変わらないうちだけ (予定を見るだけの話の後は、まだ効く)。ほかの頼みで計画が変わった後・
+ * - 効くのは、計画が変わらないうちだけ (予定を見るだけの話の後は、まだ効く)。ほかの頼みで計画が変わった後は、その頼みを戻す。
  *   ほかの係が答えた後 (`besideTalk`)・保存して読み直した後には、効かない。
  * - 印は、状態の値には入れない (完了の返事の状態は、今までどおりの形)。
  * - 期日の話 (「期日を元に戻して」) は読まない。同じ話で期日を動かした・聞いたときは、そちらの係が読む。
@@ -70,9 +70,11 @@ describe('ゴールコーチ: 完了にした後の「元に戻して」', () =>
     expect([shown === DONE, done(say(shown, '元に戻して').state)]).toEqual([true, []]);
     const missed = say(DONE, '#99 取り消し');
     expect([missed.text, done(say(missed.state, '元に戻して').state)]).toEqual(['#99 というタスクは見当たりません。「全体を見せて」で番号を確かめてください。', []]);
-    // ほかの頼みで計画が変わった後
-    expect(answers(say(DONE, '追加: お礼の連絡をする').state)).toBe(false);
-    expect(answers(say(DONE, '#5 優先度を上げて').state)).toBe(false);
+    // ほかの頼みで計画が変わった後は、その頼みを戻す (完了は、そのまま —— `goalCoachEditBack.test.ts`)
+    for (const line of ['追加: お礼の連絡をする', '#5 優先度を上げて']) {
+      const t = say(say(DONE, line).state, '元に戻して');
+      expect([done(t.state), nodes(t.state) === nodes(DONE)], line).toEqual([[4], true]);
+    }
     // 保存して読み直した後
     expect(answers(sanitizeCoachState(JSON.parse(JSON.stringify(DONE))) as CoachState)).toBe(false);
     // ほかの係が答えた後 (画面は `besideTalk` を通す)
@@ -82,7 +84,6 @@ describe('ゴールコーチ: 完了にした後の「元に戻して」', () =>
     // 問い・完了にしていないとき・完了にしない話の後
     expect(coachTurn(DONE, '元に戻せる？', TODAY)).toBeNull();
     expect(answers(PLAN)).toBe(false);
-    expect(answers(say(DONE, '#4 取り消し').state)).toBe(false);
   });
 
   it('★ 期日の話 (「期日を元に戻して」「延期を取り消して」) は、完了を取り消す頼みにしない', () => {
