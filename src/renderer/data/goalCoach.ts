@@ -3906,11 +3906,14 @@ export function coachSuggestions(state: CoachState): readonly string[] {
  */
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
-  const t = (state === null ? null : (doneBackTurn(state, rawText, today) ?? datedTurn(state, rawText, today))) ?? stepTurn(state, rawText, today);
+  const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
+  const t = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);
   if (done.length > 0) DONE_JUST.set(next, done);
+  // 戻した手には、印を付けない (「元に戻して」を重ねても、行ったり来たりしない)。
+  else if (undone === null && state !== null && isPlainEdit(state, next)) EDIT_BEFORE.set(next, state);
   return { ...(state === null ? t : withDays(t, state, rawText, today)), state: next };
 }
 
@@ -3919,6 +3922,35 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
  * 印は、返した状態そのものに付く。計画が変わる (新しい状態になる)・保存して読み直す・コーチが応えなかった話の後 (`besideTalk`) には、効かなくなる。
  */
 const DONE_JUST = new WeakMap<CoachState, readonly number[]>();
+
+/**
+ * 計画のタスクを変えたばかりの状態と、変える前の状態 (追加・優先度・習慣・割る・完了の取り消し)。`DONE_JUST` と同じく、状態の値には入れない。
+ * 期日を動かす・今日の予定から外す・計画から外す・目標や期限を変える (計画を作り直す) 手は、入れない (それぞれの戻し方が在る)。
+ */
+const EDIT_BEFORE = new WeakMap<CoachState, CoachState>();
+
+/** 進行中の計画の、タスクだけを変えた 1 手か (聞き取りの答えは変えず、期日を聞いた印・動かした印も付かない)。計画の確認中の手は、入れない。 */
+function isPlainEdit(before: CoachState, after: CoachState): boolean {
+  if (after.phase !== 'active' || after.dueFor !== undefined || after.dueMoved !== undefined) return false;
+  return JSON.stringify(after.answers) === JSON.stringify(before.answers) && JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
+}
+
+/**
+ * 計画のタスクを変えた後、計画が変わらないうちの「元に戻して」「取り消して」(2026-12-27)。ひとつ前の状態に戻し、何を戻したかを言う
+ * (足した物は消え、変えた物は変える前に戻る)。番号は使い回さない (次の番号は、戻す前のまま)。期日の話 (「期日を元に戻して」) は読まない。
+ * 直す前は、コーチが応えなかった。
+ */
+function editBackTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const before = EDIT_BEFORE.get(state);
+  const spoken = plainAsk(rawText);
+  if (before === undefined || !MOVE_BACK.test(spoken) || BACK_DUE_TALK.test(spoken)) return null;
+  const back: CoachState = { ...withoutPending(before), nextId: Math.max(before.nextId, state.nextId) };
+  const name = (n: GoalNode): string => `#${n.id} 「${n.title}」`;
+  const added = state.nodes.filter((n) => !before.nodes.some((o) => o.id === n.id));
+  const changed = before.nodes.filter((o) => JSON.stringify(state.nodes.find((n) => n.id === o.id)) !== JSON.stringify(o));
+  const what = [added.length === 0 ? '' : `${added.map(name).join('・')}を計画から消し`, changed.length === 0 ? '' : `${changed.map(name).join('・')}を変える前に戻し`].filter((v) => v !== '');
+  return turn(back, `↩ ひとつ前の状態に戻しました (${what.join('、')}ました)。\n\n${renderPlan(back, today)}`, planChips(back, today), servicesOf(state));
+}
 
 /** この 1 手で完了にしたタスクの番号 (完了にした日が、新しく付いた・替わった物。習慣は、今日の分を済ませた物)。 */
 function doneNow(before: CoachState, after: CoachState): readonly number[] {
@@ -4059,8 +4091,9 @@ const heldTurn = (state: CoachState, t: CoachTurn): CoachTurn =>
   state.phase !== 'review' || t.state?.phase !== 'review' || t.state.dueFor !== undefined || t.text.includes(GO_ASK) || changesPlan(state, t.state) ? t : { ...t, state: askedState(t.state, { farewell: null }) };
 /** 計画の確認中に、ほかの係が答えた後の状態 (その係への「はい」では、計画を確定しない)。 */
 export const besideTalk = (state: CoachState): CoachState => {
-  // 完了にしたばかりの印も外す (ほかの係が答えた後の「元に戻して」で、完了を取り消さない)。
+  // 完了にしたばかり・計画を変えたばかりの印も外す (ほかの係が答えた後の「元に戻して」で、完了を取り消さない・計画を戻さない)。
   DONE_JUST.delete(state);
+  EDIT_BEFORE.delete(state);
   return state.phase === 'review' ? askedState(state, { farewell: null }) : withoutAsked(state);
 };
 /** 気持ちの言葉が入った話 (寄り添いが答える) に添える、コーチの話の続け方。無ければ空。危機の言葉には添えない。 */
