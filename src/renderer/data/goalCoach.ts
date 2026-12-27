@@ -1429,13 +1429,16 @@ function restedToday(state: CoachState, today: string): readonly number[] {
   const ids = state.rest?.day === today ? state.rest.ids : [];
   return ids.filter((id) => state.nodes.some((n) => n.id === id && n.kind === 'task' && (isHabit(n) ? habitDue(n, today) : !n.done)));
 }
+/** 番号の並び。多いときは、頭の分だけを言う (「#4・#5 … ほか 3 件」)。 */
+const MAX_NAMED = 8;
+const someNumbers = (ids: readonly number[]): string => (ids.length > MAX_NAMED ? `${numbers(ids.slice(0, MAX_NAMED), '・')} ほか ${ids.length - MAX_NAMED} 件` : numbers(ids, '・'));
 /** 今日の予定に戻す言い方 (これだけを話したときに行う)。 */
 const restBackSay = (ids: readonly number[]): string => `${ids.map((id) => `#${id}`).join(' と ')} を今日の予定に戻す`;
 
 function renderPlan(state: CoachState, today: string): string {
   const plan = dailyPlan(state, today);
   const off = restedToday(state, today);
-  const rested = off[0] === undefined ? '' : `(今日だけ外してある物: ${numbers(off, '・')}。戻すなら「${restBackSay([off[0]])}」)`;
+  const rested = off[0] === undefined ? '' : `(今日だけ外してある物: ${someNumbers(off)}。戻すなら「${restBackSay([off[0]])}」)`;
   if (plan.items.length === 0) return off.length === 0 ? nothingToday(state) : `今日 (${today}) の予定は空です。${rested}`;
   const head = `📅 ${today} の予定 (使える時間 ${plan.budget} 分のうち ${plan.minutes} 分)`;
   const body = plan.items
@@ -4357,33 +4360,51 @@ const REST_BACK = new RegExp(
   `^(?:(${REST_IDS})\\s*[をは]?\\s*${TODAY_LIST}に\\s*(?:戻す|戻して|戻したい|戻します|入れる|入れて|入れ直して)|(${REST_IDS})\\s*[をは]?\\s*(?:やっぱり|やはり)?[、,\\s]*(?:今日|本日)[、,\\s]*(?:やる|やります|する|します))\\s*${PLEASE}$`,
   'u',
 );
+/** 番号を言わない、今日を休む頼み (「今日は何もしない」「今日は休む」)。「今日はやめておく」「今日はパス」は、会話を終える話・断りの返事にも取れるので、読まない。 */
+const REST_ALL = new RegExp(
+  `^(?:今日|本日)は?(?:もう)?[、,\\s]*(?:(?:何|なに|なん)に?も\\s*(?:しない|しません|やらない|やりません|できない|できません|出来ない|出来ません)|休(?:む|みます|みたい)|お?休み(?:する|します|にする|にします)?)\\s*${PLEASE}$`,
+  'u',
+);
+/** 今日だけ外した物を、まとめて戻す言い方 (これだけを話したときに行う)。 */
+const REST_BACK_ALL_SAY = '全部を今日の予定に戻す';
+const REST_BACK_ALL = new RegExp(
+  `^(?:(?:全部|ぜんぶ|すべて|全て|外した(?:物|もの|分|タスク|やつ))\\s*[をは]?\\s*${TODAY_LIST}に\\s*(?:戻す|戻して|戻したい|戻します)|${TODAY_LIST}\\s*[をは]?\\s*(?:元|もと)に\\s*(?:戻す|戻して|戻したい|戻します)|(?:やっぱり|やはり)[、,\\s]*(?:今日|本日)は?[、,\\s]*(?:やる|やります))\\s*${PLEASE}$`,
+  'u',
+);
 /**
  * 今日の予定からだけ外す・戻す 1 手 (2026-12-26)。期日も計画も変えない。印は、その日の間だけ効く。
  * 話の全部がこの頼みのときだけ読む (「やらない？」のような問いは、頼みの形に合わないので読まない)。ほかの話なら undefined。
  * 直す前は、「今日は #4 をやらない」に「計画から外しますか？」と聞き、「#4 を今日の予定から外して」には、#4 が並んだままの予定を返していた。
+ * 番号を言わない「今日は何もしない」「今日は休む」(2026-12-27) は、今日の予定の候補 (済んでいないタスクと、今日の分が残る習慣) を
+ * 全部、今日だけ外す (予定に並んだ分だけを外すと、次の候補が繰り上がる)。「全部を今日の予定に戻す」で戻す。直す前は、コーチが応えなかった。
  */
 function restTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
   const t = numbered(plainAsk(rawText));
   if (t.length > 100) return undefined;
   const [off, back] = [REST_ASK.exec(t), REST_BACK.exec(t)];
   const now = restedToday(state, today);
-  const ids = [...new Set(taskIdsIn(String((off ?? back)?.slice(1).find((v) => v !== undefined) ?? '')))];
+  const wholeOff = off === null && back === null && REST_ALL.test(t);
+  // 外してある物が無ければ、番号が 1 つも無いので、戻す頼みとしては読まない (今までどおり、今日の予定を見せる)。
+  const wholeBack = off === null && back === null && REST_BACK_ALL.test(t);
+  const open = wholeOff ? [...openTasks(state.nodes), ...state.nodes.filter((n) => n.kind === 'task' && habitDue(n, today))].map((n) => n.id).filter((id) => !now.includes(id)) : [];
+  const ids = wholeOff ? open : wholeBack ? [...now] : [...new Set(taskIdsIn(String((off ?? back)?.slice(1).find((v) => v !== undefined) ?? '')))];
   // 「#4 は今日やる」は、外してある物のときだけ、戻す頼みとして読む (ほかは、期日の話)。
-  if (ids.length === 0 || (off === null && back?.[2] !== undefined && !ids.every((id) => now.includes(id)))) return undefined;
+  if (!wholeOff && (ids.length === 0 || (off === null && back?.[2] !== undefined && !ids.every((id) => now.includes(id))))) return undefined;
   const from = withoutAsked(state);
   const related = servicesOf(state);
   const still = (text: string): CoachTurn => turn(from, `${text}何も変えていません。`, afterMove(state), related);
   if (state.phase !== 'active') return still('今日の予定は、計画を確定した後に使えます。');
+  if (ids.length === 0) return still(now.length > 0 ? `今日の予定は、もう空です (今日だけ外してある物: ${someNumbers(now)})。` : '今日の予定に、外す物がありません。');
   const lost = ids.filter((id) => !state.nodes.some((n) => n.id === id));
   if (lost.length > 0) return turn(from, `${lost.join('・')} 番のタスクは、計画にありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
   const stages = ids.filter((id) => !state.nodes.some((n) => n.id === id && n.kind === 'task'));
   if (stages.length > 0) return still(`${numbers(stages, '・')} は、タスクではないので、今日の予定には並びません。`);
-  const name = ids.length === 1 ? `#${String(ids[0])} 「${String(state.nodes.find((n) => n.id === ids[0])?.title)}」` : numbers(ids, '・');
+  const name = ids.length === 1 ? `#${String(ids[0])} 「${String(state.nodes.find((n) => n.id === ids[0])?.title)}」` : someNumbers(ids);
   const kept = (rest: readonly number[]): CoachState => {
     const { rest: _rest, ...other } = from;
     return rest.length === 0 ? other : { ...other, rest: { day: today, ids: rest } };
   };
-  if (off === null) {
+  if (off === null && !wholeOff) {
     const out = ids.filter((id) => !now.includes(id));
     if (out.length > 0) return still(`${numbers(out, '・')} は、今日の予定から外していません。`);
     const next = kept(now.filter((id) => !ids.includes(id)));
@@ -4396,9 +4417,15 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const already = ids.filter((id) => now.includes(id));
   if (already.length > 0) return still(`${numbers(already, '・')} は、もう今日の予定から外してあります。`);
   const listed = dailyPlan(state, today).items.map((n) => n.id);
-  const absent = ids.filter((id) => !listed.includes(id));
+  // 番号を言わない頼みは、予定に並ばなかった候補も外す。
+  const absent = wholeOff ? [] : ids.filter((id) => !listed.includes(id));
   if (absent.length > 0) return still(`${numbers(absent, '・')} は、今日の予定に入っていません${listed.length === 0 ? '' : ` (今日の予定: ${numbers(listed, '・')})`}。`);
   const next = kept([...now, ...ids]);
+  if (wholeOff) {
+    const due = ids.filter((id) => (dueOfTask(state, id) ?? '9999-12-31') <= today);
+    const warn = due.length === 0 ? '' : `\n⚠ ${someNumbers(due)} の期日は、今日か、もう過ぎています。`;
+    return turn(next, `今日 (${today}) の予定を空にしました (${name}を、今日だけ外しました)。期日も計画も変えていません。明日からは、また予定の候補に戻ります。${warn}\n間違えたときは「${REST_BACK_ALL_SAY}」と話すと、今日だけ外した物がすべて戻ります。`, [REST_BACK_ALL_SAY, ...planChips(next, today)], related);
+  }
   const say = restBackSay(ids);
   const late = ids.flatMap((id) => {
     const due = dueOfTask(state, id) ?? null;
@@ -4501,9 +4528,9 @@ const SOONER_ASK = new RegExp(
   `^(?:(#\\s*[0-9]+(?:\\s*(?:と|、|,|・)\\s*#\\s*[0-9]+){0,9})\\s*(?:の(?:期日|期限|締め?切り?|〆切り?|納期|日付?))?|(${GOAL_NAME}))\\s*[をはも]?\\s*(?:(?:あと|さらに|もう)?\\s*(${ONE_LENGTH})\\s*間?\\s*分?\\s*(?:だけ|ほど|くらい|ぐらい)?|([^。、#]{2,16}?)\\s*(?:に|へ|まで))?\\s*${SOONER}\\s*${PLEASE}$`,
   'u',
 );
-/** 早める長さの候補 (どれだけ早めるかを聞くとき)。 */
 /** 番号も「期限」も言わない、続けて早める頼み (「もう1週間早めて」「さらに3日前倒しして」「もう少し早めて」)。 */
 const SOONER_MORE = new RegExp(`^(?:(もう|さらに|あと|もっと)\\s*)?(?:(${ONE_LENGTH})\\s*間?\\s*分?\\s*(?:だけ|ほど|くらい|ぐらい)?|(少し|ちょっと))?\\s*${SOONER}\\s*${PLEASE}$`, 'u');
+/** 早める長さの候補 (どれだけ早めるかを聞くとき)。 */
 const SOONER_LENGTHS: readonly string[] = ['1日', '3日', '1週間', '1か月'];
 /**
  * 期日・期限を早める頼み (2026-12-26)。いまの日から数えて前の日にする (「#4 の期日を変える: 日付」「期限を変える: 日付」と話したのと同じに行う)。
