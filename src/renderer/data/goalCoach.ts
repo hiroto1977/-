@@ -4502,6 +4502,8 @@ const SOONER_ASK = new RegExp(
   'u',
 );
 /** 早める長さの候補 (どれだけ早めるかを聞くとき)。 */
+/** 番号も「期限」も言わない、続けて早める頼み (「もう1週間早めて」「さらに3日前倒しして」「もう少し早めて」)。 */
+const SOONER_MORE = new RegExp(`^(?:(もう|さらに|あと|もっと)\\s*)?(?:(${ONE_LENGTH})\\s*間?\\s*分?\\s*(?:だけ|ほど|くらい|ぐらい)?|(少し|ちょっと))?\\s*${SOONER}\\s*${PLEASE}$`, 'u');
 const SOONER_LENGTHS: readonly string[] = ['1日', '3日', '1週間', '1か月'];
 /**
  * 期日・期限を早める頼み (2026-12-26)。いまの日から数えて前の日にする (「#4 の期日を変える: 日付」「期限を変える: 日付」と話したのと同じに行う)。
@@ -4510,7 +4512,20 @@ const SOONER_LENGTHS: readonly string[] = ['1日', '3日', '1週間', '1か月']
  */
 function soonerTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
   const t = numbered(plainAsk(rawText));
-  const m = t.length > 100 || /[?]\s*$/u.test(oneSpace(fold(rawText)).trim()) ? null : SOONER_ASK.exec(t);
+  const plain = t.length <= 100 && !/[?]\s*$/u.test(oneSpace(fold(rawText)).trim());
+  const m = plain ? SOONER_ASK.exec(t) : null;
+  const more = plain && m === null ? SOONER_MORE.exec(t) : null;
+  if (more !== null && (more[1] ?? more[2] ?? more[3]) !== undefined) {
+    // 番号を言わない「もう1週間早めて」は、動かしたばかりのタスクの話 (印は、動かしたすぐ次の話の間だけ在る)。
+    const ids = (state.dueMoved ?? []).map((v) => v.id);
+    if (ids.length > 0) return soonerTurn(state, `${numbers(ids)} を${more[2] ?? ''}早めて`, today);
+    // 動かしたばかりのタスクが無ければ、目標の期限のことかを確かめる (長さを言ったときだけ)。
+    const say = more[2] === undefined ? undefined : `期限を${more[2]}早めて`;
+    const to = say === undefined ? null : periodEnd(soonerTurn(withoutAsked(state), say, today)?.state ?? state);
+    const now = periodEnd(state);
+    if (say === undefined || to === null || now === null || to >= now) return undefined;
+    return turn(askedState(state, { yes: say }), `目標の期限を ${String(more[2])}早めるなら、「${say}」と話してください (${now} から ${to} になります)。期限はまだ変えていません。`, [say, '全体を見せて'], servicesOf(state));
+  }
   if (m === null) return undefined;
   const from = withoutAsked(state);
   const related = servicesOf(state);

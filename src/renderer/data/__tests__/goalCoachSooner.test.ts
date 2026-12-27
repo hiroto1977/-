@@ -141,4 +141,54 @@ describe('ゴールコーチ: 期日・期限を早める', () => {
     expect([review.state.phase, done(review.state), review.state.answers.due]).toEqual(['review', false, '2027-05-24']);
     expect(review.text).toContain('「#4 完了」は、計画を確定した後に話してください (まだ何も記録していません)。');
   });
+
+  it('★ 動かした直後の「もう1週間早めて」は、動かしたばかりのタスクの話 (直す前は、コーチが応えなかった)', () => {
+    const first = say(PLAN, '#4 を1週間早めて').state;
+    for (const [line, day] of [
+      ['もう1週間早めて', '2027-01-25'],
+      ['さらに3日前倒しして', '2027-01-29'],
+      ['あと1日早めてください', '2027-01-31'],
+      ['1週間早めて', '2027-01-25'],
+    ] as const) {
+      const t = say(first, line);
+      expect(moved(first, t.state), line).toEqual([`4=${day}`]);
+      expect(t.text, line).toContain(`の期日を 2027-02-01 から ${day} に変えました。`);
+    }
+    // 続けて言える。直後の「元に戻して」は、ひとつ前の日へ戻す
+    const twice = say(say(first, 'もう1週間早めて').state, 'さらに3日早めて');
+    expect(due(twice.state, 4)).toBe('2027-01-22');
+    expect(due(say(twice.state, '元に戻して').state, 4)).toBe('2027-01-25');
+    // 延ばした直後でも、動かしたばかりのタスクを早める。2 つ動かした直後は、2 つとも
+    expect(moved(PLAN, say(say(PLAN, '#4 を1週間延ばして').state, 'もう3日早めて').state)).toEqual(['4=2027-02-12']);
+    const both = say(PLAN, '#4 と #5 を3日早めて').state;
+    expect(moved(both, say(both, 'もう3日早めて').state)).toEqual(['4=2027-02-02', '5=2027-02-02']);
+    // 長さを言わなければ、変えずに、動かしたばかりのタスクをどれだけ早めるかを聞く
+    const ask = say(first, 'もう少し早めて');
+    expect([moved(first, ask.state), ask.text.startsWith('まだ何も変えていません。#4 の期日 (いまは 2027-02-01) を、どれだけ早めますか？')]).toEqual([[], true]);
+    expect(say(first, 'もっと早めて').text).toBe(ask.text);
+    // 済ませた物は、動かしたばかりでも早めない (目標の期限のことかを確かめる)
+    const done = say(first, '#4 完了').state;
+    const asked = say(done, 'もう1週間早めて');
+    expect([moved(done, asked.state), asked.text.startsWith('目標の期限を 1週間早めるなら、')]).toEqual([[], true]);
+    // 頭の言葉も長さも無い「早めて」・問いは、動かした直後でも読まない
+    for (const line of ['早めて', 'もう1週間早めて？', 'もう1週間早めてもらえますか？']) expect(coachTurn(first, line, TODAY), line).toBeNull();
+  });
+
+  it('★ 動かしたばかりのタスクが無ければ、目標の期限のことかを確かめる (「はい」で早める。長さが無ければ読まない)', () => {
+    const t = say(PLAN, 'もう1週間早めて');
+    expect([moved(PLAN, t.state), t.state.answers.due, t.state.dueFor?.yes]).toEqual([[], '2027-06-24', '期限を1週間早めて']);
+    expect(t.text).toBe('目標の期限を 1週間早めるなら、「期限を1週間早めて」と話してください (2027-06-24 から 2027-06-17 になります)。期限はまだ変えていません。');
+    expect(t.suggestions).toEqual(['期限を1週間早めて', '全体を見せて']);
+    expect(say(t.state, 'はい').state.answers.due).toBe('2027-06-17');
+    expect(say(t.state, '期限を1週間早めて').state.answers.due).toBe('2027-06-17');
+    // 期限を早めた直後の「もう1か月早めて」も、確かめてから
+    const goal = say(PLAN, '期限を1か月早めて').state;
+    const again = say(goal, 'もう1か月早めて');
+    expect([again.state.answers.due, again.text.includes('(2027-05-24 から 2027-04-24 になります)')]).toEqual(['2027-05-24', true]);
+    // 計画の確認中: 確かめた後の「はい」は、期限を早める (計画は確定しない)
+    const review = say(say(REVIEW, '1週間早めて').state, 'はい').state;
+    expect([review.phase, review.answers.due]).toEqual(['review', '2027-06-17']);
+    // 長さの無い話・今日より前になる話・問いは、読まない
+    for (const line of ['もう少し早めて', 'もっと早めて', '早めて', 'もう10年早めて', 'もう1週間早めて？']) expect(coachTurn(PLAN, line, TODAY), line).toBeNull();
+  });
 });
