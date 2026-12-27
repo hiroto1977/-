@@ -830,6 +830,8 @@ const MOVE_BACK = new RegExp(
   `^(?:(?:やっぱり?|すみません|ごめん(?:なさい)?|(?:間違|まちが)え(?:た|ました)|違(?:う|います)|いや|あっ?)[、,。\\s]*)*${BOTH}?(?:(?:さっき|今|いま)の(?:を|は)?)?(?:(?:期日|日付|延期|延長|変更)(?:の変更)?[をは]?\\s*)?(?:(?:(?:元|もと|前|最初|当初)(?:の(?:日付?|期日|予定))?に\\s*)?(?:戻|もど)(?:す|して|したい|します)|取り?消(?:し|して|す|します))\\s*${PLEASE}$`,
   'u',
 );
+/** 戻す頼みの中の、期日の話の言葉 (「期日を元に戻して」「延期を取り消して」は、期日の係が読む)。 */
+const BACK_DUE_TALK = /期日|日付|延期|延長|変更/u;
 /** 動かしたばかりの期日を取り下げる返事 (「やっぱりやめて」「キャンセル」)。「大丈夫です」は、そのままでよいということ。 */
 const TAKE_BACK = /^(?:(?:やっぱり?|すみません|いや)[、,。\s]*)*(?:やめ(?:て(?!お)|る|ます|とく|ておく)|なし(?:で|にして)?|キャンセル(?:で|して|します)?|なかったことにして)(?:ください|下さい|です)?$/u;
 /** 言い直し (「やっぱり3日延ばして」)。 */
@@ -3904,9 +3906,38 @@ export function coachSuggestions(state: CoachState): readonly string[] {
  */
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
-  const t = (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
+  const t = (state === null ? null : (doneBackTurn(state, rawText, today) ?? datedTurn(state, rawText, today))) ?? stepTurn(state, rawText, today);
   if (t === null || t.state === null) return t;
-  return { ...(state === null ? t : withDays(t, state, rawText, today)), state: settlePending(t.state) };
+  const next = settlePending(t.state);
+  const done = state === null ? [] : doneNow(state, next);
+  if (done.length > 0) DONE_JUST.set(next, done);
+  return { ...(state === null ? t : withDays(t, state, rawText, today)), state: next };
+}
+
+/**
+ * 完了にしたばかりのタスク (その 1 手で完了にした番号)。状態の値には入れない —— 完了の返事の状態は、今までどおりの形のまま。
+ * 印は、返した状態そのものに付く。計画が変わる (新しい状態になる)・保存して読み直す・コーチが応えなかった話の後 (`besideTalk`) には、効かなくなる。
+ */
+const DONE_JUST = new WeakMap<CoachState, readonly number[]>();
+
+/** この 1 手で完了にしたタスクの番号 (完了にした日が、新しく付いた・替わった物。習慣は、今日の分を済ませた物)。 */
+function doneNow(before: CoachState, after: CoachState): readonly number[] {
+  return after.nodes.flatMap((n) => {
+    const old = before.nodes.find((o) => o.id === n.id);
+    return old !== undefined && n.doneOn !== undefined && n.doneOn !== old.doneOn ? [n.id] : [];
+  });
+}
+
+/**
+ * 完了にした後、計画が変わらないうちの「元に戻して」「取り消して」(2026-12-27)。いま完了にしたタスクの完了を取り消す (「#4 取り消し」と話したのと同じに行う)。
+ * 同じ話で期日を動かした・期日を聞いたときは、そちらの係が読む。期日の話 (「期日を元に戻して」) も読まない。
+ * 直す前は、コーチが応えなかった (番号を付けて「#4 取り消し」と言い直す必要が在った)。
+ */
+function doneBackTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const ids = DONE_JUST.get(state) ?? [];
+  if (ids.length === 0 || state.dueMoved !== undefined || state.dueFor !== undefined) return null;
+  const spoken = plainAsk(rawText);
+  return MOVE_BACK.test(spoken) && !BACK_DUE_TALK.test(spoken) ? stepTurn(state, `${numbers(ids)} 取り消し`, today) : null;
 }
 
 /**
@@ -4027,7 +4058,11 @@ function noteAnswer(state: CoachState, said: Farewell, rawText: string, v: strin
 const heldTurn = (state: CoachState, t: CoachTurn): CoachTurn =>
   state.phase !== 'review' || t.state?.phase !== 'review' || t.state.dueFor !== undefined || t.text.includes(GO_ASK) || changesPlan(state, t.state) ? t : { ...t, state: askedState(t.state, { farewell: null }) };
 /** 計画の確認中に、ほかの係が答えた後の状態 (その係への「はい」では、計画を確定しない)。 */
-export const besideTalk = (state: CoachState): CoachState => (state.phase === 'review' ? askedState(state, { farewell: null }) : withoutAsked(state));
+export const besideTalk = (state: CoachState): CoachState => {
+  // 完了にしたばかりの印も外す (ほかの係が答えた後の「元に戻して」で、完了を取り消さない)。
+  DONE_JUST.delete(state);
+  return state.phase === 'review' ? askedState(state, { farewell: null }) : withoutAsked(state);
+};
 /** 気持ちの言葉が入った話 (寄り添いが答える) に添える、コーチの話の続け方。無ければ空。危機の言葉には添えない。 */
 export function coachAside(state: CoachState | null, rawText: string, emotionMarkers: readonly string[]): string {
   const t = oneSpace(fold(rawText));
@@ -4393,7 +4428,7 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   // 外したすぐ次の「元に戻して」「取り消して」は、いま外した物を今日の予定に戻す (期日の話は、期日の係へ)。
   const just = (state.restJust ?? []).filter((id) => now.includes(id));
   const spoken = plainAsk(rawText);
-  const undo = MOVE_BACK.test(spoken) && !/期日|日付|延期|延長|変更/u.test(spoken);
+  const undo = MOVE_BACK.test(spoken) && !BACK_DUE_TALK.test(spoken);
   const ids = wholeOff ? open : wholeBack ? [...now] : undo ? just : [...new Set(taskIdsIn(String((off ?? back)?.slice(1).find((v) => v !== undefined) ?? '')))];
   // 「#4 は今日やる」は、外してある物のときだけ、戻す頼みとして読む (ほかは、期日の話)。
   if (!wholeOff && (ids.length === 0 || (off === null && back?.[2] !== undefined && !ids.every((id) => now.includes(id))))) return undefined;
