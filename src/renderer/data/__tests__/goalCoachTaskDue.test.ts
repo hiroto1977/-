@@ -372,7 +372,9 @@ describe('タスクの期日: 番号を言わない続き', () => {
       expect(t.suggestions, line).toEqual(['#4 の期日を変える: 2027-02-12', '#4 の期日を延ばす: 3日間', '全体を見せて']);
     }
     // 対照: 動かしていなければ、「元に戻して」はコーチの話ではない
-    expect(coachTurn(PLAN, '元に戻して', TODAY)).toBeNull();
+    // (標本の PLAN は期限を変えたばかり —— 2026-12-28 から、その「元に戻して」は期限を戻す。変えていない計画で確かめる)
+    expect(coachTurn(talk(REVIEW, ['進めて']), '元に戻して', TODAY)).toBeNull();
+    expect(say(PLAN, '元に戻して').text.startsWith('↩ 期限を 2027-06-24 に戻し、計画も作り直す前に戻しました。')).toBe(true);
   });
 
   it('★ 言われたとおり目標の期限を先に延ばしたら、続けて話すタスクの言い方を出す', () => {

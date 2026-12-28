@@ -3924,13 +3924,20 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
 const DONE_JUST = new WeakMap<CoachState, readonly number[]>();
 
 /**
- * 計画のタスクを変えたばかりの状態と、変える前の状態 (追加・優先度・習慣・割る・完了の取り消し)。`DONE_JUST` と同じく、状態の値には入れない。
- * 期日を動かす・今日の予定から外す・計画から外す・目標や期限を変える (計画を作り直す) 手は、入れない (それぞれの戻し方が在る)。
+ * 計画を変えたばかりの状態と、変える前の状態 (追加・優先度・習慣・割る・完了の取り消しと、目標・期限を変えて計画を作り直した手)。
+ * `DONE_JUST` と同じく、状態の値には入れない。期日を動かす・今日の予定から外す・計画から外す手は、入れない (それぞれの戻し方が在る)。
  */
 const EDIT_BEFORE = new WeakMap<CoachState, CoachState>();
 
-/** 進行中の計画の、タスクだけを変えた 1 手か (聞き取りの答えは変えず、期日を聞いた印・動かした印も付かない)。計画の確認中の手は、入れない。 */
+/** 目標・期限を変えて、計画を作り直した 1 手か (聞き取りの途中の答えは、入れない)。 */
+const isRebuilt = (before: CoachState, after: CoachState): boolean =>
+  before.phase === after.phase && (after.phase === 'active' || after.phase === 'review') && JSON.stringify(after.answers) !== JSON.stringify(before.answers);
+/**
+ * 「元に戻して」で戻せる 1 手か。目標・期限を変えて計画を作り直した手 (確認中でも・同じ話でタスクの期日を聞いていても) と、
+ * 進行中の計画のタスクだけを変えた手 (期日を聞いた印・動かした印は付かない)。確認中にタスクだけを変えた手は、入れない。
+ */
 function isPlainEdit(before: CoachState, after: CoachState): boolean {
+  if (isRebuilt(before, after)) return true;
   if (after.phase !== 'active' || after.dueFor !== undefined || after.dueMoved !== undefined) return false;
   return JSON.stringify(after.answers) === JSON.stringify(before.answers) && JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
 }
@@ -3943,8 +3950,18 @@ function isPlainEdit(before: CoachState, after: CoachState): boolean {
 function editBackTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
   const before = EDIT_BEFORE.get(state);
   const spoken = plainAsk(rawText);
-  if (before === undefined || !MOVE_BACK.test(spoken) || BACK_DUE_TALK.test(spoken)) return null;
+  if (before === undefined) return null;
   const back: CoachState = { ...withoutPending(before), nextId: Math.max(before.nextId, state.nextId) };
+  if (isRebuilt(before, state)) {
+    // 作り直した後は、「期限を元に戻して」「延長を取り消して」も、いま変えた目標・期限の話 (動かしたばかりのタスクの期日は、無い)。
+    const [label, old] = before.answers.goal === state.answers.goal ? ['期限', ` ${parseDue(before.answers.due ?? '', before.startedOn) ?? `「${before.answers.due ?? ''}」`} `] : ['目標', `「${before.answers.goal ?? ''}」`];
+    const said = spoken.startsWith(label) ? spoken.slice(label.length).replace(/^[をは]\s*/u, '') : spoken;
+    // タスクの期日の話・目標を変えた後の「延長を取り消して」は、読まない。
+    if (!MOVE_BACK.test(said) || (label === '期限' ? /期日|日付/u : BACK_DUE_TALK).test(said)) return null;
+    const review = back.phase === 'review';
+    return turn(back, `↩ ${label}を${old}に戻し、計画も作り直す前に戻しました。\n\n${renderTree(back)}${review ? `\n\n${GO_ASK}答えてください。` : ''}`, review ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'], servicesOf(state));
+  }
+  if (!MOVE_BACK.test(spoken) || BACK_DUE_TALK.test(spoken)) return null;
   const name = (n: GoalNode): string => `#${n.id} 「${n.title}」`;
   const added = state.nodes.filter((n) => !before.nodes.some((o) => o.id === n.id));
   const changed = before.nodes.filter((o) => JSON.stringify(state.nodes.find((n) => n.id === o.id)) !== JSON.stringify(o));

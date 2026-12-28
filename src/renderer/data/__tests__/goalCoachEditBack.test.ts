@@ -7,7 +7,8 @@
  * - 効くのは、計画が変わらないうちだけ (予定を見るだけの話の後は、まだ効く)。ほかの係が答えた後 (`besideTalk`)・
  *   保存して読み直した後・戻した後の 2 度目には、効かない。
  * - 印は、状態の値には入れない。
- * - 期日を動かす・今日の予定から外す・計画から外す・完了にする・期限を変える手は、それぞれの戻し方のまま。
+ * - 期日を動かす・今日の予定から外す・計画から外す・完了にする手は、それぞれの戻し方のまま。
+ *   期限・目標を変えて計画を作り直した手は、2026-12-28 から、作り直す前に戻す (`goalCoachRebuildBack.test.ts`)。
  */
 import { describe, expect, it } from 'vitest';
 import { besideTalk, coachTurn, dailyPlan, sanitizeCoachState, type CoachState, type CoachTurn } from '../goalCoach';
@@ -103,7 +104,7 @@ describe('ゴールコーチ: 計画のタスクを変えた後の「元に戻�
     }
   });
 
-  it('★ 期日を動かす・今日の予定から外す・計画から外す・完了にする・期限を変える手は、それぞれの戻し方のまま', () => {
+  it('★ 期日を動かす・今日の予定から外す・計画から外す・完了にする手は、それぞれの戻し方のまま', () => {
     // 期日を動かした後は、期日を戻す
     expect(say(talk(ADDED, ['#4 を1週間延ばして']), '元に戻して').text).toContain('の期日を 2027-02-15 から 2027-02-08 に変えました。');
     // 今日の予定から外した後は、今日の予定に戻す
@@ -114,8 +115,9 @@ describe('ゴールコーチ: 計画のタスクを変えた後の「元に戻�
     expect([back.text.startsWith('#4 「直近 3 か月の売上と費用を一覧にする」を計画に戻しました。'), ids(back.state).includes(19)]).toEqual([true, true]);
     // 完了にした後は、完了を取り消す
     expect(say(talk(ADDED, ['#4 完了']), '元に戻して').text).toContain('↩ #4 「直近 3 か月の売上と費用を一覧にする」の完了を取り消しました。');
-    // 期限を変えて計画を作り直した後・計画の確認中は、今までどおり (コーチは、計画を戻さない)
-    expect(answers(talk(ADDED, ['期限を変える: 2028-06-30']))).toBe(false);
+    // 期限を変えて計画を作り直した後は、作り直す前に戻す (足したタスクは、消さない)
+    const rebuilt = say(talk(ADDED, ['期限を変える: 2028-06-30']), '元に戻して');
+    expect([rebuilt.state.answers.due, ids(rebuilt.state).includes(19), answers(rebuilt.state)]).toEqual([ADDED.answers.due, true, false]);
     // 計画の確認中に期日を変えた手 (印が付かない形) も、コーチは戻さない
     const inReview = say(REVIEW, '目標を変える: 売上を月100万円にする。#4 を1週間延ばして').state;
     expect([inReview.phase, nodes(inReview) === nodes(REVIEW), inReview.dueMoved]).toEqual(['review', false, undefined]);
