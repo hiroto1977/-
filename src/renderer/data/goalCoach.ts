@@ -333,6 +333,13 @@ export const COACH_ENTRY_MARKERS: readonly string[] = [
 // 合図は**コーチ固有の言い回し**に絞る —— 「リセット」「一覧」「予定」のような一般語を拾うと、
 // 別の依頼 (パスワードのリセット・サービス一覧) をコーチが飲み込む。
 const TODAY_MARKERS: readonly string[] = ['今日の予定', '今日のタスク', '今日やる', 'きょうの予定', '予定を教え'];
+/**
+ * ほかの人・ほかの用事・ほかの日の予定を聞く話 (「田中さんの予定を教えて」「明日の会議の予定を教えて」「再来週の予定を教えて」)。
+ * コーチが持つのは、この計画の今日の予定だけなので、今日の予定としては読まない (2026-12-28。直す前は、どれにも今日の予定を見せていた)。
+ */
+const OTHERS_PLAN = /(?<!本日|私|わたし|自分|計画|コーチ|今後|これから|この先|タスク)の予定を教え/u;
+/** 今日の予定を聞く話か。 */
+const asksToday = (t: string): boolean => containsAny(t, TODAY_MARKERS) && (!OTHERS_PLAN.test(t) || containsAny(t, TODAY_MARKERS.slice(0, 4)));
 const TREE_MARKERS: readonly string[] = ['全体', 'ツリー', '目標を見', 'ゴールを見', '計画を見', '目標一覧'];
 const REVIEW_MARKERS: readonly string[] = ['見直して', '見直し', '計画を疑', 'レビューして'];
 const DONE_MARKERS: readonly string[] = ['完了', '済み', '済', 'できた', '終わった', '終わり'];
@@ -357,7 +364,7 @@ const PROGRESS_ASK =
   /^(?:(?:(?:いま|今|全体|計画|目標)の)?(?:進み具合|進捗(?:状況)?|進行状況|達成率|完了率)(?:[はを]|って)?\s*(?:どう|どのくらい|どれくらい|教えて|見せて|知りたい)?|(?:あと|残り[はが]?)\s*(?:何件|いくつ|何個|どのくらい|どれくらい)(?:残って(?:い)?る|ある)?|どこまで(?:進んだ|進んでる|できた))(?:の|か|です|ですか|ください|なってる|なっていますか)?[?？。.!！\s]*$/u;
 /** 今日でない日の予定を聞く話 (「明日の予定」「明日は何をやる？」「来週の予定を教えて」)。話のぜんぶがこの問いのときだけ読む。組は、日の言葉。 */
 const DAY_PLAN_ASK =
-  /^(明日|あした|あす|明後日|あさって|今週|来週|今月|来月|週末|[月火水木金土日]曜日?)(?:の|は|って)?\s*(?:予定|タスク|やる(?:こと|事)|(?:何|なに)を?(?:やる|する|すれば(?:いい|よい)))(?:[はを]|って)?\s*(?:何|なに|どう|教えて|見せて|知りたい|出して)?(?:の|か|です|ですか|ください)?[?？。.!！\s]*$/u;
+  /^(明日|あした|あす|明後日|あさって|しあさって|今週|来週|再来週|今月|来月|再来月|今年|来年|週末|月末|年末|[月火水木金土日]曜日?)(?:の|は|って)?\s*(?:予定|タスク|やる(?:こと|事)|(?:何|なに)を?(?:やる|する|すれば(?:いい|よい)))(?:[はを]|って)?\s*(?:何|なに|どう|教えて|見せて|知りたい|出して)?(?:の|か|です|ですか|ください)?[?？。.!！\s]*$/u;
 const FAIL_MARKERS: readonly string[] = ['できなかった', '出来なかった', '終わらなかった', 'やれなかった', '間に合わなかった', '進まなかった'];
 // 毎週と読む言い方 (今までどおり「毎週」と「週1」)。語の中の「週1」(「来週12日」「週10分」) は読まない。
 const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:1(?![0-9])|いち)/u;
@@ -4709,7 +4716,7 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     const shown = SHOW_ONLY.test(plain) ? state : askedState(state, { farewell: null });
     if (containsAny(t, TREE_MARKERS)) return noted(turn(shown, `${renderTree(state)}\n\n${GO_ASK}答えてください。`, ['進めて', 'やり直し'], related));
     if (farewell !== null) return noteTurn(farewell, '', REVIEW_CHIPS);
-    if (containsAny(t, TODAY_MARKERS)) return turn(shown, `今日の予定は、計画を確定した後に出せます。${GO_ASK}答えてください。`, REVIEW_CHIPS, related);
+    if (asksToday(t)) return turn(shown, `今日の予定は、計画を確定した後に出せます。${GO_ASK}答えてください。`, REVIEW_CHIPS, related);
     const drop = dropNote(state, plain);
     const [goes, wants] = [/進め|始め|はじめ|確定/u.test(plain), !fine && WANTS_CHANGE.test(plain)];
     // よいと言う言葉だけの話 (「いいですね」)・「進めてもいい？」には、進めてよいかを聞く (続く「はい」で確定する)。ほかの話の後の「はい」では確定しない。
@@ -5492,7 +5499,7 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
   const day = DAY_PLAN_ASK.exec(t)?.[1];
   if (day !== undefined) return turn(state, dayPlanText(state, today, day), ['今日の予定', '全体を見せて'], related);
-  if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
+  if (asksToday(t)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
   if (containsAny(t, HELP_MARKERS)) return helpTurn(state, today, related);
   // 案内の「#番号 完了」をそのまま打った発話 (ほかの読みに当たらなかったときだけ)。何に替えるかを答える。
   if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
