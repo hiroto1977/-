@@ -1053,23 +1053,31 @@ function datedText(text: string, today: string, spans = false): string {
 }
 /** 日の言い方を日付に替えずに読む話 (足すタスクの題・くり返しの曜日)。 */
 const KEEPS_WORDS = /追加|足し|加え|登録|毎[日週月]|隔週|習慣/u;
-/** 日を言わずに、週や月だけで言った期日 (「来週にして」「来月まで延ばして」「3月にして」)。「来週やります」は、これからの話。 */
-const WHOLE_SPAN = /(?<![0-9一-龠かの])(?:(来週|再来週)|(来月|再来月)|([0-9]{1,2})\s*月)(?=(?:中|くらい|ぐらい|頃|ごろ)?(?:まで)?(?:に|へ|で|を)?\s*(?:し(?!か|ます)|変|かえ|延|伸|のば|ずら|お?願|頼|[。、,!?]|$))/u;
-/** 週や月だけで言った期日の、選べる日 (週は月・水・金曜、月は 1 日・15 日・末日)。先に選ぶ名前と日付。 */
+/**
+ * 日を言わずに、週や月だけで言った期日 (「来週にして」「来月まで延ばして」「3月にして」)。「来週やります」は、これからの話。
+ * 始めのほうと言う形 (「来週の頭」「3月の頭」「来月頭」「3月初旬」「週明け」) も、日は決めずに、同じに読む (2026-12-28。直す前は、読めないとだけ答えていた)。
+ * 組は、週・月の言葉・月の数・始めのほうと言う言葉・「週明け」。
+ */
+const WHOLE_SPAN = /(?<![0-9一-龠かの])(?:(?:(来週|再来週)|(来月|再来月)|([0-9]{1,2})\s*月)(\s*(?:の\s*)?(?:初頭|初旬|初め|始め|はじめ|あたま|頭))?|(週明け))(?=(?:中|くらい|ぐらい|頃|ごろ)?(?:まで)?(?:に|へ|で|を)?\s*(?:し(?!か|ます)|変|かえ|延|伸|のば|ずら|早め|はやめ|前倒|お?願|頼|[。、,!?]|$))/u;
+/** 週や月だけで言った期日の、選べる日 (週は月・水・金曜、月は 1 日・15 日・末日。始めのほうと言ったら、週は月・火・水曜、月は 1 日・5 日・10 日)。先に選ぶ名前と日付。 */
 function daysOfSpan(span: RegExpExecArray, today: string): readonly (readonly [string, string])[] {
-  if (span[1] !== undefined) return ['月曜', '水曜', '金曜'].map((v) => [`${String(span[1])}の${v}`, datedText(`${String(span[1])}の${v}`, today)]);
+  const early = span[4] !== undefined || span[5] !== undefined;
+  const week = span[5] === undefined ? span[1] : '来週';
+  if (week !== undefined) return (early ? ['月曜', '火曜', '水曜'] : ['月曜', '水曜', '金曜']).map((v) => [`${week}の${v}`, datedText(`${week}の${v}`, today)]);
   const month = Number(today.slice(5, 7));
   const ahead = span[3] === undefined ? month + (span[2] === '来月' ? 1 : 2) : Number(span[3]) < month ? Number(span[3]) + 12 : Number(span[3]);
   const [year, mm] = [Number(today.slice(0, 4)) + (ahead > 12 ? 1 : 0), ((ahead - 1) % 12) + 1];
   if (Number(span[3] ?? 1) < 1 || Number(span[3] ?? 1) > 12) return [];
   const head = `${year}-${String(mm).padStart(2, '0')}`;
-  return [['1日', `${head}-01`], ['15日', `${head}-15`], ['末日', lastOfMonth(year, mm)]].map(([name, iso]) => [`${mm}月${String(name)}`, inKanji(String(iso))]);
+  return (early ? [['1日', `${head}-01`], ['5日', `${head}-05`], ['10日', `${head}-10`]] : [['1日', `${head}-01`], ['15日', `${head}-15`], ['末日', lastOfMonth(year, mm)]]).map(([name, iso]) => [`${mm}月${String(name)}`, inKanji(String(iso))]);
 }
+/** 日を読めなかった返事 (延ばす・早める・変える) と、日を聞き返す返事 (「#4 を週明けに延ばして」は、日の言葉が無いものとして、いつにするかを聞き返していた)。 */
+const SPAN_UNREAD = /日付として読めませんでした|いまより前の日として読めませんでした|の期日 \(いまは [^)\n]*\) をいつにしますか？/u;
 /** 週や月だけで言った期日を読めなかった返事 (`unread`) の代わりに、選べる日を押せる形で出す。計画が変わる返事や、使える日が無いときは、その返事のまま。 */
 function withDays(unread: CoachTurn, before: CoachState, text: string, today: string): CoachTurn {
   const t = text.normalize('NFKC');
   const state = unread.state;
-  const span = state === null || t.length > 300 || !unread.text.includes('日付として読めませんでした') ? null : WHOLE_SPAN.exec(t);
+  const span = state === null || t.length > 300 || !SPAN_UNREAD.test(unread.text) ? null : WHOLE_SPAN.exec(t);
   const moves = (v: CoachTurn | null): boolean => state !== null && v?.state != null && (changesPlan(state, v.state) || v.state.answers.due !== state.answers.due);
   if (state === null || span === null || changesPlan(before, state)) return unread;
   const open = daysOfSpan(span, today).flatMap(([name, day]) => {
@@ -1077,8 +1085,20 @@ function withDays(unread: CoachTurn, before: CoachState, text: string, today: st
     return moves(stepTurn(state, say, today)) ? [{ line: `・${name}: 「${say}」`, say }] : [];
   });
   if (open.length === 0) return unread;
-  const task = /^#[0-9]+ 「.+?」(?=の新しい期日)/u.exec(unread.text)?.[0];
+  const early = state.nodes.find((n) => n.id === Number(/^#([0-9]+) の期日 \(いまは /u.exec(unread.text)?.[1]));
+  const task = /^#[0-9]+ 「.+?」(?=の(?:新しい)?期日)/u.exec(unread.text)?.[0] ?? (early === undefined ? undefined : `#${early.id} 「${early.title}」`);
   return { ...unread, text: `まだ何も変えていません。${task === undefined ? '' : `${task}を、`}${span[0]}のどの日にしますか？\n${open.map((v) => v.line).join('\n')}\nほかの日なら、「3月5日」のように日付で話してください。`, suggestions: [...open.map((v) => v.say), '今日の予定'] };
+}
+/**
+ * どの読みにも当たらなかった話のうち、始めのほうと言う日の言葉 (「#4 を週明けにして」「#4 を来月のあたまにして」) は、
+ * 週・月だけの言葉に替えて読み直す (選べる日は、後で `withDays` が、言ったままの言葉から出す)。週・月だけの言葉は、日に決まらないので、この読み直しで期日が変わることは無い。
+ */
+function headSpanTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = rawText.normalize('NFKC');
+  const span = WHOLE_SPAN.exec(t);
+  if (span === null) return null;
+  const base = span[5] === undefined ? span[0].slice(0, span[0].length - (span[4] ?? '').length) : '来週';
+  return stepTurn(state, `${t.slice(0, span.index)}${base}${t.slice(span.index + span[0].length)}`, today);
 }
 /** 日の言い方を日付に替えて行う。1 日に決まらない言い方 (「3月上旬」) は、計画を変えずに、その日でよいかを聞く。替える言葉が無ければ null。 */
 function datedTurn(state: CoachState, text: string, today: string): CoachTurn | null {
@@ -3937,7 +3957,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
   const read = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   // どの読みにも当たらなかった話のうち、順番で言ったタスクの話 (「4番目を完了」) には、変えずに聞き返す。
-  const t = read ?? (state === null ? null : ordinalTurn(state, rawText, today));
+  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today)));
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);
