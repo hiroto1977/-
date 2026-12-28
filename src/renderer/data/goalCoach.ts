@@ -4045,6 +4045,15 @@ function editBackTurn(state: CoachState, rawText: string, today: string): CoachT
     const said = spoken.replace(/^(?:1日に)?使える時間[をは]\s*/u, '');
     return MOVE_BACK.test(said) && !BACK_DUE_TALK.test(said) ? hoursReply(back, `↩ 1 日に使える時間を ${dailyMinutesOf(back)} 分に戻しました。`, today, []) : null;
   }
+  const fixed = (['why', 'measure'] as const).find((k) => before.answers[k] !== state.answers[k]);
+  if (fixed !== undefined) {
+    // 理由・指標だけを変えた手 (計画は作り直していない)。
+    const label = ANSWER_LABEL[fixed];
+    const said = spoken.startsWith(label) ? spoken.slice(label.length).replace(/^[をは]\s*/u, '') : spoken;
+    if (!MOVE_BACK.test(said) || BACK_DUE_TALK.test(said)) return null;
+    const review = back.phase === 'review';
+    return turn(back, `↩ ${label}を「${before.answers[fixed] ?? ''}」に戻しました。${review ? `\n\n${GO_ASK}答えてください。` : ''}`, review ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'], servicesOf(state));
+  }
   if (isRebuilt(before, state)) {
     // 作り直した後は、「期限を元に戻して」「延長を取り消して」も、いま変えた目標・期限の話 (動かしたばかりのタスクの期日は、無い)。
     const [label, old] = before.answers.goal === state.answers.goal ? ['期限', ` ${parseDue(before.answers.due ?? '', before.startedOn) ?? `「${before.answers.due ?? ''}」`} `] : ['目標', `「${before.answers.goal ?? ''}」`];
@@ -4404,13 +4413,96 @@ function hoursTurn(state: CoachState, rawText: string, today: string): CoachTurn
   const next: CoachState = { ...from, spare: { day: today, minutes } };
   return turn(next, `今日 (${today}) だけ、使える時間を ${minutes} 分にしました (ふだんは ${usual} 分)。明日からは、ふだんの時間に戻ります。期日も計画も変えていません。\n戻すなら「${TODAY_BACK_SAY}」と話してください。\n\n${renderPlan(next, today)}`, [TODAY_BACK_SAY, ...planChips(next, today)], related);
 }
+/**
+ * 計画を作った後に、聞き取りの答えを直したいと言う、名前の無い頼み (「前の質問に戻って」「質問に戻りたい」「答えを直したい」「聞き取りの答えを変えたい」)。
+ * 話のぜんぶがこの頼みのときだけ読む (「元に戻して」「戻って」は、ひとつ前の手を戻す頼み)。
+ */
+const ANSWERS_BACK = new RegExp(
+  `^(?:(?:(?:(?:ひと|一|1)つ)?(?:前|まえ)|さっき|直前|最初|聞き取り|質問)の)?(?:質問|問い|設問|答え|回答|聞き取り)(?:(?:に|へ|まで)\\s*(?:戻|もど)(?:る|って|して|りたい|したい|ります)|を\\s*(?:(?:答え|言い)?(?:直|なお)(?:す|して|したい)|変え(?:る|て|たい)|訂正(?:する|して|したい)|(?:間違|まちが)え(?:た|ました)))\\s*${PLEASE}[\\s。．.!！]*$`,
+  'u',
+);
+/** 理由・指標を、コロンの後ろに書いて変える頼みの頭 (「理由を変える」「指標を直して」)。組は、質問の名前。 */
+const ANSWER_SET_HEAD = new RegExp(`^(理由|指標|測り方)を\\s*(?:変え(?:る|て)|かえ(?:る|て)|書き換え(?:る|て)|直(?:す|して)|なお(?:す|して)|変更(?:する|して)?)\\s*${PLEASE}$`, 'u');
+/** 聞き取りの答えの、返事での呼び方。 */
+const ANSWER_LABEL: Readonly<Record<QuestionKey, string>> = { goal: '目標', why: '理由', due: '期限', hours: ' 1 日に使える時間', measure: '指標', blocker: '障害' };
+/** 聞き取りの答えを直す頼みの読み。`key` が null なら、どの答えかを言っていない。`value` が null なら、新しい答えを言っていない。 */
+interface AnswerAsk {
+  readonly key: QuestionKey | null;
+  readonly value: string | null;
+}
+/**
+ * 計画を作った後の、聞き取りの答えを直す頼みか。話のぜんぶがその頼みのときだけ読む。
+ * 「目標を変えたい」「期限を変えて」は、前からの係 (`changeTurn`) が読む。新しい答えは、打ったままの字から取る。
+ */
+function answerAsk(rawText: string): AnswerAsk | null {
+  const raw = rawText.trim();
+  const colon = /^([^:：]{1,30})[:：]([\s\S]*)$/u.exec(raw);
+  const set = colon === null ? null : ANSWER_SET_HEAD.exec(plainAsk(String(colon[1])));
+  if (colon !== null && set !== null) return { key: STEP_KEYS[String(set[1]).charAt(0)] ?? null, value: String(colon[2]) };
+  const t = plainAsk(raw);
+  const name = STEP_NAMED.exec(t)?.[1];
+  if (name !== undefined) return CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t) ? null : { key: STEP_KEYS[name.charAt(0)] ?? null, value: null };
+  return ANSWERS_BACK.test(t) ? { key: null, value: null } : null;
+}
+/**
+ * 計画を作った後 (確認中・進行中) に、聞き取りの答えを直す 1 手 (2026-12-28)。
+ * - 理由・指標は、コロンの後ろに書くと変える (「理由を変える: …」)。計画は作り直さない (期日もタスクも、そのまま)。すぐ次の「元に戻して」で戻る。
+ * - 名前だけの頼み (「目標を間違えた」「指標を直したい」) には、いまの答えと、直す言い方を答える。障害は、ここでは直せないと言う。
+ * - 名前の無い頼み (「前の質問に戻って」「答えを直したい」) には、答えを全部並べて、それぞれの直す言い方を答える。
+ * ほかの話なら null。直す前は、確認中は確認の案内だけを返し、進行中はコーチが応えなかった。
+ */
+function answersTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const ask = answerAsk(rawText);
+  if (ask === null) return null;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const review = state.phase === 'review';
+  const chips = review ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'];
+  const still = (text: string, first: readonly string[] = []): CoachTurn => turn(from, `まだ何も変えていません。${text}`, [...first, ...chips], related);
+  const said = (key: QuestionKey): string => `「${state.answers[key] ?? ''}」`;
+  const daily = dailyMinutesOf(state);
+  const hoursSay = dailySay(daily === 60 ? 90 : 60);
+  const now: Readonly<Record<QuestionKey, string>> = {
+    goal: said('goal'),
+    why: said('why'),
+    due: parseDue(state.answers.due ?? '', state.startedOn) ?? said('due'),
+    hours: `${daily} 分`,
+    measure: said('measure'),
+    blocker: said('blocker'),
+  };
+  const fix: Readonly<Record<QuestionKey, string>> = {
+    goal: '「目標を変える: 」に続けて、新しい目標を話してください',
+    why: '「理由を変える: 」に続けて、新しい理由を話してください',
+    due: `${changeDueExample(state, today)}のように話してください`,
+    hours: `「${hoursSay}」のように話してください`,
+    measure: '「指標を変える: 」に続けて、新しい指標を話してください',
+    blocker: '計画を作った後は直せません (最初から答え直すなら「やり直し」とだけ話してください)',
+  };
+  const first: Readonly<Partial<Record<QuestionKey, readonly string[]>>> = { due: changeDueChips(state, today).slice(0, 2), hours: [hoursSay] };
+  if (ask.key === null) {
+    const lines = QUESTION_KEYS.map((key) => `・${ANSWER_LABEL[key].trim()}: ${now[key]} → ${fix[key]}`);
+    return still(`聞き取りの答えは、次のとおりです。直す物を話してください。\n${lines.join('\n')}`);
+  }
+  const label = ANSWER_LABEL[ask.key];
+  if (ask.value === null) {
+    return still(ask.key === 'blocker' ? `障害の答え (いまは${now.blocker}) は、${fix.blocker}。` : `${ask.key === 'hours' ? 'いま' : 'いまの'}${label}は、${now[ask.key]}${ask.key === 'due' ? ' ' : ''}です。直すなら、${fix[ask.key]}。`, first[ask.key]);
+  }
+  const value = clampText(ask.value, MAX_ANSWER_CHARS);
+  const old = state.answers[ask.key] ?? '';
+  if (value === '') return still(`新しい${label}を、コロンの後ろに書いてください (いまは「${old}」)。`);
+  if (value === old) return still(`いまの${label}と同じです。`);
+  const nodes = ask.key === 'why' ? state.nodes.map((n) => (n.kind === 'purpose' ? { ...n, title: value } : n)) : state.nodes;
+  const next: CoachState = { ...from, answers: { ...state.answers, [ask.key]: value }, nodes };
+  const head = `${ask.key === 'why' ? '🌱' : '📏'} ${label}を「${value}」に変えました (前は「${old}」)。目標・期限・タスクは、そのままです。戻すなら、すぐ次に「元に戻して」と話してください。`;
+  return turn(next, `${head}${review ? `\n\n${GO_ASK}答えてください。` : ''}`, review ? REVIEW_CHIPS : ['元に戻して', ...chips], related);
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
   const [said, v] = [state.dueFor?.farewell, oneSpace(fold(rawText)).trim()];
   const sure = state.dueFor?.heard === v;
   // 計画が在る間の、タスクの時間・名前、使える時間を変える頼みは、終了の案内の後でも、その頼みとして読む。
-  const asksChange = (state.phase === 'review' || state.phase === 'active') && (reviseAsk(rawText) !== null || hoursAsk(rawText) !== null);
+  const asksChange = (state.phase === 'review' || state.phase === 'active') && (reviseAsk(rawText) !== null || hoursAsk(rawText) !== null || answerAsk(rawText) !== null);
   const answer = said && !sure && !asksChange ? noteAnswer(withoutAsked(state), said, rawText, v, today) : null;
   if (answer !== null) return answer;
   if (state.phase !== 'review' && state.phase !== 'active') return otherTurn(withoutAsked(state), rawText, today, sure);
@@ -4419,6 +4511,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (revised !== null) return heldTurn(state, revised);
   const timed = hoursTurn(state, rawText, today);
   if (timed !== null) return heldTurn(state, timed);
+  const answered = answersTurn(state, rawText, today);
+  if (answered !== null) return heldTurn(state, answered);
   const rested = restTurn(state, rawText, today) ?? namedRestTurn(state, rawText, today);
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
