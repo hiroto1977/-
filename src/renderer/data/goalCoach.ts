@@ -350,6 +350,9 @@ const STARTS_WORK = /から\s*(?:始め|やる|やり|取り?掛か|着手|開�
 const HELP_MARKERS: readonly string[] = ['コーチの使い方', 'コーチ 使い方', 'コーチって', 'コーチのヘルプ'];
 // 以下の合図もコーチ固有の言い回しに絞る (「振り返り」「習慣」だけの一般語は拾わない)。
 const WEEKLY_MARKERS: readonly string[] = ['今週の振り返り', '今週のふりかえり', '週次の振り返り', '週の振り返り', '週次レビュー', '週間レビュー', '1週間の振り返り'];
+/** 進み具合を聞く話 (「進み具合を教えて」「進捗は？」「あと何件？」「どこまで進んだ？」)。話のぜんぶがこの問いのときだけ読む (「進捗を報告するメールを書いて」は、ほかの係へ)。 */
+const PROGRESS_ASK =
+  /^(?:(?:(?:いま|今|全体|計画|目標)の)?(?:進み具合|進捗(?:状況)?|進行状況|達成率|完了率)(?:[はを]|って)?\s*(?:どう|どのくらい|どれくらい|教えて|見せて|知りたい)?|(?:あと|残り[はが]?)\s*(?:何件|いくつ|何個|どのくらい|どれくらい)(?:残って(?:い)?る|ある)?|どこまで(?:進んだ|進んでる|できた))(?:の|か|です|ですか|ください|なってる|なっていますか)?[?？。.!！\s]*$/u;
 const FAIL_MARKERS: readonly string[] = ['できなかった', '出来なかった', '終わらなかった', 'やれなかった', '間に合わなかった', '進まなかった'];
 // 毎週と読む言い方 (今までどおり「毎週」と「週1」)。語の中の「週1」(「来週12日」「週10分」) は読まない。
 const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:1(?![0-9])|いち)/u;
@@ -5113,7 +5116,7 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   }
   if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said)) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
   if (told.length === 0 && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
-  if (containsAny(t, WEEKLY_MARKERS)) return weeklyTurn(state, today, related);
+  if (containsAny(t, WEEKLY_MARKERS) || PROGRESS_ASK.test(t)) return weeklyTurn(state, today, related);
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
   }
