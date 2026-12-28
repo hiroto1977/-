@@ -353,6 +353,9 @@ const WEEKLY_MARKERS: readonly string[] = ['今週の振り返り', '今週の�
 /** 進み具合を聞く話 (「進み具合を教えて」「進捗は？」「あと何件？」「どこまで進んだ？」)。話のぜんぶがこの問いのときだけ読む (「進捗を報告するメールを書いて」は、ほかの係へ)。 */
 const PROGRESS_ASK =
   /^(?:(?:(?:いま|今|全体|計画|目標)の)?(?:進み具合|進捗(?:状況)?|進行状況|達成率|完了率)(?:[はを]|って)?\s*(?:どう|どのくらい|どれくらい|教えて|見せて|知りたい)?|(?:あと|残り[はが]?)\s*(?:何件|いくつ|何個|どのくらい|どれくらい)(?:残って(?:い)?る|ある)?|どこまで(?:進んだ|進んでる|できた))(?:の|か|です|ですか|ください|なってる|なっていますか)?[?？。.!！\s]*$/u;
+/** 今日でない日の予定を聞く話 (「明日の予定」「明日は何をやる？」「来週の予定を教えて」)。話のぜんぶがこの問いのときだけ読む。組は、日の言葉。 */
+const DAY_PLAN_ASK =
+  /^(明日|あした|あす|明後日|あさって|今週|来週|今月|来月|週末|[月火水木金土日]曜日?)(?:の|は|って)?\s*(?:予定|タスク|やる(?:こと|事)|(?:何|なに)を?(?:やる|する|すれば(?:いい|よい)))(?:[はを]|って)?\s*(?:何|なに|どう|教えて|見せて|知りたい|出して)?(?:の|か|です|ですか|ください)?[?？。.!！\s]*$/u;
 const FAIL_MARKERS: readonly string[] = ['できなかった', '出来なかった', '終わらなかった', 'やれなかった', '間に合わなかった', '進まなかった'];
 // 毎週と読む言い方 (今までどおり「毎週」と「週1」)。語の中の「週1」(「来週12日」「週10分」) は読まない。
 const WEEKLY_CYCLE = /毎週|(?<![来今先翌])週(?:1(?![0-9])|いち)/u;
@@ -1442,18 +1445,34 @@ const someNumbers = (ids: readonly number[]): string => (ids.length > MAX_NAMED 
 /** 今日の予定に戻す言い方 (これだけを話したときに行う)。 */
 const restBackSay = (ids: readonly number[]): string => `${ids.map((id) => `#${id}`).join(' と ')} を今日の予定に戻す`;
 
+/** 予定の 1 行。 */
+const planLine = (t: GoalNode): string => `☐ #${t.id} ${t.title} (${t.minutes}分・${t.repeat === undefined ? `〜${t.due ?? '期日なし'}` : habitLabel(t.repeat).trim()})${priorityMark(t)}`;
 function renderPlan(state: CoachState, today: string): string {
   const plan = dailyPlan(state, today);
   const off = restedToday(state, today);
   const rested = off[0] === undefined ? '' : `(今日だけ外してある物: ${someNumbers(off)}。戻すなら「${restBackSay([off[0]])}」)`;
   if (plan.items.length === 0) return off.length === 0 ? nothingToday(state) : `今日 (${today}) の予定は空です。${rested}`;
   const head = `📅 ${today} の予定 (使える時間 ${plan.budget} 分のうち ${plan.minutes} 分)`;
-  const body = plan.items
-    .map((t) => `☐ #${t.id} ${t.title} (${t.minutes}分・${t.repeat === undefined ? `〜${t.due ?? '期日なし'}` : habitLabel(t.repeat).trim()})${priorityMark(t)}`)
-    .join('\n');
+  const body = plan.items.map(planLine).join('\n');
   const firstLate = plan.overdue[0];
   const late = firstLate === undefined ? '' : `\n\n⚠ 期日を過ぎた未完了が ${plan.overdue.length} 件あります。着手できなかった物は「#${firstLate.id} できなかった」のように教えてください (割れるときは、原因を聞いて小さく割ります)。${taskDueHint(taskDueAgain(state, firstLate, today))}目標の期限を延ばすときは「期限を変える: ○○」です。`;
   return `${head}\n${body}${rested === '' ? '' : `\n${rested}`}${late}\n\n終わったら下の「できた」を押してください (見えないときは「今日の予定」と話すと出ます。「#番号 完了」と話しても記録できます)。`;
+}
+
+/**
+ * 今日でない日の予定を聞かれたときの答え (2026-12-28)。何も変えない。
+ * 明日は、今日の予定が済んだ場合の見込みを、そう断って見せる (予定は、その日の期日と済み具合で決まるので、言い切らない)。
+ * もっと先の日は、決まっていないと言う。直す前は、「明日の予定を教えて」「来週の予定を教えて」に、今日の予定を見せていた。
+ */
+function dayPlanText(state: CoachState, today: string, day: string): string {
+  if (!/^(?:明日|あした|あす)/u.test(day)) return `${day}の予定は、まだ決まっていません (予定は、その日に、期日の早い順で決めます)。\n明日の見込みは「明日の予定」、全体の期日は「全体を見せて」で見られます。`;
+  const now = dailyPlan(state, today).items;
+  // 今日の予定が済んだ場合の、明日の並び (習慣は、今日の分を済ませた日が付くので、毎日の物は明日も並び、毎週の物は並ばない)。
+  const after: CoachState = { ...state, nodes: state.nodes.map((n) => (now.some((t) => t.id === n.id) ? { ...n, done: true, doneOn: today } : n)) };
+  const next = String(addIsoDays(today, 1));
+  const items = dailyPlan(after, next).items;
+  const premise = now.length === 0 ? '' : ` (今日の予定 ${someNumbers(now.map((t) => t.id))} が済んだ場合。残れば、その分が先に並びます)`;
+  return `📅 明日 (${next}) の予定の見込み${premise}\n${items.length === 0 ? '明日やる物は、ありません。' : items.map(planLine).join('\n')}\n\n明日になったら「今日の予定」と話してください (その日の済み具合で決まります)。`;
 }
 
 function renderCritique(items: readonly Critique[]): string {
@@ -5121,6 +5140,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
   }
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
+  const day = DAY_PLAN_ASK.exec(t)?.[1];
+  if (day !== undefined) return turn(state, dayPlanText(state, today, day), ['今日の予定', '全体を見せて'], related);
   if (containsAny(t, TODAY_MARKERS)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
   if (containsAny(t, HELP_MARKERS)) return helpTurn(state, today, related);
   // 案内の「#番号 完了」をそのまま打った発話 (ほかの読みに当たらなかったときだけ)。何に替えるかを答える。
