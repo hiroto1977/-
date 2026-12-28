@@ -4616,6 +4616,73 @@ function dueSpanTurn(state: CoachState, rawText: string, today: string): CoachTu
   const asked = withDays(unread, state, said, today);
   return asked === unread ? null : asked;
 }
+/** 聞き取りの質問ごとの説明 (何を聞いているか・答えをどう使うか)。質問そのものへの問いに返す。 */
+const STEP_HELP: Readonly<Record<QuestionKey, string>> = {
+  goal: 'ここで聞いているのは、あなたが達成したいこと (目標) です。計画は、この目標から作ります。',
+  why: 'ここで聞いているのは、その目標を目指す理由 (目的) です。計画のいちばん上に置きます。',
+  due: 'ここで聞いているのは、目標を達成したい日 (期限) です。この日から逆算して、計画を作ります (日付は推測しません)。',
+  hours: 'ここで聞いているのは、平日 1 日に、この目標のために使える時間です。今日やることを選ぶときの目安にします。',
+  measure: 'ここで聞いているのは、達成したかどうかを確かめる数字や事実 (指標) です。',
+  blocker: 'ここで聞いているのは、いま進めにくくしているもの (障害) です。答えると、その対処を決めるタスクを計画に 1 つ入れます (なければ「なし」)。',
+};
+/** 聞き取りの答えを直すときの、質問の呼び方 (「…を間違えた」と話すと、その質問へ戻る)。 */
+const STEP_FIX_NAME: Readonly<Record<QuestionKey, string>> = { goal: '目標', why: '理由', due: '期限', hours: '使える時間', measure: '指標', blocker: '障害' };
+/** 質問の名前 (問いの頭に付けてよい)。 */
+const STEP_WORD = `(?:目標|目的|ゴール|理由|期限|締め?切り?|${DAILY_TIME}|時間|指標|測り方|障害)`;
+/** 質問の意味・答え方・例を尋ねる話 (答えではない)。話のぜんぶがこの問いのときだけ読む。 */
+const STEP_META: readonly RegExp[] = [
+  // 「どういう意味？」「これはどういうこと？」「理由ってどういう意味ですか」
+  new RegExp(`^(?:(?:この|その|いまの|今の)?(?:質問|問い|それ|これ|${STEP_WORD})(?:は|って|とは)?\\s*)?(?:どういう|どんな)(?:意味|こと)(?:ですか|でしょうか|なの|なんですか)?[\\s。.?？]*$`, 'u'),
+  // 「意味がわからない」「質問の意味が分かりません」
+  new RegExp(`^(?:(?:この|その|いまの|今の)?(?:質問|問い|${STEP_WORD})の)?意味(?:が|は)?\\s*(?:(?:分|わ)か(?:らない|りません|んない)|不明)(?:です)?[\\s。.!！…]*$`, 'u'),
+  // 「何を書けばいい？」「理由って何を答えればいいですか」「どう答えたらいい？」
+  new RegExp(`^(?:(?:ここ|これ|${STEP_WORD})(?:は|って|には|では)?\\s*)?(?:何|なに|なん|どう|どんなこと|どんな(?:ふう|風)に)(?:を|て|と)?\\s*(?:書けば|書いたら|答えれば|答えたら|言えば|言ったら|入れれば|入れたら|話せば|話したら|入力すれば|入力したら)\\s*(?:いい|よい|良い)(?:ですか|でしょうか|の|んですか|のですか|んだろう|かな)?[\\s。.?？]*$`, 'u'),
+  // 「例を教えて」「例は？」「ヒントをください」「目標の例はありますか」
+  new RegExp(`^(?:(?:答え|回答|${STEP_WORD})の)?(?:具体)?(?:例|ヒント|サンプル|見本)(?:を|は|が)?\\s*(?:教えて|見せて|出して|挙げて|あげて|ある|あります|ない|ありません)?か?\\s*${PLEASE}[\\s。.!！?？]*$`, 'u'),
+  // 「例えば？」「たとえばどんなの？」
+  /^(?:例えば|たとえば)(?:どんな(?:の|もの|こと|感じ|答え))?[\s。.?？]*$/u,
+  // 「もう一度質問を言って」「質問をもう一度」「いまの質問は何？」
+  new RegExp(`^(?:(?:もう(?:一|1)(?:度|回)|もっかい)\\s*(?:質問を?)?\\s*(?:言って|聞いて|教えて|見せて)?|質問を?\\s*(?:もう(?:一|1)(?:度|回)|もっかい)(?:\\s*(?:言って|聞いて|教えて|見せて))?|(?:いまの|今の)?質問(?:は|って)\\s*(?:何|なに|なん)(?:ですか|でしたっけ|だっけ)?)\\s*${PLEASE}[\\s。.!！?？]*$`, 'u'),
+];
+/** 聞き取りの途中の「時間は？」「時間はどれくらい？」。 */
+const STEP_TIME_SHOW = new RegExp(`^時間${SHOW_TAIL}`, 'u');
+/** 答えが決まっていないと言う話 (「わからない」「思いつかない」「まだ決めていない」)。答えかもしれないので、もう一度言えば受け取る。 */
+const STEP_UNSURE = /^(?:まだ|よく|ちょっと|正直|うーん|んー)?[、,\s]*(?:(?:分|わ)か(?:らない|りません|んない)|思い(?:つ|付)(?:かない|きません)|(?:決ま|きま)ってい?(?:ない|ません)|(?:決め|きめ)てい?(?:ない|ません)|浮かば(?:ない|ず)|浮かびません|考え中|未定)(?:です|な|なあ|かな|かも|ね)?[\s。.!！…]*$/u;
+/**
+ * 聞き取りの途中の、質問そのものへの問い (2026-12-28)。答えとして受け取らず、質問の説明を返して、聞き直す。
+ * 直す前は、「理由は？」「例を教えて」「どういう意味？」が、そのまま答えとして保存されていた
+ * (「障害って？」は、「「障害って？」への対処を 1 つ決める」というタスクになっていた)。
+ *
+ * - 質問の意味・答え方・例を尋ねる話と、質問の名前で尋ねる話 (「目標は何？」) は、何度言われても説明する。
+ * - 「わからない」と、問いの形の話 (終わりが「？」「ですか」) は、答えかもしれないので、もう一度そのまま言えば受け取る (`sure`)。
+ *   期限と時間は、読めた日・時間だけを受け取るので、問いの形では止めない (「3月31日でいいですか？」は、答え)。
+ */
+function stepAskTurn(state: CoachState, q: (typeof QUESTIONS)[number], rawText: string, plain: string, sure: boolean, asks: boolean, related: readonly ServiceId[]): CoachTurn | null {
+  const options = coachOptions(state, q.key);
+  const again = `(${QUESTION_KEYS.indexOf(q.key) + 1}/${QUESTIONS.length}) ${q.ask}\n${options.note}`.trimEnd();
+  const reply = (head: string, heard = ''): CoachTurn =>
+    turn(heard === '' ? state : askedState(state, { farewell: null, heard }), `${head}\n\n${again}${heard === '' ? '' : '\n(いまの言葉が答えなら、もう一度そのまま話してください)'}`, options.chips, related);
+  const help = `${STEP_HELP[q.key]}いまの言葉は、答えとして受け取っていません。`;
+  // 「時間はどれくらい？」は、使える時間の質問のこと (計画を作った後は、タスクの時間の話かもしれないので、ここでだけ読む)。
+  const shown = STEP_TIME_SHOW.test(plain) ? ({ key: 'hours', value: null, show: true } as const) : answerAsk(rawText);
+  if (shown?.show === true) {
+    const done = QUESTION_KEYS.filter((key) => state.answers[key] !== undefined);
+    if (shown.key === null) {
+      const lines = done.map((key) => `・${ANSWER_LABEL[key].trim()}: 「${state.answers[key] ?? ''}」`);
+      return reply(done.length === 0 ? 'まだ、答えを 1 つも受け取っていません。' : `ここまでの答えは、次のとおりです (直すなら「${STEP_FIX_NAME[done[0] ?? 'goal']}を間違えた」のように、質問の名前で話してください)。\n${lines.join('\n')}`);
+    }
+    if (shown.key === q.key) return reply(help);
+    const label = ANSWER_LABEL[shown.key].trim();
+    const answer = state.answers[shown.key];
+    return reply(answer === undefined ? `「${label}」は、この後で聞く質問です。何も変えていません。` : `${label}の答えは、「${answer}」です (直すなら「${STEP_FIX_NAME[shown.key]}を間違えた」と話してください)。何も変えていません。`);
+  }
+  if (STEP_META.some((re) => re.test(plain))) return reply(help);
+  // 期限と時間は、読めた日・時間だけを受け取る (読めなければ、読める形を案内する) ので、ここでは止めない。
+  if (sure || q.key === 'due' || q.key === 'hours') return null;
+  if (STEP_UNSURE.test(plain)) return reply(help, plain);
+  if (asks) return reply(`いまの言葉は質問のように読めるので、まだ答えとして受け取っていません。${STEP_HELP[q.key]}`, plain);
+  return null;
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4785,6 +4852,9 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     if (farewell !== null && !sure && (ABOUT_COACH.test(plain) || bare)) return noteTurn(farewell, `\n\n続けるなら、質問に答えてください。${again}`, coachOptions(state, q.key).chips, heard);
     const drop = sure ? null : dropNote(state, plain);
     if (drop !== null) return turn(askedState(state, { farewell: null, heard }), `${drop.text}\n\n${again}`, coachOptions(state, q.key).chips, related);
+    // 質問そのものへの問い (「理由は？」「例を教えて」) と、決まっていないと言う話は、答えとして受け取らない (`stepAskTurn`)。
+    const helped = stepAskTurn(state, q, text, plain, sure, asks, related);
+    if (helped !== null) return helped;
     // あいづち・お礼・コーチの始め方だけの話は、答えにしない (「なし」「大丈夫」は答え)。
     if (/^(?:はい|うん|ok|了解|(?:わか|分か)(?:りました|った)|ありがとう(?:ございま(?:す|した))?|目標を決めたい|(?:ゴール)?コーチの使い方)[。.!！〜~ー\s]*$/u.test(plain)) return keptOnTurn(state, '');
     let value: string | null = clampText(text, MAX_ANSWER_CHARS);

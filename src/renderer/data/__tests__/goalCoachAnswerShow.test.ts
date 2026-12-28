@@ -86,8 +86,8 @@ describe('ゴールコーチ: 聞き取りの答えを尋ねる話', () => {
     expect(say(PLAN, '目標を間違えた').text.startsWith(`${NOT_CHANGED}いまの目標は、`)).toBe(true);
   });
 
-  it('聞き取りの途中は、前のまま (答えとして受け取る)', () => {
+  it('聞き取りの途中は、答えとして受け取らない (質問の説明は goalCoachStepAsk.test.ts)', () => {
     const asking = talk(null, SEED.slice(0, 3));
-    expect(say(asking, '理由は？').state.answers.why).toBe('理由は？');
+    expect(say(asking, '理由は？').state.answers.why).toBeUndefined();
   });
 });
