@@ -165,6 +165,24 @@ describe('AI コンシェルジュ — 調べて送る (段 4 · 送る前に確
     expect(String(sentPayloads[0]!.body)).toContain('120,000');
   });
 
+  it('★ 数字を Notion のページにする頼みに親のページのリンクが無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('売上の合計を Notion のページにして');
+    await waitForText(() => el.textContent ?? '', '親にする Notion のページのリンクを 1 つだけ貼ってください (見つかりませんでした)。例: 売上の合計を Notion のページにして');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
+  // 親のページが読める形 (確認へ進む道) と、読めない形 (言い方の案内へ進む道) の両方。
+  it.each([`https://www.notion.so/suicide-${'0123456789abcdef'.repeat(2)}`, 'https://www.notion.so/suicide'])('★ 危機の言葉が在る発話は、Notion のページの頼みより先に寄り添いへ (リンクの中の字でも。数字の頼み · %s)', async (link) => {
+    const el = await ask(`売上の合計を Notion のページにして ${link}`);
+    // 寄り添いの返事にだけ出る語で待つ (「相談」は、開いた窓に前から出ている)
+    await waitForText(() => el.textContent ?? '', 'まもろうよこころ');
+    expect(el.textContent ?? '').not.toContain('この内容で Notion のページを作ります');
+    expect(el.textContent ?? '').not.toContain('親にする Notion のページのリンク');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked.filter((k) => k.startsWith('notion/'))).toEqual([]);
+  });
+
   it('★ 数字の宛先が無ければ、言い方を案内して確認を出さない', async () => {
     const el = await ask('売上の合計をメールの下書きにして');
     await waitForText(() => el.textContent ?? '', '宛先のメールアドレスを 1 つだけ書いてください');
@@ -283,6 +301,8 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     const parent = '0123456789abcdef'.repeat(2);
     const el = await ask(`今日の用事を Notion のページにして https://www.notion.so/My-Page-${parent}?pvs=4`);
     await waitForText(() => el.textContent ?? '', 'この内容で Notion のページを作ります');
+    // 送る文に入れなかった物を、作る前に言う (Slack・下書きと同じ)
+    await waitForText(() => el.textContent ?? '', '守りの用事・覚えていること・ゴールコーチのタスクは、送る文に入れていません。');
     const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
     expect(dialog.textContent ?? '').toContain('「ノーション」で 「ページの作成」を実行しますか？');
     const rows = Array.from(dialog.querySelectorAll('[data-write-preview] li')).map((li) => li.textContent ?? '');
@@ -305,6 +325,17 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     await waitForText(() => el.textContent ?? '', '親にする Notion のページのリンクを 1 つだけ貼ってください');
     expect(el.querySelector('[role="alertdialog"]')).toBeNull();
     expect(invoked).toEqual([]);
+  });
+
+  // 親のページが読める形 (確認へ進む道) と、読めない形 (言い方の案内へ進む道) の両方。
+  it.each([`https://www.notion.so/suicide-${'0123456789abcdef'.repeat(2)}`, 'https://www.notion.so/suicide'])('★ 危機の言葉が在る発話は、Notion のページの頼みより先に寄り添いへ (リンクの中の字でも。用事の頼み · %s)', async (link) => {
+    const el = await ask(`今日の用事を Notion のページにして ${link}`);
+    // 寄り添いの返事にだけ出る語で待つ (「相談」は、開いた窓に前から出ている)
+    await waitForText(() => el.textContent ?? '', 'まもろうよこころ');
+    expect(el.textContent ?? '').not.toContain('この内容で Notion のページを作ります');
+    expect(el.textContent ?? '').not.toContain('親にする Notion のページのリンク');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked.filter((k) => k.startsWith('notion/'))).toEqual([]);
   });
 
   it('★ Notion のページ: 「やめる」を押すと 1 回も作らない', async () => {

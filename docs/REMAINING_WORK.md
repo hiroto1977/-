@@ -1,5 +1,30 @@
 # Service Hub — 残りの作業手順書
 
+## コンシェルジュ: 用事と数字を Notion のページにする (2026-12-28 · 利用者の答え「進めて」——「Notion への送信を作りますか？」への)
+
+`src/renderer/data/agentChain.ts` の `parsePagePhrase`・`pageParentRefusal`・`notionPageIntent`・`notionPageLeadText`・`parseDataPageCommand`・`dataPageIntent` (新設)、
+`agentBriefingSend.ts` の `parseBriefingPageCommand`・`briefingPageIntent` (新設)、`ChatbotWidget.tsx` の配線、
+`src/shared/voiceWriteRequirements.ts` の台帳の行 (`notion/create-page` ·「ページの作成」) と欄の名前 (`parentPageId` =「親のページ」)、使い方の文 (`chatbot.ts`)。
+検査は `agentNotionPage.test.ts` (新設・37 件)・`chatbotAgentChain.test.ts` (+10 件 · 実物のコンシェルジュに打って押す)・`voiceWriteRequirements.test.ts` (台帳の 3 か所へ行を足した)。
+
+「今日の用事を Slack へ送る」「メールの下書きにする」(2026-12-22) と同じ道に、Notion のページを足した。書き込みそのものは前から在る `notion/create-page` (両ビルド共通の `shared/api/notion.ts`) で、新しい通信の口は足していない。
+
+- 「今日の用事 / 期限 / 今やること を Notion のページにして (親のページのリンク)」「今月の売上を Notion のページにして (リンク)」を読む。
+  「Notion に送って / 保存して / 追加して / 書いて」「ノーション」「(リンク) の下に」の形も読む。リンクのすぐ後ろに日本語が続いても読む。
+- **親のページは、発話に書かれたページの ID (32 桁の 16 進 · ハイフン入りも) が 1 つのときだけ**。無い・2 つ以上 (データベースの表示のリンクほか) なら、推測せずに言い方を案内する。
+  ID はどのホストのリンクからでも取る (ID は `api.notion.com` へ `page_id` として渡すだけで、リンクの先へは何も送らない)。32 桁より長い・短い並びは ID に数えない。
+- 組むのは意図だけ。**作る前に**今ある確認の窓で 親のページ・件名 (話題と日付)・本文 を見せ、「実行」を押したときだけ作る。必須欄と天井は今ある関門 (`voiceWriteRefusal`) が掛ける。
+- 送る文は Slack・下書きと同じ 1 つ (`briefingSendBody`) —— 守りの用事・覚えていること・ゴールコーチのタスクは入れない。数字を答えられなければ、ページは作らない。
+- 引用 (「…」) の在る発話・危機や他害の言葉が在る発話は読まない (今までの経路へ)。危機の言葉は、リンクの中の字 (`…/suicide-…`) でも寄り添いが先 (言い方の案内も出さない)。Slack へ送る言い方・メールの下書きの言い方は、今までどおり。
+
+対照: 守りを 1 つずつ壊す 34 通りで、どれも検査が落ちる。
+
+残した物 (測った・決めた):
+- 本文は 1 つの段落ブロックで送る (前からの `notionPageInit`)。台帳の天井は 20,000 字だが、Notion 側の 1 ブロックの字数の上限は、この環境から公式の文書で確かめていない (用事と数字の文は数百字)。
+- 親のページを名前で選ぶ形 (ページの一覧から) は作っていない —— ブラウザ版は Notion の一覧を読めない (読めるのはデスクトップ版)。
+- 音声の解析器は、この操作を組まない (コンシェルジュの頼み方だけ)。ブラウザ版で書き込むには、設定の「BYO プロキシ」と Notion のトークンが要る (前から)。
+- 既存のページへ書き足す形・データベースの行にする形は作っていない。
+
 ## ゴールコーチ: 戻す物が無いときの「元に戻して」「取り消して」 (2026-12-28 · 利用者の答え「進め続けて」)
 
 `src/renderer/data/goalCoach.ts` の `backNoneTurn` (新設) と、`coachTurn` の最後の読みでの呼び出し。
