@@ -127,6 +127,69 @@ export function mailDraftLeadText(body: string, to: string): string {
   return `${body}\n\n✉️ この内容で ${to} 宛のメールの下書きを Gmail に作ります (メールは送りません)。下の確認で中身を見て、「実行」を押したときだけ作ります。送るときは、Gmail で下書きを開いて自分で送ってください。`;
 }
 
+// --- Notion のページ ----------------------------------------------------------
+
+/** 発話の中のリンク (半角の字の並びだけ。日本語の字が続いても巻き込まない)。 */
+const LINK = /https?:\/\/[!-~]+/giu;
+/** Notion のページの ID (32 桁の 16 進。ハイフン入りの形も)。前後に 16 進の字が続く並びは数えない。 */
+const PAGE_ID = /(?<![0-9a-f])[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}(?![0-9a-f])/giu;
+
+/** リンクと空白を除いた残り —— 「今日の用事を (の下に) Notion のページにして」。 */
+const PAGE_PHRASE =
+  /^(?:(?:の(?:下|中))?(?:に|へ))?(.+?)[をはの](?:まとめて)?[と、,]*(?:(?:の(?:下|中))?(?:に|へ))?(?:notion|ノーション)(?:の)?(?:ページ)?(?:に|へ|を|で|として)?[と、,]*(?:して|作って|作成して|送って|送信して|書いて|追加して|保存して|入れて)(?:ください|下さい)?[。.!]*$/iu;
+
+/** 読み取った「〜を Notion のページにして (親のページのリンク)」。 */
+export interface PagePhrase {
+  /** ページにすると言われた物 (空白なし)。 */
+  readonly head: string;
+  /** 親のページの ID。発話に書かれた ID が 1 つのときだけ (無い・2 つ以上なら `null` —— どこへ作るか決めない)。 */
+  readonly parent: string | null;
+  /** 発話に書かれていた ID の数。 */
+  readonly found: number;
+}
+
+/** 「〜を Notion のページにして (親のページのリンク)」を読む。そうでなければ `null`。引用が在る発話は読まない。 */
+export function parsePagePhrase(raw: string): PagePhrase | null {
+  const text = raw.normalize('NFKC');
+  if (quotedSpan(text) !== null) return null;
+  const ids = text.match(PAGE_ID) ?? [];
+  const phrase = PAGE_PHRASE.exec(text.replace(LINK, '').replace(PAGE_ID, '').replace(/\s/gu, ''));
+  if (phrase === null) return null;
+  return { head: phrase[1]!, parent: ids.length === 1 ? ids[0]!.toLowerCase() : null, found: ids.length };
+}
+
+/** 親のページが 1 つに決まらないときの案内。`what` は例に出す物の名前。 */
+export function pageParentRefusal(found: number, what: string): string {
+  return `親にする Notion のページのリンクを 1 つだけ貼ってください (${found === 0 ? '見つかりませんでした' : `ページの ID が ${found} つ書かれています`})。例: ${what}を Notion のページにして (ここに、親にするページのリンク)`;
+}
+
+/** ページを作る意図 (確認の窓へ渡す)。 */
+export function notionPageIntent(parentPageId: string, title: string, body: string): VoiceIntent {
+  return { kind: 'action', serviceId: 'notion', action: 'create-page', params: { parentPageId, title, body }, confidence: 1 };
+}
+
+/** ページを作る前の案内。 */
+export function notionPageLeadText(body: string): string {
+  return `${body}\n\n📄 この内容で Notion のページを作ります (親のページは、インテグレーションに共有済みの物にしてください)。下の確認で中身を見て、「実行」を押したときだけ作ります。`;
+}
+
+/** 数字の答えを Notion のページにする頼み。 */
+export type DataPageCommand = { readonly question: DataQuestion; readonly parent: string } | { readonly refusal: string };
+
+/** 「(数字の名前) を Notion のページにして (親のページのリンク)」を読む。別の用件が混ざる形は読まない。 */
+export function parseDataPageCommand(raw: string): DataPageCommand | null {
+  const phrase = parsePagePhrase(raw);
+  if (phrase === null || !isPlainDataPhrase(phrase.head)) return null;
+  const question = parseDataQuestion(`${phrase.head}？`);
+  if (question === null) return null;
+  return phrase.parent === null ? { refusal: pageParentRefusal(phrase.found, phrase.head) } : { question, parent: phrase.parent };
+}
+
+/** 数字の答えをページにする意図。 */
+export function dataPageIntent(cmd: { readonly question: DataQuestion; readonly parent: string }, body: string, today: string): VoiceIntent {
+  return notionPageIntent(cmd.parent, `${DATA_SUBJECT[cmd.question.topic]} (${today})`, body);
+}
+
 /** 数字の答えをメールの下書きにする頼み。 */
 export type DataDraftCommand = { readonly question: DataQuestion; readonly to: string } | { readonly refusal: string };
 

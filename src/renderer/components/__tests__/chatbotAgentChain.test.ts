@@ -153,6 +153,18 @@ describe('AI コンシェルジュ — 調べて送る (段 4 · 送る前に確
     expect(String(sentPayloads[0]!.body)).toContain('120,000');
   });
 
+  it('★ 数字を Notion のページにする。「実行」を押したときだけ、見せた答えで作る (2026-12-28)', async () => {
+    const el = await ask(`売上の合計を Notion のページにして https://www.notion.so/My-Page-${'0123456789abcdef'.repeat(2)}`);
+    await waitForText(() => el.textContent ?? '', 'この内容で Notion のページを作ります');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.querySelector('[data-write-preview]')?.textContent ?? '').toContain(`件名: 売上 (${localIsoDate()})`);
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('notion/create-page') ? 'made' : ''), 'made');
+    expect(sentPayloads[0]!.parentPageId).toBe('0123456789abcdef'.repeat(2));
+    expect(String(sentPayloads[0]!.body)).toContain('120,000');
+  });
+
   it('★ 数字の宛先が無ければ、言い方を案内して確認を出さない', async () => {
     const el = await ask('売上の合計をメールの下書きにして');
     await waitForText(() => el.textContent ?? '', '宛先のメールアドレスを 1 つだけ書いてください');
@@ -265,6 +277,42 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     expect(sentPayloads[0]!.to).toBe('taro@example.com');
     expect(String(sentPayloads[0]!.body)).toContain('カスハラの疑いがある苦情が 1 件');
     expect(String(sentPayloads[0]!.body)).not.toContain('覚え書き');
+  });
+
+  it('★ Notion のページ: 親のページ・件名・本文を日本語の名前で見せ、「実行」を押したときだけ作る (2026-12-28)', async () => {
+    const parent = '0123456789abcdef'.repeat(2);
+    const el = await ask(`今日の用事を Notion のページにして https://www.notion.so/My-Page-${parent}?pvs=4`);
+    await waitForText(() => el.textContent ?? '', 'この内容で Notion のページを作ります');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.textContent ?? '').toContain('「ノーション」で 「ページの作成」を実行しますか？');
+    const rows = Array.from(dialog.querySelectorAll('[data-write-preview] li')).map((li) => li.textContent ?? '');
+    expect(rows[0]).toBe(`親のページ: ${parent}`);
+    expect(rows[1]).toBe(`件名: 今日の用事 (${localIsoDate()})`);
+    expect(rows[2]).toContain('本文: 今やること');
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('notion/create-page') ? 'made' : ''), 'made');
+    expect(invoked).toEqual(['notion/create-page']);
+    expect(sentPayloads[0]).toMatchObject({ parentPageId: parent, title: `今日の用事 (${localIsoDate()})` });
+    expect(String(sentPayloads[0]!.body)).toContain('カスハラの疑いがある苦情が 1 件');
+    // 守りの用事・覚えたことは、Slack・下書きと同じく入れない
+    expect(String(sentPayloads[0]!.body)).not.toContain('覚え書き');
+    for (const id of SECURITY_ACTION_IDS) expect(JSON.stringify(sentPayloads[0])).not.toContain(id);
+  });
+
+  it('★ Notion の親のページのリンクが無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('今日の用事を Notion のページにして');
+    await waitForText(() => el.textContent ?? '', '親にする Notion のページのリンクを 1 つだけ貼ってください');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
+  it('★ Notion のページ: 「やめる」を押すと 1 回も作らない', async () => {
+    const el = await ask(`今日の用事を Notion のページにして ${'0123456789abcdef'.repeat(2)}`);
+    await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    await clickButton(el, 'やめる');
+    await waitForText(() => (el.querySelector('[role="alertdialog"]') === null ? 'closed' : ''), 'closed');
+    expect(invoked).toEqual([]);
   });
 
   it('★ メールの宛先が無ければ、言い方を案内して確認を出さない', async () => {
