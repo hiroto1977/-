@@ -8,9 +8,10 @@
  * - 最初の質問では、戻る先が無いと言って、何も変えない。
  * - 話のぜんぶがこの頼みのときだけ読む。「実家に戻る」「前の会社に戻りたい」「やり方を変えたい」は、答え。
  * - 聞き取りの途中だけ。立場を選ぶ所・確認中・進行中の読みは、変えない。
+ * - 質問の名前で指す形 (「目標を間違えた」「期限を答え直したい」) は、その質問の答えだけを消して聞き直す。ほかの答えは、そのまま (同じ日に追加)。
  */
 import { describe, expect, it } from 'vitest';
-import { QUESTIONS, coachTurn, type CoachState, type CoachTurn } from '../goalCoach';
+import { QUESTIONS, coachTurn, sanitizeCoachState, type CoachState, type CoachTurn } from '../goalCoach';
 
 const TODAY = '2026-12-24';
 const say = (state: CoachState | null, line: string): CoachTurn & { readonly state: CoachState } => {
@@ -134,5 +135,61 @@ describe('ゴールコーチ: 聞き取りの途中の「前の質問に戻っ�
     const plan = talk(review, ['進めて']);
     const t = coachTurn(plan, '前の質問に戻って', TODAY);
     expect(t === null || (t.state !== null && JSON.stringify([t.state.answers, t.state.nodes]) === JSON.stringify([plan.answers, plan.nodes]))).toBe(true);
+  });
+});
+
+describe('ゴールコーチ: 聞き取りの質問を、名前で指して答え直す', () => {
+  it('★ 「目標を間違えた」は、目標の答えだけを消して聞き直す。ほかの答えは、そのまま (直す前は、その言葉が答えになっていた)', () => {
+    const from = answered(4);
+    const t = say(from, '目標を間違えた');
+    expect(t.state.answers).toEqual({ why: '家族との時間を増やす', due: '2027-06-24', hours: '60分' });
+    expect(t.text).toBe('「目標」の質問に戻りました (前の答え「売上を月100万円にする」は消しました。同じでよければ、もう一度答えてください。ほかの答えは、そのままです)。\n(1/6) いま達成したいことを、ひと言で教えてください。(例: 月の売上を 100 万円にする)\n下のボタンから選ぶか、自分の言葉で答えてください。');
+    expect(t.suggestions[0]).toBe('売上を月100万円にする');
+    // 答え直すと、まだ答えていない質問 (5 つ目) へ進む
+    const again = say(t.state, '売上を月200万円にする');
+    expect([again.state.answers, again.text.startsWith('(5/6) 達成したかどうかは')]).toEqual([{ goal: '売上を月200万円にする', why: '家族との時間を増やす', due: '2027-06-24', hours: '60分' }, true]);
+    // 途中の答えが抜けた状態も、保存して読み直せる
+    expect(sanitizeCoachState(JSON.parse(JSON.stringify(t.state)))).toEqual(t.state);
+  });
+
+  it('名前と質問: 目標・理由・期限・時間・指標・障害', () => {
+    const from = answered(5);
+    for (const [line, key] of [
+      ['目標を直したい', 'goal'],
+      ['ゴールを変えたい', 'goal'],
+      ['理由を言い直したい', 'why'],
+      ['期限を答え直したい', 'due'],
+      ['締め切りを間違えました', 'due'],
+      ['締切を変えて', 'due'],
+      ['時間を訂正したい', 'hours'],
+      ['使える時間を変えたい', 'hours'],
+      ['指標を直して', 'measure'],
+      ['測り方を変えたい', 'measure'],
+      ['目標の質問に戻って', 'goal'],
+      ['期限の答えを直したい', 'due'],
+      ['期限に戻りたいです', 'due'],
+      ['期限を変える。', 'due'],
+    ] as const) {
+      const t = say(from, line);
+      expect(keys(t.state), line).toEqual(keys(from).filter((k) => k !== key));
+    }
+    // すぐ前の質問を名前で指したときは、「ほかの答えは、そのままです」を付けない (ひとつ前へ戻るのと同じ)
+    expect(say(answered(3), '期限を間違えた').text.startsWith('「期限」の質問に戻りました (前の答え「2027-06-24」は消しました。同じでよければ、もう一度答えてください)。\n(3/6) ')).toBe(true);
+  });
+
+  it('まだ答えていない質問を指したら、何も変えずに、そう言う', () => {
+    const from = answered(2);
+    const now = say(from, '期限を間違えました');
+    expect([now.state, now.text]).toEqual([from, '「期限」は、いま聞いている質問です。何も変えていません。\n\nいつまでに達成したいですか？ (例: 3月31日 / 3か月後 / 半年後 / 年末)']);
+    const later = say(from, '障害を直したい');
+    expect([later.state, later.text.startsWith('「障害」は、この後で聞く質問です。何も変えていません。\n\nいつまでに')]).toEqual([from, true]);
+    expect(now.suggestions).toEqual(say(answered(1), SAID[1]).suggestions);
+  });
+
+  it('★ 読まない話: 名前の付く答えは、答えとして受け取る', () => {
+    for (const line of ['今期の目標を変えたい', '目標を変えたいと部下に言われた', '時間の使い方を変えたい', '目標の立て方を直したい', '期限を守れるようになりたい', '理由を説明できるようになる', '障害を乗り越えたい']) {
+      const t = say(answered(1), line);
+      expect(t.state.answers, line).toEqual({ goal: '売上を月100万円にする', why: line });
+    }
   });
 });
