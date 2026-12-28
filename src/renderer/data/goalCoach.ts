@@ -3966,7 +3966,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
   const read = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   // どの読みにも当たらなかった話のうち、順番で言ったタスクの話 (「4番目を完了」) には、変えずに聞き返す。
-  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today) ?? bareTitleTurn(state, rawText, today)));
+  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today) ?? bareTitleTurn(state, rawText, today) ?? easeTurn(state, rawText, today)));
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);
@@ -3988,6 +3988,35 @@ const TASK_ACT = /完了|済|終わ|おわ|でき|出来|やった|やりまし�
 function treeTasks(state: CoachState): readonly GoalNode[] {
   const walk = (n: GoalNode): GoalNode[] => [...(n.kind === 'task' ? [n] : []), ...state.nodes.filter((c) => c.parent === n.id).flatMap(walk)];
   return state.nodes.filter((n) => n.parent === null).flatMap(walk);
+}
+/** 今日の予定が多い・減らしたいという話 (「今日のタスクが多すぎる」「今日の予定を減らして」)。話のぜんぶがこの話のときだけ読む。 */
+const EASE_LOAD = new RegExp(`^(?:今日|本日)(?:の|は|、)?\\s*(?:予定|タスク|やること|作業|分)\\s*(?:が|は|を)?\\s*(?:多すぎ(?:る|ます|て(?:無理|むり|できない|終わらない))?|多い(?:です)?|減らし(?:て|たい|ます)|減らす|軽くし(?:て|たい)|少なくし(?:て|たい)|終わらない|終わりそうにない|こなせない|やりきれない)\\s*${PLEASE}[\\s。．.!！]*$`, 'u');
+/** 今日は気が進まない・余裕が無いという話 (「今日はやる気が出ない」「今日は疲れた」)。話のぜんぶがこの話のときだけ読む。 */
+const EASE_MOOD = /^(?:(?:今日|本日)(?:は|、)?\s*(?:もう|ちょっと|少し)?\s*(?:やる気が(?:出ない|でない|ない|起きない|わかない|湧かない)|疲れ(?:た|ました|ている|てる)|しんどい|無理|むり|忙しい|きつい|つらい|だるい|気が乗らない|調子が(?:悪い|出ない))|やる気が(?:出ない|でない|起きない|わかない|湧かない))(?:です|な|なあ|よ)?[\s。．.!！…]*$/u;
+/**
+ * 今日を軽くしたいという話 (「今日のタスクが多すぎる」「今日は疲れた」) (2026-12-28)。
+ * 何も変えずに、今日だけ軽くする言い方を並べる (時間を短くする・1 つ外す・ぜんぶ休む)。どれにするかは、決めない。出す言い方は、そのまま話すと効く。
+ * 今日の予定が在り、ほかの読みがどれも当たらなかったときだけ読む (できなかった原因を聞いているときの「今日は忙しい」は、原因として先に読まれる。
+ * 聞き取りの途中と計画の確認中は、ほかの読みが必ず答えるので、ここへは来ない)。
+ * 直す前は、今日の予定をそのまま見せるか、コーチが応えなかった。
+ */
+function easeTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  if (!EASE_LOAD.test(t) && !EASE_MOOD.test(t)) return null;
+  const { items } = dailyPlan(state, today);
+  const last = items.at(-1);
+  if (last === undefined) return null;
+  const minutesOf = (s: CoachState): number => dailyPlan(s, today).items.reduce((a, n) => a + n.minutes, 0);
+  const sum = minutesOf(state);
+  // 時間を短くする言い方・1 つ外す言い方は、話すと今日の予定の時間が減るときだけ出す (今日の予定は、時間が足りなくても 1 件は残り、外した分に次の物が入ることもある)。
+  const shorter = [30, 15, 10, 5].find((m) => minutesOf({ ...state, spare: { day: today, minutes: m } }) < sum);
+  const skipped = minutesOf({ ...state, rest: { day: today, ids: [...(state.rest?.day === today ? state.rest.ids : []), last.id] } }) < sum;
+  const ways: readonly (readonly [string, string])[] = [
+    ...(shorter === undefined ? [] : ([['時間を短くする', `今日は${shorter}分だけ`]] as const)),
+    ...(skipped ? ([['1 つ外す', `今日は #${last.id} をやらない`]] as const) : []),
+    ['ぜんぶ休む', '今日は何もしない'],
+  ];
+  return turn(state, `今日の予定は、いま ${items.length} 件・${sum} 分です。今日だけ、軽くできます (期日も計画も変わりません)。\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}\nまだ何も変えていません。`, [...ways.map(([, say]) => say), '今日の予定'], servicesOf(state));
 }
 /**
  * 順番で言ったタスクの話 (「4番目を完了」「2つ目を1週間延ばして」「最初のタスクができた」) (2026-12-28)。
@@ -5572,7 +5601,7 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (containsAny(t, TREE_MARKERS)) return turn(state, renderTree(state), ['今日の予定', '見直して'], related);
   const day = DAY_PLAN_ASK.exec(t)?.[1];
   if (day !== undefined) return turn(state, dayPlanText(state, today, day), ['今日の予定', '全体を見せて'], related);
-  if (asksToday(t)) return turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
+  if (asksToday(t)) return easeTurn(state, t, today) ?? turn(state, renderPlan(state, today), [...planChips(state, today), '見直して'], related);
   if (containsAny(t, HELP_MARKERS)) return helpTurn(state, today, related);
   // 案内の「#番号 完了」をそのまま打った発話 (ほかの読みに当たらなかったときだけ)。何に替えるかを答える。
   if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
