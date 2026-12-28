@@ -4520,6 +4520,25 @@ function answersTurn(state: CoachState, rawText: string, today: string): CoachTu
   const head = `${ask.key === 'why' ? '🌱' : '📏'} ${label}を「${value}」に変えました (前は「${old}」)。目標・期限・タスクは、そのままです。戻すなら、すぐ次に「元に戻して」と話してください。`;
   return turn(next, `${head}${review ? `\n\n${GO_ASK}答えてください。` : ''}`, review ? REVIEW_CHIPS : ['元に戻して', ...chips], related);
 }
+/** 目標の期限を、週や月だけの言葉で、コロンを付けずに言った頼み (「期限を来月にして」「締め切りを3月の頭に変えて」)。話のぜんぶがこの頼みのときだけ読む。組は、日の言葉と、延ばす言葉 (「期限を7月まで延ばして」)。 */
+const DUE_SPAN_ASK = new RegExp(`^(?:(?:目標|計画)の)?(?:期限|締め?切り?)[をは]\\s*(.+?)\\s*(?:(?:まで)?(?:に|へ)\\s*(?:して|する|したい|変えて|変える|変えたい|変更して)|(?:までに?|に|へ)\\s*(延ばして|伸ばして|のばして|延長して|延ばしたい|延長したい))\\s*${PLEASE}[\\s。．.!！]*$`, 'u');
+/**
+ * 「期限を来月にして」(2026-12-28)。「期限を変える: 来月」と話したのと同じに、何も変えずに、選べる日を出す (日は決めない)。
+ * 日の言葉が、週や月だけの言葉 (`WHOLE_SPAN`) のときだけ読む。選べる日が無ければ null。
+ * 直す前は、計画の確認中は確認の案内だけを返し、進行中はコーチが応えなかった。
+ */
+function dueSpanTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const m = DUE_SPAN_ASK.exec(plainAsk(rawText));
+  const day = m?.[1];
+  if (m === null || day === undefined) return null;
+  // 「延ばして」と言ったら、延ばす頼みとして読む (いまの期限より早い日は、出さない)。
+  const said = `期限を${m[2] === undefined ? '変える' : '延ばす'}: ${day}`;
+  if (WHOLE_SPAN.exec(said)?.[0] !== day) return null;
+  const unread = stepTurn(state, said, today);
+  if (unread === null || unread.state === null) return null;
+  const asked = withDays(unread, state, said, today);
+  return asked === unread ? null : asked;
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4537,6 +4556,9 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (timed !== null) return heldTurn(state, timed);
   const answered = answersTurn(state, rawText, today);
   if (answered !== null) return heldTurn(state, answered);
+  const spanned = dueSpanTurn(state, rawText, today);
+  // 中で読み直した返事は、確認中の扱い (`heldTurn`) を済ませている。
+  if (spanned !== null) return spanned;
   const rested = restTurn(state, rawText, today) ?? namedRestTurn(state, rawText, today);
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
