@@ -3935,7 +3935,9 @@ export function coachSuggestions(state: CoachState): readonly string[] {
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
   const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
-  const t = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
+  const read = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
+  // どの読みにも当たらなかった話のうち、順番で言ったタスクの話 (「4番目を完了」) には、変えずに聞き返す。
+  const t = read ?? (state === null ? null : ordinalTurn(state, rawText, today));
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);
@@ -3943,6 +3945,44 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   // 戻した手には、印を付けない (「元に戻して」を重ねても、行ったり来たりしない)。
   else if (undone === null && state !== null && isPlainEdit(state, next)) EDIT_BEFORE.set(next, state);
   return { ...(state === null ? t : withDays(t, state, rawText, today)), state: next };
+}
+
+/** 順番で言うタスクの呼び方 (「4番目」「2つ目のタスク」「最初」「一番上」) で始まる話。組は、数 (言葉なら無い) と、後ろの助詞。ほかの物の順番 (「2番目の子ども」) は違う。 */
+const ORDINAL_HEAD =
+  /^(?:(?:今日の)?(?:予定|リスト|一覧|計画)の|今日の|上から|全体の)?\s*(?:([0-9]{1,3})\s*(?:番目|つ目|個目|件目)|最初|先頭|(?:一番|いちばん)(?:上|最初|目))(?:の(?:タスク|やつ|物|もの))?(?!の(?!期日|期限|締め?切|名前|時間|優先))\s*([をはがも]?)\s*/u;
+/** コーチがタスクに行う事の言葉 (これが無い話は、タスクの話として読まない)。 */
+const TASK_ACT = /完了|済|終わ|おわ|でき|出来|やった|やりました|延ば|伸ば|のば|早め|前倒|ずら|外|消|削除|やらない|やりません|休|優先|習慣|毎[日週]|期日|期限|締め?切|名前|時間|分に|取り?消|戻/u;
+/** タスクを、「全体を見せて」に並ぶ順で。 */
+function treeTasks(state: CoachState): readonly GoalNode[] {
+  const walk = (n: GoalNode): GoalNode[] => [...(n.kind === 'task' ? [n] : []), ...state.nodes.filter((c) => c.parent === n.id).flatMap(walk)];
+  return state.nodes.filter((n) => n.parent === null).flatMap(walk);
+}
+/**
+ * 順番で言ったタスクの話 (「4番目を完了」「2つ目を1週間延ばして」「最初のタスクができた」) (2026-12-28)。
+ * 「4番目」は、番号 #4 のことか、今日の予定の 4 番目か、全体の 4 番目かが決まらないので、何も変えずに、当たるタスクと、番号を付けた言い方を並べて聞く。
+ * 話の頭が順番の言い方で、タスクに行う事の言葉が在り、ほかの読みがどれも当たらなかったときだけ読む
+ * (聞き取りの途中と計画の確認中は、ほかの読みが必ず答えるので、ここへは来ない)。直す前は、コーチが応えなかった。
+ */
+function ordinalTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = hashed(plainAsk(rawText));
+  const m = ORDINAL_HEAD.exec(t);
+  const rest = m === null ? '' : t.slice(m[0].length);
+  if (m === null || !TASK_ACT.test(rest)) return null;
+  const n = m[1] === undefined ? 1 : Number(m[1]);
+  const picks: readonly (readonly [string, GoalNode | undefined])[] = [
+    [`番号が ${n} のタスク`, state.nodes.find((x) => x.id === n && x.kind === 'task')],
+    [`今日の予定の ${n} 番目`, dailyPlan(state, today).items[n - 1]],
+    [`全体で ${n} 番目のタスク`, treeTasks(state)[n - 1]],
+  ];
+  // 同じタスクは、1 度だけ並べる。
+  const found = picks.flatMap(([label, node], i) => (node === undefined || picks.slice(0, i).some(([, earlier]) => earlier?.id === node.id) ? [] : [{ label, node }]));
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const said = t.slice(0, m[0].length).replace(/\s*[をはがも]?\s*$/u, '');
+  if (found.length === 0) return turn(from, `「${said}」に当たるタスクは、ありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const says = found.map(({ node }) => `#${node.id} ${String(m[2])}${rest}`);
+  const lines = found.map(({ label, node }) => `・${label}: #${node.id} 「${node.title}」`).join('\n');
+  return turn(from, `まだ何も変えていません。「${said}」が、どのタスクのことか決められませんでした。\n${lines}\n番号を付けて、「${String(says[0])}」のように話してください。`, [...says, '全体を見せて'], related);
 }
 
 /**
