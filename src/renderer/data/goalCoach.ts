@@ -3969,12 +3969,26 @@ export function coachSuggestions(state: CoachState): readonly string[] {
  * - 状態が無く、入口の言葉でもなければ `null` (コーチの出番ではない)。
  * - 状態が有れば、**利用者の言葉をまず終了・やり直しとして読み**、次にいまの段階として読む。
  */
+/**
+ * 戻す物が無いときの「元に戻して」「取り消して」(2026-12-28)。何も変えずに、戻せる変更が無いことと、直す言い方の聞き方を答える。
+ * 戻せる印 (いま完了にした物・ひとつ前の計画) が在るときは、読まない (その印に合わない頼み —— 完了のすぐ後の「期日を元に戻して」—— に、「戻せる変更が無い」と偽を言わない)。
+ * 進行中で、ほかの読みがどれも当たらなかったときだけ読む (期日を動かした直後・完了や変更のすぐ後は、前からの係が戻す)。直す前は、コーチが応えなかった。
+ */
+function backNoneTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const rested = restedToday(state, today);
+  if (!MOVE_BACK.test(plainAsk(rawText)) || (DONE_JUST.get(state) ?? []).length > 0 || EDIT_BEFORE.has(state) || (state.restJust ?? []).some((id) => rested.includes(id))) return null;
+  const done = state.nodes.find((n) => n.done === true);
+  const undo = done === undefined || !takes(state, `#${done.id} 取り消し`, today) ? '' : `完了を取り消すなら「#${done.id} 取り消し」と話してください。`;
+  const rest = rested.length === 0 ? '' : `今日だけ外した物を戻すなら「${restBackSay(rested)}」と話してください。`;
+  return turn(state, `戻せる変更が、いまはありません (「元に戻して」が効くのは、変えたすぐ後だけです)。${undo}${rest}期日・時間・名前を直す言い方は、「期日を変えるには？」のように聞くと答えます。`, afterMove(state), servicesOf(state));
+}
+
 export function coachTurn(state: CoachState | null, rawText: string, today: string): CoachTurn | null {
   // 「来週の月曜」は、日付に替えて読む (聞き取りの答えは `parseDue` が替える)。
   const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
   const read = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   // どの読みにも当たらなかった話のうち、順番で言ったタスクの話 (「4番目を完了」) には、変えずに聞き返す。
-  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today) ?? bareTitleTurn(state, rawText, today) ?? easeTurn(state, rawText, today)));
+  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today) ?? bareTitleTurn(state, rawText, today) ?? easeTurn(state, rawText, today) ?? backNoneTurn(state, rawText, today)));
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);

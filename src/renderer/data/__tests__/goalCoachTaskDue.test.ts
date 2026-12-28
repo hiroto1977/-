@@ -45,6 +45,13 @@ const T5 = node(PLAN, 5).title;
 const offered = (t: CoachTurn): readonly string[] => [...new Set([...t.suggestions, ...[...t.text.matchAll(/「((?:#[0-9]+ |期限を)[^」○]+)」/gu)].map((m) => String(m[1]))])].filter((b) => /^(?:#[0-9]+ (?:の期日|習慣をやめる)|期限を)/u.test(b));
 const planOf = (s: CoachState): string => JSON.stringify([s.nodes, s.answers]);
 
+// 2026-12-28 から、戻す物が無いときの「元に戻して」には、コーチが「戻せる変更が、いまはありません」と答える (何も戻さない)。直す前は、コーチが応えなかった。
+/** 「元に戻して」に、戻す物が無いと答えるだけか (計画も期限も変えない)。 */
+const backNone = (s: CoachState): boolean => {
+  const t = coachTurn(s, '元に戻して', TODAY);
+  return t !== null && t.state !== null && t.text.startsWith('戻せる変更が、いまはありません') && JSON.stringify([t.state.nodes, t.state.answers, t.state.rest ?? null]) === JSON.stringify([s.nodes, s.answers, s.rest ?? null]);
+};
+
 describe('タスクの期日: 長さで延ばす', () => {
   it('標本: 目標の期限と #4 の期日', () => {
     expect([PLAN.answers.due, dueOf(PLAN), dueOf(PLAN, 5), dueOf(PLAN, 16), PLAN.phase, REVIEW.phase]).toEqual(['2027-06-30', '2027-02-09', '2027-02-09', '2027-06-30', 'active', 'review']);
@@ -373,7 +380,7 @@ describe('タスクの期日: 番号を言わない続き', () => {
     }
     // 対照: 動かしていなければ、「元に戻して」はコーチの話ではない
     // (標本の PLAN は期限を変えたばかり —— 2026-12-28 から、その「元に戻して」は期限を戻す。変えていない計画で確かめる)
-    expect(coachTurn(talk(REVIEW, ['進めて']), '元に戻して', TODAY)).toBeNull();
+    expect(backNone(talk(REVIEW, ['進めて']))).toBe(true);
     expect(say(PLAN, '元に戻して').text.startsWith('↩ 期限を 2027-06-24 に戻し、計画も作り直す前に戻しました。')).toBe(true);
   });
 
