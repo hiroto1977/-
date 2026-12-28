@@ -3771,7 +3771,7 @@ const ADD_AT_END = new RegExp(`^([\\s\\S]*)${ADD_WORD}([\\s\\S]*)$`, 'u');
 /** 追加の語の後ろが、題ではなく言い終わりの言葉だけ (「して」「してください」「をお願いします」。空も含む)。 */
 const ADD_ONLY_ENDING = /^\s*(?:を|の)?(?:して|する|します|したい|お願いします|お願い)?(?:ください|下さい|ほしい|欲しい)?[\s。．.！!]*$/u;
 /** 追加の語にすぐ続く言い終わりの言葉 (その先に文が続くなら、追加の頼みではない —— 「追加しすぎたので…」「追加したタスクを見せて」)。 */
-const ADD_STARTS_ENDING = /^(?:して|する|します|した|しす|しな)/u;
+const ADD_STARTS_ENDING = /^(?:して|する|します|した|しす|しな|(?:の)?(?:方法|やり方|仕方|しかた)(?:を|は|って|が)?\s*(?:教えて|知りたい|(?:わか|分か)らない|[？?。\s]*$))/u;
 /** 追加の語の前が、題ではなく足す物の呼び名だけ (「タスクを」「今日のタスクを」「次のタスクを」「今日やることを」。空も含む)。 */
 const ADD_NO_NAME_BEFORE = /^\s*(?:\S{0,6}(?:タスク|やること))?\s*(?:を|に|へ|の)?\s*$/u;
 /** 後ろに言う形の題にしない物: 前に別の頼みが在りうる (空白・句読点・# の番号)、指示語や数だけ。 */
@@ -4818,6 +4818,11 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
     const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
+  // 使い方を尋ねる話 (「期日を変えるには？」) も同じ。確認中は、変えたい話への決まった案内 (目標・期限の直し方を添えた物) だったときも答える。
+  if (other === null || (talk === null && (other.text === WAITING || other.text === `${WAITING}${REVISE}`))) {
+    const how = howTurn(state, rawText, today);
+    if (how !== null) return heldTurn(state, how);
+  }
   if (other === null || other.state === null) return other;
   // 別の事を聞いた直後の「はい」「このままでいい」は、計画の確定ではない (「期限を1か月延ばして進めて」は、変えてから確定する)。
   if (state.phase === 'review' && state.dueFor !== undefined && other.state.phase === 'active' && !changesPlan(state, other.state) && !/この(?:計画|プラン|内容)で/u.test(v) && (!agreesWith(v).go || (said !== null && /^(?:はい|うん|ええ|ok|オッケー|了解|承知|わか|分か|お願い|よろしく|大丈夫|いいです|どうぞ|そう|じゃあ?|では|あ[、,\s])|それで/u.test(v)))) return turn(withoutAsked(state), REVIEW_ASK, REVIEW_CHIPS);
@@ -5847,6 +5852,71 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   return null;
 }
 
+/** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
+const HOW_MARK = /には[？?。\s]*$|には[、,\s]*(?:どう|何て|なんて)|方法|仕方|(?:やり|言い|変え|消し|戻し|足し|直し|外し|延ばし)方|どうやって|どうやったら|どうすれば|どうしたら|どう(?:する|やる)(?:の|んですか)?[？?。\s]*$/u;
+/** 話のぜんぶが、言い方を尋ねる問い (「何て言えばいい？」「コーチにはどう話せばいいですか」)。 */
+const HOW_TO_SAY = /^(?:コーチ(?:に|へ)は?\s*)?(?:何て|なんて|何と|どう)(?:言|話)(?:え|せ)ば(?:いい|よい|良い)(?:の|ですか|でしょうか|んですか)?[？?。.!！\s]*$/u;
+/** 使い方の問いに出てよい、コーチの事の言葉。これを除いて漢字・カタカナ・英字が残れば、ほかの物の話 (「Googleカレンダーから予定を消す方法は？」「上司に…」)。 */
+const HOW_OWN = /タスク|コーチ|ゴール|タイトル|チェック|[期日限締切納完了終済追加足増作消削除外減時間何分名前題目標的理由変直書換延伸早動決休軽少短長元戻取間違進具合捗残全体見確認知方法仕言話打入力教使番号今部計画予定付一度前後次]/gu;
+/** 言い方の例: 呼び名・言い方・`true` なら、いまの計画で試さずに出す (読むだけの言い方・前の変更が要る言い方)。 */
+type HowWay = readonly [name: string, say: string, fixed?: true];
+/** 使い方の話題。`re` は、行う事の言葉まで言ったときだけ当たる (「目標を達成するには？」「締め切りを守るには？」は、コーチの使い方ではない)。 */
+const HOW_TOPICS: readonly { readonly re: RegExp; readonly ways: (state: CoachState, n: GoalNode | undefined, today: string) => readonly HowWay[] }[] = [
+  { re: /完了(?:に|と|の(?:仕方|方法|やり方|言い方))|(?:終わ|おわ|済|でき)(?:った|んだ|た)(?:こと|の|ら|とき|時)|チェックを?(?:付|つ|入)/u, ways: (_s, n) => (n === undefined ? [] : [['終わったとき', `#${n.id} 完了`], ['進まなかったとき', `#${n.id} できなかった`]]) },
+  {
+    re: /(?:期日|締め?切り?|〆切り?|納期)[^。]{0,8}(?:変え|延ば|伸ば|のば|ずら|早め|動か|直|決め)/u,
+    ways: (s, n, today) => [['いまの期日から延ばす', taskDueSample(s, today) ?? ''], ['日を決める', n === undefined ? '' : `#${n.id} の期日を変える: ${String(addIsoDays(today, 7))}`]],
+  },
+  { re: /タスク[^。]{0,8}(?:追加|足|増や|作)|^追加/u, ways: () => [['タスクを足す', '追加: 見積書を送る']] },
+  { re: /タスク[^。]{0,8}(?:消|削除|外|減ら|なく|やめ)/u, ways: (_s, n) => (n === undefined ? [] : [['計画から外す', `#${n.id} を計画から外す`], ['今日だけ外す', `今日は #${n.id} をやらない`]]) },
+  {
+    re: /時間[^。]{0,6}(?:変え|直|短く|長く|増や|減ら)|何分/u,
+    ways: (_s, n) => [['タスクの時間を変える', n === undefined ? '' : `#${n.id} を ${n.minutes === 15 ? 30 : 15}分にする`], ['1 日に使える時間を変える', '使える時間を2時間に変えて'], ['1 日に使える時間を変える', '使える時間を1時間に変えて'], ['今日だけ短くする', '今日は30分だけ']],
+  },
+  { re: /(?:名前|題名|タイトル)[^。]{0,6}(?:変え|直)/u, ways: (_s, n) => (n === undefined ? [] : [['名前を変える', `#${n.id} の名前を変える: 見積書を送る`]]) },
+  { re: /(?:目標|ゴール|目的|理由|期限)[^。]{0,6}(?:変え|直|書き換え)/u, ways: () => [['目標・理由・期限を変える (続けて、変える物を聞きます)', '目標を変えたい', true]] },
+  { re: /今日[^。]{0,8}(?:休|外|やらな|減ら|軽く|少なく)|休(?:む|み|める)/u, ways: (_s, n) => [['1 つ外す', n === undefined ? '' : `今日は #${n.id} をやらない`], ['ぜんぶ休む', '今日は何もしない'], ['時間を短くする', '今日は30分だけ']] },
+  {
+    re: /元に戻|取り消|(?:間違|まちが)(?:え|い)|やり直/u,
+    ways: (s) => {
+      const done = s.nodes.find((x) => x.kind === 'task' && x.done);
+      return [['すぐ前の変更を戻す (変えたすぐ次に話します)', '元に戻して', true], ['完了を取り消す', done === undefined ? '' : `#${done.id} 取り消し`], ['最初から作り直す (いままでの答えと計画を消します)', 'やり直し', true]];
+    },
+  },
+  {
+    re: /(?:計画|全体|予定|進み具合|進捗|残り|タスク)[^。]{0,6}(?:見|確か|確認|知)/u,
+    ways: (s) => [['計画の全体', '全体を見せて', true], ...(s.phase === 'active' ? ([['今日やること', '今日の予定', true], ['進み具合', '進み具合を教えて', true], ['残りのタスク', '何が残ってる？', true]] as const) : [])],
+  },
+];
+/** 「`say`」とだけ話すと、計画・答え・今日の予定・聞いたままの事のどれかが変わるか。 */
+function takes(state: CoachState, say: string, today: string): boolean {
+  const next = say === '' ? null : (stepTurn(state, say, today)?.state ?? null);
+  const kept = (s: CoachState): string => JSON.stringify([s.answers, s.rest ?? null, s.spare ?? null, s.splitFor ?? null]);
+  return next !== null && (changesPlan(state, next) || kept(next) !== kept(state));
+}
+/**
+ * 使い方を尋ねる話 (「完了にするには？」「期日を変える方法を教えて」「どうやってタスクを追加するの？」「何て言えばいい？」) (2026-12-28)。
+ * 何も変えずに、その事の言い方を答える。言い方は、**いまの計画でそのまま話すと効く物だけ**を出す (読むだけの言い方と「元に戻して」は、そのまま出す)。
+ * 行う事の言葉が無い問い (「目標を達成するには？」)・ほかの物の名前が在る話 (「Googleカレンダーから予定を消す方法は？」)・番号を言った話は、読まない。ほかの読みがどれも当たらなかったときだけ読む。
+ * 直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function howTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  if (/#\s*[0-9]/u.test(numbered(t))) return null;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  if (HOW_TO_SAY.test(t)) return helpTurn(from, today, related);
+  const topics = HOW_MARK.test(t) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => x.re.test(t)) : [];
+  if (topics.length === 0) return null;
+  const n = (state.phase === 'active' ? dailyPlan(state, today).items[0] : undefined) ?? openTasks(state.nodes)[0];
+  const ways: HowWay[] = [];
+  for (const way of topics.flatMap((x) => x.ways(state, n, today))) {
+    if (!ways.some(([name]) => name === way[0]) && (way[2] === true || takes(from, way[1], today))) ways.push(way);
+  }
+  // 計画の確認中は、タスクの完了・追加・時間・今日の予定を、まだ使えない。
+  if (ways.length === 0) return state.phase === 'review' ? turn(from, 'その事は、計画を確定した後にできます (「進めて」で確定します)。', REVIEW_CHIPS, related) : null;
+  return turn(from, `こう話すと、できます (例の番号は、いまの計画の物です。番号は「全体を見せて」で分かります)。\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, [...new Set(['全体を見せて', ...afterMove(state)])], related);
+}
 /** コーチの使い方の返事。 */
 function helpTurn(state: CoachState, today: string, related: readonly ServiceId[]): CoachTurn {
   // タスクの言い方は、そのまま打って通じる物だけを例に挙げる (通じるタスクが無い言い方は挙げない)。
