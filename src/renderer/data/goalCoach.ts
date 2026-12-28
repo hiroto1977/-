@@ -4112,7 +4112,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (answer !== null) return answer;
   if (state.phase !== 'review' && state.phase !== 'active') return otherTurn(withoutAsked(state), rawText, today, sure);
   // 計画の確認中に、計画を変えずに返した後の「はい」では、確定しない (`heldTurn`)。
-  const rested = restTurn(state, rawText, today);
+  const rested = restTurn(state, rawText, today) ?? namedRestTurn(state, rawText, today);
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
   if (dropped !== null) return heldTurn(state, dropped);
@@ -4507,6 +4507,34 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
     return due === null || due > today ? [] : [`\n⚠ #${id} の期日 (${due}) は、${due < today ? 'もう過ぎています' : '今日です'}。`];
   });
   return turn(next, `${name}を、今日 (${today}) の予定から外しました。期日も計画も変えていません。明日からは、また予定の候補に戻ります。${late.join('')}\n間違えたときは「${say}」と話すと戻せます。\n\n${renderPlan(next, today)}`, [say, ...planChips(next, today)], related);
+}
+
+/** 番号の代わりに、題の言葉でタスクを指す所 (どのタスクかは、`namedBy` が決める)。 */
+const REST_NAME = '(.{2,40}?)';
+/** 題の言葉で言う、今日の予定からだけ外す・戻す頼み (「費用の書き出しは今日はやらない」「売上の一覧を今日の予定に戻す」)。組は、`REST_ASK` の 4 つと `REST_BACK` の 2 つの順。 */
+const REST_NAMED = new RegExp(
+  `^(?:(?:今日|本日)は?[、,\\s]*${REST_NAME}\\s*[をは]?\\s*${REST_VERB}|${REST_NAME}\\s*[をは]?\\s*(?:今日|本日)は?[、,\\s]*${REST_VERB}|${REST_NAME}\\s*[をは]?\\s*${TODAY_LIST}から\\s*${OFF_TODAY}|${TODAY_LIST}から[、,\\s]*${REST_NAME}\\s*[をは]?\\s*${OFF_TODAY}|${REST_NAME}\\s*[をは]?\\s*${TODAY_LIST}に\\s*(?:戻す|戻して|戻したい|戻します|入れる|入れて|入れ直して)|${REST_NAME}\\s*[をは]?\\s*(?:やっぱり|やはり)?[、,\\s]*(?:今日|本日)[、,\\s]*(?:やる|やります|する|します))\\s*${PLEASE}$`,
+  'u',
+);
+/**
+ * 題の言葉で言う「今日はやらない」(2026-12-28)。題から 1 つに決まるタスク (「A と B」なら、それぞれ) を、番号で言ったのと同じに読む (`restTurn`)。
+ * 2 つ以上のタスクを指す言葉なら、何も変えずに、番号の付いた言い方を並べて聞く。どのタスクも指さない・番号の付いた話なら undefined。
+ * 直す前は、「費用の書き出しは今日はやらない」に「計画から外しますか？」と聞いていた (番号で言う形は、2026-12-26 に直した)。
+ */
+function namedRestTurn(state: CoachState, rawText: string, today: string): CoachTurn | undefined {
+  const t = plainAsk(rawText);
+  const m = /#|[0-9]\s*番/u.test(t) ? null : REST_NAMED.exec(t);
+  const at = m === null ? -1 : m.findIndex((v, i) => i > 0 && v !== undefined);
+  const ref = at < 0 ? '' : String(m?.[at]);
+  // 言い方は、番号で言う形に組み直す (「外してあれば戻す」の読みは、そのまま)。
+  const say = (ids: readonly number[]): string => (at <= 4 ? `今日は ${numbers(ids)} をやらない` : at === 5 ? `${numbers(ids)} を今日の予定に戻す` : `${numbers(ids)} は今日やる`);
+  const each = [[ref], ref.split(/と|、/u)].map((list) => list.map((v) => namedBy(state, v))).find((list) => list.every((nodes) => nodes.length === 1));
+  if (each !== undefined) return restTurn(state, say(each.flatMap((nodes) => nodes.map((n) => n.id))), today);
+  const nodes = namedBy(state, ref);
+  const says = nodes.map((n) => [n, say([n.id])] as const).filter(([, v]) => JSON.stringify(restTurn(state, v, today)?.state?.rest) !== JSON.stringify(state.rest)).slice(0, 3);
+  // どれを指しても変わらないなら、まとめて番号で言ったのと同じに答える (「#19・#20 は、今日の予定に入っていません」)。1 つも指さなければ、番号の無い言い方になるので、`restTurn` は読まない。
+  if (says.length === 0) return restTurn(state, say(nodes.map((n) => n.id)), today);
+  return turn(withoutAsked(state), `まだ何も変えていません。\n${says.map(([n, v]) => `「${n.title}」のことなら「${v}」`).join('、')}と話してください。`, [...says.map(([, v]) => v), ...afterMove(state)], servicesOf(state));
 }
 
 /** 話の頭の「#5 以外」「#5 を除いて」(その番号は、頼みの相手ではない)。前には、頼みを先に言った文 (「全部1週間延ばして。」) が在ってもよい。 */
