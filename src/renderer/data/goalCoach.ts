@@ -4185,11 +4185,13 @@ const STEP_BACK = new RegExp(
 );
 /** 聞き取りの質問を、名前で指して答え直す頼み (「目標を間違えた」「期限を答え直したい」「目標の質問に戻って」)。話のぜんぶがこの頼みのときだけ読む。 */
 const STEP_NAMED = new RegExp(
-  `^(目標|ゴール|理由|期限|締め?切り?|使える時間|時間|指標|測り方|障害)(?:の(?:質問|問い|答え|回答|ところ|所))?(?:(?:に|へ|まで)\\s*(?:戻|もど)(?:る|って|して|りたい|したい|ります)|を\\s*(?:(?:答え|言い)?(?:直|なお)(?:す|して|したい)|変え(?:る|て|たい)|訂正(?:する|して|したい)|(?:間違|まちが)え(?:た|ました)))\\s*${PLEASE}[\\s。．.!！]*$`,
+  `^(目標|目的|ゴール|理由|期限|締め?切り?|使える時間|時間|指標|測り方|障害)(?:の(?:質問|問い|答え|回答|ところ|所))?(?:(?:に|へ|まで)\\s*(?:戻|もど)(?:る|って|して|りたい|したい|ります)|を\\s*(?:(?:答え|言い)?(?:直|なお)(?:す|して|したい)|変え(?:る|て|たい)|訂正(?:する|して|したい)|(?:間違|まちが)え(?:た|ました)))\\s*${PLEASE}[\\s。．.!！]*$`,
   'u',
 );
 /** 質問の名前の頭の字と、その質問。 */
 const STEP_KEYS: Readonly<Record<string, QuestionKey>> = { 目: 'goal', ゴ: 'goal', 理: 'why', 期: 'due', 締: 'due', 使: 'hours', 時: 'hours', 指: 'measure', 測: 'measure', 障: 'blocker' };
+/** 質問の名前から、その質問。「目的」は、理由の質問 (計画のいちばん上に出る「何のため」) のこと —— 頭の字が「目標」と同じなので、先に見る。 */
+const stepKey = (name: string): QuestionKey | undefined => (name.startsWith('目的') ? 'why' : STEP_KEYS[name.charAt(0)]);
 function keptOnTurn(state: CoachState, head = 'コーチを続けます。'): CoachTurn {
   const q = state.phase === 'interview' ? nextQuestion(state) : null;
   const ask = state.phase === 'persona' ? personaAsk() : state.phase === 'review' || (state.phase === 'interview' && q === null) ? REVIEW_ASK : q === null ? '目標と計画は、そのままです。' : `${q.ask}\n${coachOptions(state, q.key).note}`.trimEnd();
@@ -4471,8 +4473,8 @@ const ANSWERS_BACK = new RegExp(
   `^(?:(?:(?:(?:ひと|一|1)つ)?(?:前|まえ)|さっき|直前|最初|聞き取り|質問)の)?(?:質問|問い|設問|答え|回答|聞き取り)(?:(?:に|へ|まで)\\s*(?:戻|もど)(?:る|って|して|りたい|したい|ります)|を\\s*(?:(?:答え|言い)?(?:直|なお)(?:す|して|したい)|変え(?:る|て|たい)|訂正(?:する|して|したい)|(?:間違|まちが)え(?:た|ました)))\\s*${PLEASE}[\\s。．.!！]*$`,
   'u',
 );
-/** 理由・指標を、コロンの後ろに書いて変える頼みの頭 (「理由を変える」「指標を直して」)。組は、質問の名前。 */
-const ANSWER_SET_HEAD = new RegExp(`^(理由|指標|測り方)を\\s*(?:変え(?:る|て)|かえ(?:る|て)|書き換え(?:る|て)|直(?:す|して)|なお(?:す|して)|変更(?:する|して)?)\\s*${PLEASE}$`, 'u');
+/** 理由・指標を、コロンの後ろに書いて変える頼みの頭 (「理由を変える」「目的を変える」「指標を直して」)。組は、質問の名前。 */
+const ANSWER_SET_HEAD = new RegExp(`^(理由|目的|指標|測り方)を\\s*(?:変え(?:る|て)|かえ(?:る|て)|書き換え(?:る|て)|直(?:す|して)|なお(?:す|して)|変更(?:する|して)?)\\s*${PLEASE}$`, 'u');
 /** 聞き取りの答えの、返事での呼び方。 */
 const ANSWER_LABEL: Readonly<Record<QuestionKey, string>> = { goal: '目標', why: '理由', due: '期限', hours: ' 1 日に使える時間', measure: '指標', blocker: '障害' };
 /** 聞き取りの答えを直す頼みの読み。`key` が null なら、どの答えかを言っていない。`value` が null なら、新しい答えを言っていない。 */
@@ -4488,10 +4490,10 @@ function answerAsk(rawText: string): AnswerAsk | null {
   const raw = rawText.trim();
   const colon = /^([^:：]{1,30})[:：]([\s\S]*)$/u.exec(raw);
   const set = colon === null ? null : ANSWER_SET_HEAD.exec(plainAsk(String(colon[1])));
-  if (colon !== null && set !== null) return { key: STEP_KEYS[String(set[1]).charAt(0)] ?? null, value: String(colon[2]) };
+  if (colon !== null && set !== null) return { key: stepKey(String(set[1])) ?? null, value: String(colon[2]) };
   const t = plainAsk(raw);
   const name = STEP_NAMED.exec(t)?.[1];
-  if (name !== undefined) return CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t) ? null : { key: STEP_KEYS[name.charAt(0)] ?? null, value: null };
+  if (name !== undefined) return CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t) ? null : { key: stepKey(name) ?? null, value: null };
   return ANSWERS_BACK.test(t) ? { key: null, value: null } : null;
 }
 /**
@@ -4716,7 +4718,7 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     const name = STEP_NAMED.exec(plain)?.[1];
     if (name !== undefined || STEP_BACK.test(plain)) {
       const now = QUESTION_KEYS.indexOf(q.key);
-      const at = name === undefined ? now : QUESTION_KEYS.indexOf(STEP_KEYS[name.charAt(0)] ?? q.key) + 1;
+      const at = name === undefined ? now : QUESTION_KEYS.indexOf(stepKey(name) ?? q.key) + 1;
       if (at > now) return turn(state, `「${String(name)}」は、${at === now + 1 ? 'いま聞いている' : 'この後で聞く'}質問です。何も変えていません。\n\n${q.ask}`, coachOptions(state, q.key).chips, related);
       const prev = QUESTIONS[at - 1];
       if (prev === undefined) return turn(state, `これが最初の質問なので、戻る先がありません。立場から選び直すなら「やり直し」とだけ話してください。\n\n${q.ask}`, coachOptions(state, q.key).chips, related);
