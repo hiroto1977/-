@@ -3238,12 +3238,20 @@ function pickOf(picks: readonly string[], v: string): string | undefined {
   const hits = picks.filter((say, i) => (id === undefined ? PICK_NAMES.some(([name, is]) => is(say, i, picks.length - 1) && new RegExp(`^${name}${PICK_END}`, 'u').test(v)) : say.startsWith(`#${id} `)));
   return hits.length === 1 ? hits[0] : undefined;
 }
+/**
+ * 番号の前の日の言葉が、文を切らずに番号の話へ続く形 (「できたら今日中に#5やりたい」「明日 #5 完了」「明日までに、#5 を終わらせたい」) (2026-12-28)。
+ * 日の言葉は、後ろの番号の話に掛かる —— 聞いたままのタスクへの答えではない。直す前は、聞いていたタスク (#4) の期日を、その日に変えていた。
+ * 読点で切った形 (「明日、#5 は完了」「明日に、#5 は完了」)・文を切った形 (「明日。#5 は完了」)・述べ終えた形 (「明日にして #5 は完了」「明日です #5 は完了」)・
+ * 返事の言葉 (「それで #5 も延ばして」) は、今までどおり答えとして読む。「…までに、」だけは、読点が在っても後ろに掛かる (締め切りの言い方)。
+ */
+const HANGING_LEAD = /まで(?:に)?[、,]\s*$|(?:[0-9日週月年後間末頭中内曜旬朝昼夜頃]|に|で|から|の|ごろ|くらい|ぐらい|あした|あす|あさって)\s*$/u;
 /** 聞いたことへの答えの後ろに、別の番号の頼みが続く文 (「はい。#5 も1週間延ばして」「元に戻して、#5 は完了」)。どちらも行う。当たらなければ null。 */
 function answerFirst(state: CoachState, lead: string, rest: string, today: string, related: readonly ServiceId[]): DueTalk | null {
   const about = state.dueFor?.ids ?? (state.dueMoved ?? []).map((m) => m.id);
   const others = taskIdsIn(rest);
   if (others.some((id) => about.includes(id)) || (TASK_LEAD.test(lead) && state.dueFor?.yes == null)) return null;
   const said = lead.replace(/[、,。\s]+$/u, '');
+  if (HANGING_LEAD.test(lead) && !YES_ONLY.test(plainAsk(said)) && !NO_ONLY.test(plainAsk(said))) return null;
   const own = askedDueTalk(state, said, today, related)?.turn;
   if (own === undefined || own.state === null) return null;
   const moves = changesPlan(state, own.state);
