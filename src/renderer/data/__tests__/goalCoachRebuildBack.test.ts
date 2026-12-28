@@ -99,10 +99,10 @@ describe('ゴールコーチ: 計画を作り直した後の「元に戻して�
     // 計画ができたすぐ後 (聞き取りの最後の答えの次)
     const held = say(REVIEW, '元に戻して');
     expect([held.text, samePlan(held.state, REVIEW)]).toEqual(['計画の確認中です。「進めて」で確定、「見直して」で疑う点の再確認、「やり直し」で最初からになります。', true]);
-    // 聞き取りの途中 (答えを 1 つ進めた後) は、聞き取りが前へ戻らない (次の質問の答えとして受ける)
+    // 聞き取りの途中 (答えを 1 つ進めた後) は、この印ではなく、聞き取りの「ひとつ前の質問に戻る」が読む (`goalCoachStepBack.test.ts`)
     const first = talk(null, ['目標を決めたい', '1', '売上を月100万円にする']);
     const asked = say(first, '元に戻して');
-    expect([first.phase, asked.state.phase, Object.keys(first.answers), Object.keys(asked.state.answers)]).toEqual(['interview', 'interview', ['goal'], ['goal', 'why']]);
+    expect([first.phase, asked.state.phase, Object.keys(first.answers), Object.keys(asked.state.answers), asked.text.startsWith('ひとつ前の質問に戻りました')]).toEqual(['interview', 'interview', ['goal'], [], true]);
     // 確定した手 (「進めて」) も、戻さない。期限を変えて、同じ話で確定した手も
     expect(coachTurn(PLAN, '元に戻して', TODAY)).toBeNull();
     const started = say(REVIEW, '期限を1か月延ばして。進めて').state;
