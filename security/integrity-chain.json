@@ -5086,6 +5086,14 @@
       "leafCount": 227,
       "note": "update integrity-chain.cjs,artifact-freshness.cjs,hoist-styles.cjs,vite.config.ts",
       "hash": "ac6585613c6aa25689cb5da165d2869c409f67151430cc15212d5ec27257d733"
+    },
+    {
+      "index": 607,
+      "prevHash": "ac6585613c6aa25689cb5da165d2869c409f67151430cc15212d5ec27257d733",
+      "merkleRoot": "0aded18719f579be30ad0e50709a6674a3fbd776d1fdc2bfa260d028fa7c3b2f",
+      "leafCount": 227,
+      "note": "update ci.yml",
+      "hash": "39da97794e3170247fe40d6ec061f9b5f9e6f546467aba959248e42724d2b972"
     }
   ],
   "tipManifest": {
@@ -5099,7 +5107,7 @@
     ".cursor/rules/20-gates.mdc": "821205069a9f0fae121e92be6826342bce6e765a34bea95c7ebc36c57b234da4",
     ".cursor/rules/30-conventions.mdc": "ecc268597f19300ff8c9e574d25ae92f34f6ddb9ec13776fb5162c32f6c0ba50",
     ".github/dependabot.yml": "5fb436726dc2b51f99162653885c40cafae5d57d6deb0f4f5b5449e6b202493f",
-    ".github/workflows/ci.yml": "567cdbe1e21ad262e10fbcbf5393ecab4dadd449e4da3c0125b24bf8d05f458c",
+    ".github/workflows/ci.yml": "8b3422eed14b0a9e74804e3a847b530419b37fb7ab2ba310e79f67d017632478",
     ".github/workflows/dependency-audit.yml": "469d4d0f395b3054db58e2691dea9337481029711b3e82e516f2e5e48f7be3e4",
     ".github/workflows/e2e.yml": "37fcc7977ebb6940142559a7fcc2d7b555810e9ed2f97166021a61ae94d24720",
     ".github/workflows/gateway-browser.yml": "8f9014cdfb6c740a40943a924b258fad342fc36d96f99b14edf3dce142480c22",
