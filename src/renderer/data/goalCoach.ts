@@ -4807,7 +4807,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (named !== null) return named;
   // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   if (other === null || other.state === null) return other;
@@ -5144,6 +5144,55 @@ const REST_BACK_ALL = new RegExp(
   'u',
 );
 /**
+ * 今日の予定に入れたい・今日やりたいと言われたタスクの、いまの様子と、入れる言い方 (2026-12-28)。
+ * 今日の予定は、優先度の高い順・期日の早い順に、使える時間に収まる分だけ並ぶ。入っていない物を今日やる道は、優先度を上げること。
+ * 出す言い方は、そのまま話すと、そのタスクが今日の予定に入る物だけ (入らないときは、言い方を出さない)。
+ */
+function todayNote(state: CoachState, ids: readonly number[], today: string): { readonly text: string; readonly chips: readonly string[] } {
+  const listed = dailyPlan(state, today).items.map((n) => n.id);
+  const node = (id: number): GoalNode | undefined => state.nodes.find((n) => n.id === id && n.kind === 'task');
+  const inList = ids.filter((id) => listed.includes(id));
+  const done = ids.filter((id) => !inList.includes(id) && (node(id)?.done === true || (node(id) !== undefined && isHabit(node(id) as GoalNode) && !habitDue(node(id) as GoalNode, today))));
+  const out = ids.filter((id) => !inList.includes(id) && !done.includes(id));
+  // 優先度を上げると今日の予定に入る物だけ、その言い方を出す。
+  const says = out.map((id) => `#${id} の優先度を上げて`).filter((say, i) => {
+    const next = stepTurn(state, say, today)?.state ?? null;
+    return next !== null && dailyPlan(next, today).items.some((n) => n.id === out[i]);
+  });
+  const text = [
+    inList.length === 0 ? '' : `${numbers(inList, '・')} は、いまも今日の予定に入っています。`,
+    done.length === 0 ? '' : `${numbers(done, '・')} は、すでに済んでいます。`,
+    out.length === 0 ? '' : `${numbers(out, '・')} は、使える時間に収まらないので、今日の予定に並んでいません (優先度の高い順・期日の早い順に並びます)。`,
+    says.length === 0 ? '' : `今日やるなら、${says.map((say) => `「${say}」`).join('')}と話してください (優先度を上げた物は、済むまで先に並びます)。`,
+  ].join('');
+  return { text, chips: says };
+}
+/** 今日やりたい・先にやりたいタスクを言う話 (「今日は #6 をやりたい」「#8 から始める」「先に #8 をやります」「#8 を先に」)。話のぜんぶがこの話のときだけ読む。組は、番号の並び。 */
+const PICK_ASK = new RegExp(
+  `^(?:(?:今日|本日)(?:は|、)?\\s*|(?:まず|先に|最初に|とりあえず)(?:は)?、?\\s*)?(${REST_IDS})\\s*(?:を|から|は|に)?\\s*(?:(?:(?:今日|本日|先に|最初に|まず|いま|今から|今)\\s*)?(?:やりたい|やる|やります|やろう|やっておきたい|やっておく|始めたい|始める|始めます|はじめたい|はじめる|進めたい|進める|進めます|手を付けたい|手をつけたい|取りかかりたい|取り掛かりたい|取りかかる|着手したい|着手する|着手します)(?:です|と思う|と思います|な|かな|ね)?|(?:先|最初)(?:に|で)?(?:して|する|します|したい)?\\s*${PLEASE})[。.!！\\s]*$`,
+  'u',
+);
+/**
+ * 今日やりたいタスクを言う話 (2026-12-28)。何も変えずに、今日の予定に入っているか・入っていないわけ・入れる言い方を答える。
+ * 直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。優先度は、頼まれたときだけ上げる (上げると、済むまで先に並ぶので)。
+ */
+function pickTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const m = PICK_ASK.exec(numbered(plainAsk(rawText)));
+  if (m === null) return null;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  // 「何も変えていません」は付けない: ほかの頼みの後ろに続けて読まれることがあり (「#4 は 1 週間延ばして、#5 は今日やりたい」)、前の頼みで変えた後では偽になる。
+  const still = (text: string, chips: readonly string[] = []): CoachTurn => turn(from, text, [...chips, ...afterMove(state)], related);
+  if (state.phase !== 'active') return still('今日の予定は、計画を確定した後に使えます。');
+  const ids = [...new Set(taskIdsIn(String(m[1])))];
+  const lost = ids.filter((id) => !state.nodes.some((n) => n.id === id && n.kind === 'task'));
+  if (lost.length > 0) return turn(from, `${numbers(lost, '・')} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const rested = ids.filter((id) => restedToday(state, today).includes(id));
+  if (rested.length > 0) return still(`${numbers(rested, '・')} は、今日の予定から外してあります。今日やるなら、「${restBackSay(rested)}」と話してください。`, [restBackSay(rested)]);
+  const note = todayNote(from, ids, today);
+  return still(note.text, note.chips);
+}
+/**
  * 今日の予定からだけ外す・戻す 1 手 (2026-12-26)。期日も計画も変えない。印は、その日の間だけ効く。
  * 話の全部がこの頼みのときだけ読む (「やらない？」のような問いは、頼みの形に合わないので読まない)。ほかの話なら undefined。
  * 直す前は、「今日は #4 をやらない」に「計画から外しますか？」と聞き、「#4 を今日の予定から外して」には、#4 が並んだままの予定を返していた。
@@ -5183,7 +5232,11 @@ function restTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   };
   if (off === null && !wholeOff) {
     const out = ids.filter((id) => !now.includes(id));
-    if (out.length > 0) return still(`${numbers(out, '・')} は、今日の予定から外していません。`);
+    // 外していない物を「今日の予定に入れて」と言われたら、いまの様子と、入れる言い方も答える (直す前は、「外していません」だけだった)。
+    if (out.length > 0) {
+      const note = todayNote(from, out, today);
+      return turn(from, `${numbers(out, '・')} は、今日の予定から外していません。${note.text}何も変えていません。`, [...note.chips, ...afterMove(state)], related);
+    }
     const next = kept(now.filter((id) => !ids.includes(id)));
     const listed = dailyPlan(next, today).items;
     const where = ids.every((id) => listed.some((n) => n.id === id)) ? '今日の予定に戻しました。' : '今日の予定の候補に戻しました (使える時間に収まらない分は、今日の予定には並びません)。';
