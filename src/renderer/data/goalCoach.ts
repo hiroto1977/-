@@ -4683,6 +4683,39 @@ function stepAskTurn(state: CoachState, q: (typeof QUESTIONS)[number], rawText: 
   if (asks) return reply(`いまの言葉は質問のように読めるので、まだ答えとして受け取っていません。${STEP_HELP[q.key]}`, plain);
   return null;
 }
+/** タスクの中身を、番号で指して尋ねる話 (「#4 は何？」「#4 の期日は？」「#4 は何分？」「#4 を見せて」)。話のぜんぶがこの問いのときだけ読む。組は、番号。 */
+const TASK_SHOW = new RegExp(`^#\\s*([0-9]{1,4})\\s*(?:の\\s*(?:期日|期限|締め?切り?|時間|所要時間|名前|題名?|タイトル|内容|中身|詳細|情報|状態|優先度))?\\s*${SHOW_TAIL}`, 'u');
+/**
+ * タスクの中身を尋ねる話 (2026-12-28)。名前・状態・期日・時間・段階と、変える言い方を答える。何も変えない。
+ * 直す前は、進行中はコーチが応えず (計画を知らない係へ回っていた)、計画の確認中は確認の案内だけを返した。
+ * やり方を尋ねる話 (「#4 は何をすればいい？」) は、読まない (コーチは、タスクの進め方までは知らない)。
+ * 前からの読みが答える話 (「#4 はいつまで？」= 期日の聞き返し・「#4 の優先度は？」= 様子と言い方・確認中の「#4 の期日は？」) は、そのまま。
+ */
+function taskShowTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const m = TASK_SHOW.exec(hashed(plainAsk(rawText)));
+  if (m === null) return null;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const id = Number(m[1]);
+  const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
+  if (node === undefined) return turn(from, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const habit = isHabit(node);
+  const done = node.done || (habit && !habitDue(node, today));
+  const stage = state.nodes.find((n) => n.id === node.parent && n.kind === 'milestone');
+  const lines = [
+    `#${id} 「${node.title}」`,
+    `・状態: ${habit ? `${cycleLabel(node.repeat as HabitCycle)}の習慣 (${node.repeat === 'weekly' ? '今週' : '今日'}の分は${done ? '完了' : '未完了'})` : done ? '完了' : '未完了'}`,
+    ...(habit ? [] : [`・期日: ${node.due ?? 'なし'}${!done && node.due !== null && node.due < today ? ' (過ぎています)' : ''}`]),
+    `・時間: ${node.minutes} 分`,
+    ...(priorityOf(node) === 0 ? [] : [`・優先度: ${priorityOf(node)}`]),
+    ...(stage === undefined ? [] : [`・段階: 「${stage.title}」`]),
+    ...(state.phase === 'active' && !done ? [`・今日の予定: ${dailyPlan(state, today).items.some((n) => n.id === id) ? '入っています' : '入っていません'}`] : []),
+  ];
+  // 出す言い方は、そのまま話すと効く物だけ。
+  const says = (done ? [] : [`#${id} 完了`, `#${id} の期日を延ばす: 3日間`, `#${id} を ${String([15, 30].find((min) => min !== node.minutes))}分にする`]).filter((say) => works(from, say, today));
+  const how = says.length === 0 ? '' : `\n変えるときは、${says.map((say) => `「${say}」`).join('')}のように話してください。`;
+  return turn(from, `${lines.join('\n')}${how}`, [...says, state.phase === 'review' ? '進めて' : '今日の予定'], related);
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4717,6 +4750,11 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   const other = otherTurn(withoutAsked(state), rawText, today);
   const named = other === null || (other.state !== null && !changesPlan(state, other.state)) || SEVERAL.test(v) ? titledTurn(state, rawText, today) : null;
   if (named !== null) return named;
+  // タスクの中身を尋ねる話 (「#4 の期日は？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
+  if (other === null || (talk === null && other.text === WAITING)) {
+    const shown = taskShowTurn(state, rawText, today);
+    if (shown !== null) return heldTurn(state, shown);
+  }
   if (other === null || other.state === null) return other;
   // 別の事を聞いた直後の「はい」「このままでいい」は、計画の確定ではない (「期限を1か月延ばして進めて」は、変えてから確定する)。
   if (state.phase === 'review' && state.dueFor !== undefined && other.state.phase === 'active' && !changesPlan(state, other.state) && !/この(?:計画|プラン|内容)で/u.test(v) && (!agreesWith(v).go || (said !== null && /^(?:はい|うん|ええ|ok|オッケー|了解|承知|わか|分か|お願い|よろしく|大丈夫|いいです|どうぞ|そう|じゃあ?|では|あ[、,\s])|それで/u.test(v)))) return turn(withoutAsked(state), REVIEW_ASK, REVIEW_CHIPS);
