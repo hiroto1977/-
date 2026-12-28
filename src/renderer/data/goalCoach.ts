@@ -4051,6 +4051,11 @@ const nameExit = (rawText: string, said: CoachTurn): CoachTurn =>
     ? said
     : { ...said, text: `${said.text}\n\n(コーチの終了の話は、まだ何もしていません。終了するなら「コーチを終了」とだけ話してください)`, suggestions: [...new Set([...said.suggestions, 'コーチを終了'])] };
 /** 終了・やり直しの案内の後に「続けます」と言われたら、いまの問いか、計画がそのまま在ることを言う。 */
+/** 聞き取りの途中の、ひとつ前の質問へ戻る頼み (「戻って」「前の質問に戻って」「さっきの答えを直したい」)。話のぜんぶがこの頼みのときだけ読む。 */
+const STEP_BACK = new RegExp(
+  `^(?:(?:(?:(?:ひと|一|1)つ)?(?:前|まえ)|さっき|直前)?(?:の(?:質問|問い|設問|答え|回答))?(?:に|へ|まで)?\\s*(?:(?:元|もと)に)?(?:戻|もど)(?:る|って|して|りたい|したい|ります)|(?:(?:(?:(?:ひと|一|1)つ)?(?:前|まえ)|さっき|直前|いま|今)の)?(?:答え|回答)?を\\s*(?:(?:直|なお)(?:す|して|したい)|変え(?:る|て|たい)|訂正(?:する|して|したい)|(?:間違|まちが)え(?:た|ました)))\\s*${PLEASE}[\\s。．.!！]*$`,
+  'u',
+);
 function keptOnTurn(state: CoachState, head = 'コーチを続けます。'): CoachTurn {
   const q = state.phase === 'interview' ? nextQuestion(state) : null;
   const ask = state.phase === 'persona' ? personaAsk() : state.phase === 'review' || (state.phase === 'interview' && q === null) ? REVIEW_ASK : q === null ? '目標と計画は、そのままです。' : `${q.ask}\n${coachOptions(state, q.key).note}`.trimEnd();
@@ -4254,6 +4259,17 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     // 聞き取りが全部済んでいる控え (保存値・古い版から来うる) は、ここで計画を作る (2026-12-23)。直す前は
     // 「「進めて」と答えると計画を作ります」と言いながら、何と答えても同じ文を返し続けていた。
     if (q === null) return builtPlanTurn(state, today, related);
+    // ひとつ前の質問へ戻る頼みは、答えとして受け取らない (2026-12-28)。直す前は、「前の質問に戻って」が、そのまま目標などの答えになっていた。
+    // 戻ると、前の答えを 1 つだけ消して聞き直す (消した答えは、返事とボタンに出す)。
+    if (STEP_BACK.test(plain)) {
+      const at = QUESTION_KEYS.indexOf(q.key);
+      const prev = QUESTIONS[at - 1];
+      if (prev === undefined) return turn(state, `これが最初の質問なので、戻る先がありません。立場から選び直すなら「やり直し」とだけ話してください。\n\n${q.ask}`, coachOptions(state, q.key).chips, related);
+      const old = state.answers[prev.key] ?? '';
+      const back: CoachState = { ...state, answers: Object.fromEntries(Object.entries(state.answers).filter(([k]) => k !== prev.key)) };
+      const options = coachOptions(back, prev.key);
+      return turn(back, `ひとつ前の質問に戻りました (前の答え「${old}」は消しました。同じでよければ、もう一度答えてください)。\n(${at}/${QUESTIONS.length}) ${prev.ask}\n${options.note}`.trimEnd(), [...new Set([old, ...options.chips])], related);
+    }
     // コーチのことを聞いた話は、答えとして受け取らない (「教室のコーチを終了して独立したい」は答え)。仕事のコーチの話かもしれないので、もう一度言えば受け取る。
     // コーチへの頼みだけの話 (「もうやめたい」「最初からやり直したい」「4番を消して」) と問い (「コーチを終了したらデータはどうなる？」) は、何度言われても案内する。
     const asks = /(?:(?<!たか)[?？]|(?:です|ます|ません)か。?)\s*$/u.test(plain);
