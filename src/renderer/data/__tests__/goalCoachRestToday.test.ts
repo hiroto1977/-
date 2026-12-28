@@ -84,7 +84,7 @@ describe('ゴールコーチ: 今日の予定からだけ外す', () => {
     const plain = say(PLAN, '#4 は今日やる');
     expect([plain.state.rest, plain.text.includes('期日は、まだ変えていません')]).toEqual([undefined, true]);
     const none = say(PLAN, '#4 を今日の予定に戻す');
-    expect([none.state.rest, none.text]).toEqual([undefined, '#4 は、今日の予定から外していません。何も変えていません。']);
+    expect([none.state.rest, none.text]).toEqual([undefined, '#4 は、今日の予定から外していません。#4 は、いまも今日の予定に入っています。何も変えていません。']);
     // 時間に収まらなくなった物は、「候補に戻しました」と言う
     const busy = talk(PLAN, ['#4 は今日は休む', '#6 の優先度を上げて', '#8 の優先度を上げて']);
     const late = say(busy, '#4 を今日の予定に戻す');
