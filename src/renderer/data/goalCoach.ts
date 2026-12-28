@@ -4275,8 +4275,10 @@ const TASK_SPAN = '(?:([0-9]{1,2})\\s*時間\\s*(半)?\\s*(?:([0-9]{1,3})\\s*分
 const TASK_MINUTES_SET = new RegExp(`^#\\s*([0-9]+)\\s*(?:の\\s*${TASK_TIME_NAME})?\\s*[をは]\\s*${TASK_SPAN}\\s*${REVISE_END}$`, 'u');
 /** 「#4 を10分短くして」「#4 の時間を5分長くする」。 */
 const TASK_MINUTES_MOVE = new RegExp(`^#\\s*([0-9]+)\\s*(?:の\\s*${TASK_TIME_NAME})?\\s*[をは]\\s*${TASK_SPAN}\\s*(短|長)く\\s*(?:する|して|したい|します)\\s*${PLEASE}$`, 'u');
-/** 新しい時間を言わない頼み (「#4 の時間を変えたい」)。 */
-const TASK_MINUTES_ASK = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TIME_NAME}\\s*[をは]\\s*${REVISE_VERB}\\s*${PLEASE}$`, 'u');
+/** 増やす・減らす頼みの動詞。 */
+const MORE_LESS = '(?:増や|減ら)(?:す|して|したい|します)';
+/** 新しい時間を言わない頼み (「#4 の時間を変えたい」「#4 の時間を増やして」「#4 の時間を短くしたい」)。 */
+const TASK_MINUTES_ASK = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TIME_NAME}\\s*[をは]\\s*(?:もっと|もう少し|少し)?\\s*(?:${REVISE_VERB}|${MORE_LESS}|(?:長|短)く\\s*(?:する|して|したい|します))\\s*${PLEASE}$`, 'u');
 /** 名前を変える頼みの、: より前 (「#4 の名前を変える」「#4 の名前」)。 */
 const TASK_TITLE_HEAD = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\\s*(?:[をは]\\s*(?:${REVISE_VERB}|書き換え(?:る|て|たい|ます))?)?\\s*${PLEASE}$`, 'u');
 /** 新しい名前を言わない頼み (「#4 の名前を変えたい」)。 */
@@ -4379,12 +4381,12 @@ function reviseTurn(state: CoachState, rawText: string, today: string): CoachTur
 }
 /** 毎日の使える時間の呼び方 (「使える時間」「1日に使える時間」「毎日の作業時間」「1日の時間」)。 */
 const DAILY_TIME = '(?:(?:1日|毎日|平日|日々)(?:に|の|あたりの?|当たりの?)?\\s*(?:使える|かけられる|取れる|作業)?時間|(?:使える|かけられる|取れる)時間)';
-/** 増やす・減らす頼みの動詞。 */
-const MORE_LESS = '(?:増や|減ら)(?:す|して|したい|します)';
 /** 「使える時間を2時間に変えて」「1日の時間を30分にする」「1日30分にして」「毎日2時間に増やしたい」。 */
 const DAILY_SET = new RegExp(`^(?:${DAILY_TIME}\\s*[をは]|(?:1日|毎日|平日)\\s*(?:に|は)?)\\s*${TASK_SPAN}\\s*(?:に|へ)\\s*(?:する|して|したい|します|${REVISE_VERB}|${MORE_LESS})?\\s*${PLEASE}$`, 'u');
 /** 新しい時間を言わない頼み (「使える時間を変えたい」「1日の時間を増やしたい」)。 */
 const DAILY_ASK = new RegExp(`^${DAILY_TIME}\\s*[をは]\\s*(?:${REVISE_VERB}|${MORE_LESS})\\s*${PLEASE}$`, 'u');
+/** 何の時間かを言わずに、増やす・減らすと言った頼み (「時間を増やして」「時間を減らしたい」)。毎日の使える時間の話として、何分にするかを聞く (タスクの時間の言い方も添える)。 */
+const BARE_TIME_ASK = new RegExp(`^(?:もっと|もう少し|少し)?\\s*時間\\s*[をは]\\s*(?:もっと|もう少し|少し)?\\s*${MORE_LESS}\\s*${PLEASE}$`, 'u');
 /** 今日だけの時間を言う、言い終わり (「…しかない」「…だけ」「…使える」「…にして」)。 */
 const TODAY_TAIL = '(?:しか\\s*(?:ない|無い|ありません|(?:でき|出来|取れ|使え|やれ)(?:ない|ません))(?:です)?|だけ(?:です|にする|にして|やる|やります|できる|できます|使える|使えます)?|(?:使え|でき|出来|取れ|やれ)(?:る|ます)|に\\s*(?:する|して|したい|します))';
 /** 「今日は30分しかない」「今日は30分だけ」「今日は2時間使える」「今日だけ45分にして」。 */
@@ -4397,14 +4399,15 @@ const TODAY_BACK = new RegExp(`^(?:今日|本日)の(?:使える)?時間\\s*[を
 
 /** 毎日の使える時間を変える言い方。 */
 const dailySay = (minutes: number): string => `使える時間を ${minutes}分に変える`;
-/** 使える時間を変える頼みの読み。`minutes` が null なら、新しい時間を言っていない。 */
-type HoursAsk = { readonly scope: 'daily' | 'today'; readonly minutes: number | null } | { readonly scope: 'back' };
+/** 使える時間を変える頼みの読み。`minutes` が null なら、新しい時間を言っていない。`bare` は、何の時間かを言っていない (「時間を増やして」)。 */
+type HoursAsk = { readonly scope: 'daily' | 'today'; readonly minutes: number | null; readonly bare?: true } | { readonly scope: 'back' };
 /** 使える時間を変える頼みか。話のぜんぶがその頼みのときだけ読む。 */
 function hoursAsk(rawText: string): HoursAsk | null {
   const t = plainAsk(rawText);
   const daily = DAILY_SET.exec(t);
   if (daily !== null) return { scope: 'daily', minutes: spanAt(daily, 1) };
   if (DAILY_ASK.test(t)) return { scope: 'daily', minutes: null };
+  if (BARE_TIME_ASK.test(t)) return { scope: 'daily', minutes: null, bare: true };
   const day = TODAY_SET.exec(t);
   if (day !== null) return { scope: 'today', minutes: spanAt(day, 1) };
   if (TODAY_FEW.test(t)) return { scope: 'today', minutes: null };
@@ -4436,7 +4439,10 @@ function hoursTurn(state: CoachState, rawText: string, today: string): CoachTurn
     const { minutes } = ask;
     if (minutes === null) {
       const picks = [30, 60, 120].filter((m) => m !== usual).slice(0, 2).map(dailySay);
-      return still(`1 日に使える時間は、いま ${usual} 分です。何分にしますか？ 「${String(picks[0])}」のように話してください (${width})。`, [...picks, ...afterMove(state)]);
+      // 何の時間かを言わない頼みには、タスクの時間の言い方も添える (進行中で、済んでいないタスクが在るとき)。
+      const task = ask.bare === true && state.phase === 'active' ? state.nodes.find((n) => n.kind === 'task' && !n.done) : undefined;
+      const hint = task === undefined ? '' : `タスクの時間を変えるなら、「#${task.id} を ${String([15, 30].find((m) => m !== task.minutes))}分にする」のように、番号を付けて話してください。`;
+      return still(`1 日に使える時間は、いま ${usual} 分です。何分にしますか？ 「${String(picks[0])}」のように話してください (${width})。${hint}`, [...picks, ...afterMove(state)]);
     }
     if (minutes < MIN_DAILY_MINUTES || minutes > MAX_DAILY_MINUTES) return still(`1 日に使える時間は、${width}で言ってください (いまは ${usual} 分)。`);
     if (minutes === usual) return still(`1 日に使える時間は、もう ${usual} 分です。`);
