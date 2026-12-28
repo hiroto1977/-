@@ -1080,7 +1080,8 @@ function withDays(unread: CoachTurn, before: CoachState, text: string, today: st
 }
 /** 日の言い方を日付に替えて行う。1 日に決まらない言い方 (「3月上旬」) は、計画を変えずに、その日でよいかを聞く。替える言葉が無ければ null。 */
 function datedTurn(state: CoachState, text: string, today: string): CoachTurn | null {
-  if ((state.phase !== 'active' && state.phase !== 'review') || KEEPS_WORDS.test(text.normalize('NFKC'))) return null;
+  // タスクの名前を変える頼みは、日の言葉を替えずに読む (新しい名前の中の「来週の月曜」を、日付に書き換えない)。
+  if ((state.phase !== 'active' && state.phase !== 'review') || KEEPS_WORDS.test(text.normalize('NFKC')) || reviseAsk(text) !== null) return null;
   const [sure, span] = [datedText(text, today), datedText(text, today, true)];
   if (span === sure) return sure === text ? null : stepTurn(state, sure, today);
   const t = stepTurn(state, span, today);
@@ -4154,6 +4155,95 @@ export function coachAside(state: CoachState | null, rawText: string, emotionMar
   if (EXIT_WORD.test(t)) return '\n\n(コーチは続いています。終了するなら「コーチを終了」とだけ話してください)';
   return state.phase === 'review' && /進め|始め/u.test(t) ? `\n\n(${REVIEW_ASK})` : '';
 }
+/** 変える頼みの動詞 (「変える」「変更して」「直したい」)。 */
+const REVISE_VERB = '(?:変える|変えて|変えたい|変えます|変更(?:する|して|したい|します)?|直す|直して|直したい|直します)';
+/** 変える頼みの言い終わり (「…に」「…にして」「…に変更お願いします」)。問い (「…にしてもいい？」) と打ち消しには当たらない。 */
+const REVISE_END = `(?:に|へ)\\s*(?:する|して|したい|します|${REVISE_VERB})?\\s*${PLEASE}`;
+/** タスクの時間の呼び方 (「#4 の時間を」「#4 の所要時間は」)。 */
+const TASK_TIME_NAME = '(?:所要|作業)?時間';
+/** タスクの名前の呼び方。 */
+const TASK_TITLE_NAME = '(?:名前|名称|題名?|タイトル|件名)';
+/** 時間の長さ (「30分」「1時間」「1時間半」「1時間10分」)。組は、時間・半・分 (時間の後ろ)・分だけ。 */
+const TASK_SPAN = '(?:([0-9]{1,2})\\s*時間\\s*(半)?\\s*(?:([0-9]{1,3})\\s*分)?|([0-9]{1,3})\\s*分)間?';
+/** 「#4 を30分にして」「#4 の時間を20分に変更して」「#4 は15分に」。 */
+const TASK_MINUTES_SET = new RegExp(`^#\\s*([0-9]+)\\s*(?:の\\s*${TASK_TIME_NAME})?\\s*[をは]\\s*${TASK_SPAN}\\s*${REVISE_END}$`, 'u');
+/** 「#4 を10分短くして」「#4 の時間を5分長くする」。 */
+const TASK_MINUTES_MOVE = new RegExp(`^#\\s*([0-9]+)\\s*(?:の\\s*${TASK_TIME_NAME})?\\s*[をは]\\s*${TASK_SPAN}\\s*(短|長)く\\s*(?:する|して|したい|します)\\s*${PLEASE}$`, 'u');
+/** 新しい時間を言わない頼み (「#4 の時間を変えたい」)。 */
+const TASK_MINUTES_ASK = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TIME_NAME}\\s*[をは]\\s*${REVISE_VERB}\\s*${PLEASE}$`, 'u');
+/** 名前を変える頼みの、: より前 (「#4 の名前を変える」「#4 の名前」)。 */
+const TASK_TITLE_HEAD = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\\s*(?:[をは]\\s*(?:${REVISE_VERB}|書き換え(?:る|て|たい|ます))?)?\\s*${PLEASE}$`, 'u');
+/** 新しい名前を言わない頼み (「#4 の名前を変えたい」)。 */
+const TASK_TITLE_ASK = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\\s*[をは]\\s*(?:${REVISE_VERB}|書き換え(?:る|て|たい|ます))\\s*${PLEASE}$`, 'u');
+/** 「#4 の名前を「新しい名前」に変えて」の、「 より前。 */
+const TASK_TITLE_LEAD = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\\s*[をは]$`, 'u');
+/** 同じく、」より後ろ。 */
+const TASK_TITLE_TAIL = new RegExp(`^(?:(?:に|へ)\\s*書き換え(?:る|て|たい|ます)\\s*${PLEASE}|${REVISE_END})$`, 'u');
+
+/** タスクの時間・名前を変える頼みの読み。新しい値を言っていなければ null (`minutes` は、いまの分から新しい分を出す)。 */
+type ReviseAsk = { readonly id: number; readonly title: string | null } | { readonly id: number; readonly minutes: ((now: number) => number) | null };
+/**
+ * タスクの時間・名前を変える頼みか。話のぜんぶがその頼みのときだけ読む (番号は「#4」「4番」「タスク4」)。
+ * 新しい名前は、言ったままの字で受ける (: の後ろか、「」の中)。番号だけで言う「#4 を「…」に変えて」は読まない (期日の話かもしれない)。
+ */
+function reviseAsk(rawText: string): ReviseAsk | null {
+  const raw = rawText.trim();
+  const head = (v: string): string => hashed(plainAsk(v));
+  const colon = /^([^:：]{1,60})[:：]([\s\S]*)$/u.exec(raw);
+  const named = colon === null ? null : TASK_TITLE_HEAD.exec(head(String(colon[1])));
+  if (colon !== null && named !== null) return { id: Number(named[1]), title: String(colon[2]) };
+  const quoted = /^([^「『]{1,40})[「『]([\s\S]*)[」』]([^「『」』]{0,40})$/u.exec(raw);
+  const lead = quoted === null ? null : TASK_TITLE_LEAD.exec(head(String(quoted[1])));
+  if (quoted !== null && lead !== null && TASK_TITLE_TAIL.test(plainAsk(String(quoted[3])))) return { id: Number(lead[1]), title: String(quoted[2]) };
+  const t = head(raw);
+  const bare = TASK_TITLE_ASK.exec(t);
+  if (bare !== null) return { id: Number(bare[1]), title: null };
+  const span = (m: RegExpExecArray): number => (m[5] === undefined ? Number(m[2]) * 60 + (m[3] === undefined ? 0 : 30) + Number(m[4] ?? '0') : Number(m[5]));
+  const set = TASK_MINUTES_SET.exec(t);
+  if (set !== null) return { id: Number(set[1]), minutes: () => span(set) };
+  const move = TASK_MINUTES_MOVE.exec(t);
+  if (move !== null) return { id: Number(move[1]), minutes: (now) => now + span(move) * (move[6] === '短' ? -1 : 1) };
+  const ask = TASK_MINUTES_ASK.exec(t);
+  return ask === null ? null : { id: Number(ask[1]), minutes: null };
+}
+/**
+ * タスクの時間・名前を変える 1 手 (2026-12-28)。期日も、ほかのタスクも変えない。時間は ${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES} 分 (保存値が読める幅)。
+ * 新しい値を言わない頼み・幅の外・完了した物・タスクでない番号には、何も変えずに答える。変えた後は、戻す言い方を返事に書く
+ * (すぐ次の「元に戻して」でも戻る —— `isPlainEdit`)。ほかの話なら null。直す前は、コーチが応えなかった。
+ */
+function reviseTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const ask = reviseAsk(rawText);
+  if (ask === null) return null;
+  const { id } = ask;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const still = (text: string, chips: readonly string[] = afterMove(state)): CoachTurn => turn(from, `${text}何も変えていません。`, chips, related);
+  if (state.phase !== 'active') return still('タスクの名前と時間は、計画を確定した後に変えられます。');
+  const node = state.nodes.find((n) => n.id === id);
+  if (node === undefined) return still(`${id} 番のタスクは、計画にありません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて']);
+  if (node.kind !== 'task') return still(`#${id} は、タスクではありません (名前と時間を変えられるのは、タスクだけです)。`, ['全体を見せて']);
+  const name = `#${id} 「${node.title}」`;
+  const put = (changed: GoalNode): CoachState => ({ ...from, nodes: from.nodes.map((n) => (n.id === id ? changed : n)) });
+  if ('title' in ask) {
+    const title = clampText(ask.title ?? '', MAX_TITLE_CHARS);
+    if (BLANK_TITLE.test(title)) return still(`${name}の新しい名前を、「#${id} の名前を変える: 新しい名前」のように、: の後ろに書いてください。`);
+    if (title === node.title) return still(`#${id} は、もうその名前です。`);
+    return turn(put({ ...node, title }), `#${id} の名前を「${node.title}」から「${title}」に変えました。期日も時間も変えていません。\n戻すなら「#${id} の名前を変える: ${node.title}」と話してください。`, ['今日の予定', '全体を見せて'], related);
+  }
+  if (node.done) return still(`#${id} は、すでに完了しているので、時間は変えません。`);
+  const say = (m: number): string => `#${id} を ${m}分にする`;
+  if (ask.minutes === null) {
+    const picks = [15, 30, 45].filter((m) => m !== node.minutes).slice(0, 2).map(say);
+    return still(`${name}は、いま ${node.minutes}分 です。何分にしますか？ 「${String(picks[0])}」のように話してください (${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES} 分)。`, [...picks, '今日の予定']);
+  }
+  const minutes = ask.minutes(node.minutes);
+  if (minutes === node.minutes) return still(`#${id} は、もう ${minutes}分 です。`);
+  if (minutes < MIN_SPLIT_MINUTES || minutes > MAX_TASK_MINUTES) {
+    return still(`タスクの時間は、${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES} 分で言ってください (${name}は、いま ${node.minutes}分)。${minutes > MAX_TASK_MINUTES ? 'もっと掛かる作業は、「追加: ○○」でタスクを分けて足せます。' : ''}`);
+  }
+  const next = put({ ...node, minutes });
+  return turn(next, `${name}の時間を ${node.minutes}分 から ${minutes}分 に変えました。期日は変えていません。\n戻すなら「${say(node.minutes)}」と話してください。\n\n${renderPlan(next, today)}`, [say(node.minutes), ...planChips(next, today)], related);
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4163,6 +4253,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (answer !== null) return answer;
   if (state.phase !== 'review' && state.phase !== 'active') return otherTurn(withoutAsked(state), rawText, today, sure);
   // 計画の確認中に、計画を変えずに返した後の「はい」では、確定しない (`heldTurn`)。
+  const revised = reviseTurn(state, rawText, today);
+  if (revised !== null) return heldTurn(state, revised);
   const rested = restTurn(state, rawText, today) ?? namedRestTurn(state, rawText, today);
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
