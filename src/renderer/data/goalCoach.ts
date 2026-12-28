@@ -4510,12 +4510,20 @@ const ANSWERS_BACK = new RegExp(
 );
 /** 理由・指標を、コロンの後ろに書いて変える頼みの頭 (「理由を変える」「目的を変える」「指標を直して」)。組は、質問の名前。 */
 const ANSWER_SET_HEAD = new RegExp(`^(理由|目的|指標|測り方)を\\s*(?:変え(?:る|て)|かえ(?:る|て)|書き換え(?:る|て)|直(?:す|して)|なお(?:す|して)|変更(?:する|して)?)\\s*${PLEASE}$`, 'u');
+/** いまの答えを尋ねる言い終わり (「…は何？」「…はいつですか」「…は？」「…を教えて」)。問いの言葉が無いときは、？ が要る。 */
+const SHOW_TAIL = `(?:(?:は|って)\\s*(?:(?:何|なに|なん|いつ|何分|何時間|どれ(?:くらい|ぐらい))(?:まで)?(?:ですか|でしたっけ|だっけ|でしたか|だった|でした)?[\\s。．.?？]*|[?？]+)|を\\s*(?:教えて|見せて|確認して|確認したい|知りたい|思い出したい)\\s*${PLEASE}[\\s。．.!！]*)$`;
+/** 聞き取りの答えを、名前で指して尋ねる話 (「目標は何？」「期限はいつ？」「理由を教えて」)。話のぜんぶがこの問いのときだけ読む。組は、質問の名前。 */
+const ANSWER_SHOW = new RegExp(`^(?:(?:私|わたし|自分|いま|今|現在)の)?(目標|目的|ゴール|理由|期限|締め?切り?|${DAILY_TIME}|指標|測り方|障害)(?:の答え)?${SHOW_TAIL}`, 'u');
+/** 聞き取りの答えをまとめて尋ねる話 (「聞き取りの答えを教えて」「私の答えを見せて」)。だれの答えかを言わない「答えを教えて」は、読まない (ほかの物の答えかもしれない)。 */
+const ANSWERS_SHOW = new RegExp(`^(?:(?:聞き取り|最初|私|わたし|自分)の(?:答え|回答)|聞き取りの内容)${SHOW_TAIL}`, 'u');
 /** 聞き取りの答えの、返事での呼び方。 */
 const ANSWER_LABEL: Readonly<Record<QuestionKey, string>> = { goal: '目標', why: '理由', due: '期限', hours: ' 1 日に使える時間', measure: '指標', blocker: '障害' };
 /** 聞き取りの答えを直す頼みの読み。`key` が null なら、どの答えかを言っていない。`value` が null なら、新しい答えを言っていない。 */
 interface AnswerAsk {
   readonly key: QuestionKey | null;
   readonly value: string | null;
+  /** 直す頼みではなく、いまの答えを尋ねている。 */
+  readonly show?: true;
 }
 /**
  * 計画を作った後の、聞き取りの答えを直す頼みか。話のぜんぶがその頼みのときだけ読む。
@@ -4529,7 +4537,11 @@ function answerAsk(rawText: string): AnswerAsk | null {
   const t = plainAsk(raw);
   const name = STEP_NAMED.exec(t)?.[1];
   if (name !== undefined) return CHANGE_GOAL_HEAD.test(t) || CHANGE_DUE_HEAD.test(t) ? null : { key: stepKey(name) ?? null, value: null };
-  return ANSWERS_BACK.test(t) ? { key: null, value: null } : null;
+  if (ANSWERS_BACK.test(t)) return { key: null, value: null };
+  // いまの答えを尋ねる話 (2026-12-28)。毎日の時間の呼び方 (「1日の時間」) は、頭の字からは引けないので、使える時間の質問にする。
+  const shown = ANSWER_SHOW.exec(t)?.[1];
+  if (shown !== undefined) return { key: stepKey(shown) ?? 'hours', value: null, show: true };
+  return ANSWERS_SHOW.test(t) ? { key: null, value: null, show: true } : null;
 }
 /**
  * 計画を作った後 (確認中・進行中) に、聞き取りの答えを直す 1 手 (2026-12-28)。
@@ -4545,7 +4557,8 @@ function answersTurn(state: CoachState, rawText: string, today: string): CoachTu
   const related = servicesOf(state);
   const review = state.phase === 'review';
   const chips = review ? REVIEW_CHIPS : ['今日の予定', '全体を見せて'];
-  const still = (text: string, first: readonly string[] = []): CoachTurn => turn(from, `まだ何も変えていません。${text}`, [...first, ...chips], related);
+  // 尋ねただけの話には、「まだ何も変えていません」を付けない (変える頼みではない)。
+  const still = (text: string, first: readonly string[] = []): CoachTurn => turn(from, `${ask.show === true ? '' : 'まだ何も変えていません。'}${text}`, [...first, ...chips], related);
   const said = (key: QuestionKey): string => `「${state.answers[key] ?? ''}」`;
   const daily = dailyMinutesOf(state);
   const hoursSay = dailySay(daily === 60 ? 90 : 60);
@@ -4568,10 +4581,11 @@ function answersTurn(state: CoachState, rawText: string, today: string): CoachTu
   const first: Readonly<Partial<Record<QuestionKey, readonly string[]>>> = { due: changeDueChips(state, today).slice(0, 2), hours: [hoursSay] };
   if (ask.key === null) {
     const lines = QUESTION_KEYS.map((key) => `・${ANSWER_LABEL[key].trim()}: ${now[key]} → ${fix[key]}`);
-    return still(`聞き取りの答えは、次のとおりです。直す物を話してください。\n${lines.join('\n')}`);
+    return still(`聞き取りの答えは、次のとおりです${ask.show === true ? ' (→ の後ろは、直すときの言い方)' : '。直す物を話してください'}。\n${lines.join('\n')}`);
   }
   const label = ANSWER_LABEL[ask.key];
   if (ask.value === null) {
+    if (ask.show === true && ask.key === 'blocker') return still(`いまの障害の答えは、${now.blocker}です。${fix.blocker}。`);
     return still(ask.key === 'blocker' ? `障害の答え (いまは${now.blocker}) は、${fix.blocker}。` : `${ask.key === 'hours' ? 'いま' : 'いまの'}${label}は、${now[ask.key]}${ask.key === 'due' ? ' ' : ''}です。直すなら、${fix[ask.key]}。`, first[ask.key]);
   }
   const value = clampText(ask.value, MAX_ANSWER_CHARS);
