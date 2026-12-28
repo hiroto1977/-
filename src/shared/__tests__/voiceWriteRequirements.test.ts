@@ -89,7 +89,7 @@ describe('台帳と許可表が食い違わない (どちらの向きにも)', (
   it('★ 台帳の項目はすべて音声から呼べる (古い項目が残っていない)', () => {
     const allowed = new Set(voiceActionPairs().map(([s, a]) => `${s}/${a}`));
     // 音声の解析器が組まず、コンシェルジュの頼み方だけが組む操作 (組む所の原文も確かめる)。
-    const CONCIERGE_ONLY: Record<string, string> = { 'gmail/create-draft': 'renderer/data/agentChain.ts' };
+    const CONCIERGE_ONLY: Record<string, string> = { 'gmail/create-draft': 'renderer/data/agentChain.ts', 'notion/create-page': 'renderer/data/agentChain.ts' };
     for (const r of VOICE_WRITE_REQUIREMENTS) {
       const key = `${r.serviceId}/${r.action}`;
       expect(allowed.has(key), `${key} は音声から呼べない`).toBe(CONCIERGE_ONLY[key] === undefined);
@@ -108,6 +108,7 @@ describe('台帳の必須項目が実装と一致する', () => {
       'github/create-issue': 'GITHUB_ISSUE_FIELDS',
       'calendar/create-event': 'CALENDAR_EVENT_FIELDS',
       'gmail/create-draft': 'GMAIL_DRAFT_FIELDS',
+      'notion/create-page': 'NOTION_PAGE_FIELDS',
     };
     // 共有の中継の置き場 (service id と file 名が違う物だけ)。
     const SHARED_API_FILE: Record<string, string> = { calendar: 'google', gmail: 'google' };
@@ -250,6 +251,7 @@ describe('断りの文面', () => {
       ['github/create-issue', '課題の作成'],
       ['calendar/create-event', '予定の作成'],
       ['gmail/create-draft', 'メールの下書きの作成'],
+      ['notion/create-page', 'ページの作成'],
       ['real-estate/record-entry', '記録の追加'],
       ['mutual-funds/record-entry', '記録の追加'],
     ]);
@@ -257,7 +259,9 @@ describe('断りの文面', () => {
     expect(voiceWriteActionLabel(undefined, undefined)).toBe('');
     expect(['to', 'subject', 'body', 'description', 'location', 'timeZone', 'channel'].map(voiceWriteFieldName)).toEqual(['宛先', '件名', '本文', '説明', '場所', '時間帯', 'チャンネル']);
     expect(voiceWriteFieldName('unknown')).toBe('unknown');
-    for (const key of ['to', 'subject', 'body', 'description', 'location', 'timeZone']) expect(FIELD_PHRASES[key]!.how).toBe('');
+    // Notion のページの親 (2026-12-28)。コンシェルジュの頼み方だけが組むので、音声の作法は無い。
+    expect(voiceWriteFieldName('parentPageId')).toBe('親のページ');
+    for (const key of ['to', 'subject', 'body', 'description', 'location', 'timeZone', 'parentPageId']) expect(FIELD_PHRASES[key]!.how).toBe('');
   });
 
   it('★ 本文・件名・記録の内容は「」で囲んで言う作法を述べる (言えば通る道を示す)', () => {
