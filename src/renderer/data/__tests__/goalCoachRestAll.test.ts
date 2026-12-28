@@ -29,6 +29,13 @@ const open = (s: CoachState): readonly number[] => s.nodes.filter((n) => n.kind 
 const BACK = '全部を今日の予定に戻す';
 const DONE = '今日 (2026-12-24) の予定を空にしました (#4・#5・#6・#8・#9・#10・#12・#13 ほか 4 件を、今日だけ外しました)。期日も計画も変えていません。明日からは、また予定の候補に戻ります。\n間違えたときは「全部を今日の予定に戻す」と話すと、今日だけ外した物がすべて戻ります。';
 
+// 2026-12-28 から、戻す物が無いときの「元に戻して」には、コーチが「戻せる変更が、いまはありません」と答える (何も戻さない)。直す前は、コーチが応えなかった。
+/** 「元に戻して」に、戻す物が無いと答えるだけか (計画も期限も変えない)。 */
+const backNone = (s: CoachState, day: string = TODAY): boolean => {
+  const t = coachTurn(s, '元に戻して', day);
+  return t !== null && t.state !== null && t.text.startsWith('戻せる変更が、いまはありません') && JSON.stringify([t.state.nodes, t.state.answers, t.state.rest ?? null]) === JSON.stringify([s.nodes, s.answers, s.rest ?? null]);
+};
+
 describe('ゴールコーチ: 番号を言わずに今日を休む', () => {
   it('標本: 済んでいないタスクは 12 件・今日の予定は #4・#5', () => {
     expect([open(PLAN).length, todays(PLAN)]).toEqual([12, [4, 5]]);
@@ -184,23 +191,25 @@ describe('ゴールコーチ: 今日の予定から外したすぐ次の「元�
 
   it('★ 効くのは、すぐ次の 1 手だけ (ほかの話の後・読み直した後・次の日・2 度目は、今までどおり)', () => {
     // コーチが応えた後
-    expect(coachTurn(say(OFF, '今日の予定').state, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(say(OFF, '今日の予定').state)).toBe(true);
     // コーチが応えなかった話の後 (画面は、印を外した状態にする)
     expect(withoutAsked(OFF).restJust).toBeUndefined();
     expect(withoutAsked(OFF).rest).toEqual({ day: TODAY, ids: [4] });
-    expect(coachTurn(withoutAsked(OFF), '元に戻して', TODAY)).toBeNull();
+    expect(backNone(withoutAsked(OFF))).toBe(true);
     // 保存して読み直した後 (印は、保存値からは読まない)
     const reloaded = sanitizeCoachState(JSON.parse(JSON.stringify(OFF))) as CoachState;
     expect([reloaded.rest, reloaded.restJust]).toEqual([{ day: TODAY, ids: [4] }, undefined]);
-    expect(coachTurn(reloaded, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(reloaded)).toBe(true);
     // 次の日 (外した印は、もう効いていない)
-    expect(coachTurn(OFF, '元に戻して', TOMORROW)).toBeNull();
+    expect(backNone(OFF, TOMORROW)).toBe(true);
+    expect(coachTurn(OFF, '元に戻して', TOMORROW)?.text).not.toContain('今日だけ外した物を戻すなら');
+    expect(coachTurn(say(OFF, '今日の予定').state, '元に戻して', TODAY)?.text).toContain('今日だけ外した物を戻すなら');
     // 2 度目
-    expect(coachTurn(say(OFF, '元に戻して').state, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(say(OFF, '元に戻して').state)).toBe(true);
     // 問いは、頼みではない
     expect(coachTurn(OFF, '元に戻せる？', TODAY)).toBeNull();
     // 戻した後・外していないときの「元に戻して」
-    expect(coachTurn(PLAN, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(PLAN)).toBe(true);
     expect(say(OFF, '#4 を今日の予定に戻す').state.restJust).toBeUndefined();
   });
 

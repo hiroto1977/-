@@ -26,6 +26,13 @@ const due = (s: CoachState, id: number): string | null | undefined => s.nodes.fi
 const samePlan = (a: CoachState, b: CoachState): boolean => JSON.stringify([a.phase, a.answers, a.nodes]) === JSON.stringify([b.phase, b.answers, b.nodes]);
 const BACK_DUE = '↩ 期限を 2027-06-24 に戻し、計画も作り直す前に戻しました。\n\n🌱 家族との時間を増やす\n  🎯 売上を月100万円にする (〜2027-06-24)\n';
 
+// 2026-12-28 から、戻す物が無いときの「元に戻して」には、コーチが「戻せる変更が、いまはありません」と答える (何も戻さない)。直す前は、コーチが応えなかった。
+/** 「元に戻して」に、戻す物が無いと答えるだけか (計画も期限も変えない)。 */
+const backNone = (s: CoachState): boolean => {
+  const t = coachTurn(s, '元に戻して', TODAY);
+  return t !== null && t.state !== null && t.text.startsWith('戻せる変更が、いまはありません') && JSON.stringify([t.state.nodes, t.state.answers, t.state.rest ?? null]) === JSON.stringify([s.nodes, s.answers, s.rest ?? null]);
+};
+
 describe('ゴールコーチ: 計画を作り直した後の「元に戻して」', () => {
   it('標本: 期限は 2027-06-24・#4 の期日は 2027-02-08。期限を延ばすと、計画の日付が変わる', () => {
     const later = say(PLAN, '期限を1週間延ばして');
@@ -64,14 +71,14 @@ describe('ゴールコーチ: 計画を作り直した後の「元に戻して�
     const twice = talk(PLAN, ['期限を変える: 2027-08-31', '期限を変える: 2027-09-30']);
     const back = say(twice, '元に戻して');
     expect([back.state.answers.due, back.text.startsWith('↩ 期限を 2027-08-31 に戻し')]).toEqual(['2027-08-31', true]);
-    expect(coachTurn(back.state, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(back.state)).toBe(true);
   });
 
   it('自分で動かした期日と完了は、作り直す前のまま残る (戻した後の「元に戻して」で、前の期日の話に戻らない)', () => {
     const moved = talk(PLAN, ['#4 を1週間延ばして', '#5 完了']);
     const back = say(say(moved, '期限を1週間延ばして').state, '元に戻して');
     expect([back.state.answers.due, due(back.state, 4), back.state.nodes.find((n) => n.id === 5)?.done, back.state.dueMoved]).toEqual(['2027-06-24', '2027-02-15', true, undefined]);
-    expect(coachTurn(back.state, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(back.state)).toBe(true);
   });
 
   it('同じ話でタスクの期日も動かした・聞いたときは、その話の前に戻す', () => {
@@ -104,9 +111,10 @@ describe('ゴールコーチ: 計画を作り直した後の「元に戻して�
     const asked = say(first, '元に戻して');
     expect([first.phase, asked.state.phase, Object.keys(first.answers), Object.keys(asked.state.answers), asked.text.startsWith('ひとつ前の質問に戻りました')]).toEqual(['interview', 'interview', ['goal'], [], true]);
     // 確定した手 (「進めて」) も、戻さない。期限を変えて、同じ話で確定した手も
-    expect(coachTurn(PLAN, '元に戻して', TODAY)).toBeNull();
+    expect(backNone(PLAN)).toBe(true);
     const started = say(REVIEW, '期限を1か月延ばして。進めて').state;
-    expect([started.phase, started.answers.due, coachTurn(started, '元に戻して', TODAY)]).toEqual(['active', '2027-07-24', null]);
+    expect([started.phase, started.answers.due]).toEqual(['active', '2027-07-24']);
+    expect(backNone(started)).toBe(true);
   });
 
   it('読まない話: タスクの期日の話・問い・ほかの話の後', () => {
@@ -118,7 +126,7 @@ describe('ゴールコーチ: 計画を作り直した後の「元に戻して�
     // 「今日の予定」を見ただけなら、まだ戻せる
     expect(samePlan(say(say(changed, '今日の予定').state, '元に戻して').state, PLAN)).toBe(true);
     // ほかの係が答えた後 (ふつうのチャットなど) は、効かない
-    expect(coachTurn(besideTalk(changed), '元に戻して', TODAY)).toBeNull();
+    expect(backNone(besideTalk(changed))).toBe(true);
   });
 
   it('前からの戻し方は、そのまま: タスクの期日を動かした後の「元に戻して」は、その期日を戻す', () => {

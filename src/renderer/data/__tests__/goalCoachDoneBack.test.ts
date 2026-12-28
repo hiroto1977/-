@@ -27,7 +27,13 @@ const nodes = (s: CoachState): string => JSON.stringify(s.nodes);
 const done = (s: CoachState): readonly number[] => s.nodes.filter((n) => n.kind === 'task' && n.done).map((n) => n.id);
 const DONE = say(PLAN, '#4 完了').state;
 /** 「元に戻して」に、コーチが応えるか。 */
-const answers = (s: CoachState): boolean => coachTurn(s, '元に戻して', TODAY) !== null;
+// 2026-12-28 から、戻す物が無いときの「元に戻して」には、コーチが「戻せる変更が、いまはありません」と答える (何も戻さない)。直す前は、コーチが応えなかった。
+/** 「元に戻して」で、何かを戻すか (戻す物が無いと答えるだけなら false)。 */
+const answers = (s: CoachState): boolean => {
+  const t = coachTurn(s, '元に戻して', TODAY);
+  if (t !== null && t.text.startsWith('戻せる変更が、いまはありません')) expect(JSON.stringify(t.state?.nodes)).toBe(JSON.stringify(s.nodes));
+  return t !== null && !t.text.startsWith('戻せる変更が、いまはありません');
+};
 
 describe('ゴールコーチ: 完了にした後の「元に戻して」', () => {
   it('★ 完了にしたすぐ次の「元に戻して」「取り消して」は、いまの完了を取り消す (直す前は、コーチが応えなかった)', () => {
