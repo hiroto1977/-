@@ -324,19 +324,44 @@ describe('平文バックアップの SHA-256 が守るもの・守らないも�
     expect(restored[0]!.data).toEqual({ amount: 999_999 });
   });
 
+  /**
+   * 記録の金額だけを書き換える (checksum は直さない)。
+   *
+   * 2026-12-28 まで、ここは `original.replace('100', '999999')` だった —— 最初に現れる「100」を替えるので、
+   * 書き出した時刻 (`exportedAt`・記録より前に在り、checksum の外) のミリ秒が 100 のときは、**時刻のほうを書き換えて**
+   * 記録は元のままになり、復元が通って検査が落ちた (全件の実行で 1 度出た・1 回の書き出しにつき 1/1000)。
+   * 金額の欄を名指しして替え、替わったのが記録であることを確かめる。
+   */
+  const tamperAmount = (original: string): string => {
+    const tampered = original.replace('"amount": 100', '"amount": 999999');
+    expect(tampered).not.toBe(original);
+    expect((JSON.parse(tampered) as { records: StoredRecord[] }).records[0]?.data).toEqual({ amount: 999_999 });
+    return tampered;
+  };
+
   it('【守る】checksum を直さずに書き換えれば落ちる (破損検知)', async () => {
     const original = await serializeBackup(RECORDS);
-    await expect(parseBackup(original.replace('100', '999999'))).rejects.toThrow(
+    await expect(parseBackup(tamperAmount(original))).rejects.toThrow(
       /チェックサム不一致/,
     );
   });
 
+  it('★ 書き出した時刻のミリ秒が 100 でも、書き換えるのは記録の金額 (直す前の書き換え方は、時刻に当たって復元が通った)', async () => {
+    const original = await serializeBackup(RECORDS, new Date('2026-12-28T10:10:10.100Z'));
+    // 直す前の書き換え方: 最初の「100」は時刻のミリ秒で、記録は元のまま —— 復元が通る。
+    const before = original.replace('100', '999999');
+    expect((JSON.parse(before) as { records: StoredRecord[] }).records[0]?.data).toEqual({ amount: 100 });
+    await expect(parseBackup(before)).resolves.toHaveLength(2);
+    // 金額を名指しした書き換えは、落ちる。
+    await expect(parseBackup(tamperAmount(original))).rejects.toThrow(/チェックサム不一致/);
+  });
+
   it('【守る】失敗の文言が「改ざん」を主張していない', async () => {
     const original = await serializeBackup(RECORDS);
-    await expect(parseBackup(original.replace('100', '999999'))).rejects.toThrow(
+    await expect(parseBackup(tamperAmount(original))).rejects.toThrow(
       /破損/,
     );
-    await expect(parseBackup(original.replace('100', '999999'))).rejects.not.toThrow(
+    await expect(parseBackup(tamperAmount(original))).rejects.not.toThrow(
       /改ざん/,
     );
   });
