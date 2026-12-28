@@ -118,6 +118,8 @@ export interface CoachState {
   readonly dropped?: readonly string[];
   /** 今日の予定からだけ外したタスク (`day` の日だけ効く。期日も計画も変えない)。 */
   readonly rest?: { readonly day: string; readonly ids: readonly number[] };
+  /** 今日だけの使える時間 (`day` の日だけ効く。毎日の時間・期日・計画は変えない)。 */
+  readonly spare?: { readonly day: string; readonly minutes: number };
   /** 今日の予定から外したばかりのタスク (すぐ次の「元に戻して」で、今日の予定に戻す。次の 1 手だけ使う。保存値からは読まない)。 */
   readonly restJust?: readonly number[];
 }
@@ -1373,9 +1375,11 @@ export interface DailyPlan {
   readonly budget: number;
 }
 
+/** 今日だけの使える時間 (分)。今日の分が無ければ null。 */
+const spareToday = (state: CoachState, today: string): number | null => (state.spare?.day === today ? state.spare.minutes : null);
 /** 今日やる分: 期日の早い未完了タスクから、使える時間に収まる範囲 (最低 1 件)。 */
 export function dailyPlan(state: CoachState, today: string): DailyPlan {
-  const budget = dailyMinutesOf(state);
+  const budget = spareToday(state, today) ?? dailyMinutesOf(state);
   // 習慣は「今日が期日」として並べる (遅れた物の後ろ・期日が先の物の前)。優先度が高い物はさらに先頭へ寄る。
   const dueKey = (n: GoalNode): string => (isHabit(n) ? today : (n.due ?? '9999-12-31'));
   const habits = state.nodes.filter((n) => n.kind === 'task' && habitDue(n, today));
@@ -1453,7 +1457,7 @@ function renderPlan(state: CoachState, today: string): string {
   const off = restedToday(state, today);
   const rested = off[0] === undefined ? '' : `(今日だけ外してある物: ${someNumbers(off)}。戻すなら「${restBackSay([off[0]])}」)`;
   if (plan.items.length === 0) return off.length === 0 ? nothingToday(state) : `今日 (${today}) の予定は空です。${rested}`;
-  const head = `📅 ${today} の予定 (使える時間 ${plan.budget} 分のうち ${plan.minutes} 分)`;
+  const head = `📅 ${today} の予定 (${spareToday(state, today) === null ? '使える時間' : '今日だけの時間'} ${plan.budget} 分のうち ${plan.minutes} 分)`;
   const body = plan.items.map(planLine).join('\n');
   const firstLate = plan.overdue[0];
   const late = firstLate === undefined ? '' : `\n\n⚠ 期日を過ぎた未完了が ${plan.overdue.length} 件あります。着手できなかった物は「#${firstLate.id} できなかった」のように教えてください (割れるときは、原因を聞いて小さく割ります)。${taskDueHint(taskDueAgain(state, firstLate, today))}目標の期限を延ばすときは「期限を変える: ○○」です。`;
@@ -1763,6 +1767,7 @@ const withoutPending = (state: CoachState): CoachState => ({
   nextId: state.nextId,
   ...(state.dropped === undefined ? {} : { dropped: state.dropped }),
   ...(state.rest === undefined ? {} : { rest: state.rest }),
+  ...(state.spare === undefined ? {} : { spare: state.spare }),
 });
 
 /** 期限として受けてよいか。断る理由 (利用者へ言う文) を返し、受けてよければ null。 */
@@ -3962,7 +3967,7 @@ const isRebuilt = (before: CoachState, after: CoachState): boolean =>
 function isPlainEdit(before: CoachState, after: CoachState): boolean {
   if (isRebuilt(before, after)) return true;
   if (after.phase !== 'active' || after.dueFor !== undefined || after.dueMoved !== undefined) return false;
-  return JSON.stringify(after.answers) === JSON.stringify(before.answers) && JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
+  return JSON.stringify(after.answers) === JSON.stringify(before.answers) && JSON.stringify([after.nodes, after.spare]) !== JSON.stringify([before.nodes, before.spare]);
 }
 
 /**
@@ -3975,6 +3980,11 @@ function editBackTurn(state: CoachState, rawText: string, today: string): CoachT
   const spoken = plainAsk(rawText);
   if (before === undefined) return null;
   const back: CoachState = { ...withoutPending(before), nextId: Math.max(before.nextId, state.nextId) };
+  if (before.answers.hours !== state.answers.hours) {
+    // 使える時間だけを変えた手 (計画は作り直していない)。
+    const said = spoken.replace(/^(?:1日に)?使える時間[をは]\s*/u, '');
+    return MOVE_BACK.test(said) && !BACK_DUE_TALK.test(said) ? hoursReply(back, `↩ 1 日に使える時間を ${dailyMinutesOf(back)} 分に戻しました。`, today, []) : null;
+  }
   if (isRebuilt(before, state)) {
     // 作り直した後は、「期限を元に戻して」「延長を取り消して」も、いま変えた目標・期限の話 (動かしたばかりのタスクの期日は、無い)。
     const [label, old] = before.answers.goal === state.answers.goal ? ['期限', ` ${parseDue(before.answers.due ?? '', before.startedOn) ?? `「${before.answers.due ?? ''}」`} `] : ['目標', `「${before.answers.goal ?? ''}」`];
@@ -3988,7 +3998,8 @@ function editBackTurn(state: CoachState, rawText: string, today: string): CoachT
   const name = (n: GoalNode): string => `#${n.id} 「${n.title}」`;
   const added = state.nodes.filter((n) => !before.nodes.some((o) => o.id === n.id));
   const changed = before.nodes.filter((o) => JSON.stringify(state.nodes.find((n) => n.id === o.id)) !== JSON.stringify(o));
-  const what = [added.length === 0 ? '' : `${added.map(name).join('・')}を計画から消し`, changed.length === 0 ? '' : `${changed.map(name).join('・')}を変える前に戻し`].filter((v) => v !== '');
+  const spared = JSON.stringify(before.spare) === JSON.stringify(state.spare) ? '' : '今日の使える時間を戻し';
+  const what = [added.length === 0 ? '' : `${added.map(name).join('・')}を計画から消し`, changed.length === 0 ? '' : `${changed.map(name).join('・')}を変える前に戻し`, spared].filter((v) => v !== '');
   return turn(back, `↩ ひとつ前の状態に戻しました (${what.join('、')}ました)。\n\n${renderPlan(back, today)}`, planChips(back, today), servicesOf(state));
 }
 
@@ -4180,6 +4191,8 @@ const TASK_TITLE_LEAD = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\
 /** 同じく、」より後ろ。 */
 const TASK_TITLE_TAIL = new RegExp(`^(?:(?:に|へ)\\s*書き換え(?:る|て|たい|ます)\\s*${PLEASE}|${REVISE_END})$`, 'u');
 
+/** `TASK_SPAN` の組 (`at` から 4 つ) を、分にする。 */
+const spanAt = (m: RegExpExecArray, at: number): number => (m[at + 3] === undefined ? Number(m[at]) * 60 + (m[at + 1] === undefined ? 0 : 30) + Number(m[at + 2] ?? '0') : Number(m[at + 3]));
 /** タスクの時間・名前を変える頼みの読み。新しい値を言っていなければ null (`minutes` は、いまの分から新しい分を出す)。 */
 type ReviseAsk = { readonly id: number; readonly title: string | null } | { readonly id: number; readonly minutes: ((now: number) => number) | null };
 /**
@@ -4198,11 +4211,10 @@ function reviseAsk(rawText: string): ReviseAsk | null {
   const t = head(raw);
   const bare = TASK_TITLE_ASK.exec(t);
   if (bare !== null) return { id: Number(bare[1]), title: null };
-  const span = (m: RegExpExecArray): number => (m[5] === undefined ? Number(m[2]) * 60 + (m[3] === undefined ? 0 : 30) + Number(m[4] ?? '0') : Number(m[5]));
   const set = TASK_MINUTES_SET.exec(t);
-  if (set !== null) return { id: Number(set[1]), minutes: () => span(set) };
+  if (set !== null) return { id: Number(set[1]), minutes: () => spanAt(set, 2) };
   const move = TASK_MINUTES_MOVE.exec(t);
-  if (move !== null) return { id: Number(move[1]), minutes: (now) => now + span(move) * (move[6] === '短' ? -1 : 1) };
+  if (move !== null) return { id: Number(move[1]), minutes: (now) => now + spanAt(move, 2) * (move[6] === '短' ? -1 : 1) };
   const ask = TASK_MINUTES_ASK.exec(t);
   return ask === null ? null : { id: Number(ask[1]), minutes: null };
 }
@@ -4244,17 +4256,109 @@ function reviseTurn(state: CoachState, rawText: string, today: string): CoachTur
   const next = put({ ...node, minutes });
   return turn(next, `${name}の時間を ${node.minutes}分 から ${minutes}分 に変えました。期日は変えていません。\n戻すなら「${say(node.minutes)}」と話してください。\n\n${renderPlan(next, today)}`, [say(node.minutes), ...planChips(next, today)], related);
 }
+/** 毎日の使える時間の呼び方 (「使える時間」「1日に使える時間」「毎日の作業時間」「1日の時間」)。 */
+const DAILY_TIME = '(?:(?:1日|毎日|平日|日々)(?:に|の|あたりの?|当たりの?)?\\s*(?:使える|かけられる|取れる|作業)?時間|(?:使える|かけられる|取れる)時間)';
+/** 増やす・減らす頼みの動詞。 */
+const MORE_LESS = '(?:増や|減ら)(?:す|して|したい|します)';
+/** 「使える時間を2時間に変えて」「1日の時間を30分にする」「1日30分にして」「毎日2時間に増やしたい」。 */
+const DAILY_SET = new RegExp(`^(?:${DAILY_TIME}\\s*[をは]|(?:1日|毎日|平日)\\s*(?:に|は)?)\\s*${TASK_SPAN}\\s*(?:に|へ)\\s*(?:する|して|したい|します|${REVISE_VERB}|${MORE_LESS})?\\s*${PLEASE}$`, 'u');
+/** 新しい時間を言わない頼み (「使える時間を変えたい」「1日の時間を増やしたい」)。 */
+const DAILY_ASK = new RegExp(`^${DAILY_TIME}\\s*[をは]\\s*(?:${REVISE_VERB}|${MORE_LESS})\\s*${PLEASE}$`, 'u');
+/** 今日だけの時間を言う、言い終わり (「…しかない」「…だけ」「…使える」「…にして」)。 */
+const TODAY_TAIL = '(?:しか\\s*(?:ない|無い|ありません|(?:でき|出来|取れ|使え|やれ)(?:ない|ません))(?:です)?|だけ(?:です|にする|にして|やる|やります|できる|できます|使える|使えます)?|(?:使え|でき|出来|取れ|やれ)(?:る|ます)|に\\s*(?:する|して|したい|します))';
+/** 「今日は30分しかない」「今日は30分だけ」「今日は2時間使える」「今日だけ45分にして」。 */
+const TODAY_SET = new RegExp(`^(?:今日|本日)(?:は|だけは?)?[、,\\s]*(?:(?:使える|取れる|作業)?時間(?:は|が)\\s*)?${TASK_SPAN}\\s*${TODAY_TAIL}\\s*${PLEASE}$`, 'u');
+/** 時間を言わない「今日は時間がない」。 */
+const TODAY_FEW = new RegExp(`^(?:今日|本日)は?[、,\\s]*(?:あまり|あんまり|ほとんど|全然)?\\s*時間が\\s*(?:ない|無い|ありません|(?:取れ|足り)(?:ない|ません)|少ない)(?:です)?\\s*${PLEASE}$`, 'u');
+/** 今日だけの時間を、ふだんの時間に戻す言い方。 */
+const TODAY_BACK_SAY = '今日の時間を元に戻す';
+const TODAY_BACK = new RegExp(`^(?:今日|本日)の(?:使える)?時間\\s*[をは]\\s*(?:元|もと)に\\s*(?:戻す|戻して|戻したい|戻します)\\s*${PLEASE}$`, 'u');
+
+/** 毎日の使える時間を変える言い方。 */
+const dailySay = (minutes: number): string => `使える時間を ${minutes}分に変える`;
+/** 使える時間を変える頼みの読み。`minutes` が null なら、新しい時間を言っていない。 */
+type HoursAsk = { readonly scope: 'daily' | 'today'; readonly minutes: number | null } | { readonly scope: 'back' };
+/** 使える時間を変える頼みか。話のぜんぶがその頼みのときだけ読む。 */
+function hoursAsk(rawText: string): HoursAsk | null {
+  const t = plainAsk(rawText);
+  const daily = DAILY_SET.exec(t);
+  if (daily !== null) return { scope: 'daily', minutes: spanAt(daily, 1) };
+  if (DAILY_ASK.test(t)) return { scope: 'daily', minutes: null };
+  const day = TODAY_SET.exec(t);
+  if (day !== null) return { scope: 'today', minutes: spanAt(day, 1) };
+  if (TODAY_FEW.test(t)) return { scope: 'today', minutes: null };
+  return TODAY_BACK.test(t) ? { scope: 'back' } : null;
+}
+/** 使える時間を変えた後の返事 (進行中は今日の予定を付け、確認中は進めてよいかを聞く)。 */
+function hoursReply(state: CoachState, head: string, today: string, chips: readonly string[]): CoachTurn {
+  const related = servicesOf(state);
+  if (state.phase === 'review') return turn(state, `${head}\n\n${GO_ASK}答えてください。`, REVIEW_CHIPS, related);
+  return turn(state, `${head}\n\n${renderPlan(state, today)}`, [...chips, ...planChips(state, today)], related);
+}
+/** 期限までの時間が足りないという、疑ってみた点 (無ければ undefined)。 */
+const timeShort = (state: CoachState, today: string): string | undefined => critique(state, today).find((c) => c.message.startsWith('必要な作業は'))?.message;
+/**
+ * 使える時間を変える 1 手 (2026-12-28)。タスクも期日も変えない。
+ * - 毎日の時間 (「使える時間を2時間に変えて」): 聞き取りの答えを、聞き取りと同じ書き方 (「30分」) で書き換える。幅は ${MIN_DAILY_MINUTES} 分〜12 時間。計画の確認中でも変えられる。
+ * - 今日だけの時間 (「今日は30分しかない」): 今日の予定だけを、その時間で組み直す (`spare`)。明日からは、ふだんの時間。
+ * 新しい時間を言わない頼み・幅の外・同じ時間には、何も変えずに答える。ほかの話なら null。直す前は、コーチが応えなかった。
+ */
+function hoursTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const ask = hoursAsk(rawText);
+  if (ask === null) return null;
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  const still = (text: string, chips: readonly string[] = afterMove(state)): CoachTurn => turn(from, `${text}何も変えていません。`, chips, related);
+  const usual = dailyMinutesOf(state);
+  const width = `${MIN_DAILY_MINUTES} 分〜${MAX_DAILY_MINUTES / 60} 時間`;
+  if (ask.scope === 'daily') {
+    const { minutes } = ask;
+    if (minutes === null) {
+      const picks = [30, 60, 120].filter((m) => m !== usual).slice(0, 2).map(dailySay);
+      return still(`1 日に使える時間は、いま ${usual} 分です。何分にしますか？ 「${String(picks[0])}」のように話してください (${width})。`, [...picks, ...afterMove(state)]);
+    }
+    if (minutes < MIN_DAILY_MINUTES || minutes > MAX_DAILY_MINUTES) return still(`1 日に使える時間は、${width}で言ってください (いまは ${usual} 分)。`);
+    if (minutes === usual) return still(`1 日に使える時間は、もう ${usual} 分です。`);
+    const next: CoachState = { ...from, answers: { ...from.answers, hours: `${minutes}分` } };
+    const [was, now] = [timeShort(from, today), timeShort(next, today)];
+    const note = now !== undefined ? `\n⚠ ${now}` : was !== undefined ? '\n必要な作業は、期限までに使える時間に収まります。' : '';
+    return hoursReply(next, `1 日に使える時間を ${usual} 分から ${minutes} 分に変えました。タスクも期日も変えていません。${note}\n戻すなら「${dailySay(usual)}」と話してください。`, today, [dailySay(usual)]);
+  }
+  if (state.phase !== 'active') return still('今日の予定は、計画を確定した後に使えます。');
+  const spare = spareToday(state, today);
+  const back = (): CoachTurn => {
+    const { spare: _spare, ...next } = from;
+    return turn(next, `今日の使える時間を、ふだんの ${usual} 分に戻しました。\n\n${renderPlan(next, today)}`, planChips(next, today), related);
+  };
+  if (ask.scope === 'back') return spare === null ? still(`今日の使える時間は、ふだんの ${usual} 分のままです。`) : back();
+  const { minutes } = ask;
+  if (minutes === null) {
+    const picks = [30, 15, 45, 60].filter((m) => m !== (spare ?? usual)).slice(0, 2).map((m) => `今日は${m}分だけ`);
+    return still(`今日は何分使えますか？ 「${String(picks[0])}」のように話すと、今日の予定をその時間で組み直します (ふだんは ${usual} 分)。今日は休むなら「今日は何もしない」と話してください。`, [...picks, '今日は何もしない', '今日の予定']);
+  }
+  if (minutes < MIN_SPLIT_MINUTES || minutes > MAX_DAILY_MINUTES) {
+    return still(`今日の使える時間は、${MIN_SPLIT_MINUTES} 分〜${MAX_DAILY_MINUTES / 60} 時間で言ってください。${minutes < MIN_SPLIT_MINUTES ? '今日は休むなら「今日は何もしない」と話してください。' : ''}`);
+  }
+  if (minutes === (spare ?? usual)) return still(spare === null ? `今日の使える時間は、ふだんと同じ ${usual} 分です。` : `今日の使える時間は、もう ${spare} 分です。`);
+  if (minutes === usual) return back();
+  const next: CoachState = { ...from, spare: { day: today, minutes } };
+  return turn(next, `今日 (${today}) だけ、使える時間を ${minutes} 分にしました (ふだんは ${usual} 分)。明日からは、ふだんの時間に戻ります。期日も計画も変えていません。\n戻すなら「${TODAY_BACK_SAY}」と話してください。\n\n${renderPlan(next, today)}`, [TODAY_BACK_SAY, ...planChips(next, today)], related);
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
   const [said, v] = [state.dueFor?.farewell, oneSpace(fold(rawText)).trim()];
   const sure = state.dueFor?.heard === v;
-  const answer = said && !sure ? noteAnswer(withoutAsked(state), said, rawText, v, today) : null;
+  // 計画が在る間の、タスクの時間・名前、使える時間を変える頼みは、終了の案内の後でも、その頼みとして読む。
+  const asksChange = (state.phase === 'review' || state.phase === 'active') && (reviseAsk(rawText) !== null || hoursAsk(rawText) !== null);
+  const answer = said && !sure && !asksChange ? noteAnswer(withoutAsked(state), said, rawText, v, today) : null;
   if (answer !== null) return answer;
   if (state.phase !== 'review' && state.phase !== 'active') return otherTurn(withoutAsked(state), rawText, today, sure);
   // 計画の確認中に、計画を変えずに返した後の「はい」では、確定しない (`heldTurn`)。
   const revised = reviseTurn(state, rawText, today);
   if (revised !== null) return heldTurn(state, revised);
+  const timed = hoursTurn(state, rawText, today);
+  if (timed !== null) return heldTurn(state, timed);
   const rested = restTurn(state, rawText, today) ?? namedRestTurn(state, rawText, today);
   if (rested !== undefined) return heldTurn(state, rested);
   const dropped = dropTurn(state, rawText, guess);
@@ -5379,6 +5483,10 @@ export function sanitizeCoachState(raw: unknown): CoachState | null {
   const restRaw = own(raw, 'rest');
   const [restDay, restIdsRaw] = isObj(restRaw) ? [own(restRaw, 'day'), own(restRaw, 'ids')] : [undefined, undefined];
   const restIds = Array.isArray(restIdsRaw) ? [...new Set(restIdsRaw.filter((id): id is number => nodes.some((n) => n.id === id && n.kind === 'task')))] : [];
+  // 今日だけの使える時間も、読める物だけを残す (日付と、幅の中の分)。
+  const spareRaw = own(raw, 'spare');
+  const [spareDay, spareMin] = isObj(spareRaw) ? [own(spareRaw, 'day'), own(spareRaw, 'minutes')] : [undefined, undefined];
+  const spareOk = typeof spareDay === 'string' && isCalendarDate(spareDay) && typeof spareMin === 'number' && Number.isInteger(spareMin) && spareMin >= MIN_SPLIT_MINUTES && spareMin <= MAX_DAILY_MINUTES;
   return {
     v: 1,
     phase: phase as CoachPhase,
@@ -5390,5 +5498,6 @@ export function sanitizeCoachState(raw: unknown): CoachState | null {
     ...(splitFor === undefined ? {} : { splitFor: splitFor as number }),
     ...(dropped.length === 0 ? {} : { dropped }),
     ...(typeof restDay === 'string' && isCalendarDate(restDay) && restIds.length > 0 ? { rest: { day: restDay, ids: restIds } } : {}),
+    ...(spareOk ? { spare: { day: spareDay, minutes: spareMin } } : {}),
   };
 }
