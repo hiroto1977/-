@@ -4716,6 +4716,61 @@ function taskShowTurn(state: CoachState, rawText: string, today: string): CoachT
   const how = says.length === 0 ? '' : `\n変えるときは、${says.map((say) => `「${say}」`).join('')}のように話してください。`;
   return turn(from, `${lines.join('\n')}${how}`, [...says, state.phase === 'review' ? '進めて' : '今日の予定'], related);
 }
+/** 一覧に並べる数の上限 (これより多いときは、残りの数を言って「全体を見せて」を案内する)。 */
+const LIST_MAX = 12;
+/** 一覧を尋ねる話の、物の呼び方。 */
+const LIST_NOUN = '(?:タスク|やること|作業|もの|物|分|の|一覧|リスト)';
+/** 一覧を尋ねる言い終わり (「…は？」「…を見せて」「…はある？」「…ある？」「…は何件ありますか」)。在るかを尋ねる形は、？ か「か」が要る。 */
+const LIST_TAIL = `(?:${SHOW_TAIL}|(?:は|って|が)?\\s*(?:(?:ある|あります|いくつある|いくつあります|何件ある|何件あります)(?:か|の|かな)?[\\s。.]*[?？]+|(?:あります|いくつあります|何件あります)か[\\s。.]*)$)`;
+/** 残っているタスクを尋ねる話 (「何が残ってる？」「残りのタスクを見せて」「未完了は？」「終わっていないタスクはある？」)。話のぜんぶがこの問いのときだけ読む。 */
+const LIST_LEFT = new RegExp(
+  `^(?:(?:まだ)?(?:何|なに|どれ)が\\s*(?:まだ)?\\s*(?:残って|のこって)い?(?:る|ます|るの|ますか)[\\s。.?？]*$|(?:(?:残り|のこり|未完了)(?:の\\s*${LIST_NOUN})?|(?:(?:残って|のこって)い?る|(?:終わって|おわって|やって|済んで|完了して)い?ない)\\s*${LIST_NOUN})\\s*${LIST_TAIL})`,
+  'u',
+);
+/** 済んだタスクを尋ねる話 (「終わったタスクは？」「完了したタスクを見せて」「完了済みは？」)。 */
+const LIST_DONE = new RegExp(`^(?:(?:完了済み|済み)(?:の\\s*${LIST_NOUN})?|(?:終わった|おわった|完了した|済んだ|(?:終わって|完了して|済んで)い?る)\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
+/** 期日を過ぎたタスクを尋ねる話 (「期日を過ぎたタスクは？」「遅れているタスクはある？」「期限切れは？」)。 */
+const LIST_LATE = new RegExp(
+  `^(?:(?:期限切れ|期日切れ)(?:の\\s*${LIST_NOUN})?|(?:(?:期日|期限|締め?切り?)(?:を|が)?\\s*(?:過ぎた|過ぎてい?る|すぎた|切れた|切れてい?る)|遅れてい?る|遅れた)\\s*${LIST_NOUN})\\s*${LIST_TAIL}`,
+  'u',
+);
+/** ぜんぶ済んだかを尋ねる話 (「全部終わった？」「もうすべて完了しましたか」)。？ の無い「全部終わった」は、報告なので読まない。 */
+const LIST_ALL_DONE = /^(?:もう)?(?:全部|ぜんぶ|すべて|全て)\s*(?:(?:終わった|おわった|完了した|済んだ)(?:の|かな)?[\s。.]*[?？]+|(?:終わりました|おわりました|完了しました|済みました)か[\s。.?？]*)$/u;
+/**
+ * タスクの一覧を尋ねる話 (2026-12-28)。残り・済んだ物・期日を過ぎた物を並べる。何も変えない。
+ * 直す前は、進行中はコーチが応えず (計画を知らない係へ回っていた)、計画の確認中は確認の案内だけを返した。
+ * 数だけを尋ねる話 (「あと何件？」) は、前からの読み (振り返り) が答える。
+ */
+function listTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  const kind = LIST_LEFT.test(t) ? 'left' : LIST_DONE.test(t) ? 'done' : LIST_LATE.test(t) ? 'late' : LIST_ALL_DONE.test(t) ? 'all' : null;
+  if (kind === null) return null;
+  const from = withoutAsked(state);
+  const tasks = treeTasks(state);
+  const open = [...openTasks(state.nodes)].sort((a, b) => (a.due ?? '9999-12-31').localeCompare(b.due ?? '9999-12-31') || a.id - b.id);
+  const done = tasks.filter((n) => n.done && !isHabit(n));
+  const habits = tasks.filter(isHabit).length;
+  const late = open.filter((n) => n.due !== null && n.due < today);
+  const listed = (nodes: readonly GoalNode[], line: (n: GoalNode) => string): string =>
+    [...nodes.slice(0, LIST_MAX).map(line), ...(nodes.length > LIST_MAX ? [`…ほか ${nodes.length - LIST_MAX} 件 (「全体を見せて」で、ぜんぶ見られます)`] : [])].map((v) => `\n${v}`).join('');
+  const habitNote = habits === 0 ? '' : `ほかに、習慣が ${habits} 件あります。`;
+  const text =
+    kind === 'done'
+      ? done.length === 0
+        ? '完了したタスクは、まだありません。'
+        : `完了したタスクは ${done.length} 件です。${listed(done, (n) => `☑ #${n.id} ${n.title}${n.doneOn === undefined ? '' : ` (${n.doneOn})`}`)}`
+      : kind === 'late'
+        ? late.length === 0
+          ? '期日を過ぎた未完了は、ありません。'
+          : `期日を過ぎた未完了は ${late.length} 件です (今日は ${today})。${listed(late, planLine)}`
+        : open.length === 0
+          ? `${kind === 'all' ? 'はい。' : ''}残りのタスクはありません (${done.length} 件すべて完了)。${habitNote}`
+          : `${kind === 'all' ? `まだです。${open.length + done.length} 件のうち ${done.length} 件が完了で、` : ''}残りは ${open.length} 件です (期日の早い順)。${habitNote}${listed(open, planLine)}`;
+  // 出す言い方は、そのまま話すと効く物だけ。
+  const first = kind === 'done' ? undefined : (kind === 'late' ? late : open)[0];
+  const says = (first === undefined ? [] : [kind === 'late' ? `#${first.id} できなかった` : `#${first.id} 完了`]).filter((say) => works(from, say, today));
+  return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4750,9 +4805,9 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   const other = otherTurn(withoutAsked(state), rawText, today);
   const named = other === null || (other.state !== null && !changesPlan(state, other.state)) || SEVERAL.test(v) ? titledTurn(state, rawText, today) : null;
   if (named !== null) return named;
-  // タスクの中身を尋ねる話 (「#4 の期日は？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
+  // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   if (other === null || other.state === null) return other;
