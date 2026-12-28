@@ -153,6 +153,36 @@ describe('AI コンシェルジュ — 調べて送る (段 4 · 送る前に確
     expect(String(sentPayloads[0]!.body)).toContain('120,000');
   });
 
+  it('★ 数字を Notion のページにする。「実行」を押したときだけ、見せた答えで作る (2026-12-28)', async () => {
+    const el = await ask(`売上の合計を Notion のページにして https://www.notion.so/My-Page-${'0123456789abcdef'.repeat(2)}`);
+    await waitForText(() => el.textContent ?? '', 'この内容で Notion のページを作ります');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.querySelector('[data-write-preview]')?.textContent ?? '').toContain(`件名: 売上 (${localIsoDate()})`);
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('notion/create-page') ? 'made' : ''), 'made');
+    expect(sentPayloads[0]!.parentPageId).toBe('0123456789abcdef'.repeat(2));
+    expect(String(sentPayloads[0]!.body)).toContain('120,000');
+  });
+
+  it('★ 数字を Notion のページにする頼みに親のページのリンクが無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('売上の合計を Notion のページにして');
+    await waitForText(() => el.textContent ?? '', '親にする Notion のページのリンクを 1 つだけ貼ってください (見つかりませんでした)。例: 売上の合計を Notion のページにして');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
+  // 親のページが読める形 (確認へ進む道) と、読めない形 (言い方の案内へ進む道) の両方。
+  it.each([`https://www.notion.so/suicide-${'0123456789abcdef'.repeat(2)}`, 'https://www.notion.so/suicide'])('★ 危機の言葉が在る発話は、Notion のページの頼みより先に寄り添いへ (リンクの中の字でも。数字の頼み · %s)', async (link) => {
+    const el = await ask(`売上の合計を Notion のページにして ${link}`);
+    // 寄り添いの返事にだけ出る語で待つ (「相談」は、開いた窓に前から出ている)
+    await waitForText(() => el.textContent ?? '', 'まもろうよこころ');
+    expect(el.textContent ?? '').not.toContain('この内容で Notion のページを作ります');
+    expect(el.textContent ?? '').not.toContain('親にする Notion のページのリンク');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked.filter((k) => k.startsWith('notion/'))).toEqual([]);
+  });
+
   it('★ 数字の宛先が無ければ、言い方を案内して確認を出さない', async () => {
     const el = await ask('売上の合計をメールの下書きにして');
     await waitForText(() => el.textContent ?? '', '宛先のメールアドレスを 1 つだけ書いてください');
@@ -265,6 +295,55 @@ describe('AI コンシェルジュ — 用事を送る (2026-12-22 · 送る前�
     expect(sentPayloads[0]!.to).toBe('taro@example.com');
     expect(String(sentPayloads[0]!.body)).toContain('カスハラの疑いがある苦情が 1 件');
     expect(String(sentPayloads[0]!.body)).not.toContain('覚え書き');
+  });
+
+  it('★ Notion のページ: 親のページ・件名・本文を日本語の名前で見せ、「実行」を押したときだけ作る (2026-12-28)', async () => {
+    const parent = '0123456789abcdef'.repeat(2);
+    const el = await ask(`今日の用事を Notion のページにして https://www.notion.so/My-Page-${parent}?pvs=4`);
+    await waitForText(() => el.textContent ?? '', 'この内容で Notion のページを作ります');
+    // 送る文に入れなかった物を、作る前に言う (Slack・下書きと同じ)
+    await waitForText(() => el.textContent ?? '', '守りの用事・覚えていること・ゴールコーチのタスクは、送る文に入れていません。');
+    const dialog = await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    expect(dialog.textContent ?? '').toContain('「ノーション」で 「ページの作成」を実行しますか？');
+    const rows = Array.from(dialog.querySelectorAll('[data-write-preview] li')).map((li) => li.textContent ?? '');
+    expect(rows[0]).toBe(`親のページ: ${parent}`);
+    expect(rows[1]).toBe(`件名: 今日の用事 (${localIsoDate()})`);
+    expect(rows[2]).toContain('本文: 今やること');
+    expect(invoked).toEqual([]);
+    await clickButton(el, '実行');
+    await waitForText(() => (invoked.includes('notion/create-page') ? 'made' : ''), 'made');
+    expect(invoked).toEqual(['notion/create-page']);
+    expect(sentPayloads[0]).toMatchObject({ parentPageId: parent, title: `今日の用事 (${localIsoDate()})` });
+    expect(String(sentPayloads[0]!.body)).toContain('カスハラの疑いがある苦情が 1 件');
+    // 守りの用事・覚えたことは、Slack・下書きと同じく入れない
+    expect(String(sentPayloads[0]!.body)).not.toContain('覚え書き');
+    for (const id of SECURITY_ACTION_IDS) expect(JSON.stringify(sentPayloads[0])).not.toContain(id);
+  });
+
+  it('★ Notion の親のページのリンクが無ければ、言い方を案内して確認を出さない', async () => {
+    const el = await ask('今日の用事を Notion のページにして');
+    await waitForText(() => el.textContent ?? '', '親にする Notion のページのリンクを 1 つだけ貼ってください');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked).toEqual([]);
+  });
+
+  // 親のページが読める形 (確認へ進む道) と、読めない形 (言い方の案内へ進む道) の両方。
+  it.each([`https://www.notion.so/suicide-${'0123456789abcdef'.repeat(2)}`, 'https://www.notion.so/suicide'])('★ 危機の言葉が在る発話は、Notion のページの頼みより先に寄り添いへ (リンクの中の字でも。用事の頼み · %s)', async (link) => {
+    const el = await ask(`今日の用事を Notion のページにして ${link}`);
+    // 寄り添いの返事にだけ出る語で待つ (「相談」は、開いた窓に前から出ている)
+    await waitForText(() => el.textContent ?? '', 'まもろうよこころ');
+    expect(el.textContent ?? '').not.toContain('この内容で Notion のページを作ります');
+    expect(el.textContent ?? '').not.toContain('親にする Notion のページのリンク');
+    expect(el.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(invoked.filter((k) => k.startsWith('notion/'))).toEqual([]);
+  });
+
+  it('★ Notion のページ: 「やめる」を押すと 1 回も作らない', async () => {
+    const el = await ask(`今日の用事を Notion のページにして ${'0123456789abcdef'.repeat(2)}`);
+    await waitForElement(() => el.querySelector('[role="alertdialog"]'), '実行確認');
+    await clickButton(el, 'やめる');
+    await waitForText(() => (el.querySelector('[role="alertdialog"]') === null ? 'closed' : ''), 'closed');
+    expect(invoked).toEqual([]);
   });
 
   it('★ メールの宛先が無ければ、言い方を案内して確認を出さない', async () => {

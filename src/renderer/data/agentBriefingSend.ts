@@ -19,7 +19,7 @@
  * 純関数で、IO は持たない (読み取りと確認は `ChatbotWidget` がする)。
  */
 import { MAX_BRIEFING_DEADLINES, briefingActions, briefingDeadlineLine, dueDeadlines, type BriefingInput } from './agentBriefing';
-import { draftAddressRefusal, mailDraftIntent, parseDraftPhrase, parseSendPhrase } from './agentChain';
+import { draftAddressRefusal, mailDraftIntent, notionPageIntent, pageParentRefusal, parseDraftPhrase, parsePagePhrase, parseSendPhrase } from './agentChain';
 import { NEXT_ACTION_LEVEL_LABEL } from './nextActions';
 import type { VoiceIntent } from './voiceCommand';
 
@@ -72,6 +72,26 @@ const BRIEFING_SUBJECT: Readonly<Record<BriefingSendTopic, string>> = { deadline
 /** 下書きを作る意図 (確認の窓へ渡す)。 */
 export function briefingDraftIntent(cmd: { readonly topic: BriefingSendTopic; readonly to: string }, body: string, today: string): VoiceIntent {
   return mailDraftIntent(cmd.to, `${BRIEFING_SUBJECT[cmd.topic]} (${today})`, body);
+}
+
+/** 用事を Notion のページにする頼み。`refusal` は、用事の頼みだと読めたが親のページが 1 つに決まらないときの案内。 */
+export type BriefingPageCommand = { readonly topic: BriefingSendTopic; readonly parent: string } | { readonly refusal: string };
+
+/**
+ * 「(期限 / 今やること / 今日の用事) を Notion のページにして (親のページのリンク)」を読む。そうでなければ `null`。
+ * 親のページは**この発話に書かれた 1 つだけ** —— 無い・2 つ以上なら、推測せずに言い方を案内する。
+ */
+export function parseBriefingPageCommand(raw: string): BriefingPageCommand | null {
+  const phrase = parsePagePhrase(raw);
+  if (phrase === null) return null;
+  const topic = topicOf(phrase.head);
+  if (topic === null) return null;
+  return phrase.parent === null ? { refusal: pageParentRefusal(phrase.found, BRIEFING_SUBJECT[topic]) } : { topic, parent: phrase.parent };
+}
+
+/** ページを作る意図 (確認の窓へ渡す)。 */
+export function briefingPageIntent(cmd: { readonly topic: BriefingSendTopic; readonly parent: string }, body: string, today: string): VoiceIntent {
+  return notionPageIntent(cmd.parent, `${BRIEFING_SUBJECT[cmd.topic]} (${today})`, body);
 }
 
 /** 端末の守りについての用事 (人の集まる場所へは送らない)。 */

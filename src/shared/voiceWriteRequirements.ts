@@ -62,6 +62,7 @@ import {
   CALENDAR_EVENT_FIELDS,
   GITHUB_ISSUE_FIELDS,
   GMAIL_DRAFT_FIELDS,
+  NOTION_PAGE_FIELDS,
   SLACK_MESSAGE_FIELDS,
   checkWriteFields,
   describeWriteFieldFailure,
@@ -117,6 +118,8 @@ export const VOICE_WRITE_REQUIREMENTS: readonly VoiceWriteRequirement[] = [
   requirement('calendar', 'create-event', '予定の作成', CALENDAR_EVENT_FIELDS, true),
   // 音声の解析器はこの操作を組まない —— 組むのはコンシェルジュの「〜をメールの下書きにして」だけ (`agentChain.ts` の `mailDraftIntent`)。
   requirement('gmail', 'create-draft', 'メールの下書きの作成', GMAIL_DRAFT_FIELDS, true),
+  // これも音声の解析器は組まない —— 組むのはコンシェルジュの「〜を Notion のページにして (親のページのリンク)」だけ (`agentChain.ts` の `notionPageIntent`)。
+  requirement('notion', 'create-page', 'ページの作成', NOTION_PAGE_FIELDS, true),
   requirement('real-estate', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),
   requirement('mutual-funds', 'record-entry', '記録の追加', RECORD_ENTRY_NOTE_FIELDS, true),
 ];
@@ -242,6 +245,8 @@ export const FIELD_PHRASES: Readonly<Record<string, { readonly name: string; rea
   // 下書きは、コンシェルジュに用事を頼む形 (「今日の用事を a@example.com 宛のメールの下書きにして」) でだけ組む。
   to: { name: '宛先', how: '' },
   subject: { name: '件名', how: '' },
+  // Notion のページは、コンシェルジュに「今日の用事を Notion のページにして (親のページのリンク)」と頼む形でだけ組む。
+  parentPageId: { name: '親のページ', how: '' },
   // 任意の欄。足りないと名指しされることは無いが、確認の窓には名前が出る。
   body: { name: '本文', how: '' },
   description: { name: '説明', how: '' },

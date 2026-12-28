@@ -66,15 +66,18 @@ import {
   type GuideScreen,
 } from '../data/agentGuide';
 import { coachMemoryHint } from '../data/agentCoach';
-import { briefingDraftIntent, briefingSendBody, parseBriefingDraftCommand, parseBriefingSendCommand } from '../data/agentBriefingSend';
+import { briefingDraftIntent, briefingPageIntent, briefingSendBody, parseBriefingDraftCommand, parseBriefingPageCommand, parseBriefingSendCommand } from '../data/agentBriefingSend';
 import {
   AGENT_CHAIN_LABEL,
   dataDraftIntent,
   dataNotSentText,
+  dataPageIntent,
   dataSendIntent,
   dataSendLeadText,
   mailDraftLeadText,
+  notionPageLeadText,
   parseDataDraftCommand,
+  parseDataPageCommand,
   parseDataSendCommand,
 } from '../data/agentChain';
 import {
@@ -834,12 +837,15 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     const risky = detectCrisis(text) || detectHarmToOthers(text);
     const dataDraft = risky ? null : parseDataDraftCommand(text);
     const briefingDraft = risky ? null : parseBriefingDraftCommand(text);
-    for (const draft of [dataDraft, briefingDraft]) {
+    // 「〜を Notion のページにして (親のページのリンク)」なら、同じ文を Notion のページにする (2026-12-28)。親のページは、発話に書かれた 1 つだけ。
+    const dataPage = risky ? null : parseDataPageCommand(text);
+    const briefingPage = risky ? null : parseBriefingPageCommand(text);
+    for (const draft of [dataDraft, briefingDraft, dataPage, briefingPage]) {
       if (draft === null || !('refusal' in draft)) continue;
       append({ role: 'bot', text: `⚠ ${draft.refusal}`, routedThrough: AGENT_CHAIN_LABEL });
       return;
     }
-    const dataWrite = risky ? null : (parseDataSendCommand(text) ?? dataDraft);
+    const dataWrite = risky ? null : (parseDataSendCommand(text) ?? dataDraft ?? dataPage);
     if (dataWrite !== null && 'question' in dataWrite) {
       setBusy(true);
       const snapshot = await readDataSnapshot();
@@ -847,6 +853,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       const answer = answerDataQuestion(dataWrite.question, snapshot);
       if (!answer.known) append({ role: 'bot', text: dataNotSentText(answer), routedThrough: AGENT_CHAIN_LABEL });
       else if ('to' in dataWrite) offerWrite(dataDraftIntent(dataWrite, answer.text, snapshot.today), answer.text, mailDraftLeadText(answer.text, dataWrite.to));
+      else if ('parent' in dataWrite) offerWrite(dataPageIntent(dataWrite, answer.text, snapshot.today), answer.text, notionPageLeadText(answer.text));
       else offerWrite(dataSendIntent(dataWrite, answer.text), answer.text, dataSendLeadText(answer.text, dataWrite.channel));
       return;
     }
@@ -854,7 +861,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
     // 用事を送る (2026-12-22)。「今日の用事 / 期限 / 今やることを #general に送って」—— 「おはよう」と同じ読みから送る文を組み、
     // 上と同じ確認の窓へ渡す (押すまで送らない)。覚えていることと守りの用事は送る文に入れない。
     // 「今日の用事を (アドレス) 宛のメールの下書きにして」は、同じ文を下書きにする (メールは送らない)。
-    const briefing = risky ? null : (parseBriefingSendCommand(text) ?? briefingDraft);
+    const briefing = risky ? null : (parseBriefingSendCommand(text) ?? briefingDraft ?? briefingPage);
     if (briefing !== null && 'topic' in briefing) {
       const today = localIsoDate();
       const loaded = loadDeadlineSettings();
@@ -872,6 +879,7 @@ export function ChatbotWidget({ docked = false, onCollapse }: ChatbotWidgetProps
       }
       const note = body.note === '' ? '' : `\n${body.note}`;
       if ('to' in briefing) offerWrite(briefingDraftIntent(briefing, body.text, today), body.text, mailDraftLeadText(body.text, briefing.to) + note);
+      else if ('parent' in briefing) offerWrite(briefingPageIntent(briefing, body.text, today), body.text, notionPageLeadText(body.text) + note);
       else offerWrite(dataSendIntent(briefing, body.text), body.text, dataSendLeadText(body.text, briefing.channel) + note);
       return;
     }
