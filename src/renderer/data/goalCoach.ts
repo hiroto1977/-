@@ -3966,7 +3966,7 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   const undone = state === null ? null : (doneBackTurn(state, rawText, today) ?? editBackTurn(state, rawText, today));
   const read = undone ?? (state === null ? null : datedTurn(state, rawText, today)) ?? stepTurn(state, rawText, today);
   // どの読みにも当たらなかった話のうち、順番で言ったタスクの話 (「4番目を完了」) には、変えずに聞き返す。
-  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today)));
+  const t = read ?? (state === null ? null : (headSpanTurn(state, rawText, today) ?? ordinalTurn(state, rawText, today) ?? bareTitleTurn(state, rawText, today)));
   if (t === null || t.state === null) return t;
   const next = settlePending(t.state);
   const done = state === null ? [] : doneNow(state, next);
@@ -4284,6 +4284,32 @@ const TASK_TITLE_LEAD = new RegExp(`^#\\s*([0-9]+)\\s*の\\s*${TASK_TITLE_NAME}\
 /** 同じく、」より後ろ。 */
 const TASK_TITLE_TAIL = new RegExp(`^(?:(?:に|へ)\\s*書き換え(?:る|て|たい|ます)\\s*${PLEASE}|${REVISE_END})$`, 'u');
 
+/** 「#4 を「新しい名前」に変えて」の、「 より前 (名前と言わない形)。 */
+const BARE_TITLE_LEAD = /^#\s*([0-9]+)\s*[をは]$/u;
+/**
+ * 名前と言わずに、「」で言った頼み (「#4 を「請求書を送る」に変えて」) (2026-12-28)。
+ * 名前の話か、期日や時間の話かが決まらないので、何も変えずに、名前を変える言い方を出して聞く (「」の中が、そのタスクに付けられる時間の長さなら、時間を変える言い方も出す)。
+ * 話のぜんぶがこの頼みで、ほかの読みがどれも当たらなかったときだけ読む (「」の中が日として読める話は、先に期日の話として読まれる。
+ * 聞き取りの途中と計画の確認中は、ほかの読みが必ず答えるので、ここへは来ない)。
+ * 変えられない頼み (計画に無い番号・タスクでない番号・空の名前・同じ名前) には、名前を変える頼みと同じ答えを返す。直す前は、コーチが応えなかった。
+ */
+function bareTitleTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const quoted = /^([^「『]{1,40})[「『]([^「『」』]*)[」』]([^「『」』]{0,40})$/u.exec(rawText);
+  const lead = quoted === null ? null : BARE_TITLE_LEAD.exec(hashed(plainAsk(String(quoted[1]))));
+  if (quoted === null || lead === null || !TASK_TITLE_TAIL.test(plainAsk(String(quoted[3])))) return null;
+  const id = Number(lead[1]);
+  const done = reviseTurn(state, `#${id} の名前を変える: ${String(quoted[2])}`, today);
+  const before = state.nodes.find((n) => n.id === id);
+  const after = done?.state?.nodes.find((n) => n.id === id);
+  if (done === null || before === undefined || after === undefined || after.title === before.title) return done;
+  const said = `#${id} の名前を変える: ${after.title}`;
+  // 時間を変える言い方は、話すと、そのタスクの時間が変わるときだけ出す (幅の外の長さ・いまと同じ長さ・完了した物には出さない)。
+  const span = `#${id} を${plainAsk(after.title)}にする`;
+  const moved = reviseTurn(state, span, today)?.state?.nodes.find((n) => n.id === id);
+  const timed = moved !== undefined && moved.minutes !== before.minutes ? [span] : [];
+  const other = timed.length === 0 ? `期日や時間を変えるなら、「#${id} の期日を 3月5日にして」「#${id} を 30分にして」のように話してください。` : `時間を変えるなら「${String(timed[0])}」と話してください。`;
+  return turn(withoutAsked(state), `まだ何も変えていません。#${id} 「${before.title}」の名前を「${after.title}」に変えますか？ 変えるなら「${said}」と話してください。\n${other}`, [said, ...timed, '今日の予定'], servicesOf(state));
+}
 /** `TASK_SPAN` の組 (`at` から 4 つ) を、分にする。 */
 const spanAt = (m: RegExpExecArray, at: number): number => (m[at + 3] === undefined ? Number(m[at]) * 60 + (m[at + 1] === undefined ? 0 : 30) + Number(m[at + 2] ?? '0') : Number(m[at + 3]));
 /** タスクの時間・名前を変える頼みの読み。新しい値を言っていなければ null (`minutes` は、いまの分から新しい分を出す)。 */
