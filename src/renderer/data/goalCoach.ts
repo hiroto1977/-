@@ -338,8 +338,10 @@ const TODAY_MARKERS: readonly string[] = ['今日の予定', '今日のタスク
  * コーチが持つのは、この計画の今日の予定だけなので、今日の予定としては読まない (2026-12-28。直す前は、どれにも今日の予定を見せていた)。
  */
 const OTHERS_PLAN = /(?<!本日|私|わたし|自分|計画|コーチ|今後|これから|この先|タスク)の予定を教え/u;
+/** 次にやる物を聞く話 (「次のタスクは？」「次は何をやる？」「次を教えて」)。話のぜんぶがこの問いのときだけ読む。答えは、今日の予定。 */
+const NEXT_ASK = /^(?:次|つぎ)(?:の(?:タスク|やつ|予定|やる(?:こと|事)))?(?:[はを]|って)?\s*(?:(?:何|なに|どれ)(?:を?(?:やる|する|やれば(?:いい|よい)|すれば(?:いい|よい)))?|教えて|見せて)(?:の|か|です|ですか|ください)?[?？。.!！\s]*$|^(?:次|つぎ)(?:の(?:タスク|やつ|予定|やる(?:こと|事)))?は[?？]$/u;
 /** 今日の予定を聞く話か。 */
-const asksToday = (t: string): boolean => containsAny(t, TODAY_MARKERS) && (!OTHERS_PLAN.test(t) || containsAny(t, TODAY_MARKERS.slice(0, 4)));
+const asksToday = (t: string): boolean => NEXT_ASK.test(t) || (containsAny(t, TODAY_MARKERS) && (!OTHERS_PLAN.test(t) || containsAny(t, TODAY_MARKERS.slice(0, 4))));
 const TREE_MARKERS: readonly string[] = ['全体', 'ツリー', '目標を見', 'ゴールを見', '計画を見', '目標一覧'];
 const REVIEW_MARKERS: readonly string[] = ['見直して', '見直し', '計画を疑', 'レビューして'];
 const DONE_MARKERS: readonly string[] = ['完了', '済み', '済', 'できた', '終わった', '終わり'];
@@ -3974,9 +3976,12 @@ export function coachTurn(state: CoachState | null, rawText: string, today: stri
   return { ...(state === null ? t : withDays(t, state, rawText, today)), state: next };
 }
 
-/** 順番で言うタスクの呼び方 (「4番目」「2つ目のタスク」「最初」「一番上」) で始まる話。組は、数 (言葉なら無い) と、後ろの助詞。ほかの物の順番 (「2番目の子ども」) は違う。 */
+/**
+ * 順番で言うタスクの呼び方 (「4番目」「2つ目のタスク」「最初」「一番上」「次のタスク」「最後のタスク」) で始まる話。
+ * 組は、数 (`num`)・「次」(`next`)・「最後」(`last`) と、後ろの助詞 (`p`)。ほかの物の順番 (「2番目の子ども」「次の会議」「次回」「最後に」) は違う。
+ */
 const ORDINAL_HEAD =
-  /^(?:(?:今日の)?(?:予定|リスト|一覧|計画)の|今日の|上から|全体の)?\s*(?:([0-9]{1,3})\s*(?:番目|つ目|個目|件目)|最初|先頭|(?:一番|いちばん)(?:上|最初|目))(?:の(?:タスク|やつ|物|もの))?(?!の(?!期日|期限|締め?切|名前|時間|優先))\s*([をはがも]?)\s*/u;
+  /^(?:(?:今日の)?(?:予定|リスト|一覧|計画)の|今日の|上から|全体の)?\s*(?:(?<num>[0-9]{1,3})\s*(?:番目|つ目|個目|件目)|最初|先頭|(?:一番|いちばん)(?:上|最初|目)|(?:(?<next>次|つぎ)|(?<last>最後|末尾|(?:一番|いちばん)(?:下|最後)))(?=(?:の(?:タスク|やつ|物|もの)?)?\s*(?:[をはがも]|\s|$|の(?:期日|期限|締め?切|名前|時間|優先))))(?:の(?:タスク|やつ|物|もの)|(?<bare>の)(?=\s*[をはがも]))?(?!の(?!期日|期限|締め?切|名前|時間|優先))\s*(?<p>[をはがも]?)\s*/u;
 /** コーチがタスクに行う事の言葉 (これが無い話は、タスクの話として読まない)。 */
 const TASK_ACT = /完了|済|終わ|おわ|でき|出来|やった|やりました|延ば|伸ば|のば|早め|前倒|ずら|外|消|削除|やらない|やりません|休|優先|習慣|毎[日週]|期日|期限|締め?切|名前|時間|分に|取り?消|戻/u;
 /** タスクを、「全体を見せて」に並ぶ順で。 */
@@ -3995,19 +4000,31 @@ function ordinalTurn(state: CoachState, rawText: string, today: string): CoachTu
   const m = ORDINAL_HEAD.exec(t);
   const rest = m === null ? '' : t.slice(m[0].length);
   if (m === null || !TASK_ACT.test(rest)) return null;
-  const n = m[1] === undefined ? 1 : Number(m[1]);
-  const picks: readonly (readonly [string, GoalNode | undefined])[] = [
-    [`番号が ${n} のタスク`, state.nodes.find((x) => x.id === n && x.kind === 'task')],
-    [`今日の予定の ${n} 番目`, dailyPlan(state, today).items[n - 1]],
-    [`全体で ${n} 番目のタスク`, treeTasks(state)[n - 1]],
-  ];
+  const { num, next, last, bare, p } = m.groups ?? {};
+  const n = num === undefined ? 1 : Number(num);
+  const todays = dailyPlan(state, today).items;
+  // 「次」は、今日の予定のいちばん上 (次にやる物)。「最後」は、今日の予定の最後か、全体の最後。
+  const picks: readonly (readonly [string, GoalNode | undefined])[] =
+    next !== undefined
+      ? [['今日の予定の 1 番目 (次にやる物)', todays[0]]]
+      : last !== undefined
+        ? [
+            ['今日の予定の最後', todays.at(-1)],
+            ['全体で最後のタスク', treeTasks(state).at(-1)],
+          ]
+        : [
+            [`番号が ${n} のタスク`, state.nodes.find((x) => x.id === n && x.kind === 'task')],
+            [`今日の予定の ${n} 番目`, todays[n - 1]],
+            [`全体で ${n} 番目のタスク`, treeTasks(state)[n - 1]],
+          ];
   // 同じタスクは、1 度だけ並べる。
   const found = picks.flatMap(([label, node], i) => (node === undefined || picks.slice(0, i).some(([, earlier]) => earlier?.id === node.id) ? [] : [{ label, node }]));
   const from = withoutAsked(state);
   const related = servicesOf(state);
-  const said = t.slice(0, m[0].length).replace(/\s*[をはがも]?\s*$/u, '');
+  // 言った呼び方 (後ろの助詞と、「4番目のを」の「の」は外す)。
+  const said = t.slice(0, m[0].length).replace(/\s*[をはがも]?\s*$/u, '').replace(bare === undefined ? /$^/u : /の$/u, '');
   if (found.length === 0) return turn(from, `「${said}」に当たるタスクは、ありません。何も変えていません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
-  const says = found.map(({ node }) => `#${node.id} ${String(m[2])}${rest}`);
+  const says = found.map(({ node }) => `#${node.id} ${String(p)}${rest}`);
   const lines = found.map(({ label, node }) => `・${label}: #${node.id} 「${node.title}」`).join('\n');
   return turn(from, `まだ何も変えていません。「${said}」が、どのタスクのことか決められませんでした。\n${lines}\n番号を付けて、「${String(says[0])}」のように話してください。`, [...says, '全体を見せて'], related);
 }
