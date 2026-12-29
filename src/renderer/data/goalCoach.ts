@@ -6288,6 +6288,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (pair !== null) return pair;
   const stuck = stuckTurn(state, t, today, related);
   if (stuck !== null) return stuck;
+  const pause = pauseTurn(state, t, today, related);
+  if (pause !== null) return pause;
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
   return null;
 }
@@ -6365,6 +6367,42 @@ function splitWhich(state: CoachState, today: string, related: readonly ServiceI
   const can = [...plan, ...openTasks(state.nodes).filter((n) => !plan.includes(n))].filter((n) => !isHabit(n) && splitParts(n.minutes) !== null).slice(0, 3);
   if (can.length === 0) return turn(state, `小さく割れる未完了のタスクはありません (割れるのは ${MIN_SPLIT_MINUTES * 2} 分以上の物で、完了した物と習慣は割りません)。`, ['全体を見せて'], related);
   return turn(state, `まだ何も変えていません。${ask}${can.map((n) => `\n・「#${n.id} ${verb}」: ${n.title} (${n.minutes}分)`).join('')}`, [...can.map((n) => `#${n.id} ${verb}`), '全体を見せて'], related);
+}
+const TALK_END = '(?:です|でした|だ|だった|な[ぁあ]?|よ|ね|かも|かな|けど|んだけど|んですが)*[\\s。.!！…]*$';
+/** 今日はここで終えるという話 (「今日はここまで」「今日は終わり」「ちょっと休憩」)。「今日の分は終わった」は、済んだ報告 (先に読まれる)。 */
+const DAY_END = new RegExp(`^(?:(?:今日|本日)(?:は|の作業は)?\\s*(?:もう|これで|この辺で|このへんで)?\\s*(?:終わり(?:に(?:する|します|したい))?|おわり|お(?:しまい|終い)|ここまで(?:に(?:する|します|したい))?|休憩(?:する|します|したい)?|休んだ|休みました)|(?:ちょっと|少し)?\\s*休憩(?:する|します|したい|中)?)${TALK_END}`, 'u');
+/** 先の日に休む・時間が無いという話 (「明日は休む」「来週は忙しい」「週末は休みたい」)。 */
+const REST_LATER = new RegExp(`^(?:明日|あした|あす|明後日|あさって|来週|再来週|来月|今週|週末|今週末|来週末|土日|連休|(?:お盆|年末年始|正月)|(?:毎週\\s*)?[月火水木金土日]曜日?)(?:は|も|、)?\\s*(?:ずっと)?\\s*(?:休み(?:たい|ます|に(?:する|します|したい))?|休む|お休み|忙しい|何も(?:しない|できない|できません)|やらない|できない|無理|時間が(?:ない|取れない|とれない|ありません)|[0-9]+\\s*(?:時間半?|分)しか(?:ない|取れない|とれない))${TALK_END}`, 'u');
+/** 1 日の時間が多すぎるという話 (「毎日1時間は無理」「1時間も取れない」)。 */
+const HOURS_MUCH = new RegExp(`^(?:毎日|1日(?:に)?)?\\s*[0-9]+\\s*(?:時間半?|分)(?:は|も)?\\s*(?:無理|むり|多い|多すぎる|きつい|厳しい|(?:取れ|とれ|でき)(?:ない|ません))${TALK_END}`, 'u');
+/** 目標や計画をやめたいという話 (「目標をやめたい」「もう目標を諦めたい」)。「もうやめたい」だけでは、何の話か (つらいという話か) が決まらないので、読まない。 */
+const QUIT_WISH = new RegExp(`^(?:もう)?\\s*(?:目標|計画|ゴール)(?:を|は)?\\s*(?:もう)?\\s*(?:やめたい|止めたい|辞めたい|(?:諦め|あきらめ)(?:たい|る|ます)|投げ出したい)${TALK_END}`, 'u');
+/** 間が空いた・また始めるという話 (「3日サボった」「久しぶり」「再開したい」「続きから」)。 */
+const COME_BACK = new RegExp(`^(?:(?:昨日|きのう|(?:[0-9]+|数)\\s*(?:日|週)間?|1か月|しばらく|ずっと|最近)(?:は|も|ほど|くらい|ぐらい)?\\s*(?:サボっ(?:た|て(?:い)?た|ちゃった|てしまった)|さぼっ(?:た|て(?:い)?た|ちゃった|てしまった)|休ん(?:だ|で(?:い)?た|でしまった)|(?:空い|あい)(?:た|てしまった|ちゃった)|できて(?:い)?な(?:い|かった))|(?:お)?久しぶり|(?:また)?\\s*再開(?:する|します|したい|して)?|(?:また|もう一度|もう1度)\\s*(?:始め|はじめ|頑張り|がんばり)(?:たい|る|ます)|続き(?:から|を(?:やる|やりたい|する|したい|お願い))?)${TALK_END}`, 'u');
+/**
+ * 今日を終える・先の日に休む・時間が多すぎる・やめたい・戻ってきたという話 (2026-12-29)。どれも、計画を変えずに答える。
+ * やめたいという話でも、消さない (終了は「コーチを終了」とだけ話したとき。文で言うだけで、ボタンにしない)。
+ */
+function pauseTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const t = plainAsk(rawText);
+  if (HOURS_MUCH.test(t)) return stepTurn(state, '使える時間を減らしたい', today);
+  const { items } = dailyPlan(state, today);
+  const rest = items.length === 0 ? [] : ['今日は何もしない'];
+  if (DAY_END.test(t)) {
+    if (items.length === 0) return turn(state, '今日の予定に、残っているタスクはありません。', ['明日の予定', '全体を見せて'], related);
+    return turn(state, `まだ何も変えていません。今日の予定には、${items.map((n) => `#${n.id}`).join('・')} が残っています。\n済んだ物が在れば、「#${String(items[0]?.id)} 完了」のように話してください。残した物は、そのまま計画に残ります (期日も変わりません)。\n今日の予定を空にするなら「今日は何もしない」と話してください。`, [...rest, '明日の予定', '今日の予定'], related);
+  }
+  if (REST_LATER.test(t)) {
+    const due = taskDueSample(state, today);
+    return turn(state, `先の日の休みは、覚えておけません (何も変えていません)。その日になったら「今日は何もしない」「今日は30分だけ」と話すと、その日の予定だけを軽くできます。${due === null ? '' : `\nいまのうちに期日を延ばすなら「${due}」と話してください。`}`, ['明日の予定', '全体を見せて'], related);
+  }
+  if (QUIT_WISH.test(t)) {
+    const due = taskDueSample(state, today);
+    const ways = [...(rest.length === 0 ? [] : [['今日だけ休む', '今日は何もしない']]), ...(due === null ? [] : [['期日を延ばす', due]]), ['目標・理由・期限を変える (続けて、変える物を聞きます)', '目標を変えたい'], ['コーチを終える (いままでの答えと計画を消します)', 'コーチを終了']];
+    return turn(state, `まだ何も変えていません。計画は、そのまま残っています。\n${ways.map(([name, say]) => `・${String(name)}: 「${String(say)}」`).join('\n')}`, [...rest, '目標を変えたい', '全体を見せて'], related);
+  }
+  if (!COME_BACK.test(t)) return null;
+  return turn(state, `計画は、そのまま残っています。今日は、ここから始められます。\n\n${renderPlan(state, today)}`, planChips(state, today), related);
 }
 /** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
 const HOW_MARK = /には[？?。\s]*$|には[、,\s]*(?:どう|何て|なんて)|方法|仕方|(?:やり|言い|変え|消し|戻し|足し|直し|外し|延ばし)方|どうやって|どうやったら|どうすれば|どうしたら|どう(?:する|やる)(?:の|んですか)?[？?。\s]*$/u;
