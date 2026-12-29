@@ -372,7 +372,7 @@ const HELP_MARKERS: readonly string[] = ['コーチの使い方', 'コーチ 使
 const WEEKLY_MARKERS: readonly string[] = ['今週の振り返り', '今週のふりかえり', '週次の振り返り', '週の振り返り', '週次レビュー', '週間レビュー', '1週間の振り返り'];
 /** 進み具合を聞く話 (「進み具合を教えて」「進捗は？」「あと何件？」「どこまで進んだ？」)。話のぜんぶがこの問いのときだけ読む (「進捗を報告するメールを書いて」は、ほかの係へ)。 */
 const PROGRESS_ASK =
-  /^(?:(?:(?:いま|今|全体|計画|目標)の)?(?:進み具合|進捗(?:状況)?|進行状況|達成率|完了率)(?:[はを]|って)?\s*(?:どう|どのくらい|どれくらい|教えて|見せて|知りたい)?|(?:あと|残り[はが]?)\s*(?:何件|いくつ|何個|どのくらい|どれくらい)(?:残って(?:い)?る|ある)?|どこまで(?:進んだ|進んでる|できた))(?:の|か|です|ですか|ください|なってる|なっていますか)?[?？。.!！\s]*$/u;
+  /^(?:(?:(?:いま|今|全体|計画|目標)の)?(?:進み具合|進捗(?:状況)?|進行状況|達成率|完了率)(?:[はを]|って)?\s*(?:どう|どのくらい|どれくらい|教えて|見せて|知りたい)?|(?:あと|残り[はが]?)\s*(?:何件|いくつ|何個|どのくらい|どれくらい)(?:残って(?:い)?る|ある)?|(?:いま|今)?(?:は)?\s*(?:どんな|どういう)\s*(?:状況|状態)|(?:いま|今|計画)の(?:状況|状態)(?:[はを]|って)?\s*(?:どう|教えて|見せて|知りたい)?|(?:どこまで|どのくらい|どれくらい|どれだけ)\s*(?:進んだ|進んで(?:い)?る|できた)|順調(?:に\s*進んで(?:い)?る)?(?=[^。.!！]*[?？か]))(?:の|か|です|ですか|ください|なってる|なっていますか)?[?？。.!！\s]*$/u;
 /** 今日でない日の予定を聞く話 (「明日の予定」「明日は何をやる？」「来週の予定を教えて」)。話のぜんぶがこの問いのときだけ読む。組は、日の言葉。 */
 const DAY_PLAN_ASK =
   /^(明日|あした|あす|明後日|あさって|しあさって|今週|来週|再来週|今月|来月|再来月|今年|来年|週末|月末|年末|[月火水木金土日]曜日?)(?:の|は|って)?\s*(?:予定|タスク|やる(?:こと|事)|(?:何|なに)を?\s*(?:やる|する|(?:やれ|すれ)ば(?:いい|よい|良い)|(?:やっ|し)たら(?:いい|よい|良い)|(?:やる|する|す)べき))(?:[はを]|って)?\s*(?:何|なに|どう|教えて|見せて|知りたい|出して)?(?:の|か|です|ですか|ください)?[?？。.!！\s]*$/u;
@@ -4762,7 +4762,7 @@ const LIST_LEFT = new RegExp(
 const LIST_DONE = new RegExp(`^(?:(?:完了済み|済み)(?:の\\s*${LIST_NOUN})?|(?:終わった|おわった|完了した|済んだ|(?:終わって|完了して|済んで)い?る)\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
 /** 期日を過ぎたタスクを尋ねる話 (「期日を過ぎたタスクは？」「遅れているタスクはある？」「期限切れは？」)。 */
 const LIST_LATE = new RegExp(
-  `^(?:(?:期限切れ|期日切れ)(?:の\\s*${LIST_NOUN})?|(?:(?:期日|期限|締め?切り?)(?:を|が)?\\s*(?:過ぎた|過ぎてい?る|すぎた|切れた|切れてい?る)|遅れてい?る|遅れた)\\s*${LIST_NOUN})\\s*${LIST_TAIL}`,
+  `^(?:(?:期限切れ|期日切れ)(?:の\\s*${LIST_NOUN})?|(?:(?:期日|期限|締め?切り?)(?:を|が)?\\s*(?:過ぎた|過ぎてい?る|すぎた|切れた|切れてい?る)|遅れてい?る|遅れた)\\s*${LIST_NOUN})\\s*${LIST_TAIL}|^(?:(?:今|いま|計画|予定)(?:は|が)?\\s*)?遅れ(?:て(?:い)?(?:る|ます)|は\\s*(?:ある|あります|出て(?:い)?(?:る|ます)))(?:(?:の|ん)?(?:です)?か[\\s。.]*[?？]*|の?[\\s。.]*[?？]+)$`,
   'u',
 );
 /** ぜんぶ済んだかを尋ねる話 (「全部終わった？」「もうすべて完了しましたか」)。？ の無い「全部終わった」は、報告なので読まない。 */
@@ -5151,6 +5151,52 @@ function spanTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const list = hit.length === 0 ? none : `期日が ${end} までの未完了は ${hit.length} 件です。${lateNote}${lines}`;
   return turn(from, `いつやるかは、まだ決めていません (予定は、その日に、期日の早い順で決めます。今日は ${today})。${list}`, tail, servicesOf(state));
 }
+/** 済んだ日の時期を言う言葉。 */
+const DID_WORD = '(今日|きょう|本日|昨日|きのう|一昨日|おととい|今週|先週|今月|先月|最近)';
+const DID_VERB = '(?:やった|した|できた|終わった|おわった|終えた|終わらせた|片付けた|片付いた|完了した|済んだ|済ませた)';
+/** その時期に済んだタスクを尋ねる話 (「今日やったことは？」「今週終わったタスクは？」「昨日は何をやった？」)。組は、時期。 */
+const DID_ASK = new RegExp(
+  `^${DID_WORD}(?:中)?(?:は|に|の)?[、\\s]*(?:${DID_VERB}\\s*(?:こと|事|${LIST_NOUN})\\s*${LIST_TAIL}|(?:何|なに|どれ)(?:を|が)?\\s*(?:${DID_VERB}|やりました|しました|できました|終わりました|完了しました)(?:の|ん)?(?:です|だっけ|っけ)?(?:か(?:な)?)?[\\s。.]*[?？]*$)`,
+  'u',
+);
+/** 済んだ日の時期の範囲 (週は月曜から・今週と今月は今日まで・最近は今日までの `WHEN_NEAR_DAYS` 日)。 */
+function didRange(word: string, today: string): readonly [string | null, string | null] {
+  const back = [/^(?:今日|きょう|本日)$/u, /^(?:昨日|きのう)$/u, /^(?:一昨日|おととい)$/u].findIndex((re) => re.test(word));
+  if (back >= 0) return [addIsoDays(today, -back), addIsoDays(today, -back)];
+  if (word === '最近') return [addIsoDays(today, 1 - WHEN_NEAR_DAYS), today];
+  const start = whenRange(word.replace('先', '今'), today)?.[0] ?? today;
+  if (!word.startsWith('先')) return [start, today];
+  const end = addIsoDays(start, -1);
+  return [word === '先週' ? addIsoDays(start, -7) : end === null ? null : `${end.slice(0, 8)}01`, end];
+}
+/**
+ * その時期に済んだタスクを尋ねる話 (「今日やったことは？」「先週終わったタスクは？」) (2026-12-29)。完了を記録した日で選んで、日の順に並べる。何も変えない。
+ * 返事で、範囲の日付を言う。習慣は、最後に済ませた日だけが残っているので、分けて言う。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function didTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const word = DID_ASK.exec(plainAsk(rawText))?.[1];
+  const [start, end] = word === undefined ? [null, null] : didRange(word, today);
+  if (start === null || end === null) return null;
+  const from = withoutAsked(state);
+  const dated = treeTasks(state)
+    .flatMap((n) => (n.doneOn === undefined ? [] : [{ node: n, on: n.doneOn }]))
+    .sort((a, b) => a.on.localeCompare(b.on) || a.node.id - b.node.id);
+  const inside = dated.filter((v) => v.on >= start && v.on <= end);
+  const [hit, habits] = [inside.filter((v) => !isHabit(v.node)), inside.filter((v) => isHabit(v.node))];
+  const newest = dated.filter((v) => !isHabit(v.node)).at(-1);
+  const undated = treeTasks(state).filter((n) => n.done && !isHabit(n) && n.doneOn === undefined).length;
+  const line = (v: (typeof dated)[number]): string => `\n☑ #${v.node.id} ${v.node.title} (${v.on})`;
+  const label = `完了した日が ${start === end ? start : `${start}〜${end}`} のタスク`;
+  const head =
+    hit.length === 0
+      ? `${label}は、ありません (今日は ${today})。${newest === undefined ? '' : `いちばん新しい完了は、#${newest.node.id} 「${newest.node.title}」の ${newest.on} です。`}`
+      : `${label}は ${hit.length} 件です (今日は ${today})。${hit.slice(0, LIST_MAX).map(line).join('')}${hit.length > LIST_MAX ? `\n…ほか ${hit.length - LIST_MAX} 件` : ''}`;
+  const more = [
+    ...(habits.length === 0 ? [] : [`最後に済ませた日が、その間の習慣は ${habits.length} 件です。${habits.map(line).join('')}`]),
+    ...(undated === 0 ? [] : [`ほかに、完了した日が記録されていない完了が ${undated} 件あります。`]),
+  ].map((v) => `\n${v}`);
+  return turn(from, `${head}${more.join('')}`, [state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -5189,7 +5235,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (named !== null) return named;
   // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? sortTurn(state, rawText, today) ?? stageTurn(state, rawText, today) ?? spanTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? sortTurn(state, rawText, today) ?? stageTurn(state, rawText, today) ?? spanTurn(state, rawText, today) ?? didTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   // 使い方を尋ねる話 (「期日を変えるには？」) も同じ。確認中は、変えたい話への決まった案内 (目標・期限の直し方を添えた物) だったときも答える。
