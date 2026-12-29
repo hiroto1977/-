@@ -6209,7 +6209,7 @@ function howTurn(state: CoachState, rawText: string, today: string): CoachTurn |
   const head = own === undefined ? 'こう話すと、できます (例の番号は、いまの計画の物です。番号は「全体を見せて」で分かります)。' : `#${own.id} 「${own.title}」は、こう話すと、できます${sample}。まだ何も変えていません。`;
   return turn(from, `${head}\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, [...new Set(['全体を見せて', ...afterMove(state)])], related);
 }
-/** コーチの使い方の返事。 */
+/** コーチの使い方の返事。種類ごとに 1 行。かぎかっこの中は、いまの計画でそのまま話すとコーチが答える言い方だけ (○○ と #番号 は、置き換える所)。 */
 function helpTurn(state: CoachState, today: string, related: readonly ServiceId[]): CoachTurn {
   // タスクの言い方は、そのまま打って通じる物だけを例に挙げる (通じるタスクが無い言い方は挙げない)。
   const open = openTasks(state.nodes);
@@ -6226,7 +6226,14 @@ function helpTurn(state: CoachState, today: string, related: readonly ServiceId[
   ].join('');
   return turn(
     state,
-    `使える言い方: 「今日の予定」「全体を見せて」「見直して」「今週の振り返り」「追加: ○○」${byNumber}「目標を変える: ○○」「期限を変える: ○○」「やり直し」「コーチをやめる」\n完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。`,
+    [
+      '使える言い方: かぎかっこの中を、そのまま話せます。',
+      '📅 見る: 「今日の予定」「明日の予定」「全体を見せて」「今週の振り返り」',
+      '❓ 尋ねる: 「何が残ってる？」「今週が期日のタスクは？」「すぐ終わるタスクは？」「期限まであと何日？」「今の段階は？」「習慣は？」',
+      `✅ 記録する・変える: ${byNumber}「追加: ○○」`,
+      '🎯 目標を直す: 「目標を変える: ○○」「期限を変える: ○○」「見直して」「やり直し」「コーチをやめる」',
+      'ほかの変え方は、「期日を変えるには？」のように尋ねてください。完了にした物は、「#番号 取り消し」で元に戻せます (番号は「全体を見せて」で分かります)。',
+    ].join('\n'),
     ['今日の予定', '全体を見せて', '見直して'],
     related,
   );
