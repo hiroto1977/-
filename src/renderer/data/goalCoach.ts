@@ -5008,6 +5008,51 @@ function sortTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const text = `${note}${hit.length === 0 ? none : `${label}は ${hit.length} 件です (${order}・今日は ${today})。${lines}`}`;
   return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
 }
+/** 段階 (マイルストーン) を尋ねる話 (「マイルストーンは？」「段階を見せて」「次のマイルストーンはいつ？」「今どの段階？」)。組は、いまの段階だけを尋ねた印。 */
+const STAGE_NAME = '(?:マイルストーン|(?:計画の)?段階|フェーズ|中間目標)';
+const STAGE_ASK = new RegExp(
+  `^(?:(?:(次の|つぎの|今の|いまの|現在の|直近の)\\s*)?${STAGE_NAME}(?:の\\s*(?:一覧|リスト|期日|締め?切り?|日付))?\\s*(?:${LIST_TAIL}|(?:は|って)?\\s*(?:どれ|どこ|いくつ|何個)(?:です)?(?:か(?:な)?)?[\\s。.]*[?？]*$)|((?:今|いま|現在)(?:は)?\\s*どの)\\s*${STAGE_NAME}(?:です)?(?:か(?:な)?)?[\\s。.]*[?？]*$)`,
+  'u',
+);
+/** 習慣を尋ねる話 (「習慣は？」「毎日やるタスクは？」「繰り返しのタスクを見せて」)。 */
+const HABIT_ASK = new RegExp(`^(?:習慣(?:の\\s*${LIST_NOUN})?|(?:毎日|毎週)\\s*(?:やる|の)\\s*${LIST_NOUN}|(?:繰り返し|くり返し|繰り返す)(?:の)?\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
+/**
+ * 段階と習慣を尋ねる話 (「マイルストーンは？」「次のマイルストーンはいつ？」「習慣は？」) (2026-12-29)。計画に在る物を並べる。何も変えない。
+ * 「次の」「今の」段階は、未完了のタスク (習慣は入れない) が残る、いちばん早い段階。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function stageTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  const [stage, habit] = [STAGE_ASK.exec(t), HABIT_ASK.test(t)];
+  if (stage === null && !habit) return null;
+  const from = withoutAsked(state);
+  const tail = [state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'];
+  const related = servicesOf(state);
+  if (stage === null) {
+    const all = state.nodes.filter((n) => n.kind === 'task' && isHabit(n));
+    if (all.length === 0) {
+      const make = openTasks(state.nodes).map((n) => `#${n.id} 毎日やる`).find((say) => works(from, say, today));
+      return turn(from, `習慣は、ありません。${make === undefined ? '' : `作るなら、「${make}」のように話してください (番号は例です)。`}`, tail, related);
+    }
+    const lines = all.map((n) => `\n${planLine(n)}${habitDue(n, today) ? '' : ' — 今回の分は済み'}`);
+    return turn(from, `習慣は ${all.length} 件です (今日は ${today})。${lines.join('')}`, tail, related);
+  }
+  const stages = state.nodes
+    .filter((n) => n.kind === 'milestone')
+    .map((n) => {
+      const tasks = state.nodes.filter((x) => x.parent === n.id && x.kind === 'task' && !isHabit(x));
+      return { node: n, all: tasks.length, done: tasks.filter((x) => x.done).length };
+    });
+  const line = (v: (typeof stages)[number]): string => `🏁 ${v.node.title} (〜${v.node.due ?? '期日なし'}・タスク ${v.all} 件のうち ${v.done} 件が完了)`;
+  const now = stages.find((v) => v.done < v.all);
+  const left = now === undefined || now.node.due === null ? null : leftDays(now.node.due, today);
+  const text =
+    (stage[1] ?? stage[2]) !== undefined
+      ? now === undefined
+        ? `未完了のタスクが残る段階は、ありません (今日は ${today})。`
+        : `いまの段階は、「${now.node.title}」です。期日は ${now.node.due ?? '決まっていません'}${left === null ? '' : ` (${left})`}、タスク ${now.all} 件のうち ${now.done} 件が完了しています (今日は ${today})。`
+      : `段階は ${stages.length} つです (今日は ${today})。${stages.map((v) => `\n${line(v)}`).join('')}`;
+  return turn(from, text, tail, related);
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -5046,7 +5091,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (named !== null) return named;
   // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? sortTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? sortTurn(state, rawText, today) ?? stageTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   // 使い方を尋ねる話 (「期日を変えるには？」) も同じ。確認中は、変えたい話への決まった案内 (目標・期限の直し方を添えた物) だったときも答える。
@@ -6067,7 +6112,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
     return turn(state, chips.length === 0 ? noOpenTask(state) : `どのタスクのことか、番号を付けて話してください。例: 「${String(chips[0])}」(番号は「全体を見せて」で分かります)`, [...chips, '全体を見せて'], related);
   }
   if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said)) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
-  if (told.length === 0 && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
+  // 習慣を尋ねる話 (「習慣を見せて」) は、習慣にする頼みではない (`stageTurn` が答える)。
+  if (told.length === 0 && !HABIT_ASK.test(plainAsk(said)) && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
   if (containsAny(t, WEEKLY_MARKERS) || PROGRESS_ASK.test(t)) return weeklyTurn(state, today, related);
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
