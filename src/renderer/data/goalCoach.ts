@@ -3902,6 +3902,21 @@ function undoTurn(state: CoachState, id: number, today: string, related: readonl
 const splitLimitTurn = (state: CoachState, related: readonly ServiceId[]): CoachTurn =>
   turn(withoutPending(state), `計画が大きくなりすぎていて割れません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
 
+/** 割れない物の断り (完了した物・習慣・短い物・計画の上限)。割れるなら null。 */
+function cannotSplit(state: CoachState, node: GoalNode, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const id = node.id;
+  if (node.done) return turn(withoutPending(state), `#${id} はすでに完了しています。`, ['今日の予定'], related);
+  if (isHabit(node)) return turn(withoutPending(state), `#${id} は習慣なので割りません。続かないなら、「#${id} 習慣をやめる」で外してください。`, ['全体を見せて'], related);
+  const parts = splitParts(node.minutes);
+  if (parts === null) {
+    const restart = taskDueAgain(state, node, today);
+    return turn(withoutPending(state), `#${id} 「${node.title}」は ${node.minutes} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。${priorityOf(node) < MAX_PRIORITY ? `「#${id} 優先度を上げて」で予定の前のほうへ動かすか、` : ''}「見直して」で期限と時間に無理が無いかを確かめてください。${taskDueHint(restart)}`, [...(restart === null ? [] : [restart]), '今日の予定', '見直して'], related);
+  }
+  // 割ると上限を超えるなら、原因を聞く前に断る (どの原因を選んでも割れない)。
+  if (state.nodes.length + parts - 1 > MAX_NODES) return splitLimitTurn(state, related);
+  return null;
+}
+
 /** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。 */
 function failTurn(state: CoachState, said: number | null, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
   const plan = dailyPlan(state, today);
@@ -3913,23 +3928,17 @@ function failTurn(state: CoachState, said: number | null, text: string, today: s
   }
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(state, `#${id} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
-  if (node.done) return turn(withoutPending(state), `#${id} はすでに完了しています。`, ['今日の予定'], related);
-  if (isHabit(node)) return turn(withoutPending(state), `#${id} は習慣なので割りません。続かないなら、「#${id} 習慣をやめる」で外してください。`, ['全体を見せて'], related);
-  const parts = splitParts(node.minutes);
-  if (parts === null) {
-    const restart = taskDueAgain(state, node, today);
-    return turn(withoutPending(state), `#${id} 「${node.title}」は ${node.minutes} 分で、これ以上は割れません (最小 ${MIN_SPLIT_MINUTES} 分)。${priorityOf(node) < MAX_PRIORITY ? `「#${id} 優先度を上げて」で予定の前のほうへ動かすか、` : ''}「見直して」で期限と時間に無理が無いかを確かめてください。${taskDueHint(restart)}`, [...(restart === null ? [] : [restart]), '今日の予定', '見直して'], related);
-  }
-  // 割ると上限を超えるなら、原因を聞く前に断る (どの原因を選んでも割れない)。
-  if (state.nodes.length + parts - 1 > MAX_NODES) return splitLimitTurn(state, related);
+  const refused = cannotSplit(state, node, today, related);
+  if (refused !== null) return refused;
   const cause = parseSplitCause(text);
   if (cause !== null) return splitTurn(state, id, cause, related);
   return turn({ ...withoutPending(state), splitFor: id, dueFor: { ids: [id], yes: null, later: true, cause: true } }, `#${id} 「${node.title}」(${node.minutes}分) がうまく進まなかったのですね。\n${CAUSE_ASK}`, CAUSE_CHIPS, related);
 }
 
-function splitTurn(state: CoachState, id: number, cause: SplitCause, related: readonly ServiceId[]): CoachTurn {
+/** 割る。`asked` は、割る頼みで言った数 (原因を聞いていないので、原因は言わない)。 */
+function splitTurn(state: CoachState, id: number, cause: SplitCause, related: readonly ServiceId[], asked?: number): CoachTurn {
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
-  const parts = node === undefined ? null : splitParts(node.minutes);
+  const parts = node === undefined ? null : (asked ?? splitParts(node.minutes));
   if (node === undefined || parts === null || node.done || isHabit(node)) return turn(withoutPending(state), `#${id} は割れません。「全体を見せて」で確かめてください。`, ['全体を見せて'], related);
   if (state.nodes.length + parts - 1 > MAX_NODES) return splitLimitTurn(state, related);
   const mins = splitMinutes(node.minutes, parts, cause);
@@ -3953,7 +3962,7 @@ function splitTurn(state: CoachState, id: number, cause: SplitCause, related: re
   const lines = made.map((n) => `☐ #${n.id} ${n.title} (${n.minutes}分)`).join('\n');
   return turn(
     { ...withoutPending(state), nodes, nextId: next },
-    `原因は「${CAUSE_LABEL[cause]}」ですね。#${node.id} 「${node.title}」(${node.minutes}分) を ${parts} つに割りました (合計 ${node.minutes}分は変わりません)。\n${lines}\n\n${advice}`,
+    `${asked === undefined ? `原因は「${CAUSE_LABEL[cause]}」ですね。` : ''}#${node.id} 「${node.title}」(${node.minutes}分) を ${parts} つに割りました (合計 ${node.minutes}分は変わりません)。\n${lines}\n\n${advice}`,
     ['今日の予定', '全体を見せて'],
     related,
   );
@@ -6270,16 +6279,60 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (containsAny(t, HELP_MARKERS)) return helpTurn(state, today, related);
   // 案内の「#番号 完了」をそのまま打った発話 (ほかの読みに当たらなかったときだけ)。何に替えるかを答える。
   if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
+  const split = splitAskTurn(state, t, today, related);
+  if (split !== null) return split;
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
   return null;
 }
 
+const SPLIT_VERB = '(?:(?:小分け|分割|こま切れ)(?:に)?|分け|わけ|割|細かく|こまかく)';
+const SPLIT_END = `(?:て|って|し|する|して|しで|る|たい|りたい|したい)?\\s*${PLEASE}[\\s。.!！]*$`;
+/** 番号を 1 つ言って、割る頼み (「#4 を分けて」「#4 を2つに分けて」「#4 をもっと細かくして」)。組は、いくつに割るか。話のぜんぶがこの頼みのときだけ読む。 */
+const SPLIT_ONE = new RegExp(
+  `^#\\s*[0-9]+\\s*(?:の\\s*(?:タスク|やつ|件))?\\s*(?:を|は)?\\s*(?:(?:もっと|もう少し|さらに|小さく|細かく)\\s*)*(?:(?:([0-9]{1,2}|[一二三四五六七八九十])\\s*(?:つ|個)?に\\s*)?(?:(?:もっと|小さく|細かく)\\s*)?${SPLIT_VERB}|([0-9]{1,2}|[一二三四五六七八九十])\\s*(?:分割|等分)(?:に)?)${SPLIT_END}`,
+  'u',
+);
+/** 番号を 1 つ言って、小さくする頼み (「#4 を小さくして」)。割るのか、時間を短くするのかが決まらないので、聞き返す。 */
+const SPLIT_SMALL = new RegExp(`^#\\s*[0-9]+\\s*(?:の\\s*(?:タスク|やつ|件))?\\s*(?:を|は)?\\s*(?:もっと|もう少し|さらに)?\\s*(?:小さく|ちいさく)${SPLIT_END}`, 'u');
+/** 番号を言わずに、割る頼み (「タスクを分けて」「もっと細かくして」「タスクを細かくしたい」)。 */
+const SPLIT_ANY = new RegExp(`^(?:タスクを?\\s*(?:(?:もっと|もう少し|さらに|小さく)\\s*)*|もっと|もう少し|さらに|小さく)\\s*${SPLIT_VERB}${SPLIT_END}`, 'u');
+/**
+ * 割る頼み (「#4 を分けて」「#4 を2つに分けて」「もっと細かくして」) (2026-12-29)。番号を言った物は、その場で割る (「元に戻して」で戻せる)。番号が無ければ、変えずに番号を聞く。
+ * 直す前は、「#4 できなかった」から原因を答える道しか無く、頼みにはコーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function splitAskTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const t = numbered(plainAsk(rawText));
+  const [one, small] = [SPLIT_ONE.exec(t), SPLIT_SMALL.test(t)];
+  if (one === null && !small) {
+    if (!SPLIT_ANY.test(t)) return null;
+    const plan = dailyPlan(state, today).items;
+    const can = [...plan, ...openTasks(state.nodes).filter((n) => !plan.includes(n))].filter((n) => !isHabit(n) && splitParts(n.minutes) !== null).slice(0, 3);
+    if (can.length === 0) return turn(state, `小さく割れる未完了のタスクはありません (割れるのは ${MIN_SPLIT_MINUTES * 2} 分以上の物で、完了した物と習慣は割りません)。`, ['全体を見せて'], related);
+    return turn(state, `まだ何も変えていません。どのタスクを割りますか？ 番号を付けて話してください。${can.map((n) => `\n・「#${n.id} を分けて」: ${n.title} (${n.minutes}分)`).join('')}`, [...can.map((n) => `#${n.id} を分けて`), '全体を見せて'], related);
+  }
+  const id = taskIdsIn(t)[0];
+  const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
+  if (id === undefined || node === undefined) return turn(state, `#${String(id)} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const refused = cannotSplit(state, node, today, related);
+  if (refused !== null) return refused;
+  if (one === null) {
+    const ways = [['割る', `#${id} を分けて`], ...(node.minutes > 15 ? [['時間を短くする', `#${id} を 15分にする`]] : [])] as const;
+    return turn(state, `まだ何も変えていません。#${id} 「${node.title}」(${node.minutes}分) を、どう小さくしますか？${ways.map(([name, say]) => `\n・${name}: 「${String(say)}」`).join('')}`, [`#${id} を分けて`, '全体を見せて'], related);
+  }
+  const most = splitParts(node.minutes) ?? 0;
+  const count = one[1] ?? one[2];
+  const said = count === undefined ? most : /[0-9]/u.test(count) ? Number(count) : '一二三四五六七八九十'.indexOf(count) + 1;
+  if (said < 2 || said > most) return turn(state, `まだ何も変えていません。#${id} 「${node.title}」(${node.minutes}分) は、2 つ${most > 2 ? `から ${most} つまで` : 'だけ'}に割れます (1 つは ${MIN_SPLIT_MINUTES} 分以上・${MAX_SPLIT_PARTS} つまで)。`, [`#${id} を${most}つに分けて`, '全体を見せて'], related);
+  return splitTurn(state, id, 'large', related, said);
+}
 /** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
 const HOW_MARK = /には[？?。\s]*$|には[、,\s]*(?:どう|何て|なんて)|方法|仕方|(?:やり|言い|変え|消し|戻し|足し|直し|外し|延ばし)方|どうやって|どうやったら|どうすれば|どうしたら|どう(?:する|やる)(?:の|んですか)?[？?。\s]*$/u;
+/** したい事だけを言う話 (「計画を変えたい」「タスクを増やしたい」「休みたい」)。話のぜんぶがこの形のときだけ、使い方の問いとして読む (進行中だけ)。 */
+const WISH_ASK = new RegExp(`^(?:計画を\\s*(?:変え|変更し|直し|修正し)(?:たい|て)|タスクを?\\s*(?:もっと|もう少し)?\\s*(?:増や|足|減ら)したい|休みたい)(?:な[ぁあ]?|です|の(?:です|だ)が|んですが|んだけど|けど)?\\s*${PLEASE}[\\s。.!！]*$`, 'u');
 /** 話のぜんぶが、言い方を尋ねる問い (「何て言えばいい？」「コーチにはどう話せばいいですか」)。 */
 const HOW_TO_SAY = /^(?:コーチ(?:に|へ)は?\s*)?(?:何て|なんて|何と|どう)(?:言|話)(?:え|せ)ば(?:いい|よい|良い)(?:の|ですか|でしょうか|んですか)?[？?。.!！\s]*$/u;
 /** 使い方の問いに出てよい、コーチの事の言葉。これを除いて漢字・カタカナ・英字が残れば、ほかの物の話 (「Googleカレンダーから予定を消す方法は？」「上司に…」)。 */
-const HOW_OWN = /タスク|コーチ|ゴール|タイトル|チェック|[期日限締切納完了終済追加足増作消削除外減時間何分名前題目標的理由変直書換延伸早動決休軽少短長元戻取間違進具合捗残全体見確認知方法仕言話打入力教使番号今部計画予定付一度前後次]/gu;
+const HOW_OWN = /タスク|コーチ|ゴール|タイトル|チェック|[期日限締切納完了終済追加足増作消削除外減時間何分名前題目標的理由変直書換延伸早動決休軽少短長元戻取間違進具合捗残全体見確認知方法仕言話打入力教使番号今部計画予定付一度前後次修正更]/gu;
 /** 言い方の例: 呼び名・言い方・`true` なら、いまの計画で試さずに出す (読むだけの言い方・前の変更が要る言い方)。 */
 type HowWay = readonly [name: string, say: string, fixed?: true];
 /** 使い方の話題。`re` は、行う事の言葉まで言ったときだけ当たる (「目標を達成するには？」「締め切りを守るには？」は、コーチの使い方ではない)。 */
@@ -6288,6 +6341,10 @@ const HOW_TOPICS: readonly { readonly re: RegExp; readonly own?: RegExp; readonl
   {
     re: /(?:期日|締め?切り?|〆切り?|納期)[^。]{0,8}(?:変え|延ば|伸ば|のば|ずら|早め|動か|直|決め)/u,
     ways: (s, n, today, own) => [['いまの期日から延ばす', own && n !== undefined ? `#${n.id} を1週間延ばして` : (taskDueSample(s, today) ?? '')], ['日を決める', n === undefined ? '' : `#${n.id} の期日を変える: ${String(addIsoDays(today, 7))}`]],
+  },
+  {
+    re: /計画[^。]{0,4}(?:変え|変更|直|修正|書き換え)/u,
+    ways: (s, n, today) => [['タスクを足す', '追加: 見積書を送る'], ['タスクを計画から外す', n === undefined ? '' : `#${n.id} を計画から外す`], ['期日を延ばす', taskDueSample(s, today) ?? ''], ['目標・理由・期限を変える (続けて、変える物を聞きます)', '目標を変えたい', true], ['最初から作り直す (いままでの答えと計画を消します)', 'やり直し', true]],
   },
   { re: /タスク[^。]{0,8}(?:追加|足|増や|作)|^追加/u, ways: () => [['タスクを足す', '追加: 見積書を送る']] },
   { re: /タスク[^。]{0,8}(?:消|削除|外|減ら|なく|やめ)/u, own: /^タスク\s*(?:を|は|って|も)?\s*(?:計画から|今日(?:だけ|の予定から|は)?)?\s*(?:消|削除|外|なく|やめ)/u, ways: (_s, n) => (n === undefined ? [] : [['計画から外す', `#${n.id} を計画から外す`], ['今日だけ外す', `今日は #${n.id} をやらない`]]) },
@@ -6336,7 +6393,7 @@ function howTurn(state: CoachState, rawText: string, today: string): CoachTurn |
   const from = withoutAsked(state);
   const related = servicesOf(state);
   if (HOW_TO_SAY.test(t)) return helpTurn(from, today, related);
-  const topics = HOW_MARK.test(t) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => (own === undefined ? x.re : (x.own ?? x.re)).test(t)) : [];
+  const topics = (HOW_MARK.test(t) || (state.phase === 'active' && WISH_ASK.test(t))) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => (own === undefined ? x.re : (x.own ?? x.re)).test(t)) : [];
   if (topics.length === 0) return null;
   const n = own ?? (state.phase === 'active' ? dailyPlan(state, today).items[0] : undefined) ?? openTasks(state.nodes)[0];
   const ways: HowWay[] = [];
@@ -6367,6 +6424,7 @@ function helpTurn(state: CoachState, today: string, related: readonly ServiceId[
     example(habitsFull(state) ? undefined : open[0], '習慣にする'),
     example(habit, '習慣をやめる'),
     example(open.find((n) => splitParts(n.minutes) !== null), 'できなかった'),
+    example(open.find((n) => splitParts(n.minutes) !== null), 'を分けて'),
     due === null ? '' : `「${due}」`,
   ].join('');
   return turn(
