@@ -1413,20 +1413,19 @@ export interface DailyPlan {
   readonly budget: number;
 }
 
+/** 予定の並び順: 優先度の高い順・同じなら期日の早い順。習慣は「今日が期日」として並べる (遅れた物の後ろ・期日が先の物の前)。 */
+const planOrder = (today: string) => (a: GoalNode, b: GoalNode): number => {
+  const dueKey = (n: GoalNode): string => (isHabit(n) ? today : (n.due ?? '9999-12-31'));
+  return priorityOf(b) - priorityOf(a) || dueKey(a).localeCompare(dueKey(b)) || a.id - b.id;
+};
+
 /** 今日だけの使える時間 (分)。今日の分が無ければ null。 */
 const spareToday = (state: CoachState, today: string): number | null => (state.spare?.day === today ? state.spare.minutes : null);
 /** 今日やる分: 期日の早い未完了タスクから、使える時間に収まる範囲 (最低 1 件)。 */
 export function dailyPlan(state: CoachState, today: string): DailyPlan {
   const budget = spareToday(state, today) ?? dailyMinutesOf(state);
-  // 習慣は「今日が期日」として並べる (遅れた物の後ろ・期日が先の物の前)。優先度が高い物はさらに先頭へ寄る。
-  const dueKey = (n: GoalNode): string => (isHabit(n) ? today : (n.due ?? '9999-12-31'));
   const habits = state.nodes.filter((n) => n.kind === 'task' && habitDue(n, today));
-  const tasks = [...openTasks(state.nodes), ...habits].sort((a, b) => {
-    const pr = priorityOf(b) - priorityOf(a);
-    if (pr !== 0) return pr;
-    const d = dueKey(a).localeCompare(dueKey(b));
-    return d !== 0 ? d : a.id - b.id;
-  });
+  const tasks = [...openTasks(state.nodes), ...habits].sort(planOrder(today));
   // 今日の予定からだけ外した物は、並べない (期日を過ぎた物の数には入れる)。
   const off = state.rest?.day === today ? state.rest.ids : [];
   const items: GoalNode[] = [];
@@ -5225,6 +5224,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (timed !== null) return heldTurn(state, timed);
   const answered = answersTurn(state, rawText, today);
   if (answered !== null) return heldTurn(state, answered);
+  const another = newGoalTurn(state, rawText);
+  if (another !== null) return another;
   const spanned = dueSpanTurn(state, rawText, today);
   // 中で読み直した返事は、確認中の扱い (`heldTurn`) を済ませている。
   if (spanned !== null) return spanned;
@@ -6283,6 +6284,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
   const split = splitAskTurn(state, t, today, related);
   if (split !== null) return split;
+  const pair = pairTurn(state, t, today, related);
+  if (pair !== null) return pair;
   const stuck = stuckTurn(state, t, today, related);
   if (stuck !== null) return stuck;
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
@@ -6405,6 +6408,88 @@ const HOW_TOPICS: readonly { readonly re: RegExp; readonly own?: RegExp; readonl
     ways: (s) => [['計画の全体', '全体を見せて', true], ...(s.phase === 'active' ? ([['今日やること', '今日の予定', true], ['進み具合', '進み具合を教えて', true], ['残りのタスク', '何が残ってる？', true]] as const) : [])],
   },
 ];
+const WISH_END = `(?:な[ぁあ]?|です|の(?:です|だ)が|んですが|んだけど|けど)?\\s*${PLEASE}[\\s。.!！]*$`;
+const DO_WISH = '(?:て|たい)';
+/** 期日や時間に間に合わないという話 (「間に合わない」「期限に間に合いそうにない」「時間が足りない」「遅れてる」)。間に合うかどうかは、コーチは決めない。 */
+const LATE_WISH = /^(?:(?:もう|このまま(?:だと|では|じゃ)|たぶん|多分|全然|どうしても)[、,\s]*)*(?:(?:目標の\s*)?(?:期限|期日|締め?切り?|〆切り?|納期)(?:に|まで(?:に)?)は?\s*)?(?:間に合(?:わない|いません|わなそう|わなさそう|いそうに(?:も)?(?:ない|ありません))|時間が(?:足りない|足りません|足りなさそう|足りなそう|ない|ありません)|遅れて(?:い)?(?:る|ます))(?:です|な[ぁあ]?|よ|ね|かも|んだけど|んですが|けど)*[\s。.!！…]*$/u;
+/** 計画や予定を組み直したいという話 (「リスケしたい」「予定を立て直して」「スケジュールを組み直したい」「遅れを取り戻したい」)。 */
+const REPLAN_WISH = new RegExp(`^(?:(?:タスク|計画|予定|スケジュール|日程)を?\\s*)?(?:(?:リスケ|リスケジュール)(?:し)?|立て直し|たて直し|組み直し|組み替え|遅れを\\s*(?:取り戻し|とりもどし))${DO_WISH}${WISH_END}`, 'u');
+/** 早く終わらせたいという話 (「もっと早く終わらせたい」「予定を前倒ししたい」)。 */
+const SOON_WISH = new RegExp(`^(?:(?:タスク|計画|予定|スケジュール|目標)を?\\s*)?(?:もっと|もう少し|少し|なるべく|できるだけ)?\\s*(?:(?:前倒し(?:に)?し|(?:早く|はやく)\\s*(?:終わらせ|終え|達成し))${DO_WISH}|(?:早く|はやく)\\s*進めたい)${WISH_END}`, 'u');
+/** 並び順を変えたいという話 (「タスクの順番を変えたい」「順番を入れ替えて」「並び替えたい」)。 */
+const ORDER_WISH = new RegExp(`^(?:タスクの?\\s*)?(?:(?:順番|順序|並び(?:順)?)を?\\s*(?:変え|入れ替え|入れかえ|変更し|直し)|並び[替か]え|並べ[替か]え)${DO_WISH}${WISH_END}`, 'u');
+/** したい事を言う話の話題 (進行中だけ)。話のぜんぶがその形のときだけ当たる。番号を 1 つ言った話 (「#5 をリスケしたい」「#5 の順番を変えたい」) は、番号を「タスク」に替えて引く。 */
+const WISH_TOPICS: readonly { readonly re: RegExp; readonly ways: (state: CoachState, n: GoalNode | undefined, today: string, own: boolean) => readonly HowWay[] }[] = [
+  {
+    re: LATE_WISH,
+    ways: (s, n, today) => [['残りの時間と使える時間を見る', '間に合う？', true], ...replanWays(s, n, today, false), ['今日だけ短くする', '今日は30分だけ']],
+  },
+  { re: REPLAN_WISH, ways: (s, n, today, own) => replanWays(s, n, today, own) },
+  {
+    re: SOON_WISH,
+    ways: (s, n) => [['タスクの期日を早める', n === undefined ? '' : `#${n.id} を1週間早めて`], ['目標の期限を早めて、計画を作り直す', '期限を1か月早めて'], moreTime(s), ['タスクを計画から外す', n === undefined ? '' : `#${n.id} を計画から外す`]],
+  },
+  {
+    re: ORDER_WISH,
+    ways: (s, n, _today, own) => {
+      const [up, down] = own ? [n, n] : [movable(s, 1), movable(s, -1)];
+      return [['先に並べる', up === undefined ? '' : `#${up.id} 優先度を上げて`], ['後ろに並べる', down === undefined ? '' : `#${down.id} 優先度を下げて`]];
+    },
+  },
+];
+/** 1 日に使える時間を 1 時間増やす言い方。 */
+const moreTime = (state: CoachState): HowWay => ['1 日に使える時間を増やす', dailySay(dailyMinutesOf(state) + 60)];
+/** 組み直すときの言い方。 */
+const replanWays = (state: CoachState, n: GoalNode | undefined, today: string, own: boolean): readonly HowWay[] => [
+  ['タスクの期日を延ばす', own && n !== undefined ? `#${n.id} の期日を延ばす: 1週間` : (taskDueSample(state, today) ?? '')],
+  ['目標の期限を延ばして、計画を作り直す', '期限を1か月延ばして'],
+  moreTime(state),
+  ['タスクを計画から外す', n === undefined ? '' : `#${n.id} を計画から外す`],
+];
+const PAIR_DO = `(?:に)?\\s*(?:(?:して|したい|やりたい|やる|やって|やらせて|終わらせたい|片付けたい|進めたい|並べて|並べたい)${WISH_END}|${PLEASE}[\\s。.!！]*$)`;
+/** 2 つの番号の順の話。組は、後の番号・先の番号 (「#4 より #5 を先に」「#4 の前に #5 をやりたい」)。 */
+const PAIR_THAN = new RegExp(`^#([0-9]+)\\s*(?:より(?:も)?|の前に)\\s*(先に|前に)?\\s*[、,]?\\s*#([0-9]+)\\s*(?:を|が)?\\s*(先|前|優先)?${PAIR_DO}`, 'u');
+/** 「#5 を #4 の前に」「#5 を #4 より先にやりたい」。組は、先の番号・後の番号。 */
+const PAIR_BEFORE = new RegExp(`^#([0-9]+)\\s*を?\\s*#([0-9]+)\\s*(?:の前|より(?:も)?\\s*(?:先|前))${PAIR_DO}`, 'u');
+/** 「#4 と #5 を入れ替えて」「#4 と #5 の順番を逆にして」。 */
+const PAIR_SWAP = new RegExp(`^#([0-9]+)\\s*(?:と|、|,)\\s*#([0-9]+)\\s*(?:の\\s*(?:順番|順序|並び(?:順)?|順))?\\s*を?\\s*(?:入れ替え|入れかえ|逆にし|交換し)${DO_WISH}${WISH_END}`, 'u');
+/** 2 つの番号の順の話に、並べ方を答える (並べ替えない。並び順は優先度・期日で決まるので、優先度の言い方を出す)。 */
+function pairTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const t = numbered(plainAsk(rawText));
+  const [than, before, swap] = [PAIR_THAN.exec(t), PAIR_BEFORE.exec(t), PAIR_SWAP.exec(t)];
+  // 「#4 より #5 を」だけでは、順の話か決まらない。
+  if (than !== null && t.includes('より') && than[2] === undefined && than[4] === undefined) return null;
+  const [x, y] = than !== null ? [than[3], than[1]] : before !== null ? [before[1], before[2]] : swap !== null ? [swap[1], swap[2]] : [];
+  if (x === undefined || y === undefined || x === y) return null;
+  const nodes = [Number(x), Number(y)].map((id) => state.nodes.find((n) => n.id === id && n.kind === 'task'));
+  const [a, b] = nodes;
+  if (a === undefined || b === undefined) return turn(state, `#${a === undefined ? x : y} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const closed = [a, b].find((n) => n.done || (isHabit(n) && !habitDue(n, today)));
+  if (closed !== undefined) return turn(state, `まだ何も変えていません。#${closed.id} 「${closed.title}」は、もう済んでいるので、今日の予定には並びません。`, ['今日の予定', '全体を見せて'], related);
+  const ahead = planOrder(today)(a, b) < 0;
+  const [first, later] = swap !== null && ahead ? [b, a] : [a, b];
+  if (swap === null && ahead) return turn(state, `#${first.id} 「${first.title}」は、いまも #${later.id} 「${later.title}」より先に並びます (優先度の高い順・同じなら期日の早い順)。何も変えていません。`, ['今日の予定', '全体を見せて'], related);
+  const one = (n: GoalNode, by: 1 | -1): boolean => Math.abs(priorityOf(n) + by) <= MAX_PRIORITY && planOrder(today)(by > 0 ? { ...n, priority: priorityOf(n) + 1 } : first, by > 0 ? later : { ...n, priority: priorityOf(n) - 1 }) < 0;
+  const says = [...(one(first, 1) ? [`#${first.id} 優先度を上げて`] : []), ...(one(later, -1) ? [`#${later.id} 優先度を下げて`] : [])];
+  const how = says.length > 0 ? `${says.map((v) => `「${v}」`).join('か')}と話してください。` : `優先度の差が大きいので、「#${later.id} 優先度を下げて」と何回か話してください。`;
+  return turn(state, `まだ何も変えていません。並びは、優先度の高い順・同じなら期日の早い順です。\n#${first.id} 「${first.title}」を #${later.id} 「${later.title}」より先に並べるなら、${how}`, [...(says.length > 0 ? says : [`#${later.id} 優先度を下げて`]), '今日の予定'], related);
+}
+/** もう 1 つの目標・新しい目標の話 (「目標をもう1つ追加したい」「新しい目標を立てたい」「目標を追加して」「目標は2つ持てる？」)。題を付けた「目標を追加: …」は、読まない。 */
+const NEW_GOAL = new RegExp(
+  `^(?:(?:目標|ゴール)(?:を|は|も)?\\s*(?:もう\\s*(?:1つ|一つ|ひとつ|1個)|新しく|(?:2つ|二つ|3つ|複数|いくつも?))?\\s*(?:追加(?:し)?|増やし?|足し?|持て|立てられ|作れ|(?:2つ|二つ|3つ|複数)に(?:し)?)|(?:新しい|新たな|次の|別の|べつの|ほかの|他の|もう\\s*(?:1つ|一つ|ひとつ)(?:の)?|(?:2つ|二つ)目の)\\s*(?:目標|ゴール)(?:を|も)?\\s*(?:追加(?:し)?|立て(?:られ)?|作(?:り|れ|っ)?|決め|始め|持(?:ち|て|っ)?|設定し?)?)(?:て(?:も(?:いい|よい|良い))?|たい|る|ます|ない)?(?:の|んですか|ですか|か)?(?:な[ぁあ]?|んだけど|んですが|けど)?\\s*(?:${PLEASE})?[\\s。.!！?？]*$`,
+  'u',
+);
+/** 持てる目標は 1 つだけという答え。直す前は、「目標を追加して」で「目標」という名前のタスクを足していた。 */
+function newGoalTurn(state: CoachState, rawText: string): CoachTurn | null {
+  if (state.phase !== 'active' || !NEW_GOAL.test(plainAsk(rawText))) return null;
+  const goal = state.nodes.find((n) => n.kind === 'goal')?.title ?? '';
+  return turn(
+    withoutAsked(state),
+    `まだ何も変えていません。コーチが持てる目標は、1 つだけです (いまの目標は「${clampText(goal, 40)}」)。\n・いまの目標を書き換える (続けて、変える物を聞きます): 「目標を変えたい」\n・新しい目標で、最初から作る (いままでの答えと計画を消します): 「やり直し」\n・いまの計画に、する事を足す: 「追加: 見積書を送る」`,
+    ['目標を変えたい', '全体を見せて'],
+    servicesOf(state),
+  );
+}
 /** 「`say`」とだけ話すと、計画・答え・今日の予定・聞いたままの事のどれかが変わるか。 */
 function takes(state: CoachState, say: string, today: string): boolean {
   const next = say === '' ? null : (stepTurn(state, say, today)?.state ?? null);
@@ -6431,7 +6516,8 @@ function howTurn(state: CoachState, rawText: string, today: string): CoachTurn |
   const from = withoutAsked(state);
   const related = servicesOf(state);
   if (HOW_TO_SAY.test(t)) return helpTurn(from, today, related);
-  const topics = (HOW_MARK.test(t) || (state.phase === 'active' && WISH_ASK.test(t))) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => (own === undefined ? x.re : (x.own ?? x.re)).test(t)) : [];
+  const wish = state.phase === 'active' ? WISH_TOPICS.filter((x) => x.re.test(t)) : [];
+  const topics = wish.length > 0 ? wish : (HOW_MARK.test(t) || (state.phase === 'active' && WISH_ASK.test(t))) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => (own === undefined ? x.re : (x.own ?? x.re)).test(t)) : [];
   if (topics.length === 0) return null;
   const n = own ?? (state.phase === 'active' ? dailyPlan(state, today).items[0] : undefined) ?? openTasks(state.nodes)[0];
   const ways: HowWay[] = [];
