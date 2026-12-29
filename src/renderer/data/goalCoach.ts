@@ -5875,14 +5875,14 @@ const HOW_OWN = /タスク|コーチ|ゴール|タイトル|チェック|[期日
 /** 言い方の例: 呼び名・言い方・`true` なら、いまの計画で試さずに出す (読むだけの言い方・前の変更が要る言い方)。 */
 type HowWay = readonly [name: string, say: string, fixed?: true];
 /** 使い方の話題。`re` は、行う事の言葉まで言ったときだけ当たる (「目標を達成するには？」「締め切りを守るには？」は、コーチの使い方ではない)。 */
-const HOW_TOPICS: readonly { readonly re: RegExp; readonly ways: (state: CoachState, n: GoalNode | undefined, today: string) => readonly HowWay[] }[] = [
+const HOW_TOPICS: readonly { readonly re: RegExp; readonly own?: RegExp; readonly ways: (state: CoachState, n: GoalNode | undefined, today: string, own: boolean) => readonly HowWay[] }[] = [
   { re: /完了(?:に|と|の(?:仕方|方法|やり方|言い方))|(?:終わ|おわ|済|でき)(?:った|んだ|た)(?:こと|の|ら|とき|時)|チェックを?(?:付|つ|入)/u, ways: (_s, n) => (n === undefined ? [] : [['終わったとき', `#${n.id} 完了`], ['進まなかったとき', `#${n.id} できなかった`]]) },
   {
     re: /(?:期日|締め?切り?|〆切り?|納期)[^。]{0,8}(?:変え|延ば|伸ば|のば|ずら|早め|動か|直|決め)/u,
-    ways: (s, n, today) => [['いまの期日から延ばす', taskDueSample(s, today) ?? ''], ['日を決める', n === undefined ? '' : `#${n.id} の期日を変える: ${String(addIsoDays(today, 7))}`]],
+    ways: (s, n, today, own) => [['いまの期日から延ばす', own && n !== undefined ? `#${n.id} を1週間延ばして` : (taskDueSample(s, today) ?? '')], ['日を決める', n === undefined ? '' : `#${n.id} の期日を変える: ${String(addIsoDays(today, 7))}`]],
   },
   { re: /タスク[^。]{0,8}(?:追加|足|増や|作)|^追加/u, ways: () => [['タスクを足す', '追加: 見積書を送る']] },
-  { re: /タスク[^。]{0,8}(?:消|削除|外|減ら|なく|やめ)/u, ways: (_s, n) => (n === undefined ? [] : [['計画から外す', `#${n.id} を計画から外す`], ['今日だけ外す', `今日は #${n.id} をやらない`]]) },
+  { re: /タスク[^。]{0,8}(?:消|削除|外|減ら|なく|やめ)/u, own: /^タスク\s*(?:を|は|って|も)?\s*(?:計画から|今日(?:だけ|の予定から|は)?)?\s*(?:消|削除|外|なく|やめ)/u, ways: (_s, n) => (n === undefined ? [] : [['計画から外す', `#${n.id} を計画から外す`], ['今日だけ外す', `今日は #${n.id} をやらない`]]) },
   {
     re: /時間[^。]{0,6}(?:変え|直|短く|長く|増や|減ら)|何分/u,
     ways: (_s, n) => [['タスクの時間を変える', n === undefined ? '' : `#${n.id} を ${n.minutes === 15 ? 30 : 15}分にする`], ['1 日に使える時間を変える', '使える時間を2時間に変えて'], ['1 日に使える時間を変える', '使える時間を1時間に変えて'], ['今日だけ短くする', '今日は30分だけ']],
@@ -5911,25 +5911,40 @@ function takes(state: CoachState, say: string, today: string): boolean {
 /**
  * 使い方を尋ねる話 (「完了にするには？」「期日を変える方法を教えて」「どうやってタスクを追加するの？」「何て言えばいい？」) (2026-12-28)。
  * 何も変えずに、その事の言い方を答える。言い方は、**いまの計画でそのまま話すと効く物だけ**を出す (読むだけの言い方と「元に戻して」は、そのまま出す)。
- * 行う事の言葉が無い問い (「目標を達成するには？」)・ほかの物の名前が在る話 (「Googleカレンダーから予定を消す方法は？」)・番号を言った話は、読まない。ほかの読みがどれも当たらなかったときだけ読む。
+ * 行う事の言葉が無い問い (「目標を達成するには？」)・ほかの物の名前が在る話 (「Googleカレンダーから予定を消す方法は？」) は、読まない。ほかの読みがどれも当たらなかったときだけ読む。
  * 直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ *
+ * 番号を 1 つ言った問い (「#4 の時間を変えるには？」「#4 の期日の変え方を教えて」) には、**その番号の言い方だけ**を答える (2026-12-28。直す前は、コーチが応えなかった)。
+ * 番号が 2 つ以上・計画に無い番号・タスクでない番号は、読まない。
  */
 function howTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
-  const t = plainAsk(rawText);
-  if (/#\s*[0-9]/u.test(numbered(t))) return null;
+  const plain = plainAsk(rawText);
+  const h = numbered(plain);
+  const ids = [...new Set(taskIdsIn(h))];
+  const own = ids.length === 1 ? state.nodes.find((x) => x.id === ids[0] && x.kind === 'task') : undefined;
+  if (ids.length > 0 && own === undefined) return null;
+  // 番号を言った問いは、番号と題を除いて、「タスクの…」の問いとして話題を引く (「#4 を外すには？」→「タスクを外すには？」)。
+  const t = own === undefined ? plain : `タスク${h.replace(/#\s*[0-9]+/u, '').replace(titleOf(state, own.id), '').replace(/^\s*(?:の(?:タスク|件|やつ))?/u, '')}`;
   const from = withoutAsked(state);
   const related = servicesOf(state);
   if (HOW_TO_SAY.test(t)) return helpTurn(from, today, related);
-  const topics = HOW_MARK.test(t) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => x.re.test(t)) : [];
+  const topics = HOW_MARK.test(t) && !/[A-Za-z一-龠ァ-ヶ]/u.test(t.replace(HOW_OWN, '')) ? HOW_TOPICS.filter((x) => (own === undefined ? x.re : (x.own ?? x.re)).test(t)) : [];
   if (topics.length === 0) return null;
-  const n = (state.phase === 'active' ? dailyPlan(state, today).items[0] : undefined) ?? openTasks(state.nodes)[0];
+  const n = own ?? (state.phase === 'active' ? dailyPlan(state, today).items[0] : undefined) ?? openTasks(state.nodes)[0];
   const ways: HowWay[] = [];
-  for (const way of topics.flatMap((x) => x.ways(state, n, today))) {
-    if (!ways.some(([name]) => name === way[0]) && (way[2] === true || takes(from, way[1], today))) ways.push(way);
+  for (const way of topics.flatMap((x) => x.ways(state, n, today, own !== undefined))) {
+    // 番号を言った問いには、その番号を言う言い方だけ (「使える時間を2時間に変えて」「元に戻して」は、その番号の話ではない)。
+    if (own !== undefined && !taskIdsIn(way[1]).includes(own.id)) continue;
+    // 「今日だけ」と言った問いに、計画から外す言い方を並べない。
+    if (own !== undefined && t.includes('今日') && !way[1].includes('今日')) continue;
+    if (!ways.some(([name, say]) => name === way[0] || (own !== undefined && say === way[1])) && (way[2] === true || takes(from, way[1], today))) ways.push(way);
   }
   // 計画の確認中は、タスクの完了・追加・時間・今日の予定を、まだ使えない。
   if (ways.length === 0) return state.phase === 'review' ? turn(from, 'その事は、計画を確定した後にできます (「進めて」で確定します)。', REVIEW_CHIPS, related) : null;
-  return turn(from, `こう話すと、できます (例の番号は、いまの計画の物です。番号は「全体を見せて」で分かります)。\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, [...new Set(['全体を見せて', ...afterMove(state)])], related);
+  // 例の値 (日付・分・名前) を含む言い方が在れば、例だと断る。
+  const sample = ways.some(([, say]) => /: |分に/u.test(say)) ? ' (日付・時間・名前は例です。変えたい値に替えて話してください)' : '';
+  const head = own === undefined ? 'こう話すと、できます (例の番号は、いまの計画の物です。番号は「全体を見せて」で分かります)。' : `#${own.id} 「${own.title}」は、こう話すと、できます${sample}。まだ何も変えていません。`;
+  return turn(from, `${head}\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, [...new Set(['全体を見せて', ...afterMove(state)])], related);
 }
 /** コーチの使い方の返事。 */
 function helpTurn(state: CoachState, today: string, related: readonly ServiceId[]): CoachTurn {
