@@ -4952,6 +4952,62 @@ function leftTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const head = kind === 'days' ? `${endLine} (今日は ${today})。` : kind === 'work' ? `${workLine} (今日は ${today})。` : `間に合うかどうかは、コーチは決めません。数字だけ言います (今日は ${today})。`;
   return turn(from, `${head}${lines.map((v) => `\n・${v}`).join('')}`, [state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
 }
+/** 選び出す問いの言い終わり (「…のタスクは？」「…のはどれ？」「…順に並べて」)。 */
+const SORT_TAIL = `(?:${LIST_TAIL}|(?:は|って)?\\s*(?:どれ|何|なに)(?:です|だっけ)?(?:か(?:な)?)?[\\s。.]*[?？]*$)`;
+const SORT_ORDER = `順(?:番)?(?:に|で)\\s*(?:並べて|見せて|教えて)\\s*${PLEASE}[\\s。.!！]*$`;
+const SORT_MOST = '(?:一番|いちばん|最も|もっとも)';
+/** 期日の近い物を尋ねる話 (「一番近い期日は？」「締め切りが近いのはどれ？」「期日が近い順に見せて」)。 */
+const SORT_DUE = new RegExp(
+  `^(?:${SORT_MOST}\\s*${WHEN_DUE}が?\\s*近い\\s*${LIST_NOUN}\\s*${SORT_TAIL}|${WHEN_DUE}が?\\s*(?:${SORT_MOST}\\s*)?近い\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})|(?:${SORT_MOST}\\s*近い|直近の)\\s*${WHEN_DUE}(?:の\\s*${LIST_NOUN})?\\s*${SORT_TAIL}|${WHEN_DUE}の?(?:早い)?\\s*${SORT_ORDER})`,
+  'u',
+);
+/** 見込みの短い物を尋ねる話 (「すぐ終わるタスクは？」「一番短いタスクは？」「時間が短い順に見せて」)。 */
+const SORT_SHORT = new RegExp(
+  `^(?:${SORT_MOST}\\s*)?(?:時間が\\s*)?(?:${SORT_MOST}\\s*)?(?:(?:すぐ(?:に)?|早く|はやく)\\s*(?:終わる|おわる|終わりそうな|できる|片付く)|短い|かからない|短時間で(?:できる|終わる))\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})`,
+  'u',
+);
+/** 見込みの長い物を尋ねる話 (「時間がかかるタスクは？」「一番長いタスクはどれ？」)。 */
+const SORT_LONG = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:時間(?:が|の)\\s*)?(?:${SORT_MOST}\\s*)?(?:かかる|長い|長くかかる)\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})`, 'u');
+/** 見込みがその分に収まる物を尋ねる話 (「30分以内で終わるタスクは？」「15分でできるタスクは？」)。組は、数と単位。 */
+const SORT_WITHIN = new RegExp(`^([0-9]{1,3})\\s*(分|時間)\\s*(?:以内|以下)?\\s*(?:で|に|の)?\\s*(?:終わる|おわる|できる|片付く|済む)\\s*${LIST_NOUN}\\s*${SORT_TAIL}`, 'u');
+/** 優先度の高い物を尋ねる話 (「優先度が高いタスクは？」「優先度順に見せて」「一番大事なタスクは？」)。組は、大事さで尋ねた印。 */
+const SORT_HIGH = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:優先度(?:が|の)\\s*(?:${SORT_MOST}\\s*)?高い|優先(?:する|の)|(大事な|大切な|重要な|優先すべき))\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})|^優先度?の?(?:高い)?\\s*${SORT_ORDER}`, 'u');
+const SORT_MAX = 5;
+/**
+ * タスクを選び出す話 (「一番近い期日は？」「すぐ終わるタスクは？」「優先度が高いタスクは？」) (2026-12-29)。
+ * 計画に在る数字 (期日・見込みの分・優先度の印) の順に並べる (`SORT_MAX` 件まで)。何も変えない。**大事かどうかは、決めない** (優先度を上げてある物を言う)。
+ * 直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function sortTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  const [within, high] = [SORT_WITHIN.exec(t), SORT_HIGH.exec(t)];
+  const cap = within === null ? null : Number(within[1]) * (within[2] === '時間' ? 60 : 1);
+  const kind = SORT_DUE.test(t) ? 'due' : SORT_SHORT.test(t) ? 'short' : SORT_LONG.test(t) ? 'long' : high !== null ? 'high' : null;
+  if (cap === null && kind === null) return null;
+  const from = withoutAsked(state);
+  const byDue = (a: GoalNode, b: GoalNode): number => (a.due ?? '9999-12-31').localeCompare(b.due ?? '9999-12-31') || a.id - b.id;
+  const open = [...openTasks(state.nodes)].sort(byDue);
+  const hit =
+    cap !== null
+      ? open.filter((n) => n.minutes <= cap)
+      : kind === 'short'
+        ? [...open].sort((a, b) => a.minutes - b.minutes || byDue(a, b))
+        : kind === 'long'
+          ? [...open].sort((a, b) => b.minutes - a.minutes || byDue(a, b))
+          : kind === 'high'
+            ? open.filter((n) => priorityOf(n) > 0).sort((a, b) => priorityOf(b) - priorityOf(a) || byDue(a, b))
+            : open;
+  const lines = [...hit.slice(0, SORT_MAX).map(planLine), ...(hit.length > SORT_MAX ? [`…ほか ${hit.length - SORT_MAX} 件 (「全体を見せて」で、ぜんぶ見られます)`] : [])].map((v) => `\n${v}`).join('');
+  const label = cap !== null ? `見込みが ${cap} 分までの未完了` : kind === 'high' ? '優先度を上げてある未完了' : '未完了';
+  const order = kind === 'short' ? '見込みの短い順' : kind === 'long' ? '見込みの長い順' : kind === 'high' ? '優先度の高い順' : '期日の早い順';
+  const note = high?.[1] === undefined ? '' : 'どれが大事かは、コーチは決めません。';
+  const says = (hit[0] === undefined ? [] : [`#${hit[0].id} 完了`]).filter((say) => works(from, say, today));
+  // 上げる言い方は、例なので文で言うだけ (押すと行うボタンにはしない)。
+  const raise = open.map((n) => `#${n.id} の優先度を上げて`).find((say) => works(from, say, today));
+  const none = `${label}は、ありません (今日は ${today})。${kind === 'high' && raise !== undefined ? `上げるなら、「${raise}」のように話してください (番号は例です)。` : ''}`;
+  const text = `${note}${hit.length === 0 ? none : `${label}は ${hit.length} 件です (${order}・今日は ${today})。${lines}`}`;
+  return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4990,7 +5046,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (named !== null) return named;
   // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? leftTurn(state, rawText, today) ?? sortTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   // 使い方を尋ねる話 (「期日を変えるには？」) も同じ。確認中は、変えたい話への決まった案内 (目標・期限の直し方を添えた物) だったときも答える。
