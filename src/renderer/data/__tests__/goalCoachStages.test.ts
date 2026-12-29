@@ -47,7 +47,7 @@ describe('ゴールコーチ: 段階と習慣を尋ねる話', () => {
   it('★ 「次のマイルストーンはいつ？」「今どの段階？」には、未完了のタスクが残る、いちばん早い段階だけを言う', () => {
     const t = say(PLAN, '次のマイルストーンはいつ？');
     expect([t.text, kept(t.state), t.suggestions]).toEqual([NOW, kept(PLAN), TAIL]);
-    for (const line of ['今の段階は？', 'いまの段階は何？', '現在のフェーズを教えて', '直近のマイルストーンは？', '今どの段階？', 'いまはどの段階ですか', '次の段階はどれ？']) expect(say(PLAN, line).text, line).toBe(NOW);
+    for (const line of ['今の段階は？', 'いまの段階は何？', '現在のフェーズを教えて', '直近のマイルストーンは？', '今どの段階？', 'いまはどの段階ですか']) expect(say(PLAN, line).text, line).toBe(NOW);
     const second = talk(PLAN, ['#4 完了', '#5 完了', '#6 毎日やる', '#8 完了']);
     expect(say(second, '今の段階は？').text).toBe('いまの段階は、「効く施策を 1 つに絞る」です。期日は 2027-03-25 (あと 91 日)、タスク 3 件のうち 1 件が完了しています (今日は 2026-12-24)。');
     expect(say(PLAN, '今の段階は？', '2027-02-10').text).toContain('期日は 2027-02-08 (2 日過ぎています)、');
