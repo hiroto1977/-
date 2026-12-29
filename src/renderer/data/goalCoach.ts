@@ -6554,6 +6554,29 @@ const NEEDED = new RegExp(`${ONE_NUMBER}(?:って\\s*)?(?:(?:本当に|ほんと
 const WHICH_FIRST = new RegExp(`^#([0-9]+)\\s*(?:と|、|,)\\s*#([0-9]+)\\s*(?:は|の|なら|だと|では)?\\s*(?:どっち|どちら)(?:が|を|から)?\\s*(?:先|優先|大事)?(?:に)?\\s*(?:やる|やれば|やった(?:ほう|方)が|する|すれば|すべき|やるべき)?\\s*(?:いい|べき)?${SOFT_END}`, 'u');
 /** 「#5 の後に #4」「#5 が終わったら #4 をやる」。組は、先の番号・後の番号。 */
 const AFTER_ONE = new RegExp(`^#([0-9]+)\\s*(?:の(?:後|あと|次)(?:に|で)?|が?(?:終わっ|済ん)[ただ]ら)\\s*[、,]?\\s*#([0-9]+)\\s*(?:を)?\\s*(?:やる|やります|やりたい|する|します|したい|して)?${SOFT_END}`, 'u');
+/** 「#4 は半分できた」「#4 は50%」。 */
+const HALF_DONE = new RegExp(`^#\\s*([0-9]+)\\s*(?:は|が|を|も)?\\s*(?:(?:だいたい|大体|約)?\\s*(?:半分|([0-9]{1,2}\\s*(?:%|パーセント|割)))\\s*(?:くらい|ぐらい|ほど)?(?:まで)?)\\s*(?:でき(?:た|ました)|終わ(?:った|りました|らせた)|進(?:んだ|みました|めた)|や(?:った|りました))?${SOFT_END}`, 'u');
+/** 「#4 は田中さんに頼む」「#4 を外注に任せた」。 */
+const HANDED = new RegExp(`^#\\s*[0-9]+\\s*(?!\\S*(?:ので|から|けど))[^\\s#。、]{1,20}(?<!まで|次|先|後|日|時|月|週)に\\s*(?:頼(?:む|みたい|んだ|みました)|お願い(?:する|したい|した|しました)|任せ(?:る|たい|た|ました)|依頼(?:する|したい|した|しました|済み)|振(?:る|りたい|った))${SOFT_END}`, 'u');
+/** 「目標を達成した」「目標達成！」。 */
+const GOAL_DONE = /^(?:目標|ゴール)(?:を|は|が)?\s*(?:ついに|無事に?|やっと)?\s*(?:達成|クリア)(?:した|しました|でき(?:た|ました))?(?:よ|ぞ|です)*$/u;
+/** 同じ答えになる、別の言い方。 */
+const SAME_AS: readonly (readonly [RegExp, string])[] = [
+  [/^(?:目標|ゴール)(?:を|は|が)?\s*(?:達成|クリア)(?:でき(?:そう|る|ます)|しそう)(?:です)?か?[?？]?$/u, '間に合う？'],
+  [/^次の\s*(?:おすすめ|オススメ|お勧め)(?:の\s*タスク)?(?:は|を教えて)?[?？]?$/u, '次は何をやる？'],
+];
+/** 済んだ割合から、残りの時間 (5 分刻み)。割合の数を言わない「半分」は 50%。 */
+function restMinutes(minutes: number, said: string | undefined): number {
+  const n = said === undefined ? 50 : Number(/^[0-9]+/u.exec(said)?.[0]) * (said.endsWith('割') ? 10 : 1);
+  return Math.max(MIN_SPLIT_MINUTES, Math.round((minutes * Math.max(0, 100 - n)) / 500) * 5);
+}
+/** 「目標を達成した」には、何も変えずに、残りのタスクの数と、次の言い方を返す (計画を消す言い方は、文だけで出す)。 */
+function goalDoneTurn(state: CoachState): CoachTurn {
+  const open = openTasks(state.nodes).length;
+  const left = open === 0 ? '計画のタスクは、ぜんぶ済んでいます。' : `計画には、未完了のタスクが ${open} 件残っています。\n・それも済んだなら: 「残りを全部完了にして」`;
+  return turn(state, `目標の達成、おめでとうございます。まだ何も変えていません。${left}\n・済んだ物を見る: 「終わったタスクは？」\n・次の目標を作る: 「やり直し」 (いまの計画は消えます)`, open === 0 ? ['終わったタスクは？'] : ['残りを全部完了にして', '終わったタスクは？'], servicesOf(state));
+}
+
 /**
  * 急がない・急ぐ・要るか・どちらが先かという話 (「#4 は後で」「#4 来週でいい」「#4 って必要？」「#4 と #5 どっちが先？」) (2026-12-29)。何も変えずに、言い方を答える。
  * 直す前は、コーチが応えないか、「新しい期日を日付として読めませんでした」と、日の話として断っていた。大事かどうか・要るかどうかは、コーチは決めない。
@@ -6561,6 +6584,9 @@ const AFTER_ONE = new RegExp(`^#([0-9]+)\\s*(?:の(?:後|あと|次)(?:に|で)?
 function softTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
   if (state.phase !== 'active') return null;
   const t = numbered(plainAsk(rawText)).replace(/あした|あす/gu, '明日');
+  const alias = SAME_AS.find(([re]) => re.test(t))?.[1];
+  if (alias !== undefined) return stepTurn(state, alias, today);
+  if (GOAL_DONE.test(t)) return goalDoneTurn(withoutAsked(state));
   const [span, after, which] = [TO_SPAN.exec(t), AFTER_ONE.exec(t), WHICH_FIRST.exec(t)];
   // 「明日やる」は、日の話の読みが答える。「明日でもいい？」だけを、その話に替える。
   if (span !== null && (span[2] !== '明日' || t.includes('でも'))) {
@@ -6572,13 +6598,18 @@ function softTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const related = servicesOf(state);
   if (after !== null) return pairTurn(from, `#${String(after[1])} を #${String(after[2])} の前に`, today, related);
   if (which !== null) return pairTurn(from, rawText, today, related, [String(which[1]), String(which[2])]);
-  const asked = NOT_NOW.test(t) ? 'later' : FIRST_OF.test(t) ? 'first' : NEEDED.test(t) ? 'need' : null;
+  const half = HALF_DONE.exec(t);
+  const asked = half !== null ? 'half' : HANDED.test(t) ? 'hand' : NOT_NOW.test(t) ? 'later' : FIRST_OF.test(t) ? 'first' : NEEDED.test(t) ? 'need' : null;
   if (asked === null) return null;
   const id = taskIdsIn(t)[0];
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
   if (node === undefined) return turn(from, `#${String(id)} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
   const all: readonly (readonly [string, string])[] =
-    asked === 'later'
+    asked === 'half'
+      ? [['残りの時間だけにする', `#${node.id} を${restMinutes(node.minutes ?? 30, half?.[2])}分にして`], ['小さく割る', `#${node.id} を分けて`], ['終わったなら', `#${node.id} 完了`]]
+      : asked === 'hand'
+      ? [['返事を待つ名前にする', `#${node.id} の名前を変える: 返事を待つ: ${node.title}`], ['期日を延ばす', `#${node.id} の期日を延ばす: 1週間`], ['自分ではやらないなら', `#${node.id} を計画から外す`]]
+      : asked === 'later'
       ? [['後ろに並べる', `#${node.id} 優先度を下げて`], ['今日だけ外す', `今日は #${node.id} をやらない`], ['期日を延ばす', `#${node.id} の期日を延ばす: 1週間`]]
       : asked === 'first'
         ? [['先に並べる', `#${node.id} 優先度を上げて`], ['期日を早める', `#${node.id} を1週間早めて`]]
@@ -6586,7 +6617,7 @@ function softTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const ways = node.done ? [] : all.filter(([, say]) => takes(from, say, today));
   if (ways.length === 0) return turn(from, `まだ何も変えていません。#${node.id} 「${node.title}」は、もう済んでいます。`, ['今日の予定', '全体を見せて'], related);
   const stage = state.nodes.find((n) => n.id === node.parent);
-  const head = asked === 'need' ? `が要るかどうかは、コーチは決められません${stage?.kind === 'milestone' ? ` (段階「${stage.title}」のタスクです)` : ''}。` : 'は、こう話すと、できます。';
+  const head = asked === 'half' ? 'の途中までの進み具合は、記録していません。' : asked === 'hand' ? 'をだれがやるかは、記録していません。' : asked === 'need' ? `が要るかどうかは、コーチは決められません${stage?.kind === 'milestone' ? ` (段階「${stage.title}」のタスクです)` : ''}。` : 'は、こう話すと、できます。';
   return turn(from, `まだ何も変えていません。#${node.id} 「${node.title}」${head}\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, ['今日の予定', '全体を見せて'], related);
 }
 /** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
