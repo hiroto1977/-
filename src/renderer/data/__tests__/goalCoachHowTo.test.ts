@@ -113,7 +113,7 @@ describe('ゴールコーチ: 使い方を尋ねる話', () => {
   it('「何て言えばいい？」「どう話せばいいですか」には、使える言い方の一覧を答える', () => {
     for (const ask of ['何て言えばいい？', 'どう話せばいいですか', 'コーチには何て言えばいいの？', 'なんて言えばいいでしょうか']) {
       const t = say(PLAN, ask);
-      expect(t.text.startsWith('使える言い方: 「今日の予定」「全体を見せて」'), ask).toBe(true);
+      expect(t.text.startsWith('使える言い方: かぎかっこの中を、そのまま話せます。\n📅 見る: 「今日の予定」'), ask).toBe(true);
       expect(kept(t.state), ask).toBe(kept(PLAN));
     }
     expect(say(REVIEW, '何て言えばいい？').text.startsWith('使える言い方: ')).toBe(true);
