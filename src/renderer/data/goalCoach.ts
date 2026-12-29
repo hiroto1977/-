@@ -4984,7 +4984,9 @@ const SORT_LONG = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:時間(?:が|の)\\s*)?(?
 /** 見込みがその分に収まる物を尋ねる話 (「30分以内で終わるタスクは？」「15分でできるタスクは？」)。組は、数と単位。 */
 const SORT_WITHIN = new RegExp(`^([0-9]{1,3})\\s*(分|時間)\\s*(?:以内|以下)?\\s*(?:で|に|の)?\\s*(?:終わる|おわる|できる|片付く|済む)\\s*${LIST_NOUN}\\s*${SORT_TAIL}`, 'u');
 /** 優先度の高い物を尋ねる話 (「優先度が高いタスクは？」「優先度順に見せて」「一番大事なタスクは？」)。組は、大事さで尋ねた印。 */
-const SORT_HIGH = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:優先度(?:が|の)\\s*(?:${SORT_MOST}\\s*)?高い|優先(?:する|の)|(大事な|大切な|重要な|優先すべき))\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})|^優先度?の?(?:高い)?\\s*${SORT_ORDER}`, 'u');
+const SORT_HIGH = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:優先度(?:が|の)\\s*(?:${SORT_MOST}\\s*)?高い|優先度を上げ(?:た|てある|てい?る)|優先(?:する|の)|(大事な|大切な|重要な|優先すべき))\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})|^優先度?の?(?:高い)?\\s*${SORT_ORDER}`, 'u');
+/** 優先度の低い物を尋ねる話 (「優先度が低いタスクは？」「優先度を下げたタスクは？」「後回しにできるタスクは？」)。組は、後回しにできるかで尋ねた印。 */
+const SORT_LOW = new RegExp(`^(?:${SORT_MOST}\\s*)?(?:優先度(?:が|の)\\s*(?:${SORT_MOST}\\s*)?低い|優先度を下げ(?:た|てある|てい?る)|((?:後回し|あとまわし)(?:に(?:できる|していい|してもいい)|でいい|でもいい)|急がない|急ぎ(?:では|じゃ|で)ない))\\s*(?:${LIST_NOUN}\\s*${SORT_TAIL}|${SORT_ORDER})`, 'u');
 const SORT_MAX = 5;
 /**
  * タスクを選び出す話 (「一番近い期日は？」「すぐ終わるタスクは？」「優先度が高いタスクは？」) (2026-12-29)。
@@ -4993,9 +4995,9 @@ const SORT_MAX = 5;
  */
 function sortTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
   const t = plainAsk(rawText);
-  const [within, high] = [SORT_WITHIN.exec(t), SORT_HIGH.exec(t)];
+  const [within, high, low] = [SORT_WITHIN.exec(t), SORT_HIGH.exec(t), SORT_LOW.exec(t)];
   const cap = within === null ? null : Number(within[1]) * (within[2] === '時間' ? 60 : 1);
-  const kind = SORT_DUE.test(t) ? 'due' : SORT_SHORT.test(t) ? 'short' : SORT_LONG.test(t) ? 'long' : high !== null ? 'high' : null;
+  const kind = SORT_DUE.test(t) ? 'due' : SORT_SHORT.test(t) ? 'short' : SORT_LONG.test(t) ? 'long' : high !== null ? 'high' : low !== null ? 'low' : null;
   if (cap === null && kind === null) return null;
   const from = withoutAsked(state);
   const byDue = (a: GoalNode, b: GoalNode): number => (a.due ?? '9999-12-31').localeCompare(b.due ?? '9999-12-31') || a.id - b.id;
@@ -5009,15 +5011,18 @@ function sortTurn(state: CoachState, rawText: string, today: string): CoachTurn 
           ? [...open].sort((a, b) => b.minutes - a.minutes || byDue(a, b))
           : kind === 'high'
             ? open.filter((n) => priorityOf(n) > 0).sort((a, b) => priorityOf(b) - priorityOf(a) || byDue(a, b))
-            : open;
+            : kind === 'low'
+              ? open.filter((n) => priorityOf(n) < 0).sort((a, b) => priorityOf(a) - priorityOf(b) || byDue(a, b))
+              : open;
   const lines = [...hit.slice(0, SORT_MAX).map(planLine), ...(hit.length > SORT_MAX ? [`…ほか ${hit.length - SORT_MAX} 件 (「全体を見せて」で、ぜんぶ見られます)`] : [])].map((v) => `\n${v}`).join('');
-  const label = cap !== null ? `見込みが ${cap} 分までの未完了` : kind === 'high' ? '優先度を上げてある未完了' : '未完了';
-  const order = kind === 'short' ? '見込みの短い順' : kind === 'long' ? '見込みの長い順' : kind === 'high' ? '優先度の高い順' : '期日の早い順';
-  const note = high?.[1] === undefined ? '' : 'どれが大事かは、コーチは決めません。';
+  const label = cap !== null ? `見込みが ${cap} 分までの未完了` : kind === 'high' ? '優先度を上げてある未完了' : kind === 'low' ? '優先度を下げてある未完了' : '未完了';
+  const order = kind === 'short' ? '見込みの短い順' : kind === 'long' ? '見込みの長い順' : kind === 'high' ? '優先度の高い順' : kind === 'low' ? '優先度の低い順' : '期日の早い順';
+  const note = high?.[1] !== undefined ? 'どれが大事かは、コーチは決めません。' : low?.[1] !== undefined ? 'どれを後回しにできるかは、コーチは決めません。' : '';
   const says = (hit[0] === undefined ? [] : [`#${hit[0].id} 完了`]).filter((say) => works(from, say, today));
-  // 上げる言い方は、例なので文で言うだけ (押すと行うボタンにはしない)。
-  const raise = open.map((n) => `#${n.id} の優先度を上げて`).find((say) => works(from, say, today));
-  const none = `${label}は、ありません (今日は ${today})。${kind === 'high' && raise !== undefined ? `上げるなら、「${raise}」のように話してください (番号は例です)。` : ''}`;
+  // 上げる・下げる言い方は、例なので文で言うだけ (押すと行うボタンにはしない)。
+  const way = kind === 'high' ? '上げ' : '下げ';
+  const change = open.map((n) => `#${n.id} の優先度を${way}て`).find((say) => works(from, say, today));
+  const none = `${label}は、ありません (今日は ${today})。${(kind === 'high' || kind === 'low') && change !== undefined ? `${way}るなら、「${change}」のように話してください (番号は例です)。` : ''}`;
   const text = `${note}${hit.length === 0 ? none : `${label}は ${hit.length} 件です (${order}・今日は ${today})。${lines}`}`;
   return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
 }
@@ -5027,14 +5032,47 @@ const STAGE_ASK = new RegExp(
   `^(?:(?:(次の|つぎの|今の|いまの|現在の|直近の)\\s*)?${STAGE_NAME}(?:の\\s*(?:一覧|リスト|期日|締め?切り?|日付))?\\s*(?:${LIST_TAIL}|(?:は|って)?\\s*(?:どれ|どこ|いくつ|何個)(?:です)?(?:か(?:な)?)?[\\s。.]*[?？]*$)|((?:今|いま|現在)(?:は)?\\s*どの)\\s*${STAGE_NAME}(?:です)?(?:か(?:な)?)?[\\s。.]*[?？]*$)`,
   'u',
 );
+/**
+ * 段階の中のタスクを尋ねる話 (「今の段階のタスクは？」「最初の段階のタスクを見せて」「2番目の段階で何が残ってる？」)。組は、順番の数・段階の言い方。
+ */
+const STAGE_TASKS = new RegExp(
+  `^((?:最初の|最後の|次の|つぎの|今の|いまの|現在の|第\\s*(?:[0-9]{1,2}|[一二三四五六七八九])\\s*の?|(?:[0-9]{1,2}|[一二三四五六七八九])\\s*(?:番目|つ目|個目)の)\\s*${STAGE_NAME})(?:(?:の|で)\\s*(?:やる|残りの|残って(?:い)?る)?\\s*${LIST_NOUN}\\s*${LIST_TAIL}|(?:で|に)(?:は)?\\s*(?:何|なに)(?:を\\s*(?:やる|する)|が\\s*(?:残って(?:い)?(?:る|ます)|ある|あります))(?:の)?(?:です)?(?:か(?:な)?)?[\\s。.]*[?？]*$)`,
+  'u',
+);
+/** いまの段階の、次の段階を言う話 (「次の段階」「次のフェーズ」)。「次のマイルストーン」は、これから着く、いまの段階の目印のこと。 */
+const STAGE_AFTER = /^(?:次|つぎ)の\s*(?:計画の)?(?:段階|フェーズ)/u;
+/** 段階の中のタスク (習慣も) を、計画の順に並べる。段階を決められなければ、段階の数を言う。何も変えない。 */
+function stageTasksTurn(state: CoachState, word: string, today: string): CoachTurn {
+  const from = withoutAsked(state);
+  const tail = [state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'];
+  const inside = (n: GoalNode): readonly GoalNode[] => state.nodes.filter((x) => x.parent === n.id && x.kind === 'task');
+  const stages = state.nodes.filter((n) => n.kind === 'milestone');
+  const now = stages.findIndex((n) => inside(n).some((x) => !isHabit(x) && !x.done));
+  const kanji = '一二三四五六七八九'.split('').findIndex((c) => word.includes(c));
+  const digit = /[0-9]+/u.exec(word);
+  const at = word.startsWith('最初の') ? 0 : word.startsWith('最後の') ? stages.length - 1 : digit !== null ? Number(digit[0]) - 1 : kanji >= 0 ? kanji : now < 0 ? -1 : STAGE_AFTER.test(word) ? now + 1 : now;
+  const stage = stages[at];
+  if (stage === undefined) {
+    const why = digit === null && kanji < 0 && now >= 0 ? `いまの段階「${stages[now]?.title ?? ''}」が、最後の段階です` : digit === null && kanji < 0 ? '未完了のタスクが残る段階は、ありません' : 'その段階は、ありません';
+    return turn(from, `${why} (段階は ${stages.length} つ・今日は ${today})。`, tail, servicesOf(state));
+  }
+  const all = inside(stage);
+  const own = all.filter((x) => !isHabit(x));
+  const done = own.filter((x) => x.done).length;
+  const habits = all.length - own.length;
+  const lines = [...all.slice(0, LIST_MAX).map((x) => (x.done && !isHabit(x) ? planLine(x).replace('☐', '☑') : planLine(x))), ...(all.length > LIST_MAX ? [`…ほか ${all.length - LIST_MAX} 件 (「全体を見せて」で、ぜんぶ見られます)`] : [])].map((v) => `\n${v}`).join('');
+  return turn(from, `${at + 1} 番目の段階「${stage.title}」(〜${stage.due ?? '期日なし'})${at === now ? ' は、いまの段階です。' : ' です。'}未完了 ${own.length - done} 件・完了 ${done} 件${habits === 0 ? '' : `・習慣 ${habits} 件`} (今日は ${today})。${lines}`, tail, servicesOf(state));
+}
 /** 習慣を尋ねる話 (「習慣は？」「毎日やるタスクは？」「繰り返しのタスクを見せて」)。 */
 const HABIT_ASK = new RegExp(`^(?:習慣(?:の\\s*${LIST_NOUN})?|(?:毎日|毎週)\\s*(?:やる|の)\\s*${LIST_NOUN}|(?:繰り返し|くり返し|繰り返す)(?:の)?\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
 /**
  * 段階と習慣を尋ねる話 (「マイルストーンは？」「次のマイルストーンはいつ？」「習慣は？」) (2026-12-29)。計画に在る物を並べる。何も変えない。
- * 「次の」「今の」段階は、未完了のタスク (習慣は入れない) が残る、いちばん早い段階。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ * いまの段階は、未完了のタスク (習慣は入れない) が残る、いちばん早い段階。「次の段階」は、その次 (`STAGE_AFTER`)。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
  */
 function stageTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
   const t = plainAsk(rawText);
+  const inStage = STAGE_TASKS.exec(t)?.[1];
+  if (inStage !== undefined) return stageTasksTurn(state, inStage, today);
   const [stage, habit] = [STAGE_ASK.exec(t), HABIT_ASK.test(t)];
   if (stage === null && !habit) return null;
   const from = withoutAsked(state);
@@ -5056,13 +5094,15 @@ function stageTurn(state: CoachState, rawText: string, today: string): CoachTurn
       return { node: n, all: tasks.length, done: tasks.filter((x) => x.done).length };
     });
   const line = (v: (typeof stages)[number]): string => `🏁 ${v.node.title} (〜${v.node.due ?? '期日なし'}・タスク ${v.all} 件のうち ${v.done} 件が完了)`;
-  const now = stages.find((v) => v.done < v.all);
+  const at = stages.findIndex((v) => v.done < v.all);
+  const after = STAGE_AFTER.test(t) && at >= 0;
+  const now = stages[after ? at + 1 : at];
   const left = now === undefined || now.node.due === null ? null : leftDays(now.node.due, today);
   const text =
     (stage[1] ?? stage[2]) !== undefined
       ? now === undefined
-        ? `未完了のタスクが残る段階は、ありません (今日は ${today})。`
-        : `いまの段階は、「${now.node.title}」です。期日は ${now.node.due ?? '決まっていません'}${left === null ? '' : ` (${left})`}、タスク ${now.all} 件のうち ${now.done} 件が完了しています (今日は ${today})。`
+        ? `${after ? `いまの段階「${stages[at]?.node.title ?? ''}」が、最後の段階です` : '未完了のタスクが残る段階は、ありません'} (今日は ${today})。`
+        : `いまの段階${after ? 'の次' : ''}は、「${now.node.title}」です。期日は ${now.node.due ?? '決まっていません'}${left === null ? '' : ` (${left})`}、タスク ${now.all} 件のうち ${now.done} 件が完了しています (今日は ${today})。`
       : `段階は ${stages.length} つです (今日は ${today})。${stages.map((v) => `\n${line(v)}`).join('')}`;
   return turn(from, text, tail, related);
 }
@@ -6169,7 +6209,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
     const chips = dailyPlan(state, today).items.slice(0, 3).map((n) => `#${n.id} 完了`);
     return turn(state, chips.length === 0 ? noOpenTask(state) : `どのタスクのことか、番号を付けて話してください。例: 「${String(chips[0])}」(番号は「全体を見せて」で分かります)`, [...chips, '全体を見せて'], related);
   }
-  if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said)) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
+  // 優先度で選び出す話 (「優先度を下げたタスクは？」) は、上げ下げの頼みではない (`sortTurn` が答える)。
+  if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said) && !SORT_HIGH.test(plainAsk(said)) && !SORT_LOW.test(plainAsk(said))) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
   // 習慣を尋ねる話 (「習慣を見せて」) は、習慣にする頼みではない (`stageTurn` が答える)。
   if (told.length === 0 && !HABIT_ASK.test(plainAsk(said)) && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
   if (containsAny(t, WEEKLY_MARKERS) || PROGRESS_ASK.test(t)) return weeklyTurn(state, today, related);
