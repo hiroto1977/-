@@ -4793,6 +4793,87 @@ function listTurn(state: CoachState, rawText: string, today: string): CoachTurn 
   const says = (first === undefined ? [] : [kind === 'late' ? `#${first.id} できなかった` : `#${first.id} 完了`]).filter((say) => works(from, say, today));
   return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
 }
+/** 期日の時期を言う言葉 (「今週」「来月」「2月」)。 */
+const WHEN_WORD = '(今日|本日|明日|あした|あす|明後日|あさって|今週|来週|再来週|今月|来月|再来月|今年|年内|来年|[0-9]{1,2}\\s*月)';
+const WHEN_DUE = '(?:期日|期限|締め?切り?|〆切り?)';
+const WHEN_DO = '(?:やる|終わらせる|終える|片付ける|済ませる)';
+/** その時期に期日が来るタスクを尋ねる話 (「今週が期日のタスクは？」「期日が来月のタスクを見せて」「今週中のタスクは？」)。 */
+const WHEN_IN = new RegExp(
+  `^(?:${WHEN_WORD}(?:が|の|に)?\\s*${WHEN_DUE}(?:の|が来る|になる)?\\s*${LIST_NOUN}?|${WHEN_DUE}が?\\s*${WHEN_WORD}中?の\\s*${LIST_NOUN}|${WHEN_WORD}中(?:に)?(?:の|${WHEN_DO})\\s*${LIST_NOUN})\\s*${LIST_TAIL}`,
+  'u',
+);
+/** その日までに期日が来るタスクを尋ねる話 (「今週までのタスクは？」「3月10日までに終わらせるタスクは？」「期日が月末までのタスクは？」)。組は、日か時期。 */
+const WHEN_UNTIL = new RegExp(`^(?:${WHEN_DUE}が?\\s*)?([^#、。]{1,12}?)\\s*まで(?:に)?(?:の|${WHEN_DO})\\s*${LIST_NOUN}\\s*${LIST_TAIL}`, 'u');
+/** 今日から数えた長さの内に期日が来るタスクを尋ねる話 (「3日以内が期日のタスクは？」「1週間以内のタスクは？」)。組は、長さ。 */
+const WHEN_WITHIN = new RegExp(`^(?:${WHEN_DUE}が?\\s*)?(?:あと)?\\s*(${ONE_LENGTH})\\s*以内(?:に|が|の)?\\s*(?:${WHEN_DUE}(?:の|が来る|になる)?)?\\s*${LIST_NOUN}\\s*${LIST_TAIL}`, 'u');
+/** 期日が近いタスクを尋ねる話 (「期日が近いタスクは？」「もうすぐ締め切りのタスクは？」)。近いは、今日から `WHEN_NEAR_DAYS` 日以内 (返事で、その範囲を言う)。 */
+const WHEN_NEAR = new RegExp(`^(?:${WHEN_DUE}が?\\s*(?:近い|迫ってい?る|もうすぐの?)|もうすぐ\\s*${WHEN_DUE}(?:の|が来る|になる)?)\\s*${LIST_NOUN}\\s*${LIST_TAIL}`, 'u');
+const WHEN_NEAR_DAYS = 7;
+/** 時期を言う言葉の、暦の範囲 (週は月曜〜日曜・月は 1 日〜末日・月の名前は、次に来るその月)。読めなければ null。 */
+function whenRange(word: string, today: string): readonly [string, string] | null {
+  const w = word.replace(/\s/gu, '');
+  const near = [/^(?:今日|本日)$/u, /^(?:明日|あした|あす)$/u, /^(?:明後日|あさって)$/u].findIndex((re) => re.test(w));
+  const day = near < 0 ? null : addIsoDays(today, near);
+  if (day !== null) return [day, day];
+  const sunday = isoWeekday(today);
+  const week = ['今週', '来週', '再来週'].indexOf(w);
+  const monday = week < 0 || sunday === null ? null : addIsoDays(today, week * 7 - ((sunday + 6) % 7));
+  const weekEnd = monday === null ? null : addIsoDays(monday, 6);
+  if (monday !== null && weekEnd !== null) return [monday, weekEnd];
+  const [year, month] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  const rel = ['今月', '来月', '再来月'].indexOf(w);
+  const named = /^([0-9]{1,2})月$/u.exec(w);
+  if (rel >= 0 || named !== null) {
+    const m = named === null ? month + rel : Number(named[1]);
+    if (m < 1 || (named !== null && m > 12)) return null;
+    const y = named === null ? year + (m > 12 ? 1 : 0) : m < month ? year + 1 : year;
+    const mm = ((m - 1) % 12) + 1;
+    return [`${y}-${String(mm).padStart(2, '0')}-01`, lastOfMonth(y, mm)];
+  }
+  if (w === '今年' || w === '年内') return [`${year}-01-01`, `${year}-12-31`];
+  if (w === '来年') return [`${year + 1}-01-01`, `${year + 1}-12-31`];
+  return null;
+}
+/**
+ * 期日の時期でタスクを尋ねる話 (「今週が期日のタスクは？」「来週までのタスクは？」「期日が近いタスクは？」) (2026-12-29)。
+ * その範囲に期日が来る未完了のタスクを、期日の早い順に並べる。何も変えない。**返事で、範囲の日付を言う** (「今週」「近い」の読み方を、利用者が確かめられる)。
+ * 範囲を読めない話 (「会議までのタスクは？」) は、読まない。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
+ */
+function whenTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  const t = plainAsk(rawText);
+  const [within, until, inside] = [WHEN_WITHIN.exec(t), WHEN_UNTIL.exec(t), WHEN_IN.exec(t)];
+  const nearEnd = WHEN_NEAR.test(t) ? addIsoDays(today, WHEN_NEAR_DAYS) : null;
+  const withinEnd = within === null ? null : extendedDay(today, String(within[1]));
+  const untilEnd = until === null ? null : (whenRange(String(until[1]), today)?.[1] ?? parseDue(String(until[1]), today));
+  const span = inside === null ? null : whenRange(String(inside[1] ?? inside[2] ?? inside[3]), today);
+  // 範囲: [始まり (無ければ、その日までのぜんぶ), 終わり, 呼び名]
+  const range: readonly [string | null, string, string] | null =
+    nearEnd !== null
+      ? [today, nearEnd, `期日が今日から ${nearEnd} まで (${WHEN_NEAR_DAYS} 日以内) の未完了`]
+      : withinEnd !== null
+        ? [today, withinEnd, `期日が今日から ${withinEnd} までの未完了`]
+        : untilEnd !== null
+          ? [null, untilEnd, `期日が ${untilEnd} までの未完了`]
+          : span !== null
+            ? [span[0], span[1], `期日が ${span[0] === span[1] ? span[0] : `${span[0]}〜${span[1]}`} の未完了`]
+            : null;
+  if (range === null) return null;
+  const [start, end, label] = range;
+  const from = withoutAsked(state);
+  const open = [...openTasks(state.nodes)].filter((n) => n.due !== null).sort((a, b) => String(a.due).localeCompare(String(b.due)) || a.id - b.id);
+  const hit = open.filter((n) => String(n.due) <= end && (start === null || String(n.due) >= start));
+  const late = hit.filter((n) => String(n.due) < today).length;
+  const lateOut = open.filter((n) => String(n.due) < today && !hit.includes(n)).length;
+  const next = open.find((n) => String(n.due) > end);
+  const lines = [...hit.slice(0, LIST_MAX).map(planLine), ...(hit.length > LIST_MAX ? [`…ほか ${hit.length - LIST_MAX} 件 (「全体を見せて」で、ぜんぶ見られます)`] : [])].map((v) => `\n${v}`).join('');
+  const head =
+    hit.length === 0
+      ? `${label}は、ありません (今日は ${today})。${next === undefined ? '' : `その後でいちばん近い期日は、#${next.id} 「${next.title}」の ${String(next.due)} です。`}`
+      : `${label}は ${hit.length} 件です (今日は ${today})。${late === 0 ? '' : `うち ${late} 件は、期日を過ぎています。`}${lines}`;
+  const text = `${head}${lateOut === 0 ? '' : `\nほかに、期日を過ぎた未完了が ${lateOut} 件あります (「期日を過ぎたタスクは？」で見られます)。`}`;
+  const says = (hit[0] === undefined ? [] : [`#${hit[0].id} 完了`]).filter((say) => works(from, say, today));
+  return turn(from, text, [...says, state.phase === 'review' ? '進めて' : '今日の予定', '全体を見せて'], servicesOf(state));
+}
 /** 1 手。計画の確認中・進行中は、タスクの期日の話を先に読む (読みの扱いは `DueTalk`)。`guess` は、題の言葉から番号を当てた話か (外す頼みは、行わずに確かめる)。`plain` は、「#5 以外」を読まない読み (`exceptTurn` が、ほかの読みを確かめるのに使う)。 */
 function stepTurn(state: CoachState | null, rawText: string, today: string, guess = false, plain = false): CoachTurn | null {
   if (state === null) return otherTurn(state, rawText, today);
@@ -4829,7 +4910,7 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (named !== null) return named;
   // タスクの中身を尋ねる話 (「#4 の期日は？」) と、一覧を尋ねる話 (「何が残ってる？」) は、前からの読みが当たらなかったときだけ答える (コーチが応えなかった話と、確認中の決まった案内)。
   if (other === null || (talk === null && other.text === WAITING)) {
-    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
+    const shown = taskShowTurn(state, rawText, today) ?? listTurn(state, rawText, today) ?? whenTurn(state, rawText, today) ?? pickTurn(state, rawText, today);
     if (shown !== null) return heldTurn(state, shown);
   }
   // 使い方を尋ねる話 (「期日を変えるには？」) も同じ。確認中は、変えたい話への決まった案内 (目標・期限の直し方を添えた物) だったときも答える。
