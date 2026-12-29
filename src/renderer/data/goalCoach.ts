@@ -3805,6 +3805,9 @@ function addedName(raw: string): string {
   const name = called === undefined || notCalled(called) ? head : called.replace(/(?:という|っていう|の)$/u, '');
   return name || raw;
 }
+/** 足すタスクを置く段階 (未完了のタスクが残る、いちばん早い段階)。 */
+const addParent = (state: CoachState): GoalNode | undefined =>
+  state.nodes.find((n) => n.kind === 'milestone' && state.nodes.some((c) => c.parent === n.id && c.kind === 'task' && !c.done)) ?? state.nodes.find((n) => n.kind === 'goal') ?? state.nodes[0];
 const ADD_TIME = '([0-9]{1,3})\\s*(分|時間)';
 const ADD_TIME_HEAD = new RegExp(`^${ADD_TIME}(?:間)?で\\s*(\\S.*)$`, 'u');
 const ADD_TIME_TAIL = new RegExp(`^(.*[^\\s(（、,])(?:\\s*[(（、,]\\s*|\\s+)${ADD_TIME}\\s*[)）]?$`, 'u');
@@ -5121,7 +5124,7 @@ function stageTasksTurn(state: CoachState, word: string, today: string): CoachTu
   return turn(from, `${at + 1} 番目の段階「${stage.title}」(〜${stage.due ?? '期日なし'})${at === now ? ' は、いまの段階です。' : ' です。'}未完了 ${own.length - done} 件・完了 ${done} 件${habits === 0 ? '' : `・習慣 ${habits} 件`} (今日は ${today})。${lines}`, tail, servicesOf(state));
 }
 /** 習慣を尋ねる話 (「習慣は？」「毎日やるタスクは？」「繰り返しのタスクを見せて」)。 */
-const HABIT_ASK = new RegExp(`^(?:習慣(?:の\\s*${LIST_NOUN})?|(?:毎日|毎週)\\s*(?:やる|の)\\s*${LIST_NOUN}|(?:繰り返し|くり返し|繰り返す)(?:の)?\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
+const HABIT_ASK = new RegExp(`^(?:(?:今日の\\s*)?習慣(?:の\\s*${LIST_NOUN})?|(?:毎日|毎週)\\s*(?:やる|の)\\s*${LIST_NOUN}|(?:繰り返し|くり返し|繰り返す)(?:の)?\\s*${LIST_NOUN})\\s*${LIST_TAIL}`, 'u');
 /**
  * 段階と習慣を尋ねる話 (「マイルストーンは？」「次のマイルストーンはいつ？」「習慣は？」) (2026-12-29)。計画に在る物を並べる。何も変えない。
  * いまの段階は、未完了のタスク (習慣は入れない) が残る、いちばん早い段階。「次の段階」は、その次 (`STAGE_AFTER`)。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
@@ -5287,6 +5290,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (sooner !== undefined) return heldTurn(state, sooner);
   const leftTask = leftTaskTurn(state, rawText, today);
   if (leftTask !== null) return heldTurn(state, leftTask);
+  const habit = habitTalkTurn(state, rawText, today);
+  if (habit !== null) return heldTurn(state, habit);
   const soft = softTurn(state, rawText, today);
   if (soft !== null) return heldTurn(state, soft);
   const talk = taskDueTalk(state, rawText, today, servicesOf(state));
@@ -5506,13 +5511,12 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
   // 「目標を消して新しい目標を追加」は、その題のタスクを足す頼みではない (「コーチをやめる日を追加して」は、足す頼み)。
   if (adding !== null && (farewell === null || !/[しめ]て/u.test(adding.title))) {
     if (state.nodes.length >= MAX_NODES) return turn(state, `計画が大きくなりすぎているので、足していません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
-    const target = state.nodes.find((n) => n.kind === 'milestone' && state.nodes.some((c) => c.parent === n.id && c.kind === 'task' && !c.done));
-    const parent = target ?? state.nodes.find((n) => n.kind === 'goal') ?? state.nodes[0];
+    const parent = addParent(state);
     if (parent === undefined) return turn(state, '計画が空です。「やり直し」で作り直してください。', ['やり直し'], related);
     const parts = addedParts(state, adding.title, today);
     const node: GoalNode = { id: state.nextId, parent: parent.id, kind: 'task', title: parts.title, due: parts.due ?? parent.due, minutes: parts.minutes ?? 30, done: false, ...(parts.due === null || parts.due === parent.due ? {} : { ownDue: true as const }) };
     const next: CoachState = { ...state, nodes: [...state.nodes, node], nextId: state.nextId + 1 };
-    return turn(next, `#${node.id} 「${node.title}」を追加しました (${node.minutes}分・〜${node.due ?? '期日なし'})。${parts.out ? `\n名前の中の期日か時間は、付けられない値なので名前に残しました (時間は ${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES}分、期日は今日から目標の期限まで)。` : ''}`, ['今日の予定'], related);
+    return turn(next, `#${node.id} 「${node.title}」を追加しました (${node.minutes}分・〜${node.due ?? '期日なし'})。${parts.out ? `\n名前の中の期日か時間は、付けられない値なので名前に残しました (時間は ${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES}分、期日は今日から目標の期限まで)。` : ''}${/^毎[日週朝晩]/u.test(node.title) ? `\nくり返すなら「#${node.id} ${node.title.startsWith('毎週') ? '毎週' : '毎日'}やる」と話すと、習慣になります。` : ''}`, ['今日の予定'], related);
   }
   // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
   if (endsAsAddRequest(asHabitWish(text))) return noted(turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related));
@@ -6320,7 +6324,11 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   // 優先度で選び出す話 (「優先度を下げたタスクは？」) は、上げ下げの頼みではない (`sortTurn` が答える)。
   if (told.length === 0 && /優先(?:度|順位)/u.test(said) && (say?.startsWith('優先') === true || /[上下]げ|変え/u.test(said)) && !ASKS_HELP.test(said) && !SORT_HIGH.test(plainAsk(said)) && !SORT_LOW.test(plainAsk(said))) return priorityTurn(state, null, say === '優先度を下げて' ? -1 : 1, related);
   // 習慣を尋ねる話 (「習慣を見せて」) は、習慣にする頼みではない (`stageTurn` が答える)。
-  if (told.length === 0 && !HABIT_ASK.test(plainAsk(said)) && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) return habitTurn(state, null, say, related);
+  if (told.length === 0 && !HABIT_ASK.test(plainAsk(said)) && (/習慣|毎[日週]やる/u.test(say ?? '') || /習慣[にを化]|毎[日週]やる/u.test(said))) {
+    // 「読書を習慣にしたい」は、いまのタスクの名前でなければ、新しい習慣。
+    const name = habitName(HABIT_TAIL.exec(plainAsk(said)));
+    return name === undefined || namedBy(state, name).length > 0 ? habitTurn(state, null, say, related) : newHabitTurn(withoutAsked(state), name, related);
+  }
   if (containsAny(t, WEEKLY_MARKERS) || PROGRESS_ASK.test(t)) return weeklyTurn(state, today, related);
   if (containsAny(t, REVIEW_MARKERS)) {
     return turn(state, `--- 自分で疑ってみた点 ---\n${renderCritique(critique(state, today))}`, ['今日の予定', '全体を見せて'], related);
@@ -6429,6 +6437,85 @@ const HOURS_MUCH = new RegExp(`^(?:毎日|1日(?:に)?)?\\s*[0-9]+\\s*(?:時間�
 const QUIT_WISH = new RegExp(`^(?:もう)?\\s*(?:目標|計画|ゴール)(?:を|は)?\\s*(?:もう)?\\s*(?:やめたい|止めたい|辞めたい|(?:諦め|あきらめ)(?:たい|る|ます)|投げ出したい)${TALK_END}`, 'u');
 /** 間が空いた・また始めるという話 (「3日サボった」「久しぶり」「再開したい」「続きから」)。 */
 const COME_BACK = new RegExp(`^(?:(?:昨日|きのう|(?:[0-9]+|数)\\s*(?:日|週)間?|1か月|しばらく|ずっと|最近)(?:は|も|ほど|くらい|ぐらい)?\\s*(?:サボっ(?:た|て(?:い)?た|ちゃった|てしまった)|さぼっ(?:た|て(?:い)?た|ちゃった|てしまった)|休ん(?:だ|で(?:い)?た|でしまった)|(?:空い|あい)(?:た|てしまった|ちゃった)|できて(?:い)?な(?:い|かった))|(?:お)?久しぶり|(?:また)?\\s*再開(?:する|します|したい|して)?|(?:また|もう一度|もう1度)\\s*(?:始め|はじめ|頑張り|がんばり)(?:たい|る|ます)|続き(?:から|を(?:やる|やりたい|する|したい|お願い))?)${TALK_END}`, 'u');
+const HABIT_END = '(?:です|よ|ね)*$';
+const WISH = '(?:して|する|します|したい|しよう)(?:です|ください|下さい|ほしい|欲しい|と思う|と思っている)?';
+/** 「習慣を追加: 毎日10分読書」「新しい習慣: 毎週掃除」。 */
+const HABIT_HEAD = /^(?:新しい\s*)?習慣(?:を|に)?\s*(?:追加|登録|作成)?(?:して|する)?\s*[:：]\s*(\S.*)$/u;
+/** 「読書を習慣にしたい」「毎日10分の読書を習慣に追加して」「散歩を習慣化したい」。 */
+const HABIT_TAIL = new RegExp(`^(\\S.*?)\\s*(?:する(?:こと|の))?[をも]\\s*(?:(?:新しい|毎日の|毎週の)\\s*)?習慣(?:(?:に|へ)\\s*(?:追加|登録)(?:${WISH})?|(?:に|化)\\s*${WISH})${HABIT_END}`, 'u');
+/** 「習慣に読書を追加して」。 */
+const HABIT_MID = new RegExp(`^習慣(?:に|として)\\s*(?!#)(\\S.*?)\\s*を\\s*(?:追加|登録|加え|入れ|足し)(?:${WISH}|て(?:ください|下さい|ほしい)?|たい)?${HABIT_END}`, 'u');
+/** 名前の無い頼み (「習慣を追加したい」「新しい習慣を始めたい」)。 */
+const HABIT_BLANK = /^(?:新しい\s*|何か\s*)?習慣を\s*(?:もっと\s*)?(?:追加(?:して|したい|する)?|作(?:って|りたい|る)|増や(?:して|したい|す)|始め(?:たい|る|よう)|(?:身に)?(?:つけ|付け)たい|登録(?:して|したい))(?:です|ください|下さい|には)?[?？]?$/u;
+const HABIT_DID = `(?:でき(?:た|ました)|やった|やりました|終わ(?:った|りました|らせた)|完了(?:した|しました)?|済んだ|済ませ(?:た|ました)|こなした|片付いた)${HABIT_END}`;
+/** 「習慣できた」「今日の習慣は終わった」。 */
+const HABIT_DONE = new RegExp(`^(?:今日の(?:分の)?)?習慣(?:は|が|を|も)?\\s*(?:全部|ぜんぶ)?\\s*${HABIT_DID}`, 'u');
+/** 「習慣は何日続いてる？」「習慣の記録を見せて」。 */
+const HABIT_RUN = /^(?:今の\s*)?習慣(?:は|が|って|の)?\s*(?:(?:どのくらい|どれくらい|何日(?:間)?|ちゃんと|いつから)?\s*続(?:い|け|けられ)てい?(?:る|ます)|(?:記録|(?:継続|連続|続いた)日数)(?:は|を)?(?:見せて|教えて|見たい)?)か?[\s?？]*$/u;
+/** 「今日の分は全部終わった」「今日のタスク完了」。 */
+const TODAY_DONE = new RegExp(`^(?:今日|本日)の\\s*(?:分|予定|タスク|やること|やる事|目標)(?:は|を|が)?\\s*(?:全部|ぜんぶ|すべて|全て|もう)?\\s*${HABIT_DID}`, 'u');
+const HABIT_SAY = '「習慣を追加: 毎日10分読書」のように話してください';
+/** 習慣の名前ではない言葉 (番号・指す言葉・「タスク」)。 */
+const NOT_HABIT = /[#?？]|^(?:[0-9]+\s*番?|これ|それ|あれ|この|その|どれ|何か?|全部|ぜんぶ|すべて|残り|タスク|今日の\S*|最初の\S*|次の\S*|最後の\S*|上の\S*)$|[。、]|(?:けど|ので|から|たら)|^\S{1,8}(?:さん|くん|君|ちゃん)[がもは]/u;
+
+/** 頼みの中の、習慣の名前。名前でなければ undefined。 */
+const habitName = (m: RegExpExecArray | null): string | undefined => (m === null || NOT_HABIT.test(String(m[1])) ? undefined : String(m[1]));
+/**
+ * 習慣の話 (「習慣を追加: 毎日10分読書」「読書を習慣にしたい」「習慣できた」「習慣は何日続いてる？」) と「今日の分は全部終わった」(2026-12-29)。
+ * 足すのは、習慣だと言って名前も言った頼みだけ。済ませた話は、どれのことかを決めずに、番号の付いた言い方を返す。
+ */
+function habitTalkTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  if (state.phase !== 'active') return null;
+  const t = plainAsk(rawText);
+  const [related, from] = [servicesOf(state), withoutAsked(state)];
+  const said = HABIT_HEAD.exec(t)?.[1] ?? HABIT_MID.exec(t)?.[1];
+  if (said !== undefined) return newHabitTurn(from, said, related);
+  if (HABIT_BLANK.test(t)) {
+    const own = openTasks(state.nodes)[0];
+    return turn(from, habitsFull(state) ? HABIT_LIMIT : `どんな習慣ですか？ ${HABIT_SAY} (「毎週」も選べます)。${own === undefined ? '' : `いまのタスクを習慣にするなら「#${own.id} 毎日やる」です (番号は例です)。`}`, ['全体を見せて'], related);
+  }
+  const all = state.nodes.filter((n) => n.kind === 'task' && isHabit(n));
+  if (HABIT_RUN.test(t)) {
+    if (all.length === 0) return turn(from, `${NO_HABIT}足すときは、${HABIT_SAY}。`, ['全体を見せて'], related);
+    return turn(from, `続いた日数は、記録していません。分かるのは、最後に済ませた日です (今日は ${today})。${all.map((n) => `\n・#${n.id} ${n.title} (${cycleLabel(n.repeat as HabitCycle)}): ${n.doneOn ?? 'まだ済ませていません'}`).join('')}`, ['今日の予定'], related);
+  }
+  const habit = HABIT_DONE.test(t);
+  if (!habit && !TODAY_DONE.test(t)) return null;
+  if (habit && all.length === 0) return turn(from, `${NO_HABIT}足すときは、${HABIT_SAY}。`, ['全体を見せて'], related);
+  const left = habit ? all.filter((n) => habitDue(n, today)) : dailyPlan(state, today).items;
+  if (left.length === 0) return turn(from, habit ? '今回の分は、どの習慣ももう済んでいます。' : '今日の予定に、残っているタスクはありません。', ['全体を見せて'], related);
+  const ways = [...(left.length > 1 && left.length <= MAX_SAID ? [`${numbers(left.map((n) => n.id))} できた`] : []), ...left.slice(0, 3).map((n) => `#${n.id} 完了`)].filter((say) => takes(from, say, today));
+  return turn(from, `まだ何も変えていません。${habit ? '習慣の、今回の分' : '今日の予定の残り'}は ${left.length} 件です。済んだ物を、番号で話してください。${left.slice(0, LIST_MAX).map((n) => `\n${planLine(n)}`).join('')}`, [...ways, '今日の予定'], related);
+}
+
+/** 習慣を 1 つ足す。いまのタスクの名前と重なるなら、足さずに、どちらかを聞く。 */
+function newHabitTurn(state: CoachState, said: string, related: readonly ServiceId[]): CoachTurn {
+  const cycle: HabitCycle = /^(?:毎週|週(?:に)?\s*1\s*回)/u.test(said) ? 'weekly' : 'daily';
+  const named = unquoted(said.replace(/^(?:毎日|毎週|週(?:に)?\s*1\s*回|1\s*日\s*1\s*回)(?:の|、|に)?\s*/u, '')).replace(/^[「『](?=[^」』]+$)/u, '');
+  const [head, tail] = [/^([0-9]{1,3})\s*分(?:間)?(?:だけ)?(?:の|で|、)?\s*(\S.*)$/u.exec(named), ADD_TIME_TAIL.exec(named)];
+  const [time, rest] = head !== null ? [Number(head[1]), head[2]] : tail?.[3] === '分' ? [Number(tail[2]), tail[1]] : [null, undefined];
+  const fits = time !== null && time >= MIN_SPLIT_MINUTES && time <= MAX_TASK_MINUTES;
+  const [title, minutes] = [clampText(fits ? String(rest) : named, MAX_TITLE_CHARS), fits ? time : 30];
+  if (/^[0-9\s分]*$|[#。]|^[0-9]+\s*番$|^[こそあ]れ$/u.test(title)) return turn(state, `習慣の名前が読めませんでした。${HABIT_SAY}。`, ['全体を見せて'], related);
+  const same = state.nodes.find((n) => n.kind === 'task' && !n.done && n.title === title);
+  if (same !== undefined) {
+    const way = `#${same.id} ${cycle === 'weekly' ? '毎週' : '毎日'}やる`;
+    return turn(state, isHabit(same) ? `#${same.id} 「${title}」は、もう${cycleLabel(same.repeat as HabitCycle)}の習慣です。` : `同じ名前のタスク #${same.id} が在ります。それを習慣にするなら「${way}」と話してください。足していません。`, isHabit(same) ? ['今日の予定'] : [way], related);
+  }
+  if (habitsFull(state)) return turn(state, HABIT_LIMIT, ['全体を見せて'], related);
+  if (state.nodes.length >= MAX_NODES) return turn(state, `計画が大きくなりすぎているので、足していません (上限 ${MAX_NODES})。${RESTART_HINT}`, ['全体を見せて'], related);
+  const parent = addParent(state);
+  if (parent === undefined) return turn(state, '計画が空です。「やり直し」で作り直してください。', ['やり直し'], related);
+  const id = state.nextId;
+  const node: GoalNode = { id, parent: parent.id, kind: 'task', title, due: parent.due, minutes, done: false, repeat: cycle };
+  return turn(
+    { ...state, nodes: [...state.nodes, node], nextId: id + 1 },
+    `🔁 #${id} 「${title}」を${cycleLabel(cycle)}の習慣として追加しました (${minutes}分)。完了にしても、${cycle === 'weekly' ? '7 日後' : '翌日'}にまた今日の予定へ戻ります。外すときは「#${id} 習慣をやめる」。${time === null || fits ? '' : `\n時間は 1 回 ${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES}分なので、${time}分は名前に残しました。`}`,
+    ['今日の予定', '全体を見せて'],
+    related,
+  );
+}
+
 /**
  * 今日を終える・先の日に休む・時間が多すぎる・やめたい・戻ってきたという話 (2026-12-29)。どれも、計画を変えずに答える。
  * やめたいという話でも、消さない (終了は「コーチを終了」とだけ話したとき。文で言うだけで、ボタンにしない)。
