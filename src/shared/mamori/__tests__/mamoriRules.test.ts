@@ -52,7 +52,14 @@ describe('Mamori: 正しいプログラムは通り、TypeScript になる', () 
 
 describe('M1: 印を作れるのは gate 関数の中だけ', () => {
   it('★ plain 関数の mint は断る', () => {
-    expect(rulesOf(VETTED + 'export fn forge(x: string) -> string {\n  return mint VettedUrl(x);\n}\n')).toEqual(['M1']);
+    const r = compile(VETTED + 'export fn forge(x: string) -> string {\n  return mint VettedUrl(x);\n}\n');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.diagnostics.map((d) => d.rule)).toEqual(['M1']);
+      // 規則番号だけでは足りない —— role 検査を外しても「戻り値が名乗らない印」の M1 が同じ番号で鳴り、
+      // 穴を開け直しても検査が通ってしまう (A-526 missed)。断る理由が gate 限定であることまで見る。
+      expect(r.diagnostics.map((d) => d.message).join('\n')).toContain('gate 関数の中だけ');
+    }
   });
   it('★ sink 関数の mint も断る (印を作る所と危ない口を呼ぶ所を同じにしない)', () => {
     expect(rulesOf(VETTED + 'extern sink { shell } from "electron";\nexport sink fn s(u: VettedUrl) -> Promise<void> {\n  return shell.openExternal(mint VettedUrl(\'x\'));\n}\n')).toContain('M1');
