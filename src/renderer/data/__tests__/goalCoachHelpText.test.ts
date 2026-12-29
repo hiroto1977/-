@@ -40,7 +40,7 @@ describe('ゴールコーチ: 「コーチの使い方」の案内', () => {
   it('★ 「記録する・変える」の言い方と「期日を変えるには？」も、そのまま話すと効く', () => {
     const lines = say(PLAN, 'コーチの使い方').text.split('\n');
     const change = phrases(lines[3] ?? '');
-    expect(change).toEqual(['#4 完了', '#4 優先度を上げて', '#4 習慣にする', '#4 できなかった', '#4 の期日を延ばす: 1週間', '追加: ○○']);
+    expect(change).toEqual(['#4 完了', '#4 優先度を上げて', '#4 習慣にする', '#4 できなかった', '#4 を分けて', '#4 の期日を延ばす: 1週間', '追加: ○○']);
     for (const p of change.filter((x) => x !== '#4 できなかった')) expect(kept(say(PLAN, p).state), p).not.toBe(kept(PLAN));
     expect(say(PLAN, '期日を変えるには？').text).toContain('こう話すと、できます');
     expect(phrases(lines[5] ?? '')).toEqual(['期日を変えるには？', '#番号 取り消し', '全体を見せて']);
