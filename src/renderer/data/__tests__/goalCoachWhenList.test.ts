@@ -137,7 +137,7 @@ describe('ゴールコーチ: 期日の時期でタスクを尋ねる話', () =>
   });
 
   it('問いの形でない話・番号の話・ほかの頼みは、読まない。前からの読みは、そのまま', () => {
-    for (const line of ['今週が期日のタスク', '今週が期日のタスクを完了', '#4 は今週が期日？', '今週やるタスクは？', '今週が期日の請求書は？', '今週までの売上は？', '近いタスクは？', '田中さんの今週が期日のタスクは？', '#4 の3月10日までのタスクは？', '来週までのは？']) expect(coachTurn(NEAR, line, TODAY), line).toBeNull();
+    for (const line of ['今週が期日のタスク', '今週が期日のタスクを完了', '#4 は今週が期日？', '今週やるタスク', '今週が期日の請求書は？', '今週までの売上は？', '近いタスクは？', '田中さんの今週が期日のタスクは？', '#4 の3月10日までのタスクは？', '来週までのは？']) expect(coachTurn(NEAR, line, TODAY), line).toBeNull();
     expect(say(NEAR, '今週の予定').text.startsWith('今週の予定は、まだ決まっていません')).toBe(true);
     expect(say(NEAR, '期限はいつ？').text.startsWith('いまの期限は、2027-06-24 です。')).toBe(true);
     expect(say(NEAR, '何が残ってる？').text.startsWith('残りは 12 件です (期日の早い順)。')).toBe(true);
