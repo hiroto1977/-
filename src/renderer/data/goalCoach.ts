@@ -3791,6 +3791,45 @@ const BLANK_TITLE = /^[\s:：、。．.\u200b-\u200d\u2060\ufeff]*$/u;
 /** 追加の頼みの読み: 題が読めた / 追加の頼みだが題が無い (`'blank'`) / 追加の頼みではない (`null`)。 */
 export type AddRequest = { readonly title: string } | 'blank' | null;
 
+/** 「見積書を送るタスク」「見積書を送るというタスク」の、タスクの呼び名 (前が、する事の言い方か「という」・4 字以上の物の名前・かぎかっこのときだけ)。 */
+const TASK_CALLED = /^(.*(?:[るうくすつぬぶむぐ]の?|[一-龠ァ-ヶー]{4,}の?|[」』]の?))\s*(?:新しい\s*)?タスク$/u;
+/** タスクの名前ではなく、どのタスクかを言う言葉 (「今日やるタスク」「次にするタスク」)。 */
+const NOT_CALLED = /^(?:\S{0,4}(?:次|先|後|あと|すぐ|早く)(?:に|は|で)?)?\s*(?:やる|する|できる|進める|終わる|始める|終わらせる|増やす|減らす)(?:べき)?の?$|^(?:[今明来毎次新][日週月年回規]|未|残|完了|優先|コーチ)/u;
+const notCalled = (called: string | undefined): boolean => called === undefined || (!/(?:という|っていう)$/u.test(called) && NOT_CALLED.test(called));
+/** 名前を囲むかぎかっこを除く (「「見積書を送る」」「タスク「見積書を送る」」)。 */
+const unquoted = (name: string): string => /^(?:タスク\s*)?[「『]([^「『」』]+)[」』]$/u.exec(name)?.[1]?.trim() ?? name;
+/** 足すタスクの名前を整える: 頭の区切りと「追加で」の「で」・「…というタスク」を除く。除いて空になるなら、そのまま。 */
+function addedName(raw: string): string {
+  const head = raw.trim().replace(/^[、,。・\s]+/u, '').replace(/^新しく[、,\s]*(?=\S)/u, '').replace(/^で[、,\s]*(?=[一-龠ァ-ヶ「『#0-9A-Za-z])/u, '');
+  const called = TASK_CALLED.exec(head)?.[1];
+  const name = called === undefined || notCalled(called) ? head : called.replace(/(?:という|っていう|の)$/u, '');
+  return name || raw;
+}
+const ADD_TIME = '([0-9]{1,3})\\s*(分|時間)';
+const ADD_TIME_HEAD = new RegExp(`^${ADD_TIME}(?:間)?で\\s*(\\S.*)$`, 'u');
+const ADD_TIME_TAIL = new RegExp(`^(.*[^\\s(（、,])(?:\\s*[(（、,]\\s*|\\s+)${ADD_TIME}\\s*[)）]?$`, 'u');
+/**
+ * 足すタスクの名前に付けた、時間と期日 (「15分で見積書を送る」「見積書を送る (15分)」「明日までに見積書を送る」)。
+ * 期日にできない日・幅の外の時間は名前に残して、`out` で知らせる。
+ */
+function addedParts(state: CoachState, raw: string, today: string): { readonly title: string; readonly minutes: number | null; readonly due: string | null; readonly out: boolean } {
+  let [title, minutes, due, out]: [string, number | null, string | null, boolean] = [raw, null, null, false];
+  for (let i = 0; i < 2; i++) {
+    const [head, tail] = [ADD_TIME_HEAD.exec(title), ADD_TIME_TAIL.exec(title)];
+    const [n, unit, rest] = head !== null ? [head[1], head[2], head[3]] : [tail?.[2], tail?.[3], tail?.[1]];
+    const m = Number(n) * (unit === '分' ? 1 : 60);
+    if (m >= MIN_SPLIT_MINUTES && m <= MAX_TASK_MINUTES && minutes === null) [title, minutes] = [String(rest), m];
+    else if (n !== undefined) out = true;
+    const [first, last] = [/^(?!あと)(\S{1,16}?)までに[、,\s]*(\S.*)$/u.exec(title), /^(.*[^\s(（、,])(?:\s*[(（、,]\s*|\s+)([^\s(（、,]{1,16}?)まで(?:に)?\s*[)）]?$/u.exec(title)];
+    const ahead = first === null ? null : untilDay(String(first[1]), today);
+    const read = ahead ?? (last === null ? null : untilDay(String(last[2]), today));
+    const name = ahead === null ? last?.[1] : first?.[2];
+    if (read !== null && due === null && taskDueFits(state, read, today)) [title, due] = [String(name), read];
+    else if (read !== null) out = true;
+  }
+  return { title: unquoted(title), minutes, due, out };
+}
+
 /**
  * タスクを足す頼みを読む。`named` は、**足す頼みだと名乗った形** (区切りつき、または発話の頭が追加の語・足す物の呼び名) か
  * (足す頼みでなければ false) ——
@@ -3803,7 +3842,7 @@ export type AddRequest = { readonly title: string } | 'blank' | null;
  */
 function readAddRequest(text: string): { readonly request: AddRequest; readonly named: boolean } {
   const titled = (raw: string): AddRequest => {
-    const title = clampText(raw, MAX_TITLE_CHARS);
+    const title = clampText(addedName(raw), MAX_TITLE_CHARS);
     return BLANK_TITLE.test(title) ? 'blank' : { title };
   };
   const colon = ADD_WITH_COLON.exec(text);
@@ -3816,7 +3855,8 @@ function readAddRequest(text: string): { readonly request: AddRequest; readonly 
   const end = ADD_AT_END.exec(text) as RegExpExecArray;
   if (ADD_ONLY_ENDING.test(String(end[3]))) {
     const before = String(end[1]);
-    if (ADD_NO_NAME_BEFORE.test(before)) return { request: 'blank', named: true };
+    const called = TASK_CALLED.exec(before.trim().replace(/\s*を$/u, ''))?.[1];
+    if (ADD_NO_NAME_BEFORE.test(before) && notCalled(called)) return { request: 'blank', named: true };
     const object = before.trimEnd();
     if (end[2] !== '追加' || !object.endsWith('を')) return { request: null, named: false };
     const name = object.slice(0, -1).trim();
@@ -3855,7 +3895,14 @@ function hasUnreadAddWord(text: string): boolean {
   return !ADD_WORD_NOT_A_REQUEST.test(rest) || hasUnreadAddWord(rest);
 }
 /** 「習慣に追加して」は、タスクを足す頼みではない。 */
-const asHabitWish = (text: string): string => text.replace(/(習慣|日課|ルーティン)[にへ]\s*(?:追加|登録)/gu, '$1に');
+const asHabitWish = (text: string): string =>
+  text
+    .replace(/(習慣|日課|ルーティン)[にへ]\s*(?:追加|登録)/gu, '$1に')
+    // 「新しいタスク」「やることが増えた」だけの発話と「追加して: 見積書を送る」も、足す頼み。
+    .replace(/^\s*(?:新しい\s*(?:タスク|やること)|(?:新しい\s*)?(?:タスク|やること)が(?:増えた|増えました|できた|できました)|新しく\s*タスクを\s*(?:追加して|追加したい|作って|作りたい|増やして)(?:ください)?)[\s。．.！!]*$/u, 'タスクを追加して')
+    .replace(/^\s*(?:タスクを)?追加して\s*[:：]\s*(?=\S)/u, '追加: ')
+    // 「見積書を送るというタスクを作って」「見積書を送るをタスクに入れて」も、足す頼み。
+    .replace(/(?:(タスクを)\s*(?:作って|作成して|足して|入れて|登録して)|を\s*タスクに\s*(?:入れて|足して|登録して|して|追加して))(?=(?:ください|下さい|ほしい|欲しい)?[\s。．.！!]*$)/u, (_m, task?: string) => `${task ?? 'を'}追加して`);
 /** 返事が計画 (タスクの並び・原因を聞いている途中のタスク) を書き換えるか。 */
 function changesPlan(before: CoachState, after: CoachState): boolean {
   return after.splitFor !== before.splitFor || JSON.stringify(after.nodes) !== JSON.stringify(before.nodes);
@@ -5462,9 +5509,10 @@ function otherTurn(state: CoachState | null, rawText: string, today: string, sur
     const target = state.nodes.find((n) => n.kind === 'milestone' && state.nodes.some((c) => c.parent === n.id && c.kind === 'task' && !c.done));
     const parent = target ?? state.nodes.find((n) => n.kind === 'goal') ?? state.nodes[0];
     if (parent === undefined) return turn(state, '計画が空です。「やり直し」で作り直してください。', ['やり直し'], related);
-    const node: GoalNode = { id: state.nextId, parent: parent.id, kind: 'task', title: adding.title, due: parent.due, minutes: 30, done: false };
+    const parts = addedParts(state, adding.title, today);
+    const node: GoalNode = { id: state.nextId, parent: parent.id, kind: 'task', title: parts.title, due: parts.due ?? parent.due, minutes: parts.minutes ?? 30, done: false, ...(parts.due === null || parts.due === parent.due ? {} : { ownDue: true as const }) };
     const next: CoachState = { ...state, nodes: [...state.nodes, node], nextId: state.nextId + 1 };
-    return turn(next, `#${node.id} 「${node.title}」を追加しました (30分・〜${node.due ?? '期日なし'})。`, ['今日の予定'], related);
+    return turn(next, `#${node.id} 「${node.title}」を追加しました (${node.minutes}分・〜${node.due ?? '期日なし'})。${parts.out ? `\n名前の中の期日か時間は、付けられない値なので名前に残しました (時間は ${MIN_SPLIT_MINUTES}〜${MAX_TASK_MINUTES}分、期日は今日から目標の期限まで)。` : ''}`, ['今日の予定'], related);
   }
   // 題は読めなかったが足す頼みの形で言い終わる発話は、後ろの読みへ落とさずに題を聞き返す (言っていないタスクを変えない)。
   if (endsAsAddRequest(asHabitWish(text))) return noted(turn(state, ADD_NAME_ASK, ['今日の予定', '全体を見せて'], related));
