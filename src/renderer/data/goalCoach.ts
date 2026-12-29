@@ -345,7 +345,7 @@ const NEXT_ASK = /^(?:次|つぎ)(?:の(?:タスク|やつ|予定|やる(?:こ�
  * 「何をする？」だけの話は、今日と言ったときだけ読む (計画の話とは限らない)。直す前は、コーチが応えなかった (計画を知らない係へ回っていた)。
  */
 const DO_ASK = new RegExp(
-  '^(?:(?:今日|きょう|本日|今|いま|まず|最初|これから|この[後あ]と?|次|つぎ)(?:は|に)?[、,\\s]*){0,3}(?:(?:何|なに)(?:を|から)?\\s*(?:(?:やれ|すれ|始めれ|はじめれ|進めれ)ば|(?:やっ|し|始め|はじめ)たら)(?:いい|よい|良い)|(?:何|なに)(?:を|から)?\\s*(?:やる|する|す)べき|(?<=(?:今日|きょう|本日)(?:は|に)?[、,\\s]*(?:まず[、,\\s]*)?)(?:何|なに)を?\\s*(?:やる|する|やろう|しよう|やります|します))' +
+  '^(?:(?:今日|きょう|本日|今|いま|まず|最初|これから|この[後あ]と?|次|つぎ)(?:は|に)?[、,\\s]*){0,3}(?:(?:何|なに|どれ)(?:を|から)?\\s*(?:先に)?\\s*(?:(?:やれ|すれ|始めれ|はじめれ|進めれ)ば|(?:やっ|し|始め|はじめ)たら)(?:いい|よい|良い)|(?:何|なに|どれ)(?:を|から)?\\s*(?:先に)?\\s*(?:やる|する|す)べき|(?<=(?:今日|きょう|本日)(?:は|に)?[、,\\s]*(?:まず[、,\\s]*)?)(?:何|なに)を?\\s*(?:やる|する|やろう|しよう|やります|します))' +
     '(?:の|ん)?(?:です|でしょう|だろう|だっけ)?(?:か(?:な|\\s*(?:分から|わから)(?:ない|ん|なくて)(?:です)?|を?\\s*(?:教えて|知りたい)(?:です|ください|下さい)?)?)?[?？。.!！\\s]*$',
   'u',
 );
@@ -5240,6 +5240,8 @@ function stepTurn(state: CoachState | null, rawText: string, today: string, gues
   if (sooner !== undefined) return heldTurn(state, sooner);
   const leftTask = leftTaskTurn(state, rawText, today);
   if (leftTask !== null) return heldTurn(state, leftTask);
+  const soft = softTurn(state, rawText, today);
+  if (soft !== null) return heldTurn(state, soft);
   const talk = taskDueTalk(state, rawText, today, servicesOf(state));
   if (talk?.mode === 'now') return heldTurn(state, nameUnread(state, rawText, nameExit(rawText, talk.turn)));
   const other = otherTurn(withoutAsked(state), rawText, today);
@@ -6346,7 +6348,7 @@ const STUCK_ONE = new RegExp(
 const STUCK_ANY = new RegExp(`^(?:(?:タスク|作業|計画|何)(?:が|も|は|に)?\\s*)?${STUCK_VERY}${NOT_GOING}${STUCK_END}`, 'u');
 /** 番号を 1 つ言って、始めた・途中と言う話 (「#4 やってる」「#4 を始めた」「#4 は途中」)。 */
 const STARTED_ONE = new RegExp(
-  `${ONE_NUMBER}(?:(?:いま|今|もう|ちょうど|さっき|少し|ちょっと|順調に)\\s*)*(?:やって(?:い)?(?:る|ます)(?:ところ|最中)?|やり始め(?:た|ました|てる|ています)|(?:始|はじ)め(?:た|ました|て(?:い)?(?:る|ます))|取り?(?:掛|か)か(?:った|りました|って(?:い)?(?:る|ます))|(?:着手|開始)(?:した|しました|済み?|完了|中|して(?:い)?(?:る|ます))?|(?:作業|進行)中|途中(?:まで\\s*(?:やった|やりました|進んだ|進みました|進めた))?|進(?:んだ|みました|めた|めました|んで(?:い)?(?:る|ます)|めて(?:い)?(?:る|ます))|あと少し|もう少し|もうすぐ)${STUCK_END}`,
+  `${ONE_NUMBER}(?:(?:いま|今|もう|ちょうど|さっき|少し|ちょっと|順調に)\\s*)*(?:やって(?:い)?(?:る|ます)(?:ところ|最中)?|やり始め(?:た|ました|てる|ています)|(?:始|はじ)め(?:た|ました|て(?:い)?(?:る|ます))|取り?(?:掛|か)か(?:った|りました|って(?:い)?(?:る|ます))|(?:着手|開始)(?:した|しました|済み?|完了|中|して(?:い)?(?:る|ます))?|(?:これから|いまから|今から)やる|(?:作業|進行)中|途中(?:まで\\s*(?:やった|やりました|進んだ|進みました|進めた))?|進(?:んだ|みました|めた|めました|んで(?:い)?(?:る|ます)|めて(?:い)?(?:る|ます))|あと少し|もう少し|もうすぐ)${STUCK_END}`,
   'u',
 );
 /**
@@ -6403,6 +6405,54 @@ function pauseTurn(state: CoachState, rawText: string, today: string, related: r
   }
   if (!COME_BACK.test(t)) return null;
   return turn(state, `計画は、そのまま残っています。今日は、ここから始められます。\n\n${renderPlan(state, today)}`, planChips(state, today), related);
+}
+const SOFT_END = `(?:です|か|の|よ|ね|かな|かも|けど|んだけど)*[\\s。.!！…?？]*$`;
+/** 番号を 1 つ言って、週や月へ回す話 (「#4 来週でいい」「#4 は来月やる」「#4 は明日でもいい？」)。組は、番号・時期。 */
+const TO_SPAN = new RegExp(`^#([0-9]+)\\s*(?:は|を)?\\s*(明日|来週|再来週|来月)\\s*(?:(?:に|へ)?\\s*(?:やる|やります|やりたい|する|します|したい|回す|回したい|まわす|延ばす|しよう(?:かな)?)|(?:で|に(?:して)?)(?:も)?\\s*(?:いい|よい|良い|大丈夫|ok))${SOFT_END}`, 'iu');
+/** 番号を 1 つ言って、急がない・後でと言う話 (「#4 は後で」「#4 はまた今度」「#4 は急がない」)。 */
+const NOT_NOW = new RegExp(`${ONE_NUMBER}(?:(?:後|あと|今度|こんど|またの機会)(?:で|に)?\\s*(?:やる|やります|やりたい|する|します)?|また今度|今度でいい|そのうち(?:やる)?|いつでもいい|急(?:が|ぎでは|ぎじゃ)ない|急ぎません|(?:大事|重要)(?:じゃ|では)ない)${SOFT_END}`, 'u');
+/** 番号を 1 つ言って、急ぐ・大事と言う話 (「#4 は急ぎ」「#4 が一番大事」)。 */
+const FIRST_OF = new RegExp(`${ONE_NUMBER}(?:一番|いちばん|とても|すごく|かなり)?\\s*(?:急ぎ(?:たい|ます)?|急いで(?:い)?(?:る|ます)|急ぐ|大事|重要|大切)(?:なタスク|なの)?${SOFT_END}`, 'u');
+/** 番号を 1 つ言って、要るかを尋ねる・もういいと言う話 (「#4 って必要？」「#4 はもういい」)。 */
+const NEEDED = new RegExp(`${ONE_NUMBER}(?:って\\s*)?(?:(?:本当に|ほんとに)?\\s*(?:必要|要る|いる)(?:ある|なの)?(?:です)?か?\\s*[?？]+|もう(?:いい|よい|良い|十分|結構))${SOFT_END}`, 'u');
+/** 2 つの番号のどちらが先かを尋ねる話 (「#4 と #5 はどっちが先？」)。 */
+const WHICH_FIRST = new RegExp(`^#([0-9]+)\\s*(?:と|、|,)\\s*#([0-9]+)\\s*(?:は|の|なら|だと|では)?\\s*(?:どっち|どちら)(?:が|を|から)?\\s*(?:先|優先|大事)?(?:に)?\\s*(?:やる|やれば|やった(?:ほう|方)が|する|すれば|すべき|やるべき)?\\s*(?:いい|べき)?${SOFT_END}`, 'u');
+/** 「#5 の後に #4」「#5 が終わったら #4 をやる」。組は、先の番号・後の番号。 */
+const AFTER_ONE = new RegExp(`^#([0-9]+)\\s*(?:の(?:後|あと|次)(?:に|で)?|が?(?:終わっ|済ん)[ただ]ら)\\s*[、,]?\\s*#([0-9]+)\\s*(?:を)?\\s*(?:やる|やります|やりたい|する|します|したい|して)?${SOFT_END}`, 'u');
+/**
+ * 急がない・急ぐ・要るか・どちらが先かという話 (「#4 は後で」「#4 来週でいい」「#4 って必要？」「#4 と #5 どっちが先？」) (2026-12-29)。何も変えずに、言い方を答える。
+ * 直す前は、コーチが応えないか、「新しい期日を日付として読めませんでした」と、日の話として断っていた。大事かどうか・要るかどうかは、コーチは決めない。
+ */
+function softTurn(state: CoachState, rawText: string, today: string): CoachTurn | null {
+  if (state.phase !== 'active') return null;
+  const t = numbered(plainAsk(rawText)).replace(/あした|あす/gu, '明日');
+  const [span, after, which] = [TO_SPAN.exec(t), AFTER_ONE.exec(t), WHICH_FIRST.exec(t)];
+  // 「明日やる」は、日の話の読みが答える。「明日でもいい？」だけを、その話に替える。
+  if (span !== null && (span[2] !== '明日' || t.includes('でも'))) {
+    const said = `#${String(span[1])} は${span[2] === '明日' ? '明日やる' : `${String(span[2])}に`}`;
+    const next = stepTurn(state, said, today);
+    return next === null ? null : withDays(next, state, said, today);
+  }
+  const from = withoutAsked(state);
+  const related = servicesOf(state);
+  if (after !== null) return pairTurn(from, `#${String(after[1])} を #${String(after[2])} の前に`, today, related);
+  if (which !== null) return pairTurn(from, rawText, today, related, [String(which[1]), String(which[2])]);
+  const asked = NOT_NOW.test(t) ? 'later' : FIRST_OF.test(t) ? 'first' : NEEDED.test(t) ? 'need' : null;
+  if (asked === null) return null;
+  const id = taskIdsIn(t)[0];
+  const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
+  if (node === undefined) return turn(from, `#${String(id)} というタスクは見当たりません。「全体を見せて」で番号を確かめてください。`, ['全体を見せて'], related);
+  const all: readonly (readonly [string, string])[] =
+    asked === 'later'
+      ? [['後ろに並べる', `#${node.id} 優先度を下げて`], ['今日だけ外す', `今日は #${node.id} をやらない`], ['期日を延ばす', `#${node.id} の期日を延ばす: 1週間`]]
+      : asked === 'first'
+        ? [['先に並べる', `#${node.id} 優先度を上げて`], ['期日を早める', `#${node.id} を1週間早めて`]]
+        : [['終わったなら', `#${node.id} 完了`], ['やらないなら', `#${node.id} を計画から外す`], ['今日だけ外すなら', `今日は #${node.id} をやらない`]];
+  const ways = node.done ? [] : all.filter(([, say]) => takes(from, say, today));
+  if (ways.length === 0) return turn(from, `まだ何も変えていません。#${node.id} 「${node.title}」は、もう済んでいます。`, ['今日の予定', '全体を見せて'], related);
+  const stage = state.nodes.find((n) => n.id === node.parent);
+  const head = asked === 'need' ? `が要るかどうかは、コーチは決められません${stage?.kind === 'milestone' ? ` (段階「${stage.title}」のタスクです)` : ''}。` : 'は、こう話すと、できます。';
+  return turn(from, `まだ何も変えていません。#${node.id} 「${node.title}」${head}\n${ways.map(([name, say]) => `・${name}: 「${say}」`).join('\n')}`, ['今日の予定', '全体を見せて'], related);
 }
 /** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
 const HOW_MARK = /には[？?。\s]*$|には[、,\s]*(?:どう|何て|なんて)|方法|仕方|(?:やり|言い|変え|消し|戻し|足し|直し|外し|延ばし)方|どうやって|どうやったら|どうすれば|どうしたら|どう(?:する|やる)(?:の|んですか)?[？?。\s]*$/u;
@@ -6491,13 +6541,13 @@ const PAIR_THAN = new RegExp(`^#([0-9]+)\\s*(?:より(?:も)?|の前に)\\s*(先
 const PAIR_BEFORE = new RegExp(`^#([0-9]+)\\s*を?\\s*#([0-9]+)\\s*(?:の前|より(?:も)?\\s*(?:先|前))${PAIR_DO}`, 'u');
 /** 「#4 と #5 を入れ替えて」「#4 と #5 の順番を逆にして」。 */
 const PAIR_SWAP = new RegExp(`^#([0-9]+)\\s*(?:と|、|,)\\s*#([0-9]+)\\s*(?:の\\s*(?:順番|順序|並び(?:順)?|順))?\\s*を?\\s*(?:入れ替え|入れかえ|逆にし|交換し)${DO_WISH}${WISH_END}`, 'u');
-/** 2 つの番号の順の話に、並べ方を答える (並べ替えない。並び順は優先度・期日で決まるので、優先度の言い方を出す)。 */
-function pairTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+/** 2 つの番号の順の話に、並べ方を答える (`which` は、どちらが先かだけを尋ねた 2 つの番号。並べ替えない。並び順は優先度・期日で決まるので、優先度の言い方を出す)。 */
+function pairTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[], which?: readonly [string, string]): CoachTurn | null {
   const t = numbered(plainAsk(rawText));
   const [than, before, swap] = [PAIR_THAN.exec(t), PAIR_BEFORE.exec(t), PAIR_SWAP.exec(t)];
   // 「#4 より #5 を」だけでは、順の話か決まらない。
   if (than !== null && t.includes('より') && than[2] === undefined && than[4] === undefined) return null;
-  const [x, y] = than !== null ? [than[3], than[1]] : before !== null ? [before[1], before[2]] : swap !== null ? [swap[1], swap[2]] : [];
+  const [x, y] = which ?? (than !== null ? [than[3], than[1]] : before !== null ? [before[1], before[2]] : swap !== null ? [swap[1], swap[2]] : []);
   if (x === undefined || y === undefined || x === y) return null;
   const nodes = [Number(x), Number(y)].map((id) => state.nodes.find((n) => n.id === id && n.kind === 'task'));
   const [a, b] = nodes;
@@ -6505,6 +6555,10 @@ function pairTurn(state: CoachState, rawText: string, today: string, related: re
   const closed = [a, b].find((n) => n.done || (isHabit(n) && !habitDue(n, today)));
   if (closed !== undefined) return turn(state, `まだ何も変えていません。#${closed.id} 「${closed.title}」は、もう済んでいるので、今日の予定には並びません。`, ['今日の予定', '全体を見せて'], related);
   const ahead = planOrder(today)(a, b) < 0;
+  if (which !== undefined) {
+    const [first, later] = ahead ? [a, b] : [b, a];
+    return turn(state, `いまの並びでは、#${first.id} 「${first.title}」が先です (優先度の高い順・同じなら期日の早い順)。何も変えていません。\n#${later.id} 「${later.title}」を先にするなら「#${first.id} より #${later.id} を先に」と話すと、言い方を出します。`, [`#${first.id} より #${later.id} を先に`, '今日の予定', '全体を見せて'], related);
+  }
   const [first, later] = swap !== null && ahead ? [b, a] : [a, b];
   if (swap === null && ahead) return turn(state, `#${first.id} 「${first.title}」は、いまも #${later.id} 「${later.title}」より先に並びます (優先度の高い順・同じなら期日の早い順)。何も変えていません。`, ['今日の予定', '全体を見せて'], related);
   const one = (n: GoalNode, by: 1 | -1): boolean => Math.abs(priorityOf(n) + by) <= MAX_PRIORITY && planOrder(today)(by > 0 ? { ...n, priority: priorityOf(n) + 1 } : first, by > 0 ? later : { ...n, priority: priorityOf(n) - 1 }) < 0;

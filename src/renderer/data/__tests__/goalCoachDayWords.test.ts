@@ -90,7 +90,7 @@ describe('ゴールコーチ: 日の言い方', () => {
     expect(says.map((say) => coachTurn(t?.state ?? null, say, '2026-12-24')?.state?.nodes.find((n) => n.id === 4)?.due)).toEqual(days);
   });
 
-  it('続けて答えた「来月」にも、目標の期限にも、選べる日を出す。使える日が無い・これからの話なら出さない', () => {
+  it('続けて答えた「来月」にも、目標の期限にも、選べる日を出す。使える日が無いなら出さない', () => {
     const today = '2026-12-24';
     const asked = coachTurn(talk(PLAN, ['#4 を延ばしたい'], today), '来月', today);
     expect(asked?.suggestions).toEqual(['2027年1月1日', '2027年1月15日', '2027年1月31日', '今日の予定']);
@@ -98,7 +98,7 @@ describe('ゴールコーチ: 日の言い方', () => {
     const goal = coachTurn(PLAN, '期限を変える: 3月', today);
     expect(goal?.suggestions).toEqual(['期限を変える: 2027年3月1日', '期限を変える: 2027年3月15日', '期限を変える: 2027年3月31日', '今日の予定']);
     expect(coachTurn(PLAN, String(goal?.suggestions[1]), today)?.state?.answers.due).toBe('2027-03-15');
-    for (const line of ['#4 を来週まで延ばして', '#4 は来週やります', '#4 を13月にして']) expect(coachTurn(PLAN, line, today)?.text, line).toContain('日付として読めませんでした');
+    for (const line of ['#4 を来週まで延ばして', '#4 を13月にして']) expect(coachTurn(PLAN, line, today)?.text, line).toContain('日付として読めませんでした');
     for (const line of ['#4 は来月の売上を見てから', '来週、会議があります', '#4 は3月の売上を使う']) expect(coachTurn(PLAN, line, today), line).toBeNull();
   });
 
