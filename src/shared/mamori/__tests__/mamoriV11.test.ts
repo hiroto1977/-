@@ -62,7 +62,12 @@ describe('T-249: `extern pure global` にできない host の名前', () => {
     });
   }
   it('★ 宣言を断ったので `window.open(生の値)` / `document.write(html)` も書けない (threat: T-249)', () => {
-    expect(diag('extern pure global window;\nexport fn f(u: string) -> void {\n  window.open(u);\n}\n').join('\n')).toContain('[M6]');
+    const w = diag('extern pure global window;\nexport fn f(u: string) -> void {\n  window.open(u);\n}\n').join('\n');
+    expect(w).toContain('[M6]');
+    // 規則番号だけでは足りない —— SINK_BEARING_GLOBALS の門を外しても、許可表に無い host として
+    // 次の枝が同じ M6 で断り、穴を開け直しても検査が通ってしまう (A-569 missed)。
+    // 断る理由が「口をメンバに持つ host」であることまで見る。
+    expect(w).toContain('網・記憶・移動・DOM・コードの口をメンバとして持つ');
     expect(diag('extern pure global document;\nexport fn f(h: string) -> void {\n  document.write(h);\n}\n').join('\n')).toContain('[M6]');
   });
   it('対照: 副作用の判断を持たない `Date` と、`extern sink global` と、関数を読む `extern pure { … } from` は今までどおり通る', () => {

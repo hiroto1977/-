@@ -226,11 +226,15 @@
       "id": "A-107",
       "threat": "T-034",
       "file": "src/shared/voiceWriteRequirements.ts",
-      "why": "書き込み確認の値から見えない字の逃がし (escapeInvisibleUnits) を外す —— U+202E などが素のまま確認に載り、見せた物と送る物が食い違う",
+      "why": "書き込み確認の値から見えない字の逃がしを外す —— displayField 自身も逃がすようになった (2026-11-10) ので、外側の escapeInvisibleUnits だけ外しても素通りしない。逃がさない clampedDisplayField へ替えて両層を外す —— U+202E などが素のまま確認に載り、見せた物と送る物が食い違う",
       "edits": [
         {
+          "find": "import { displayField } from './apiResponse';",
+          "replace": "import { clampedDisplayField } from './apiResponse';"
+        },
+        {
           "find": "value: escapeInvisibleUnits(displayField(v, MAX_VOICE_PREVIEW_CHARS))",
-          "replace": "value: displayField(v, MAX_VOICE_PREVIEW_CHARS)"
+          "replace": "value: clampedDisplayField(v, MAX_VOICE_PREVIEW_CHARS)"
         }
       ]
     },
@@ -238,10 +242,10 @@
       "id": "A-108",
       "threat": "T-035",
       "file": ".github/workflows/release.yml",
-      "why": "署名鍵を持つ release ジョブの softprops/action-gh-release の SHA 固定を可動タグ @v2 へ戻す —— タグの付け替えで任意コードが走る",
+      "why": "署名鍵を持つ release ジョブの softprops/action-gh-release の SHA 固定を可動タグ @v2 へ戻す —— タグの付け替えで任意コードが走る (find に SHA を含めない —— Dependabot の SHA 更新のたびに書き換えが古びて CI が落ちるため。@v2 の後ろに旧 SHA が残る形でも、40 桁 SHA 固定でないことは名指し検査が鳴る)",
       "edits": [
         {
-          "find": "softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5",
+          "find": "softprops/action-gh-release@",
           "replace": "softprops/action-gh-release@v2"
         }
       ]
