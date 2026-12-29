@@ -995,7 +995,7 @@ const FAIL_THEN_MOVE = new RegExp(`${FAIL_WORD}(?:ので|から|[、,。\\s]).{0
 const PARTLY = /半分|途中(?!で|だけど)|途中で(?:終|$)|どうやって|どこまで|中途|まだ|つもり|手(?:付|つ)かず|(?:(?<!確認)だけ|時間切れ)で/u;
 /** 途中・予定・打ち消し・推し量り (「半分はできた」「終わりそうにない」「終わったはず」)。済んだ報告ではない。 */
 const NOT_DONE =
-  /(?:急?用事?|予定|都合|仕事)が\s*(?:急に\s*)?でき[たま]|するな(?!ら)|部分的|よ[ねな]|でしょ|っけ|どこ|いつ(?!も|の間|か)|誰(?!も)|どう(?:やって|した)|(?:どの|どれ)(?:くらい|ぐらい)|どんな|なんで|なぜ|何(?:時|分|日|割|で|が|を|人)|(?:くれ|もらえ|いただけ)ます|んやった|(?<![0-9])[123]\/[234](?![0-9]|\s*(?:に|日))|すこ?し|少し|ちょっと|一部|ほとんど|ほぼ|だいたい|だいぶ|大分|[こそ]こまで|このへん|ある程度|おおむね|概ね|おおよそ|おおかた|大方|大半|大部分|あらかた|かなり|けっこう|結構|そこそこ|わりと|割と|そろそろ|もうすぐ|あと(?![、,で])|そう|たぶん|多分|おそらく|きっと|予定(?!どおり|通り|より)|見込み|目標|ない|ません|失敗|坊主|ずに|[0-9一二三四五六七八九]\s*割|(?<!100)%|[?？]|までに\s*(?:完了|終わり)(?:です)?$|(?:今日|本日|今[週月年]|年内|来[週月])の?(?:うち|中)に(?!.*[ただ])|[てで]から|(?:(?:明日|あした|(?<![まゃさあやなわ])あす|明後日|あさって|来週|来月|来年)[^、。]{0,60}(?:完了|終わり)|(?:[0-9]\s*日|[月年]末)[^、。]{0,60}完了)(?:に(?:する|し(?:ます|て|たい|よう)|変え|変更|なり|なる)|で(?:お願い|頼))|(?:明日|あした|(?<![まゃさあやなわ])あす|明後日|あさって|来週|来月|来年)[^、。]{0,60}(?:完了|終わり)(?:します|する)?$|(?:今日|本日|今週)は\s*(?:もう|これで)?\s*終わり(?!ま)/u;
+  /(?:急?用事?|予定|都合|仕事)が\s*(?:急に\s*)?でき[たま]|するな(?!ら)|部分的|よ[ねな]|でしょ|っけ|どこ|いつ(?!も|の間|か)|誰(?!も)|どう(?:やって|した)|(?:どの|どれ)(?:くらい|ぐらい)|どんな|なんで|なぜ|何(?:時|分|日|割|で|が|を|人)|(?:くれ|もらえ|いただけ)ます|んやった|(?<![0-9])[123]\/[234](?![0-9]|\s*(?:に|日))|すこ?し|少し|ちょっと|一部|ほとんど|ほぼ|だいたい|だいぶ|大分|[こそ]こまで|このへん|ある程度|おおむね|概ね|おおよそ|おおかた|大方|大半|大部分|あらかた|かなり|けっこう|結構|そこそこ|わりと|割と|そろそろ|もうすぐ|あと(?![、,で])|そう|たぶん|多分|おそらく|きっと|予定(?!どおり|通り|より)|見込み|目標|ない|ません|失敗|坊主|ずに|[0-9一二三四五六七八九]\s*割|(?<!100)%|[?？]|までに\s*(?:完了|終わり)(?:です)?$|(?:今日|本日|今[週月年]|年内|来[週月])の?(?:うち|中)に(?!.*[ただ])|[てで]から|(?:着手|開始)(?:済|完了)|(?:(?:明日|あした|(?<![まゃさあやなわ])あす|明後日|あさって|来週|来月|来年)[^、。]{0,60}(?:完了|終わり)|(?:[0-9]\s*日|[月年]末)[^、。]{0,60}完了)(?:に(?:する|し(?:ます|て|たい|よう)|変え|変更|なり|なる)|で(?:お願い|頼))|(?:明日|あした|(?<![まゃさあやなわ])あす|明後日|あさって|来週|来月|来年)[^、。]{0,60}(?:完了|終わり)(?:します|する)?$|(?:今日|本日|今週)は\s*(?:もう|これで)?\s*終わり(?!ま)/u;
 /** 済んだと言い切る言葉 (「終わりました」「できてます」「片付いた」「済み」) と、済みにする頼み (「完了にして」「チェックを入れて」)。 */
 const DONE_SAID = new RegExp(
   '(?<![未仮])(?:(?:完了|終了|達成|完成|対応|クリア|コンプリート|提出)(?:いた)?(?:し|させ)(?:まし)?た' +
@@ -3917,8 +3917,8 @@ function cannotSplit(state: CoachState, node: GoalNode, today: string, related: 
   return null;
 }
 
-/** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。 */
-function failTurn(state: CoachState, said: number | null, text: string, today: string, related: readonly ServiceId[]): CoachTurn {
+/** 「できなかった」: 対象を決め、原因を 1 つ聞く (原因が同じ発話にあればすぐ割る)。`going` は、途中で進まないという話 (割らない道も添える)。 */
+function failTurn(state: CoachState, said: number | null, text: string, today: string, related: readonly ServiceId[], going = false): CoachTurn {
   const plan = dailyPlan(state, today);
   const id = said ?? plan.overdue[0]?.id ?? plan.items.find((n) => !isHabit(n))?.id ?? null;
   if (id === null) {
@@ -3932,7 +3932,9 @@ function failTurn(state: CoachState, said: number | null, text: string, today: s
   if (refused !== null) return refused;
   const cause = parseSplitCause(text);
   if (cause !== null) return splitTurn(state, id, cause, related);
-  return turn({ ...withoutPending(state), splitFor: id, dueFor: { ids: [id], yes: null, later: true, cause: true } }, `#${id} 「${node.title}」(${node.minutes}分) がうまく進まなかったのですね。\n${CAUSE_ASK}`, CAUSE_CHIPS, related);
+  const asked: CoachState = { ...withoutPending(state), splitFor: id, dueFor: { ids: [id], yes: null, later: true, cause: true } };
+  const ways = going ? [['日を延ばす', `#${id} の期日を延ばす: 1週間`], ['計画から外す', `#${id} を計画から外す`]].filter(([, say]) => works(asked, String(say), today)) : [];
+  return turn(asked, `#${id} 「${node.title}」(${node.minutes}分) がうまく${going ? '進んでいない' : '進まなかった'}のですね。\n${CAUSE_ASK}${ways.length === 0 ? '' : `\n割らないなら、${ways.map(([name, say]) => `${String(name)}「${String(say)}」`).join('・')}とも話せます。`}`, CAUSE_CHIPS, related);
 }
 
 /** 割る。`asked` は、割る頼みで言った数 (原因を聞いていないので、原因は言わない)。 */
@@ -6281,6 +6283,8 @@ function laterActiveTurn(state: CoachState, t: string, told: readonly Told[], to
   if (/^「?#\s*番号/u.test(t)) return turn(state, '「#番号」の所は、タスクの番号に替えてください。番号は「全体を見せて」で分かります。', ['全体を見せて'], related);
   const split = splitAskTurn(state, t, today, related);
   if (split !== null) return split;
+  const stuck = stuckTurn(state, t, today, related);
+  if (stuck !== null) return stuck;
   // コーチの言い回しでなければ**飲み込まない** (呼び出し側が他の依頼として扱う)。
   return null;
 }
@@ -6305,10 +6309,7 @@ function splitAskTurn(state: CoachState, rawText: string, today: string, related
   const [one, small] = [SPLIT_ONE.exec(t), SPLIT_SMALL.test(t)];
   if (one === null && !small) {
     if (!SPLIT_ANY.test(t)) return null;
-    const plan = dailyPlan(state, today).items;
-    const can = [...plan, ...openTasks(state.nodes).filter((n) => !plan.includes(n))].filter((n) => !isHabit(n) && splitParts(n.minutes) !== null).slice(0, 3);
-    if (can.length === 0) return turn(state, `小さく割れる未完了のタスクはありません (割れるのは ${MIN_SPLIT_MINUTES * 2} 分以上の物で、完了した物と習慣は割りません)。`, ['全体を見せて'], related);
-    return turn(state, `まだ何も変えていません。どのタスクを割りますか？ 番号を付けて話してください。${can.map((n) => `\n・「#${n.id} を分けて」: ${n.title} (${n.minutes}分)`).join('')}`, [...can.map((n) => `#${n.id} を分けて`), '全体を見せて'], related);
+    return splitWhich(state, today, related, 'どのタスクを割りますか？ 番号を付けて話してください。', 'を分けて');
   }
   const id = taskIdsIn(t)[0];
   const node = state.nodes.find((n) => n.id === id && n.kind === 'task');
@@ -6324,6 +6325,43 @@ function splitAskTurn(state: CoachState, rawText: string, today: string, related
   const said = count === undefined ? most : /[0-9]/u.test(count) ? Number(count) : '一二三四五六七八九十'.indexOf(count) + 1;
   if (said < 2 || said > most) return turn(state, `まだ何も変えていません。#${id} 「${node.title}」(${node.minutes}分) は、2 つ${most > 2 ? `から ${most} つまで` : 'だけ'}に割れます (1 つは ${MIN_SPLIT_MINUTES} 分以上・${MAX_SPLIT_PARTS} つまで)。`, [`#${id} を${most}つに分けて`, '全体を見せて'], related);
   return splitTurn(state, id, 'large', related, said);
+}
+/** 番号を 1 つ言う頭 (「#4 が」「4番のタスクは」)。 */
+const ONE_NUMBER = '^#\\s*[0-9]+\\s*(?:の\\s*(?:タスク|やつ|件))?\\s*(?:が|は|を|で|に|も|の)?\\s*';
+const STUCK_END = '(?:です|なんです|なんだ|んです|んだ|な|よ|ね|かも|けど|んだけど|んですが)*[\\s。.!！…]*$';
+/** 進まないと言う言葉 (番号が無くても、タスクの事と分かる物)。 */
+const NOT_GOING = `(?:進(?:まない|みません|められない|められません|んでない|んでいない|ん(?:で|でい)ません)|手[がに](?:付|つ|着)か(?:ない|ず)|手[がに](?:付|つ|着)きません|手を(?:付|つ|着)けられ(?:ない|ません)|手が止まっ(?:た|て(?:い)?(?:る|ます))|(?:行き)?(?:詰ま|づま|つま)(?:った|りました|って(?:い)?(?:る|ます)))`;
+const STUCK_VERY = '(?:(?:なかなか|全然|ぜんぜん|まったく|全く|あまり|あんまり|ちっとも|ずっと|まだ|ちょっと|少し|とても|すごく|難しくて|大変で|分からなくて|途中で)\\s*)*';
+/** 番号を 1 つ言って、進まない・難しいと言う話 (「#4 が進まない」「#4 で詰まってる」「#4 は難しい」「#4 のやり方が分からない」)。話のぜんぶがこの形のときだけ読む。 */
+const STUCK_ONE = new RegExp(
+  `${ONE_NUMBER}${STUCK_VERY}(?:${NOT_GOING}|困っ(?:た|て(?:い)?(?:る|ます))|(?:難し|むずかし)(?:い|すぎる|すぎます|そう)|大変(?:そう)?|重(?:い|たい|すぎる)|きつい|しんどい|大き(?:すぎる|すぎます|い)|時間がかか(?:る|ります|りすぎる|りそう)|(?:(?:やり方|進め方|仕方|何を(?:すれば|したら|やれば)(?:いい|よい)か|どう(?:すれば|したら|やれば)(?:いい|よい)か|何から(?:やれば|始めれば|すれば)(?:いい|よい)か)\\s*(?:が|も)?\\s*)?(?:よく)?(?:分か|わか|分)ら(?:ない|ん|なくなった)|(?:やる気|気力)が(?:出|起き)(?:ない|ません)|やりたくない|(?:面倒|めんどう)(?:くさい|臭い)?|めんどくさい)${STUCK_END}`,
+  'u',
+);
+/** 番号を言わずに、進まないと言う話 (「進まない」「タスクが進まない」「何も手が付かない」)。 */
+const STUCK_ANY = new RegExp(`^(?:(?:タスク|作業|計画|何)(?:が|も|は|に)?\\s*)?${STUCK_VERY}${NOT_GOING}${STUCK_END}`, 'u');
+/** 番号を 1 つ言って、始めた・途中と言う話 (「#4 やってる」「#4 を始めた」「#4 は途中」)。 */
+const STARTED_ONE = new RegExp(
+  `${ONE_NUMBER}(?:(?:いま|今|もう|ちょうど|さっき|少し|ちょっと|順調に)\\s*)*(?:やって(?:い)?(?:る|ます)(?:ところ|最中)?|やり始め(?:た|ました|てる|ています)|(?:始|はじ)め(?:た|ました|て(?:い)?(?:る|ます))|取り?(?:掛|か)か(?:った|りました|って(?:い)?(?:る|ます))|(?:着手|開始)(?:した|しました|済み?|完了|中|して(?:い)?(?:る|ます))?|(?:作業|進行)中|途中(?:まで\\s*(?:やった|やりました|進んだ|進みました|進めた))?|進(?:んだ|みました|めた|めました|んで(?:い)?(?:る|ます)|めて(?:い)?(?:る|ます))|あと少し|もう少し|もうすぐ)${STUCK_END}`,
+  'u',
+);
+/**
+ * 進まない・途中だという話 (「#4 が進まない」「#4 で詰まってる」「#4 やってる」「進まない」) (2026-12-29)。
+ * 進まない物は、「できなかった」と同じ原因を聞く (答えるまで、計画は変えない)。途中の物は、いまの様子と、終わったときの言い方を答える。番号が無ければ、番号を聞く。
+ */
+function stuckTurn(state: CoachState, rawText: string, today: string, related: readonly ServiceId[]): CoachTurn | null {
+  const t = numbered(plainAsk(rawText));
+  if (STUCK_ANY.test(t)) return splitWhich(state, today, related, 'どのタスクが進んでいませんか？ 番号を付けて話すと、原因を聞いて、小さく割ります。', 'が進まない');
+  const id = taskIdsIn(t)[0];
+  if (id === undefined || !(STUCK_ONE.test(t) || STARTED_ONE.test(t))) return null;
+  if (STUCK_ONE.test(t)) return failTurn(state, id, '', today, related, true);
+  return unclearTurn(state, [{ id, words: '終わった', say: null }], today, related) ?? failTurn(state, id, '', today, related);
+}
+/** 割れる物を、今日の予定から 3 つまで挙げて、番号を聞く。 */
+function splitWhich(state: CoachState, today: string, related: readonly ServiceId[], ask: string, verb: string): CoachTurn {
+  const plan = dailyPlan(state, today).items;
+  const can = [...plan, ...openTasks(state.nodes).filter((n) => !plan.includes(n))].filter((n) => !isHabit(n) && splitParts(n.minutes) !== null).slice(0, 3);
+  if (can.length === 0) return turn(state, `小さく割れる未完了のタスクはありません (割れるのは ${MIN_SPLIT_MINUTES * 2} 分以上の物で、完了した物と習慣は割りません)。`, ['全体を見せて'], related);
+  return turn(state, `まだ何も変えていません。${ask}${can.map((n) => `\n・「#${n.id} ${verb}」: ${n.title} (${n.minutes}分)`).join('')}`, [...can.map((n) => `#${n.id} ${verb}`), '全体を見せて'], related);
 }
 /** 使い方を尋ねる形の印 (「…には？」「…する方法を教えて」「どうやって…するの？」「…はどうすればいい？」)。 */
 const HOW_MARK = /には[？?。\s]*$|には[、,\s]*(?:どう|何て|なんて)|方法|仕方|(?:やり|言い|変え|消し|戻し|足し|直し|外し|延ばし)方|どうやって|どうやったら|どうすれば|どうしたら|どう(?:する|やる)(?:の|んですか)?[？?。\s]*$/u;
