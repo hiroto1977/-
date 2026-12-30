@@ -98,6 +98,9 @@ describe('fundCycleForm —— 保存値 → 入力欄', () => {
     } as unknown as FundCycle;
     const form = fundCycleForm(broken);
     expect(form.slice(0, 2).concat(form.slice(3))).toEqual(new Array(35).fill(EMPTY));
+    // 範囲の外の月を、並びの外 (添字 −1 など) へ書かない。
+    expect(Object.keys(form)).toHaveLength(36);
+    expect(Object.keys(fundCycleForm({ months: [{ t: -1, sales: 1 }, { t: 0, sales: 1 }] } as unknown as FundCycle))).toHaveLength(36);
     // 3 か月目は月として読めるので、読める欄だけを採る (この標本では 1 つも読めない)。
     expect(form[2]).toEqual(EMPTY);
   });

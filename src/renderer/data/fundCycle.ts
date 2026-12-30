@@ -61,9 +61,11 @@ const noteOf = (v: unknown): string => (typeof v === 'string' ? clampToCeiling(v
 /** 保存値 → 入力欄。読めない月・読めない欄は空のまま (壊れた保存値で画面を落とさない)。 */
 export function fundCycleForm(saved: FundCycle | null): FundCycleForm {
   const rows: CycleRowForm[] = Array.from({ length: FUND_PLAN_MONTHS }, () => EMPTY_ROW);
-  const months: readonly unknown[] = Array.isArray(saved?.months) ? saved.months : [];
-  for (const raw of months) {
-    const m: Readonly<Record<string, unknown>> = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  const months: unknown = saved?.months;
+  if (!Array.isArray(months)) return rows;
+  for (const raw of months as readonly unknown[]) {
+    // 物でない要素 (文字・数) は、どの欄も読めないので、下の「何か月目か」で飛ばされる。
+    const m = (raw ?? {}) as Readonly<Record<string, unknown>>;
     const t = m.t;
     if (!Number.isInteger(t) || (t as number) < 1 || (t as number) > FUND_PLAN_MONTHS) continue;
     const row: Record<string, unknown> = { cause: noteOf(m.cause), action: noteOf(m.action), done: m.done === true };
@@ -111,14 +113,10 @@ export const CYCLE_MODES = {
 export type CycleMode = keyof typeof CYCLE_MODES;
 export const CYCLE_STEPS = 4;
 
-/** 月ごとに入れる 4 つ (実績・理由・やる事・やった印) が、入っているか。 */
-function marks(m: CycleMonth | null): readonly [boolean, boolean, boolean, boolean] {
-  return m === null ? [false, false, false, false] : [hasActual(m), m.cause !== '', m.action !== '', m.done];
-}
-
-/** 次に入れる物 (4 つのうち、最初に欠けている物)。回し終えていれば 4。 */
+/** 次に入れる物 —— 月ごとに入れる 4 つ (実績・理由・やる事・やった印) のうち、最初に欠けている物。回し終えていれば 4。 */
 function missing(m: CycleMonth | null): number {
-  const at = marks(m).indexOf(false);
+  if (m === null) return 0;
+  const at = [hasActual(m), m.cause !== '', m.action !== '', m.done].indexOf(false);
   return at === -1 ? CYCLE_STEPS : at;
 }
 
@@ -163,7 +161,8 @@ export function cycleFocus(months: readonly (CycleMonth | null)[], nowT: number 
   const open = months.find((m) => m !== null && !cycleDone(m));
   if (open) return open.t;
   const last = Math.max(0, ...months.map((m) => m?.t ?? 0));
-  return clampMonth(last === 0 && nowT !== null ? nowT - 1 : last + 1);
+  // 今日が何か月目か分からなければ、1 か月目から (2 − 1)。
+  return clampMonth(last === 0 ? (nowT ?? 2) - 1 : last + 1);
 }
 
 /** 回し終えた輪の数。 */
@@ -218,7 +217,9 @@ export function cycleOutlook(result: FundPlanResult, months: readonly (CycleMont
 }
 
 const pctText = (pct: number): string => `${Math.round(pct)}%`;
-const moreLess = (diff: number): string => `${manText(Math.abs(diff))}万円${diff < 0 ? '少ない' : '多い'}`;
+/** 差の向きの言い方 (0 の差は、呼ぶ前に除いてある)。 */
+const SIDE: Readonly<Record<number, string>> = { [-1]: '少ない', 1: '多い' };
+const moreLess = (diff: number): string => `${manText(Math.abs(diff))}万円${SIDE[Math.sign(diff)] as string}`;
 
 /**
  * いまの輪を文で言う (図だけに頼らない)。1 行目は段と次にやる事・2 行目は計画といちばん差が大きい項目・
@@ -242,7 +243,8 @@ export function cycleSummary(
       ? `${label(t)}の輪は回し終えました。`
       : `${label(t)}の輪は、${name} の「${steps[p] as string}」の段です。次にやる事: ${NEXT_THINGS[missing(m)] as string}。`,
   ];
-  const gaps = cycleGaps(plan, m).filter((g): g is CycleGap & { diff: number } => g.diff !== null && g.item !== 'balance' && Math.round(g.diff) !== 0);
+  // 実績の無い項目の差 (null) は、`Number` で 0 になり、差が無い項目と同じく除かれる。
+  const gaps = cycleGaps(plan, m).filter((g): g is CycleGap & { diff: number } => g.item !== 'balance' && Math.round(Number(g.diff)) !== 0);
   if (gaps.length > 0) {
     const top = gaps.reduce((a, g) => (Math.abs(g.diff) > Math.abs(a.diff) ? g : a));
     lines.push(`計画といちばん差が大きいのは「${CYCLE_ITEM_LABELS[top.item]}」で、計画より ${moreLess(top.diff)}です${top.pct === null ? '' : ` (計画の ${pctText(top.pct)})`}。`);
@@ -320,7 +322,7 @@ export function cycleViews(
       { label: selected ? planMonthLabel(start, at) : '', values: CYCLE_ITEMS.map((_, i) => onRadar(gaps[i]?.pct ?? null)) },
       {
         label: CYCLE_AVERAGE_LABEL,
-        values: CYCLE_ITEMS.map((_, i) => onRadar(mean(all.map((g) => g[i]?.pct ?? null).filter((v): v is number => v !== null)))),
+        values: CYCLE_ITEMS.map((_, i) => onRadar(mean(all.map((g) => g[i]!.pct).filter((v): v is number => v !== null)))),
       },
     ],
   };
