@@ -2269,7 +2269,7 @@ async function chartsSuite(browser) {
   const picker = page.locator('select[aria-label="データセット選択"]');
   await page.waitForFunction(() => document.querySelector('select[aria-label="データセット選択"]')?.value === 'own-sales-channels', undefined, { timeout: 15000 });
   const firstLabel = await picker.locator('option').first().innerText();
-  const labels = await picker.locator('option').allInnerTexts();
+  const labels = await picker.evaluate((el) => [...el.options].map((o) => o.textContent ?? ''));
   ok(
     firstLabel === '自分の記録: 売り先ごとの売上 (月次)' && labels.includes('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)'),
     `charts: 記録を入れると、題材の先頭に自分の記録が出て、選ぶ前から描く。資金計画の題材も並ぶ (実際 ${firstLabel} / 題材 ${labels.length} 個)`,
@@ -2288,7 +2288,7 @@ async function chartsSuite(browser) {
   ok(rows.labels === 12 && rows.ticks >= 2 && rows.gap >= 0, `charts: 折れ線の横軸の名前 (12 個) は、縦軸の目盛りの字より下の行に在る (実際 名前 ${rows.labels}・目盛り ${rows.ticks}・すき間 ${Math.round(rows.gap * 10) / 10}px)`);
   await page.locator('select[aria-label="時点のまとめ方"]').selectOption('quarter');
   await page.waitForFunction(() => document.querySelectorAll('select[aria-label="時点"] option').length === 5, undefined, { timeout: 15000 });
-  const quarter = { picked: await picker.inputValue(), last: await page.locator('select[aria-label="時点"] option').last().innerText(), label: await picker.locator('option').first().innerText() };
+  const quarter = { picked: await picker.inputValue(), last: await page.evaluate(() => [...(document.querySelector('select[aria-label="時点"]')?.options ?? [])].at(-1)?.textContent ?? ''), label: await picker.locator('option').first().innerText() };
   ok(
     quarter.picked === 'own-sales-channels' && quarter.last === '4〜6月' && quarter.label === '自分の記録: 売り先ごとの売上 (四半期)',
     `charts: まとめ方を四半期にすると、同じ題材のまま 5 つの四半期に替わる (実際 ${quarter.picked} / ${quarter.last} / ${quarter.label})`,
