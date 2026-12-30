@@ -34,8 +34,8 @@ async function collectionsRead(): Promise<string[]> {
 describe('readNextActionsNow —— 読めない記録', () => {
   it('★ 読む記録のどれか 1 つが読めなければ、一覧を組まない', async () => {
     const all = await collectionsRead();
-    expect(new Set(all).size).toBe(16);
-    expect(all).toHaveLength(16);
+    expect(new Set(all).size).toBe(18);
+    expect(all).toHaveLength(18);
     const store = getRecordStore();
     const real = store.list.bind(store);
     for (const broken of all) {

@@ -28,6 +28,7 @@ import {
   groupTasks,
   isLiveProject,
   orphanRows,
+  projectDueAlert,
   parseProject,
   parseProjectCost,
   parseProjectIssue,
@@ -456,6 +457,14 @@ describe('全プロジェクトを通した一覧', () => {
       TODAY,
     );
     expect(list.map((u) => [u.task.key, u.state, u.project.key])).toEqual([['over', 'over', 'p'], ['today', 'today', 'p'], ['soon', 'soon', 'p']]);
+  });
+
+  it('ホームへ渡す分: 過ぎた物と今日の物だけを数え、いちばん早い物の名前を言う', () => {
+    const tasks = [T('soon', { due: '2027-01-02' }), T('today', { due: TODAY }), T('over', { due: '2026-12-01' }), T('over2', { due: '2026-12-02' })];
+    expect(projectDueAlert([P()], tasks, TODAY)).toEqual({ over: 2, today: 1, task: '仕事over', project: '春の新商品' });
+    expect(projectDueAlert([P()], [tasks[1]!], TODAY)).toEqual({ over: 0, today: 1, task: '仕事today', project: '春の新商品' });
+    expect(projectDueAlert([P()], [tasks[0]!], TODAY)).toBeNull();
+    expect(projectDueAlert([P({ status: 'paused' })], tasks, TODAY)).toBeNull();
   });
 
   it('親の無い記録だけを拾う', () => {

@@ -573,6 +573,29 @@ export function upcomingTasks(projects: readonly Project[], tasks: readonly Proj
   return sortTasks(out);
 }
 
+/** ホームの「今やること」へ渡す、期限の来たタスクの様子。 */
+export interface ProjectDueAlert {
+  /** 期限を過ぎたタスクの数。 */
+  readonly over: number;
+  /** 今日が期限のタスクの数。 */
+  readonly today: number;
+  /** いちばん期限の早いタスクと、そのプロジェクトの名前。 */
+  readonly task: string;
+  readonly project: string;
+}
+
+/**
+ * 動いているプロジェクトに、期限を過ぎた・今日が期限のタスクが在るか。無ければ null。
+ * 「もうすぐ」の物は言わない (プロジェクトの画面が並べている —— ホームで毎日言うと、急ぐ物が埋もれる)。
+ */
+export function projectDueAlert(projects: readonly Project[], tasks: readonly ProjectTask[], today: string): ProjectDueAlert | null {
+  const due = upcomingTasks(projects, tasks, today).filter((u) => u.state !== 'soon');
+  const first = due[0];
+  if (first === undefined) return null;
+  const over = due.filter((u) => u.state === 'over').length;
+  return { over, today: due.length - over, task: first.task.title, project: first.project.name };
+}
+
 /** 親のプロジェクトが無い記録 (どのプロジェクトの一覧にも出ない行)。 */
 export function orphanRows<T extends { readonly data: Row }>(projects: readonly Project[], rows: readonly T[]): readonly T[] {
   const keys = new Set<unknown>(projects.map((p) => p.key));
