@@ -1063,7 +1063,7 @@ export function parameterDefinitions() {
   },
   // --- 法人税の途中の納付 (3 年の資金計画) -----------------------------------
   {
-    id: 'fundPlan.corporateInterimLine', feature: '3 年の資金計画', label: '法人税の中間申告が要らない年額の上限', unit: '円',
+    id: 'fundPlan.corporateInterimLine', feature: '3年の資金計画', label: '法人税の中間申告が要らない年額の上限', unit: '円',
     defaultValue: CORPORATE_INTERIM_LINE, min: 0, max: 1_000_000_000_000, integer: true, kind: 'law', source: '法人税法 71 条 (6 か月分で 10 万円以下)',
   },
   // --- 配当所得 -----------------------------------------------------------

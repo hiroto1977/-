@@ -30,6 +30,7 @@ import { describe, expect, it } from 'vitest';
 import { SERVICES } from '../../renderer/services';
 import { SNAPSHOT } from '../../renderer/data/snapshot';
 import { STUDIO_TEMPLATES } from '../../renderer/data/docStudioData';
+import { FUND_PLAN_MONTHS } from '../../renderer/data/fundPlan';
 import { MAX_BYTES, MAX_ITEMS } from '../../renderer/library/library';
 import { BUSINESS_CATEGORY_IDS } from '../businessAdvisor';
 import { SCORE_MAX, SCORE_MIN } from '../teamRadarState';
@@ -102,6 +103,7 @@ const LEDGER: Partial<Record<ServiceId, readonly Claim[]>> = {
   'super-delivery': [{ text: 'B2B', why: '業態の呼び名 (日本語「事業者向け」に添えた英語)' }],
   village: [{ text: '143 体', measure: () => String(villageBodies()), why: '村人の総数 (orchestration/registry.json から)' }],
   docstudio: [{ text: '68 書式', measure: () => String(STUDIO_TEMPLATES.length), why: '経営書類の書式の数' }],
+  'fund-plan': [{ text: '36 か月分', measure: () => String(FUND_PLAN_MONTHS), why: '計算する月の数 (2026-12-30)' }],
   talent: [{ text: '達成確率100%', why: '規則の名前 (talent.ts「達成確率100%キープの法則」。100 は割合の天井)' }],
 };
 
