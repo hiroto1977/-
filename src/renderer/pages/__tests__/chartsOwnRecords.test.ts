@@ -173,4 +173,58 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     expect(q('[data-linked-own-note]')).toBeNull();
     expect(q('[data-linked-own-hint]')).toBeNull();
   });
+
+  it('★ まとめ方を「四半期ごと」「年ごと」に替えると、同じ題材のまま描き直す。見本と資金計画では欄を出さない', async () => {
+    await seed(SALES, KPI);
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 4, '自分の記録の題材');
+    const by = (): HTMLSelectElement | null => q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement | null;
+    const times = (): (string | null)[] => Array.from((q('select[aria-label="時点"]') as HTMLSelectElement).options).map((o) => o.textContent);
+    expect(Array.from(by()!.options).map((o) => o.textContent)).toEqual(['月ごと', '四半期ごと', '年ごと']);
+    expect(by()!.value).toBe('month');
+    await act(async () => {
+      by()!.value = 'quarter';
+      by()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(picker().value).toBe('own-sales-channels');
+    expect(options()[0]).toBe('自分の記録: 売り先ごとの売上 (四半期)');
+    expect(times()).toEqual(['99/1〜3月']);
+    expect(text('[data-linked-summary]')).toContain('99/1〜3月: 合計 47 万円。');
+    await act(async () => {
+      by()!.value = 'year';
+      by()!.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(times()).toEqual(['2099年']);
+    // 題材を替えても、選んだまとめ方のまま。
+    await choose('own-kpi-units');
+    expect(by()!.value).toBe('year');
+    expect(times()).toEqual(['2099年']);
+    // 資金計画 (計画の年) と見本では、まとめ方の欄を出さない。
+    await choose('own-fund-plan');
+    expect(by()).toBeNull();
+    expect(times()).toEqual(['1年目', '2年目', '3年目']);
+    await choose(CHART_DATASETS[0]!.id);
+    expect(by()).toBeNull();
+  });
+
+  it('まとめ方を替えると、選んでいた時点は持ち越さず、いちばん新しい時点から描く', async () => {
+    await seed([...SALES, { date: '2098-11-20', channel: 'shopify', amount: 70_000, orders: 1 }], []);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    const time = (): HTMLSelectElement => q('select[aria-label="時点"]') as HTMLSelectElement;
+    await act(async () => {
+      time().value = '0';
+      time().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(text('[data-linked-summary]')).toContain('98/11月: 合計 7 万円。');
+    const by = q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement;
+    await act(async () => {
+      by.value = 'quarter';
+      by.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(Array.from(time().options).map((o) => o.textContent)).toEqual(['98/10〜12月', '99/1〜3月']);
+    expect(time().value).toBe('1');
+    expect(text('[data-linked-summary]')).toContain('99/1〜3月: 合計 47 万円。');
+  });
 });

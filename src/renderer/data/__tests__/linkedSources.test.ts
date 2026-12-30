@@ -5,7 +5,7 @@
  * 記録の無い月の扱い (売上 = 0・実績 = 値なし) を留める。
  */
 import { describe, expect, it } from 'vitest';
-import { LINKED_MONTHS_MAX, LINKED_UNITS_MAX, UNNAMED_PROJECT_LABEL, fundPlanSource, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, projectCostSource, salesChannelSource, type OwnRecords } from '../linkedSources';
+import { LINKED_MONTHS_MAX, LINKED_PERIODS, LINKED_PERIOD_WORDS, LINKED_UNITS_MAX, UNNAMED_PROJECT_LABEL, periodLabels, periodOf, periodSpan, fundPlanSource, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, projectCostSource, salesChannelSource, type OwnRecords } from '../linkedSources';
 import { FUND_PLAN_EXAMPLE } from '../fundPlan';
 import { readableSalesRows, type SalesEntry } from '../sales';
 import { readableKpiRows, type KpiActual } from '../kpiActuals';
@@ -233,5 +233,91 @@ describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
     const all = ownLinkedSources({ sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE });
     expect(all.map((x) => x.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs', 'own-project-costs', 'own-fund-plan']);
     expect(ownLinkedSources({ ...none, fundPlan: FUND_PLAN_EXAMPLE }).map((x) => x.id)).toEqual(['own-fund-plan']);
+  });
+});
+
+describe('時点のまとめ方 (月・四半期・年)', () => {
+  it('まとめ方は 3 つ。呼び方は決まった字', () => {
+    expect(LINKED_PERIODS).toEqual(['month', 'quarter', 'year']);
+    expect(LINKED_PERIOD_WORDS).toEqual({
+      month: { choice: '月ごと', tag: '月次', word: '月', count: 'か月' },
+      quarter: { choice: '四半期ごと', tag: '四半期', word: '四半期', count: '四半期' },
+      year: { choice: '年ごと', tag: '年次', word: '年', count: '年' },
+    });
+  });
+
+  it('月が入る時点の印: 四半期は暦の 3 か月ごと・年は暦の年', () => {
+    expect(['2027-01', '2027-03', '2027-04', '2027-09', '2027-10', '2027-12'].map((m) => periodOf(m, 'quarter'))).toEqual(['2027-Q1', '2027-Q1', '2027-Q2', '2027-Q3', '2027-Q4', '2027-Q4']);
+    expect(periodOf('2027-12', 'year')).toBe('2027');
+    expect(periodOf('2027-12', 'month')).toBe('2027-12');
+  });
+
+  it('四半期の並び: 間も抜かず、年をまたぐ。同じ四半期の月は 1 つにまとまる', () => {
+    expect(periodSpan(['2026-08', '2026-09', '2027-05'], 'quarter')).toEqual({ periods: ['2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2'], cut: 0 });
+    expect(periodSpan(['2027-02', 'abc', '2027-13'], 'quarter')).toEqual({ periods: ['2027-Q1'], cut: 0 });
+    expect(periodSpan([], 'quarter')).toEqual({ periods: [], cut: 0 });
+  });
+
+  it('年の並び: 間の年も抜かない。新しいほうから 12 個まで (月でも四半期でも年でも同じ数)', () => {
+    expect(periodSpan(['2024-12', '2027-01'], 'year')).toEqual({ periods: ['2024', '2025', '2026', '2027'], cut: 0 });
+    const y = periodSpan(['2010-01', '2027-01'], 'year');
+    expect([y.periods.length, y.periods[0], y.periods[11], y.cut]).toEqual([LINKED_MONTHS_MAX, '2016', '2027', 6]);
+    const q = periodSpan(['2023-01', '2027-03'], 'quarter');
+    expect([q.periods.length, q.periods[0], q.periods[11], q.cut]).toEqual([LINKED_MONTHS_MAX, '2024-Q2', '2027-Q1', 5]);
+  });
+
+  it('時点の名前: 四半期は「M〜M月」で、最初と 1〜3 月に年を付ける。年は「YYYY年」', () => {
+    expect(periodLabels(['2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2'], 'quarter')).toEqual(['26/7〜9月', '10〜12月', '27/1〜3月', '4〜6月']);
+    expect(periodLabels(['2026', '2027'], 'year')).toEqual(['2026年', '2027年']);
+    expect(periodLabels(['2026-11', '2027-01'], 'month')).toEqual(['26/11月', '27/1月']);
+  });
+
+  it('売上: 四半期・年で合計する。題材の印は同じ・名前と説明はまとめ方を言う', () => {
+    const entries = [sale('2026-11-10', 'shopify', 100_000), sale('2026-12-25', 'shopify', 50_000), sale('2027-01-02', 'amazon', 300_000), sale('2027-05-05', 'shopify', 20_000)];
+    const q = salesChannelSource(entries, 'quarter')!;
+    expect([q.id, q.by, q.label]).toEqual(['own-sales-channels', 'quarter', '自分の記録: 売り先ごとの売上 (四半期)']);
+    expect(q.description).toBe('「売上集計」に入れた記録を、売り先と四半期で合計した表。記録の無い四半期は 0。');
+    expect(q.table).toEqual({ rows: ['Amazon', 'Shopify'], cols: ['26/10〜12月', '27/1〜3月', '4〜6月'], values: [[0, 30, 0], [15, 0, 2]] });
+    const y = salesChannelSource(entries, 'year')!;
+    expect([y.by, y.label]).toEqual(['year', '自分の記録: 売り先ごとの売上 (年次)']);
+    expect(y.table).toEqual({ rows: ['Amazon', 'Shopify'], cols: ['2026年', '2027年'], values: [[0, 30], [15, 2]] });
+    expect(salesChannelSource(entries)!.by).toBe('month');
+  });
+
+  it('実績: 実績のある月だけを足す。1 つも無い四半期は値なし。一部の月だけの合計だと説明で言う', () => {
+    const rows = [actual('2026-10', '店舗', 100_000, { cogs: 40_000 }), actual('2026-12', '店舗', 200_000, { cogs: 60_000 }), actual('2027-04', '通販', 500_000, { cogs: 10_000 })];
+    const u = kpiUnitSource(rows, 'quarter')!;
+    expect([u.by, u.label]).toEqual(['quarter', '自分の記録: 事業ごとの売上高 (四半期)']);
+    expect(u.table).toEqual({ rows: ['通販', '店舗'], cols: ['26/10〜12月', '27/1〜3月', '4〜6月'], values: [[null, null, 50], [30, null, null]] });
+    expect(u.description).toBe('「経営指標・損益分岐点」に入れた実績の売上高を、事業と四半期で並べた表。実績を入れていない四半期は値なし。実績が一部の月だけの四半期は、入っている月だけの合計です。');
+    const c = kpiCostSource(rows, 'year')!;
+    expect([c.by, c.label]).toEqual(['year', '自分の記録: 費用の内訳 (年次)']);
+    expect(c.table.cols).toEqual(['2026年', '2027年']);
+    expect(c.table.values[0]).toEqual([10, 1]);
+    expect(c.description).toBe('「経営指標・損益分岐点」に入れた実績の費用を、項目と年で合計した表 (全事業の合計)。人件費は販管費の内数なので、販管費からは引いてあります。実績が一部の月だけの年は、入っている月だけの合計です。');
+    // 月ごとのときは、一部の月の断りは付けない。
+    expect(kpiUnitSource(rows)!.description).toBe('「経営指標・損益分岐点」に入れた実績の売上高を、事業と月で並べた表。実績を入れていない月は値なし。');
+    expect([kpiUnitSource(rows)!.by, kpiCostSource(rows)!.by]).toEqual(['month', 'month']);
+  });
+
+  it('プロジェクト: 四半期で合計し、順位も並べる時点の中だけで決める。入れなかった時点は、まとめ方の語で言う', () => {
+    const projects = [{ key: 'a', name: 'A' }, { key: 'b', name: 'B' }];
+    const costs = [{ project: 'a', date: '2027-01-10', amount: 10_000 }, { project: 'a', date: '2027-03-10', amount: 20_000 }, { project: 'b', date: '2027-04-01', amount: 50_000 }, { project: 'a', date: '2023-01-01', amount: 9_000_000 }];
+    const q = projectCostSource(projects, costs, 'quarter')!;
+    expect([q.id, q.by, q.label]).toEqual(['own-project-costs', 'quarter', '自分の記録: プロジェクトごとの使ったお金 (四半期)']);
+    expect(q.description).toBe('「プロジェクト管理」に入れた「使ったお金」を、プロジェクトと四半期で合計した表。記録の無い四半期は 0。');
+    expect(q.table.rows).toEqual(['B', 'A']);
+    expect(q.table.cols.slice(-2)).toEqual(['27/1〜3月', '4〜6月']);
+    expect(q.table.values.map((r) => r.slice(-2))).toEqual([[0, 5], [3, 0]]);
+    expect(q.note).toBe('いちばん新しい 12 四半期を描いています（それより前の 6 四半期は入れていません）。');
+    expect(projectCostSource(projects, costs, 'year')!.table).toEqual({ rows: ['A', 'B'], cols: ['2023年', '2024年', '2025年', '2026年', '2027年'], values: [[900, 0, 0, 0, 3], [0, 0, 0, 0, 5]] });
+    expect(projectCostSource(projects, costs)!.by).toBe('month');
+  });
+
+  it('全部の表: まとめ方は月の記録の題材に渡る。資金計画は計画の年のまま (まとめ方なし)', () => {
+    const own: OwnRecords = { sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE };
+    expect(ownLinkedSources(own, 'year').map((x) => x.by)).toEqual(['year', 'year', 'year', 'year', null]);
+    expect(ownLinkedSources(own, 'quarter').map((x) => x.table.cols[0])).toEqual(['27/1〜3月', '27/1〜3月', '27/1〜3月', '27/1〜3月', '1年目']);
+    expect(ownLinkedSources(own).map((x) => x.by)).toEqual(['month', 'month', 'month', 'month', null]);
   });
 });

@@ -18,7 +18,7 @@ import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
 import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../data/projects';
 import { FUND_PLAN_COLLECTION } from '../data/fundPlan';
 import { latestRecord } from '../data/latestRecord';
-import { ownLinkedSources } from '../data/linkedSources';
+import { LINKED_PERIODS, LINKED_PERIOD_WORDS, ownLinkedSources, type LinkedPeriod } from '../data/linkedSources';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
 import { useOpenOnAttention } from '../components/useOpenOnAttention';
 import { takeNavigationIntent } from '../navigate';
@@ -59,6 +59,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   // 見本が空になった瞬間に画面は注記ではなく例外を出していた。
   // 自分の記録 (売上集計・KPI 実績・プロジェクトの使ったお金・保存した資金計画) から作れる表は、見本より先に並べる。選ぶ前は、並びの最初の題材を描く ——
   // 記録が届いたら、自分の記録が最初に出る (届く前の見本を選んだことにしない)。
+  // 自分の記録の時点のまとめ方 (月・四半期・年)。題材の印 (id) はまとめ方で変わらないので、替えても同じ題材のまま描き直す。
+  const [period, setPeriod] = useState<LinkedPeriod>('month');
   const { records: salesRecords } = useCollection<SalesEntry>(SALES_COLLECTION);
   const { records: kpiRecords } = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
   const { records: projectRecords } = useCollection<Record<string, unknown>>(PROJECTS_COLLECTION);
@@ -73,8 +75,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
         projectCosts: projectCostRecords.map((r) => r.data),
         // 資金計画は、いちばん新しい保存を採る (資金計画の画面と同じ 1 件)。
         fundPlan: latestRecord(fundPlanRecords)?.data ?? null,
-      }),
-    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords],
+      }, period),
+    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords, period],
   );
   const choices = useMemo(() => [...own.map((s) => fromTable(s, s.table)), ...datasets], [own, datasets]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -129,6 +131,18 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
                 ))}
               </select>
             </label>
+            {ownSource !== null && ownSource.by !== null && (
+              <label>
+                <span style={{ marginRight: 6, fontSize: 12 }}>まとめ方</span>
+                <select value={period} onChange={(e) => setPeriod(LINKED_PERIODS.find((p) => p === e.target.value) ?? 'month')} aria-label="時点のまとめ方">
+                  {LINKED_PERIODS.map((p) => (
+                    <option key={p} value={p}>
+                      {LINKED_PERIOD_WORDS[p].choice}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label style={{ fontSize: 12 }}>
               <input type="checkbox" checked={donut} onChange={(e) => setDonut(e.target.checked)} />{' '}
               ドーナツ表示
@@ -173,7 +187,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
                 <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '0 0 8px' }}>
                   時点と項目を選ぶと、4 つの図が同時に変わります。
                 </p>
-                <LinkedCharts key={dataset.id} table={dataset.table} unit={dataset.unit} label={dataset.label} />
+                <LinkedCharts key={`${dataset.id}-${period}`} table={dataset.table} unit={dataset.unit} label={dataset.label} />
                 {ownSource !== null && (ownSource.note !== '' || ownSource.dropped > 0) && (
                   <p data-linked-own-note style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>
                     {ownSource.note}
