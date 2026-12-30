@@ -32,7 +32,7 @@ import {
 import { nextActionsFrom } from '../data/nextActionSources';
 import { useParameters } from '../data/parameterOverrides';
 import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from '../data/shigyoDirectory';
-import { PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION, type Project, type ProjectTask } from '../data/projects';
+import { PROJECT_COSTS_COLLECTION, PROJECT_ISSUES_COLLECTION, PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION, type Project, type ProjectCost, type ProjectIssue, type ProjectTask } from '../data/projects';
 import { useCollection } from '../data/useCollection';
 import { useMonthClose } from '../data/useMonthClose';
 import { WATCH_WEEKLY_COLLECTION, type WatchWeekEntry } from '../data/watchWeekly';
@@ -59,6 +59,8 @@ export function NextActionsPanel({ today }: { today: string }) {
   const checkLogs = useCollection<CheckLog>(DAILY_CHECK_LOGS_COLLECTION);
   const projects = useCollection<Project>(PROJECTS_COLLECTION);
   const projectTasks = useCollection<ProjectTask>(PROJECT_TASKS_COLLECTION);
+  const projectIssues = useCollection<ProjectIssue>(PROJECT_ISSUES_COLLECTION);
+  const projectCosts = useCollection<ProjectCost>(PROJECT_COSTS_COLLECTION);
   const { values } = useParameters();
   // 自動ロックは解錠の後に始まる —— 始まったら診断を読み直す (セキュリティの画面と同じ)。
   const autoLockActive = useSyncExternalStore(subscribeAutoLockActive, isAutoLockActive, () => false);
@@ -81,15 +83,17 @@ export function NextActionsPanel({ today }: { today: string }) {
           checkLogs: checkLogs.records,
           projects: projects.records,
           projectTasks: projectTasks.records,
+          projectIssues: projectIssues.records,
+          projectCosts: projectCosts.records,
         },
         values,
         today,
       ),
     // autoLockActive は計算に使わない —— 診断を読み直す合図として依存に置く。
-    [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive, projects.records, projectTasks.records],
+    [kpiRows, claimRows, salesRows, close, thresholds.records, consultations.records, improvement.records, weekly.records, members.records, assignments.records, hydroSetup.records, hydroCrops.records, foodPermits.records, checkItems.records, checkLogs.records, values, today, autoLockActive, projects.records, projectTasks.records, projectIssues.records, projectCosts.records],
   );
 
-  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading || checkItems.loading || checkLogs.loading || projects.loading || projectTasks.loading) return null;
+  if (loading || thresholds.loading || consultations.loading || improvement.loading || weekly.loading || members.loading || assignments.loading || hydroSetup.loading || hydroCrops.loading || foodPermits.loading || checkItems.loading || checkLogs.loading || projects.loading || projectTasks.loading || projectIssues.loading || projectCosts.loading) return null;
 
   const hidden = nextActionsHiddenNote(result);
   const summary = nextActionsSummary(result);

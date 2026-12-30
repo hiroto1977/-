@@ -12,6 +12,7 @@
 
 残した物:
 
+- 水耕栽培の測定 (pH・EC・温度 など) は、連携の面につながない: 単位の違う数は、足した合計も割合 (円) も意味を持たない (水耕栽培の画面が自分の図で見せる)。
 - つないだのは売上集計・KPI 実績・プロジェクトの「使ったお金」(`projectCostSource` —— プロジェクト × 月・日付か金額が読めない行と、プロジェクトが見つからない行は入れずに数を言う)・保存した 3 年の資金計画 (`fundPlanSource` —— お金の出ていく先 × 年。計画に入れた額そのまま。売上は並べない: 入るお金と出るお金を同じ表に置くと、合計と円グラフが意味の無い数になる)。ほかの記録 (水耕栽培の記録 など) は、同じ形 (`LinkedSource` を作る関数を足す) でつなげる。
 - 資金計画の題材は、税金・設備の投資・月ごとの現金を描かない (資金計画の画面が数える)。保存していない入力中の計画も描かない。
 - 時点のまとめ方は、月・四半期・年から選べる (`LinkedPeriod` —— 題材の欄の隣の「まとめ方」。四半期と年は暦の区切りで、決算の期は見ない)。どのまとめ方でも、並べるのはいちばん新しい 12 個まで (年なら 12 年)。まとめ方を替えると、選んでいた時点は持ち越さず、いちばん新しい時点から描く。KPI の実績が一部の月だけの四半期・年は、入っている月だけの合計 (説明で言う)。
@@ -98,7 +99,7 @@
 
 残した物:
 
-- 困りごとの期限と、予算の超過は「今やること」に出していない (プロジェクト管理の画面には出る)。
+- 困りごとの対応の期限 (過ぎた・今日) と、予算の超過は「今やること」に出す (2026-12-30)。困りごとは「急ぎ」(`projectIssueAlert` —— 動いているプロジェクトの、対応中で期限の来た物だけ。期限を入れていない物は言わない)。予算は「早めに」(`projectBudgetAlert` —— 使ったお金が予算を超えた、動いているプロジェクト。予算を入れていない物は数えない・金額の読めない行は足さない)。「もうすぐ」の困りごとと、予算に近づいただけの物 (超えていない) は言わない。
 
 ## プロジェクト管理の画面と、スマホ版 (LITE) の天井 4.5MB (2026-12-30 · 利用者の依頼「出来る全てプロジェクト管理出来る様にして」・答え「上限を4.5MBに上げる」)
 
@@ -24322,7 +24323,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **127 ファイル / 350 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **127 ファイル / 353 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -24331,6 +24332,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/shared/funding.ts` | 13 |
 | `src/renderer/data/investments.ts` | 10 |
 | `src/shared/taxDeductions.ts` | 9 |
+| `src/renderer/data/projects.ts` | 8 |
 | `src/main/clients/stocks.ts` | 7 |
 | `src/renderer/data/stocksAnalysisWeb.ts` | 7 |
 | `src/renderer/pages/DocstudioPage.tsx` | 7 |
@@ -24341,7 +24343,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/linux.ts` | 5 |
 | `src/renderer/data/cashflowDebtService.ts` | 5 |
 | `src/renderer/data/linkedSources.ts` | 5 |
-| `src/renderer/data/projects.ts` | 5 |
 | `src/renderer/library/library.ts` | 5 |
 | `src/renderer/pages/VillagePage.tsx` | 5 |
 | `src/shared/buildingIso.ts` | 5 |

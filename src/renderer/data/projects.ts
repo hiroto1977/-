@@ -822,6 +822,64 @@ export function projectDueAlert(projects: readonly Project[], tasks: readonly Pr
   return { over, today: due.length - over, task: first.task.title, project: first.project.name };
 }
 
+/** ホームの「今やること」へ渡す、対応の期限が来た困りごとの様子。 */
+export interface ProjectIssueAlert {
+  /** 対応の期限を過ぎた・今日が期限の、片づいていない困りごとの数。 */
+  readonly over: number;
+  readonly today: number;
+  /** いちばん期限の早い困りごとと、そのプロジェクトの名前。 */
+  readonly issue: string;
+  readonly project: string;
+}
+
+/**
+ * 動いているプロジェクトに、対応の期限を過ぎた・今日が期限の、片づいていない困りごとが在るか。無ければ null。
+ * 期限を入れていない困りごとは言わない (プロジェクトの画面が並べている)。
+ */
+export function projectIssueAlert(projects: readonly Project[], issues: readonly ProjectIssue[], today: string): ProjectIssueAlert | null {
+  const live = new Map(projects.filter(isLiveProject).map((p) => [p.key, p]));
+  const due = issues
+    .flatMap((issue) => {
+      const project = live.get(issue.project);
+      const state = dueState(issue.due, today);
+      return project !== undefined && issue.status === 'open' && (state === 'over' || state === 'today') ? [{ issue, project, state }] : [];
+    })
+    // 期限の早い順。同じ日なら、入れた順のまま。
+    .sort((a, b) => a.issue.due.localeCompare(b.issue.due));
+  const first = due[0];
+  if (first === undefined) return null;
+  const over = due.filter((d) => d.state === 'over').length;
+  return { over, today: due.length - over, issue: first.issue.title, project: first.project.name };
+}
+
+/** ホームの「今やること」へ渡す、予算を超えたプロジェクトの様子。 */
+export interface ProjectBudgetAlert {
+  /** 使ったお金が予算を超えた、動いているプロジェクトの数。 */
+  readonly projects: number;
+  /** いちばん大きく超えたプロジェクトの名前と、超えた額 (円)。 */
+  readonly project: string;
+  readonly over: number;
+}
+
+/**
+ * 動いているプロジェクトに、使ったお金が予算を超えた物が在るか。無ければ null。
+ * 予算を入れていないプロジェクトは数えない。金額の読めない行は足さない (読める分だけで超えていれば、超えている)。
+ */
+export function projectBudgetAlert(projects: readonly Project[], costs: readonly ProjectCostView[]): ProjectBudgetAlert | null {
+  const spent = new Map<string, number>();
+  // 金額の読めない行 (null) は 0 として足す —— つまり、足さない。
+  for (const c of costs) spent.set(c.project, (spent.get(c.project) ?? 0) + (c.amount ?? 0));
+  const over = projects
+    .flatMap((p) => {
+      const by = p.budget === null ? 0 : (spent.get(p.key) ?? 0) - p.budget;
+      return isLiveProject(p) && by > 0 ? [{ project: p.name, over: by }] : [];
+    })
+    // 超えた額の大きい順。同じ額なら、入れた順のまま。
+    .sort((a, b) => b.over - a.over);
+  const first = over[0];
+  return first === undefined ? null : { projects: over.length, project: first.project, over: first.over };
+}
+
 /** 親のプロジェクトが無い記録 (どのプロジェクトの一覧にも出ない行)。 */
 export function orphanRows<T extends { readonly data: Row }>(projects: readonly Project[], rows: readonly T[]): readonly T[] {
   const keys = new Set<unknown>(projects.map((p) => p.key));

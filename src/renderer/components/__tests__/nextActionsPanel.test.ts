@@ -5,7 +5,7 @@
  * 今日の日付は引数で渡す (壁時計に依らない)。保管層へ入れた記録が一覧に届くのを条件で待つ。
  */
 import 'fake-indexeddb/auto';
-import { parseProject, parseProjectTask, PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION } from '../../data/projects';
+import { parseProject, parseProjectTask, PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION, PROJECT_ISSUES_COLLECTION, parseProjectCost, parseProjectIssue } from '../../data/projects';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -661,5 +661,46 @@ describe('★ 定型・定量・判断の仕分け —— 用事ごとの札と�
       (p) => (p.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
     );
     expect(before).toEqual([s]);
+  });
+});
+
+describe('★ プロジェクト —— 困りごとの対応の期限と、予算の超過を出す', () => {
+  const project = (over: object) => parseProject({ key: 'p', name: '春の催し', status: 'active', ...over }, []);
+  const issue = parseProjectIssue({ project: 'p', title: '会場が取れない', level: 'high', status: 'open', due: '2026-12-08', action: '' });
+  const cost = (amount: number) => parseProjectCost({ project: 'p', date: '2026-12-01', item: '会場費', amount });
+
+  it('期限を過ぎた困りごとを「急ぎ」で出し、押すとプロジェクト管理へ移る。解決にすると消える', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, project({}));
+    const row = await getRecordStore().insert(PROJECT_ISSUES_COLLECTION, issue);
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'projects-issues-due', 'backup', 'goal-before']);
+    expect(item('projects-issues-due').textContent).toContain('対応の期限を過ぎた困りごと 1 件');
+    expect(item('projects-issues-due').textContent).toContain('「会場が取れない」（春の催し）');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => item('projects-issues-due').querySelector<HTMLButtonElement>('button')!.click());
+    off();
+    expect(seen).toEqual(['projects']);
+    await act(async () => void (await getRecordStore().update(row.id, { status: 'closed' })));
+    await settleUntil(() => !shown().includes('projects-issues-due'), '解決にした後は用事が無い');
+  });
+
+  it('使ったお金が予算を超えると「早めに」で出す。開いたまま足した分も数える。予算の中なら出さない', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, project({ budget: 100_000 }));
+    await getRecordStore().insert(PROJECT_COSTS_COLLECTION, cost(100_000));
+    await mount('2026-12-09');
+    expect(shown()).not.toContain('projects-over-budget');
+    await act(async () => void (await getRecordStore().insert(PROJECT_COSTS_COLLECTION, cost(23_456))));
+    await settleUntil(() => shown().includes('projects-over-budget'), '予算を超えた用事');
+    expect(item('projects-over-budget').textContent).toContain('使ったお金が予算を超えたプロジェクトが 1 件あります');
+    expect(item('projects-over-budget').textContent).toContain('「春の催し」で、23,456 円の超過です。');
+  });
+
+  it('止めているプロジェクトなら、どちらも出さない', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, project({ status: 'paused', budget: 1 }));
+    await getRecordStore().insert(PROJECT_ISSUES_COLLECTION, issue);
+    await getRecordStore().insert(PROJECT_COSTS_COLLECTION, cost(500));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
   });
 });
