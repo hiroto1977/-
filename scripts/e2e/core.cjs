@@ -2113,6 +2113,46 @@ function describeOutbound(map) {
 }
 
 /**
+ * プロジェクト管理 (2026-12-30)。スマホの幅で、ひな形から作る → 状態を変える → 開き直しても残る → 報告書を開く、を通す。
+ * 単体と jsdom は計算と保存を見ているので、ここは**実物の幅に収まること**と**開き直しても残ること**を見る。
+ */
+async function projectsSuite(browser) {
+  console.log('--- プロジェクト管理 (スマホ幅) ---');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  const errs = [];
+  collectErrors(page, errs);
+  await page.goto(FILE, { waitUntil: 'domcontentloaded' });
+  await setupVault(page);
+  await gotoService(page, '#projects', '[data-project-form]');
+  await page.getByLabel('プロジェクトの名前').fill('教室を開く');
+  await page.getByLabel('プロジェクトを始める日').fill('2026-01-05');
+  await page.getByLabel('タスクのひな形').selectOption('open-shop');
+  await page.locator('[data-project-save]').click();
+  await page.waitForSelector('[data-project-bar]', { timeout: 15000 });
+  const tasks = await page.locator('[data-project-task]').count();
+  ok(tasks === 7, `projects: ひな形のタスクが 7 件入る (実際 ${tasks} 件)`);
+  const status = page.getByLabel('「要る許可・届出を調べる」の状態');
+  await status.selectOption('done');
+  await page.waitForFunction(() => (document.querySelector('[data-project-detail] [data-project-progress]')?.textContent ?? '').includes('1 / 7 件が完了'), undefined, { timeout: 15000 });
+  ok(true, 'projects: 状態を完了にすると進み具合が動く');
+  const wide = await page.evaluate(() => {
+    const detail = document.querySelector('[data-project-detail]');
+    return [...detail.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length;
+  });
+  ok(wide === 0, `projects: 幅 360px で右へはみ出す部品が無い (実際 ${wide} 件)`);
+  await gotoService(page, '#projects', '[data-project-row="教室を開く"]');
+  const kept = await page.locator('[data-project-row="教室を開く"]').innerText();
+  ok(kept.includes('1 / 7 件が完了'), 'projects: 開き直しても記録が残る');
+  await page.getByLabel('「教室を開く」を開く', { exact: true }).click();
+  await page.locator('[data-project-sheet-open]').click();
+  const rows = await page.locator('[data-project-sheet-task]').count();
+  ok(rows === 7, `projects: 報告書にタスクが 7 行並ぶ (実際 ${rows} 行)`);
+  ok(errs.length === 0, `projects: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
+  await ctx.close();
+}
+
+/**
  * パスワード変更と、控えた 24 語での復旧 — **実 IndexedDB で通ること**。
  *
  * 2026-08-24 に 2 つ直した経路である。
@@ -6829,6 +6869,8 @@ function installWaitMarginRecorder(browser) {
     // 2026-11-18: スマホ幅で右が切れて見えない要素 (村の殻の窓 1・既定の殻 4・測定器の対照 1) = +6
     ['opened', openedSuite, 145],
     ['tablet', tabletSuite, 2],
+    // 2026-12-30: プロジェクト管理をスマホ幅で通す
+    ['projects', projectsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5
     ['village', villageSuite, 22],

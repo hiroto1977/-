@@ -69,6 +69,7 @@ import { parseGoal } from '../kpiImprovementStore';
 import { parseAmountInput } from '../../components/serviceActionUtils';
 import { parseNumericInput } from '../eligibility';
 import { parseShigyoContact } from '../shigyoDirectory';
+import { parseProject, parseProjectCost, parseProjectTask } from '../projects';
 import { parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { readOriginalDirEntries, readOriginalSource } from '../../../shared/__tests__/originalSource';
 import { stripComments } from '../../../shared/__tests__/stripNonCode';
@@ -353,6 +354,30 @@ for (const key of ['fridgeC', 'freezerC', 'fridgeMaxC', 'freezerMaxC'] as const)
     blank: { value: undefined },
   });
 }
+// プロジェクト管理: 予算・進み具合・見込みの時間は空欄が「入れていない」(null)。使った額の空欄は断る。
+probes.push({
+  writer: 'parseProject',
+  field: 'budget',
+  write: (s) => attempt(() => parseProject({ key: 'p', name: '春', status: 'active', budget: s }, [])),
+  pick: get('budget'),
+  blank: { value: null },
+});
+for (const key of ['progress', 'hours'] as const) {
+  probes.push({
+    writer: 'parseProjectTask',
+    field: key,
+    write: (s) => attempt(() => parseProjectTask({ key: 't', project: 'p', title: '作る', status: 'doing', level: 'normal', [key]: s }, [])),
+    pick: get(key),
+    blank: { value: null },
+  });
+}
+probes.push({
+  writer: 'parseProjectCost',
+  field: 'amount',
+  write: (s) => attempt(() => parseProjectCost({ project: 'p', date: '2026-12-30', item: '材料', amount: s })),
+  pick: get('amount'),
+  blank: { refuse: true },
+});
 // 月次改善の輪: 目標の営業利益率。空欄は断る (0% を目標にしない)。範囲は 0% より大きく 100% 未満。
 probes.push({
   writer: 'parseGoal',
@@ -561,6 +586,10 @@ const WRITER_LEDGER: Readonly<Record<string, LedgerRow>> = {
   parseHygieneLog: { kind: 'numbers', why: '衛生管理の記録の冷蔵・冷凍の温度と目安 (任意の 4 欄・空欄は測っていない)。日付と確認は文字列・真偽値' },
   parseFoodPurchase: { kind: 'numbers', why: '食材の仕入れの量 (0 より大きい) と金額 (0 以上)。空欄は断る (0 円・0 g にしない)。日付・名前・単位・仕入れ先は文字列' },
   parseResume: { kind: 'no-numbers', why: '履歴書の文字の欄・日付・年月・行の内容・外した欄の名前・足した欄だけを読む。数の欄は無い (満年齢は読むときに日付から出す)' },
+  parseProject: { kind: 'numbers', why: 'プロジェクトの予算 (任意・空欄は入れていない)' },
+  parseProjectTask: { kind: 'numbers', why: 'タスクの進み具合 (0〜100) と見込みの時間 (どちらも任意)' },
+  parseProjectCost: { kind: 'numbers', why: 'プロジェクトで使った額 (必須・空欄は 0 円にしない)' },
+  parseProjectIssue: { kind: 'no-numbers', why: 'プロジェクトの困りごとの文・重さ・状態・日付・どうするかだけを読む。数の欄は無い' },
   parseCheckItem: { kind: 'no-numbers', why: '毎日の点検の項目の名前だけを読む' },
   parseCheckLog: { kind: 'no-numbers', why: '毎日の点検の記録の日付・項目ごとの名前と真偽値・気づいたことだけを読む。数の欄は無い' },
   parseFoodPermit: { kind: 'no-numbers', why: '許可・届出の名前・期限の日付・メモだけを読む' },

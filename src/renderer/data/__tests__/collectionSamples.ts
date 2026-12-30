@@ -136,6 +136,28 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['date', 'item', 'qty', 'cost'],
     optional: ['unit', 'supplier', 'note'],
   },
+  projects: {
+    good: { key: 'p1', name: '春の新商品', goal: '知ってもらう', owner: 'Aさん', start: '2026-12-30', due: '2027-03-01', status: 'active', budget: 300000 },
+    required: ['key', 'name', 'status'],
+    optional: ['goal', 'owner', 'start', 'due', 'budget'],
+    nullable: ['budget'],
+  },
+  'project-tasks': {
+    good: { key: 't1', project: 'p1', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-10', status: 'doing', progress: 50, level: 'high', milestone: false, after: '', hours: 3, doneOn: '', note: '' },
+    required: ['key', 'project', 'title', 'status'],
+    optional: ['assignee', 'start', 'due', 'progress', 'level', 'milestone', 'after', 'hours', 'doneOn', 'note'],
+    nullable: ['progress', 'hours'],
+  },
+  'project-costs': {
+    good: { project: 'p1', date: '2026-12-30', item: '材料', amount: 5000 },
+    required: ['project', 'date', 'item', 'amount'],
+    optional: [],
+  },
+  'project-issues': {
+    good: { project: 'p1', title: '届く日が決まらない', level: 'high', status: 'open', due: '', action: '別の店にも聞く' },
+    required: ['project', 'title', 'status'],
+    optional: ['level', 'due', 'action'],
+  },
   'daily-check-items': {
     good: { label: '火の元を確かめた' },
     required: ['label'],

@@ -131,6 +131,7 @@ export const SERVICE_DATA_ORIGIN: Record<ServiceId, DataOrigin> = {
   'daily-checks': 'local',
   'product-cost': 'local',
   resume: 'local',
+  projects: 'local',
   // 2026-11-22: 見られるプロパティの一覧とレポートを GA4 から読む (`shared/api/googleAnalytics.ts`)。
   'google-analytics': 'remote',
   youtube: 'remote',

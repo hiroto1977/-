@@ -613,6 +613,9 @@ export const PERSONAL_DATA_LABELS: Readonly<Record<string, string>> = {
   'work-assignments': '業務の割当 (メンバーごとの業務名と週の時間)',
   'agent-memory': 'パーソナルエージェントの記憶 (「覚えて」と話しかけた内容)',
   'claim-cases': 'クレーム一次対応の記録 (伏せた文面・受け付けた日・内容と求め)',
+  projects: 'プロジェクト (名前・目的・責任者)',
+  'project-tasks': 'プロジェクトのタスク (担当・期限・メモ)',
+  'project-issues': 'プロジェクトの困りごと',
   resumes: '履歴書 (氏名・生年月日・住所・電話番号・学歴・職歴)',
 };
 

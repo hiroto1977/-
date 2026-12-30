@@ -157,6 +157,7 @@
     "src/renderer/data/vendingBusiness.ts",
     "src/renderer/data/businessKit.ts",
     "src/renderer/data/dailyChecks.ts",
+    "src/renderer/data/projects.ts",
     "src/renderer/data/financeMap.ts",
     "src/renderer/data/resume.ts",
     "src/renderer/data/templateGuide.ts",

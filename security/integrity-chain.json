@@ -5094,6 +5094,14 @@
       "leafCount": 227,
       "note": "update ci.yml",
       "hash": "39da97794e3170247fe40d6ec061f9b5f9e6f546467aba959248e42724d2b972"
+    },
+    {
+      "index": 608,
+      "prevHash": "39da97794e3170247fe40d6ec061f9b5f9e6f546467aba959248e42724d2b972",
+      "merkleRoot": "328fa502d24bbd59beba7e87bee9a6caf0a2af03aed6427bc5bb0aa96612243b",
+      "leafCount": 227,
+      "note": "update 00-project.mdc,ci.yml,manifest.webmanifest",
+      "hash": "58bf6e26cec37abc6e889500eae198a0803b43ac62788940321e52ebaa3ff423"
     }
   ],
   "tipManifest": {
@@ -5102,12 +5110,12 @@
     ".claude/agents/scout.md": "78db2996e39470b38ec29df5a10791a49f65d04594fbe4d77b739770f9330bef",
     ".claude/mcp-on-demand/grok.json": "8fbec1f49d1b9d7b0e92e7f69cb69ad70dd868633da71161e0765ba1c64fa5c2",
     ".claude/settings.json": "f3add3b9e10ff80d5c7e4877232164abcdb5dad3f2a4e7ba2d6a17cd54284a42",
-    ".cursor/rules/00-project.mdc": "4aec0a3c285a176f262539a6b13fb91b3948aeba637f05ca7c89093e27d6fe1b",
+    ".cursor/rules/00-project.mdc": "81d3bbea4e3739c4a46bbdc88759e68fe6c0798eab147a51a2cc23d0cfedd59b",
     ".cursor/rules/10-boundaries.mdc": "14c2aad731d81125a16c07a78ded8098126642432fdd36aea50dce409e706972",
     ".cursor/rules/20-gates.mdc": "821205069a9f0fae121e92be6826342bce6e765a34bea95c7ebc36c57b234da4",
     ".cursor/rules/30-conventions.mdc": "ecc268597f19300ff8c9e574d25ae92f34f6ddb9ec13776fb5162c32f6c0ba50",
     ".github/dependabot.yml": "5fb436726dc2b51f99162653885c40cafae5d57d6deb0f4f5b5449e6b202493f",
-    ".github/workflows/ci.yml": "8b3422eed14b0a9e74804e3a847b530419b37fb7ab2ba310e79f67d017632478",
+    ".github/workflows/ci.yml": "c3f42990f5fdcf93d10b81ebc18c0f62acae9bf5c4e5ee92d24fa7a7692f51a4",
     ".github/workflows/dependency-audit.yml": "469d4d0f395b3054db58e2691dea9337481029711b3e82e516f2e5e48f7be3e4",
     ".github/workflows/e2e.yml": "37fcc7977ebb6940142559a7fcc2d7b555810e9ed2f97166021a61ae94d24720",
     ".github/workflows/gateway-browser.yml": "8f9014cdfb6c740a40943a924b258fad342fc36d96f99b14edf3dce142480c22",
@@ -5116,7 +5124,7 @@
     ".github/workflows/pages.yml": "3ba3f92b54be93eba1f96813155dd6b7bf1c949382d91d017cd80d06648bb058",
     ".github/workflows/release.yml": "d4ef46d14f71d8e4ea74ea3a5e2f0ed37cc1d261c7cd3e928e409a24224e30c3",
     "assets/icon.svg": "213373cc2e82c0255c103b47cfb880cad685935cd1d4c383746a6202315d540f",
-    "assets/manifest.webmanifest": "4d6c51763e5a816c2ed508a43adf94578247717eefe245dc47bd73123114cffd",
+    "assets/manifest.webmanifest": "3ebd127d756a3e9a9a24df1c8db4e5c85059602619f0b8d4589118c964820214",
     "assets/og.png": "1fcc1b3974eec00de79ab6d37272f39529905a3448017dc24ee0f03e979b7282",
     "assets/sw.js": "0320f925b8da1242c0aa3783e332a8abb87323331767aeebcab7dab309f6189d",
     "docs/PROXY_EXAMPLE.md": "4b12aad240af8439c0595682dabc59ab74c7d5eb3c3faf640f36011c0d5db980",
