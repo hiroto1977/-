@@ -6,6 +6,10 @@
  * 利用者のプロジェクトは renderer の record store に在り、ここには持たない。
  */
 
+/** くり返し ('' はくり返さない)。ひな形と画面の両方が読む。 */
+export const TASK_REPEATS = ['', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'halfyear', 'yearly'] as const;
+export type TaskRepeat = (typeof TASK_REPEATS)[number];
+
 /** ひな形のタスク 1 つ。 */
 export interface ProjectTemplateTask {
   readonly title: string;
@@ -17,6 +21,8 @@ export interface ProjectTemplateTask {
   readonly milestone?: boolean;
   /** 前のタスクが終わってから始めるか。 */
   readonly chained?: boolean;
+  /** くり返すか。日付からくり返すので、始める日の無いプロジェクトでは今日から数える。 */
+  readonly repeat?: TaskRepeat;
 }
 
 export interface ProjectTemplate {
@@ -85,6 +91,18 @@ export const PROJECT_TEMPLATES: readonly ProjectTemplate[] = Object.freeze([
       { title: '自分で確かめて直す', from: 19, days: 3, chained: true },
       { title: '納める日', from: 22, days: 1, milestone: true },
       { title: '請求する', from: 23, days: 2, chained: true },
+    ],
+  },
+  {
+    key: 'routine',
+    label: '毎週・毎月の決まった仕事を回す',
+    tasks: [
+      { title: '1 週間の予定を決める', from: 0, days: 1, repeat: 'weekly' },
+      { title: '売上と使ったお金を記録する', from: 4, days: 1, repeat: 'weekly' },
+      { title: '在庫を数えて、足りない物を頼む', from: 5, days: 1, repeat: 'weekly' },
+      { title: '請求書を出す', from: 24, days: 3, repeat: 'monthly' },
+      { title: '入金と支払いを確かめる', from: 29, days: 1, repeat: 'monthly' },
+      { title: '1 か月の数字を振り返る', from: 32, days: 3, repeat: 'monthly' },
     ],
   },
 ]);

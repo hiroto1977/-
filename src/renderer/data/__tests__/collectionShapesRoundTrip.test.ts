@@ -276,6 +276,7 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
       'full',
     );
     roundTrips('project-tasks', parseProjectTask({ key: 't1', project: 'p1', title: '試しに作る', status: 'todo', level: 'normal' }, []), 'bare');
+    roundTrips('project-tasks', parseProjectTask({ key: 't2', project: 'p1', title: '請求書を出す', status: 'todo', level: 'normal', start: '2027-02-28', due: '2027-02-28', repeat: 'monthly', repeatDay: 31, repeatStartDay: 31, rounds: 2, doneOn: '2027-01-31', rolledTo: '2027-02-28' }, []), 'repeat');
     roundTrips('project-costs', parseProjectCost({ project: 'p1', date: '2026-12-30', item: '材料', amount: '0' }), 'full');
     roundTrips('project-issues', parseProjectIssue({ project: 'p1', title: '届く日が決まらない', level: 'high', status: 'open', due: '2027-01-05', action: '別の店にも聞く' }), 'full');
     roundTrips('project-issues', parseProjectIssue({ project: 'p1', title: '届く日が決まらない', level: 'low', status: 'closed' }), 'bare');

@@ -178,7 +178,7 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     file: 'src/renderer/components/ProjectDetail.tsx',
     handler: '<onChange>→fireReported',
     kind: 'apply-shown',
-    why: 'タスクの状態の選ぶ欄は、利用者が見ている行の id へ、選んだ状態だけを書く (写しから「在るか無いか」を判定しない)。相手が消えていれば書けなかったと断る。件数の天井と前のタスクの輪は `onSave` が保管層を読み直して決める (2026-12-30)。',
+    why: 'タスクの状態の選ぶ欄は、利用者が見ている行の id へ、選んだ状態だけを書く (写しから「在るか無いか」を判定しない)。相手が消えていれば書けなかったと断る。くり返すタスクを完了にするときは、見えていた期限から次の期限を数え、`editIfUnchanged` が開いた時の中身のままかを比べてから書く (違えば書かずに断る)。件数の天井と前のタスクの輪は `onSave` が保管層を読み直して決める (2026-12-30)。',
   },
   {
     file: 'src/renderer/components/ProjectDetail.tsx',

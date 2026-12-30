@@ -5110,6 +5110,14 @@
       "leafCount": 227,
       "note": "update 00-project.mdc,manifest.webmanifest",
       "hash": "6b51073ed5f3979a6944f686b25fde77d2c44eca5c8679e3a192d152040452cd"
+    },
+    {
+      "index": 610,
+      "prevHash": "6b51073ed5f3979a6944f686b25fde77d2c44eca5c8679e3a192d152040452cd",
+      "merkleRoot": "92c0701ddf45d3d63b9cdf80a911bf1343d04553e337c2993bfa43112879c9ef",
+      "leafCount": 227,
+      "note": "update isoDate.ts",
+      "hash": "3b9267e3b588f66b1ec0064a1305bab93706af005feed6035d9dc19a269d44a6"
     }
   ],
   "tipManifest": {
@@ -5291,7 +5299,7 @@
     "src/shared/imageUrlGate.mamori": "ad5ab3c88580c4256137fce27c639908f2b3c47629aa0798d8afc0a3b53e9997",
     "src/shared/imageUrlGate.ts": "8c9b192e5aa33f2945a4bd2cef68e0b1b0b4a49e50170c38d9b6494394bc5a7b",
     "src/shared/inputCeiling.ts": "bdfc78b888dfbb8efc8d3176eec25587b32d93a7d1c9562c03f0036ece77623c",
-    "src/shared/isoDate.ts": "cfe317b22c6b482c42bca40a9d19a5cbd3204b5cbace6e7336befe77690f01cd",
+    "src/shared/isoDate.ts": "9b5bdd2f663c30a330cb6051e7e817de3d12f6e92e040282e184acca48736b6b",
     "src/shared/linkSpoof.ts": "c28c8040c25fa46e11d41bccfc86a83fa2902ae1608bc0d0800d7ce676dc474d",
     "src/shared/localDate.ts": "9220ae751caf1637071d5804fb67d4629125bed1c4a9a7913fdd2968c5294da1",
     "src/shared/lookup.ts": "59d9cc9880667ad419dae2c5039b53e078a4ad8f2c2ed704f8dde67e771d3534",

@@ -15,8 +15,8 @@
  * ここは純関数だけで、読み書きと描画は `pages/ProjectsPage.tsx` と `components/ProjectDetail.tsx`。網へも AI へも出さない。
  */
 import { moreThanChars } from '../../shared/inputCeiling';
-import { addIsoDays, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
-import type { ProjectTemplate } from '../../shared/projectGuide';
+import { addIsoDays, addIsoMonths, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
+import { TASK_REPEATS, type ProjectTemplate, type TaskRepeat } from '../../shared/projectGuide';
 import { readEntryNumber } from '../../shared/readNumeric';
 import { relationIssue } from './recordRelations';
 
@@ -64,6 +64,22 @@ export const PROJECT_LEVELS = ['high', 'normal', 'low'] as const;
 export type ProjectLevel = (typeof PROJECT_LEVELS)[number];
 export const PROJECT_LEVEL_LABELS: Readonly<Record<ProjectLevel, string>> = { high: '高', normal: '中', low: '低' };
 
+export const TASK_REPEAT_LABELS: Readonly<Record<TaskRepeat, string>> = {
+  '': 'くり返さない',
+  daily: '毎日',
+  weekly: '毎週',
+  biweekly: '2週ごと',
+  monthly: '毎月',
+  quarterly: '3か月ごと',
+  halfyear: '半年ごと',
+  yearly: '毎年',
+};
+/** くり返しの間。日で数える物と、月で数える物 (月の長さは違うので、30 日と数えない)。 */
+const REPEAT_DAYS: Readonly<Partial<Record<TaskRepeat, number>>> = { daily: 1, weekly: 7, biweekly: 14 };
+const REPEAT_MONTHS: Readonly<Partial<Record<TaskRepeat, number>>> = { monthly: 1, quarterly: 3, halfyear: 6, yearly: 12 };
+/** くり返して終えた回数の天井 (毎日でも 270 年かかる数)。 */
+const MAX_TASK_ROUNDS = 100_000;
+
 export const ISSUE_STATUSES = ['open', 'closed'] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
 export const ISSUE_STATUS_LABELS: Readonly<Record<IssueStatus, string>> = { open: '対応中', closed: '解決' };
@@ -95,9 +111,25 @@ export interface ProjectTask extends Record<string, unknown> {
   /** 前のタスクの `key` (無ければ '')。 */
   readonly after: string;
   readonly hours: number | null;
-  /** 完了にした日。 */
+  /** 完了にした日 (くり返すタスクでは、前の回を終えた日)。 */
   readonly doneOn: string;
   readonly note: string;
+  /** くり返し。完了にすると同じ行の期限が次の回へ進む (`finishRound`)。期限の無いタスクはくり返せない。 */
+  readonly repeat: TaskRepeat;
+  /**
+   * 月で数えるくり返しの、期限の「何日」。31 日の次が 2 月 28 日になっても、3 月は 31 日へ戻すために持つ
+   * (31 は「月の終わり」と同じ)。毎年のくり返しでは、うるう年の 2 月 29 日だけ。
+   */
+  readonly repeatDay: number | null;
+  /** 同じく、始める日の「何日」。 */
+  readonly repeatStartDay: number | null;
+  /** くり返しで、これまでに終えた回数。 */
+  readonly rounds: number;
+  /**
+   * 最後に回を終えたときに進めた先の期限 (まだ 1 回も終えていなければ '')。手で期限を直しても変えない ——
+   * これを前のタスクにしている物が「この回は済んだか」を見る (`taskNotes`)。
+   */
+  readonly rolledTo: string;
 }
 
 export interface ProjectCost extends Record<string, unknown> {
@@ -188,22 +220,91 @@ export function parseProjectTask(input: Row, siblings: readonly ProjectTask[]): 
     throw new Error('前のタスクをたどると、このタスクへ戻ってしまいます（別のタスクを選んでください）');
   }
   const status = choice(input.status, TASK_STATUSES, '状態');
-  return related(PROJECT_TASKS_COLLECTION, {
+  const start = dateField(input.start, '始める日');
+  const due = dateField(input.due, '期限');
+  const repeat = input.repeat === undefined ? '' : choice(input.repeat, TASK_REPEATS, 'くり返し');
+  const rounds = repeat === '' ? 0 : (asWhole(input.rounds, 0, MAX_TASK_ROUNDS) ?? 0);
+  const task = related(PROJECT_TASKS_COLLECTION, {
     key,
     project: requiredText(input.project, 'プロジェクトの印', MAX_PROJECT_NAME_CHARS),
     title: requiredText(input.title, 'タスクの名前', MAX_PROJECT_NAME_CHARS),
     assignee: textField(input.assignee, '担当', MAX_PROJECT_PERSON_CHARS),
-    start: dateField(input.start, '始める日'),
-    due: dateField(input.due, '期限'),
+    start,
+    due,
     status,
     progress: numberField(input.progress, '進み具合', 100),
     level: choice(input.level, PROJECT_LEVELS, '優先度'),
     milestone: input.milestone === true,
     after,
     hours: numberField(input.hours, '見込みの時間', MAX_TASK_HOURS),
-    doneOn: status === 'done' ? dateField(input.doneOn, '完了した日') : '',
+    doneOn: status === 'done' || rounds > 0 ? dateField(input.doneOn, '完了した日') : '',
     note: textField(input.note, 'メモ', MAX_PROJECT_NOTE_CHARS),
+    repeat,
+    repeatDay: repeatDayFor(repeat, due, asWhole(input.repeatDay, 1, 31)),
+    repeatStartDay: repeatDayFor(repeat, start, asWhole(input.repeatStartDay, 1, 31)),
+    rounds,
+    rolledTo: rounds === 0 ? '' : asDate(input.rolledTo),
   });
+  // 期限の無いくり返しは、書く側のここでだけ断る。保管層の関係 (`recordRelations`) に置くと、
+  // 古い版の画面が期限を消した行を、復元と点検が「形式の合わない記録」として行ごと落とす。
+  if (repeat !== '' && due === '') throw new Error('くり返すタスクには期限を入れてください（次の回の期限を、そこから数えます）');
+  return task;
+}
+
+/**
+ * 月で数えるくり返しの「何日」。`kept` (前に決めた日) は、今の日付がその日を月の終わりへ寄せた物であるあいだだけ残す ——
+ * 31 日と決めて 2 月 28 日になっているタスクは 31 のまま・日付を 5 日へ直せば 5。
+ * 毎年のくり返しは同じ月へ戻るので、残すのはうるう年の 2 月 29 日だけ (4 月 30 日は、毎年 4 月 30 日)。
+ */
+function repeatDayFor(repeat: TaskRepeat, date: string, kept: number | null): number | null {
+  if (REPEAT_MONTHS[repeat] === undefined || date === '') return null;
+  const keeps = kept !== null && (repeat !== 'yearly' || kept === 29) && addIsoMonths(date, 0, kept) === date;
+  return keeps ? kept : Number(date.slice(8));
+}
+
+/** 「毎回、月の終わりにする」を選べるか: 月で数えるくり返し (毎年を除く) で、期限が 31 日の無い月の終わりの日。 */
+export function monthEndOffered(repeat: TaskRepeat, due: string): boolean {
+  return REPEAT_MONTHS[repeat] !== undefined && repeat !== 'yearly' && !due.endsWith('-31') && addIsoMonths(due, 0, 31) === due;
+}
+
+/** 欄が持つ「何日」の組 (期限の側と、始める日の側)。 */
+export interface UsualDays {
+  readonly repeatDay: number | null;
+  readonly repeatStartDay: number | null;
+}
+type DayForm = UsualDays & { readonly repeat: TaskRepeat; readonly start: string; readonly due: string };
+
+/**
+ * 欄の期限を打ち直した後の「何日」。月の終わりを選んでいて、新しい期限でも選べるなら 31 のまま。
+ * ほかは捨てる (保存のときに、打った日付の日になる) —— 残すと、30 日のタスクを 2 月 28 日へ直しても、次が 3 月 30 日になる。
+ */
+export function usualDayAfterDue(repeat: TaskRepeat, due: string, kept: number | null): number | null {
+  return kept === 31 && monthEndOffered(repeat, due) ? 31 : null;
+}
+
+/**
+ * 「毎回、月の終わりを期限にする」を入れた・外した後の「何日」。
+ * 入れたら、始める日も 31 日の無い月の終わりの日なら、一緒に月の終わりにする (同じ日に置いた 1 日のタスクが、次の回から離れない)。
+ * 外したら、欄を開いた時の行の「何日」へ戻す (その日付を打ち直していなければ)。行も月の終わりだったなら、打った日付の日から数える。
+ */
+export function usualDaysAfterMonthEnd(form: DayForm, ticked: boolean, base: ProjectTask | null): UsualDays {
+  if (ticked) return { repeatDay: 31, repeatStartDay: addIsoMonths(form.start, 0, 31) === form.start ? 31 : form.repeatStartDay };
+  if (base === null) return { repeatDay: null, repeatStartDay: null };
+  const own = base.repeatDay !== 31;
+  return {
+    repeatDay: own && form.due === base.due ? base.repeatDay : null,
+    repeatStartDay: form.start === base.start && (own || base.repeatStartDay !== 31) ? base.repeatStartDay : null,
+  };
+}
+
+/**
+ * 欄を開いている間に行が書き換わっていた時、上書きの前に、欄で触っていない日付を今の行へ合わせる。
+ * 合わせないと、終えたばかりの回の期限 (欄を開いた時の値) へ黙って戻り、同じ回を 2 度数えられる。
+ * 期限か始める日を欄で打ち直していたら、欄の値のまま。
+ */
+export function datesFromCurrent<F extends DayForm>(form: F, opened: ProjectTask, current: ProjectTask): F {
+  if (form.due !== opened.due || form.start !== opened.start) return form;
+  return { ...form, start: current.start, due: current.due, repeatDay: current.repeatDay, repeatStartDay: current.repeatStartDay };
 }
 
 export function parseProjectCost(input: Row): ProjectCost {
@@ -247,13 +348,16 @@ export function afterLoops(key: string, after: string, tasks: readonly ProjectTa
 export function tasksFromTemplate(template: ProjectTemplate, project: string, start: string, newKey: () => string): readonly ProjectTask[] {
   const out: ProjectTask[] = [];
   for (const t of template.tasks) {
+    const from = addIsoDays(start, t.from) ?? '';
+    const due = addIsoDays(start, t.from + t.days - 1) ?? '';
+    const repeat = due === '' ? '' : (t.repeat ?? '');
     out.push({
       key: newKey(),
       project,
       title: t.title,
       assignee: '',
-      start: addIsoDays(start, t.from) ?? '',
-      due: addIsoDays(start, t.from + t.days - 1) ?? '',
+      start: from,
+      due,
       status: 'todo',
       progress: null,
       level: 'normal',
@@ -262,6 +366,11 @@ export function tasksFromTemplate(template: ProjectTemplate, project: string, st
       hours: null,
       doneOn: '',
       note: '',
+      repeat,
+      repeatDay: repeatDayFor(repeat, due, null),
+      repeatStartDay: repeatDayFor(repeat, from, null),
+      rounds: 0,
+      rolledTo: '',
     });
   }
   return out;
@@ -273,6 +382,8 @@ export function tasksFromTemplate(template: ProjectTemplate, project: string, st
 const asText = (v: unknown): string => (typeof v === 'string' ? v : '');
 const asDate = (v: unknown): string => (isCalendarDate(v) ? v : '');
 const asAmount = (v: unknown, max: number): number | null => (typeof v === 'number' && v >= 0 && v <= max ? v : null);
+/** 数える物 (回数・月の何日) は整数だけ。 */
+const asWhole = (v: unknown, min: number, max: number): number | null => (Number.isInteger(v) && Math.min(Math.max(v as number, min), max) === v ? (v as number) : null);
 const asChoice = <T extends string>(v: unknown, all: readonly T[], fallback: T): T => all.find((x) => x === v) ?? fallback;
 
 export function readProject(row: Row): Project {
@@ -289,13 +400,18 @@ export function readProject(row: Row): Project {
 }
 
 export function readProjectTask(row: Row): ProjectTask {
+  const start = asDate(row.start);
+  const due = asDate(row.due);
+  // 期限が読めなければ次の回を数えられないので、くり返さないタスクとして見せる。
+  const repeat = due === '' ? '' : asChoice(row.repeat, TASK_REPEATS, '');
+  const rounds = repeat === '' ? 0 : (asWhole(row.rounds, 0, MAX_TASK_ROUNDS) ?? 0);
   return {
     key: asText(row.key),
     project: asText(row.project),
     title: asText(row.title),
     assignee: asText(row.assignee),
-    start: asDate(row.start),
-    due: asDate(row.due),
+    start,
+    due,
     status: asChoice(row.status, TASK_STATUSES, 'todo'),
     progress: asAmount(row.progress, 100),
     level: asChoice(row.level, PROJECT_LEVELS, 'normal'),
@@ -304,6 +420,12 @@ export function readProjectTask(row: Row): ProjectTask {
     hours: asAmount(row.hours, MAX_TASK_HOURS),
     doneOn: asDate(row.doneOn),
     note: asText(row.note),
+    repeat,
+    // 「何日」は書く側と同じ決まりで読む (日付と合わない日・範囲の外の日で、次の期限をずらさない)。
+    repeatDay: repeatDayFor(repeat, due, asWhole(row.repeatDay, 1, 31)),
+    repeatStartDay: repeatDayFor(repeat, start, asWhole(row.repeatStartDay, 1, 31)),
+    rounds,
+    rolledTo: rounds === 0 ? '' : asDate(row.rolledTo),
   };
 }
 
@@ -328,6 +450,88 @@ export function readProjectIssue(row: Row): ProjectIssue {
     due: asDate(row.due),
     action: asText(row.action),
   };
+}
+
+// ── くり返す ───────────────────────────────────
+
+/** くり返すタスクの、終えた後の姿。 */
+export interface TaskRound {
+  readonly task: ProjectTask;
+  /** 間に合わずに過ぎていて、飛ばした回の数。 */
+  readonly skipped: number;
+}
+
+/**
+ * くり返すタスクのこの回を終えて、同じ行を次の回へ進める。くり返さないタスクは null。
+ *
+ * 次の期限は「終えた日」ではなく**今の期限**から数える (早く終えても遅れて終えても、毎月 10 日は 10 日のまま)。
+ * 遅れて終えたときは、今日より前の回はもうできないので飛ばす —— 飛ばした数は画面が言う。
+ * 行を増やさずに進めるので、毎日のタスクでも一覧とタスクの数の天井を埋めない。終えた回数と日は行に残る。
+ */
+export function finishRound(t: ProjectTask, today: string): TaskRound | null {
+  const months = REPEAT_MONTHS[t.repeat];
+  // くり返さないタスクは間が無い (NaN)。次の日付を作れないので、下の「暦に無い日」で null になる。
+  const every = months ?? REPEAT_DAYS[t.repeat] ?? Number.NaN;
+  const at = (k: number): string => (months === undefined ? addIsoDays(t.due, k * every) : addIsoMonths(t.due, k * every, t.repeatDay ?? undefined)) as string;
+  const passed = months === undefined ? (isoDaysBetween(t.due, today) as number) : monthIndex(today) - monthIndex(t.due);
+  const near = Math.max(1, Math.floor(passed / every));
+  const k = at(near) < today ? near + 1 : near;
+  const due = at(k);
+  // 西暦 9999 年を越える (桁を打ち間違えた期限)。ふつうのタスクとして完了にする。
+  if (!isCalendarDate(due)) return null;
+  return {
+    task: {
+      ...t,
+      status: 'todo',
+      progress: null,
+      start: nextStart(t, due, months === undefined ? null : k * every),
+      due,
+      // 完了していたタスクをくり返すようにしたときは、その完了の日を前の回の日として残す。
+      doneOn: t.status === 'done' && t.doneOn !== '' ? t.doneOn : today,
+      rounds: t.rounds + 1,
+      rolledTo: due,
+    },
+    skipped: k - 1,
+  };
+}
+
+/**
+ * 次の回の始める日 (決めていなければ '')。日で数えるくり返しは、期限までの日数を保つ。
+ * 月で数えるくり返しは、始める日も同じ月数だけ進める —— 日数で保つと、12/1〜12/31 の次の次が 1/29〜2/28 になる。
+ * 期限より後にはしない。
+ */
+function nextStart(t: ProjectTask, due: string, months: number | null): string {
+  const span = isoDaysBetween(t.start, t.due);
+  if (span === null) return '';
+  if (months === null) return addIsoDays(due, -span) as string;
+  const moved = addIsoMonths(t.start, months, t.repeatStartDay ?? undefined) as string;
+  return [moved, due].sort()[0] as string;
+}
+
+/** 状態を選んだときの「完了にした日」。くり返すタスクは、ほかの状態にしても前の回を終えた日を残す。 */
+export function doneOnFor(t: ProjectTask, status: TaskStatus, today: string): string {
+  if (status === 'done') return today;
+  return t.rounds > 0 ? t.doneOn : '';
+}
+
+/** 1 回終えた知らせ (名前の後ろへ続ける)。 */
+export function roundText(before: ProjectTask, next: TaskRound): string {
+  return `の ${before.due} の回を終えました。次は ${next.task.due} です${next.skipped === 0 ? '' : `（過ぎた ${next.skipped} 回は飛ばしました）`}。`;
+}
+
+/** くり返しの 1 行。 */
+export function repeatText(t: ProjectTask): string {
+  const past = t.rounds === 0 ? '' : `・これまで ${t.rounds} 回${t.doneOn === '' ? '' : `（前の回は ${t.doneOn} に完了）`}`;
+  return `${TASK_REPEAT_LABELS[t.repeat]}${usualDayText(t)}${past}`;
+}
+
+/** 期限の「いつもの日」。月の終わり (31 日) はいつも言い、ほかは、短い月へ寄せていて今の期限の日と違うときだけ言う。 */
+function usualDayText(t: ProjectTask): string {
+  if (t.repeatDay === null) return '';
+  const moved = t.repeatDay !== Number(t.due.slice(8));
+  if (t.repeat === 'yearly') return moved ? '（うるう年は 29 日）' : '';
+  if (t.repeatDay === 31) return '（月の終わり）';
+  return moved ? `（いつもは ${t.repeatDay} 日）` : '';
 }
 
 // ── 数える ────────────────────────────────────
@@ -355,9 +559,12 @@ export function dueState(due: string, today: string): DueState {
 }
 
 export interface ProjectSummary {
+  /** くり返さないタスクの数と、そのうち完了した数。 */
   readonly tasks: number;
   readonly done: number;
-  /** タスクの進み具合の平均 (%・四捨五入)。タスクが無ければ null。 */
+  /** くり返すタスクの数 (終わりが無いので、進み具合には数えない)。 */
+  readonly repeating: number;
+  /** くり返さないタスクの進み具合の平均 (%・四捨五入)。1 つも無ければ null。 */
   readonly percent: number | null;
   /** 日程の何 % まで過ぎたか (始める日と終える日が在るときだけ)。 */
   readonly schedulePercent: number | null;
@@ -381,15 +588,17 @@ export function summarizeProject(
   issues: readonly ProjectIssue[],
   today: string,
 ): ProjectSummary {
+  const steps = tasks.filter((t) => t.repeat === '');
   const undone = tasks.filter((t) => t.status !== 'done').map((t) => dueState(t.due, today));
   const amounts = costs.flatMap((c) => (c.amount === null ? [] : c.amount));
   const spent = amounts.reduce((sum, a) => sum + a, 0);
   const span = isoDaysBetween(p.start, p.due);
   const open = issues.filter((i) => i.status === 'open');
   return {
-    tasks: tasks.length,
-    done: tasks.length - undone.length,
-    percent: tasks.length === 0 ? null : Math.round(tasks.reduce((sum, t) => sum + taskPercent(t), 0) / tasks.length),
+    tasks: steps.length,
+    done: steps.filter((t) => t.status === 'done').length,
+    repeating: tasks.length - steps.length,
+    percent: steps.length === 0 ? null : Math.round(steps.reduce((sum, t) => sum + taskPercent(t), 0) / steps.length),
     // 始める日も終える日も 1 日として数える (同じ日なら、その日に 100%)。
     schedulePercent: span === null ? null : Math.round((Math.min(Math.max((isoDaysBetween(p.start, today) as number) + 1, 0), span + 1) / (span + 1)) * 100),
     daysLeft: isoDaysBetween(today, p.due),
@@ -403,12 +612,29 @@ export function summarizeProject(
   };
 }
 
+/** 進み具合の言い方 (画面と報告書が同じ文を読む)。 */
+export function progressText(s: ProjectSummary): string {
+  if (s.percent === null) return s.repeating === 0 ? 'まだタスクがありません' : 'くり返すタスクだけなので、出しません';
+  return `${s.percent}%（${s.done} / ${s.tasks} 件が完了${s.repeating === 0 ? '' : `・くり返す ${s.repeating} 件は数えていません`}）`;
+}
+
+/**
+ * くり返す前のタスクが、この回の分を終えているか。終えたのは、進めた先の期限 (`rolledTo`) より前の回 ——
+ * 手で期限を後ろへ直しても `rolledTo` は変わらないので、延ばしただけの回を「終えた」と数えない。
+ * 手で前へ直したときは、その期限の回が残っている。
+ */
+function pastThisRound(before: ProjectTask, t: ProjectTask): boolean {
+  // 残っている回は、今の期限と進めた先の早いほう。まだ 1 回も終えていなければ (`rolledTo` が '')、早いほうが '' になり、どの期限よりも後にならない。
+  // 期限の無いタスク ('') は、どの日付よりも前。
+  return ([before.due, before.rolledTo].sort()[0] as string) > t.due;
+}
+
 /** タスクについて、日程のつじつまで気を付けること (決まりではなく、記録どうしの食い違いを述べるだけ)。 */
 export function taskNotes(t: ProjectTask, p: Project, tasks: readonly ProjectTask[]): readonly string[] {
   if (t.status === 'done') return [];
   const out: string[] = [];
   const before = tasks.find((x) => x.key === t.after);
-  if (before !== undefined && before.status !== 'done') {
+  if (before !== undefined && before.status !== 'done' && !pastThisRound(before, t)) {
     out.push(`先に「${before.title}」を終える`);
     if (t.start !== '' && t.start <= before.due) out.push('前のタスクの期限より後に始める日を置いてください');
   }

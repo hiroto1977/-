@@ -309,6 +309,26 @@ export function addIsoDays(iso: unknown, n: number): string | null {
 }
 
 /**
+ * **`YYYY-MM-DD` の `n` か月後の、`day` 日。その月に無い日は月の終わり・読めない日付は `null`** (2026-12-30)。
+ *
+ * `day` を渡せるのは、くり返す予定のため —— 1 月 31 日の 1 か月後は 2 月 28 日だが、その 28 日から数え直すと
+ * 3 月も 28 日になる。初めに決めた日 (31) を呼ぶ側が持ち続けて、ここへ渡す。省くと元の日。
+ * 月の長さは、次の月の 1 日との差で数える (`utcMsFromParts` に繰り上がり待ちの日を渡さない)。
+ * `n` と `day` は整数だけ (`day` は 1 以上)。半端な数や 0 は、日付を黙ってずらさずに `null`。
+ */
+export function addIsoMonths(iso: unknown, n: number, day?: number): string | null {
+  const p = parseIsoDate(iso);
+  if (p === null || !Number.isInteger(n)) return null;
+  // 年月だけの綴り (日が無い) は 0 日として、下の「1 以上の整数」で落とす。
+  const wanted = day ?? p.day ?? 0;
+  if (!Number.isInteger(wanted) || wanted < 1) return null;
+  const at = p.year * 12 + p.month - 1 + n;
+  const first = (month: number): number => utcMsFromParts(Math.floor(month / 12), (month % 12) + 1, 1);
+  const length = (first(at + 1) - first(at)) / 86_400_000;
+  return isoDateFromTimestamp(first(at) + (Math.min(wanted, length) - 1) * 86_400_000);
+}
+
+/**
  * **2 つの `YYYY-MM-DD` の日数差 (to − from)。どちらかが読めなければ `null`。**
  *
  * `null` と `0` を混ぜない —— 「同じ日」と「日付が読めない」は打ち手が違う

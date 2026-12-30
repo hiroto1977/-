@@ -1,5 +1,30 @@
 # Service Hub — 残りの作業手順書
 
+## プロジェクト管理の「くり返すタスク」 (2026-12-30 · 利用者の答え「終わったらマージして進めて」)
+
+毎週・毎月やることを、終えるたびに入れ直していた。タスクに「くり返し」(毎日・毎週・2週ごと・毎月・3か月ごと・半年ごと・毎年) を足した。
+
+- 完了にすると、**同じ行のまま**期限が次の回へ進む (`src/renderer/data/projects.ts` の `finishRound`)。回ごとに行を増やす形にはしなかった —— 毎日のタスクは半年で 1 つのプロジェクトの天井 (200 件) を埋め、書き込みも 2 回に分かれて途中で止まりうる。終えた回数と前の回の日は行に残る。
+- 次の期限は「終えた日」ではなく今の期限から数える。遅れて終えたら、今日より前の回は飛ばし、飛ばした数を言う。「今日」は押した時に読む (画面を開いたまま日をまたいでも、前の日から数えない)。
+- 月で数える物は、期限と始める日の「何日」(`repeatDay` / `repeatStartDay`) を持ち続ける。31 日の次は 2 月 28 日・その次は 3 月 31 日へ戻る (`src/shared/isoDate.ts` の `addIsoMonths`)。
+  31 日は「月の終わり」と同じで、31 日の無い月の終わりを期限にしたときは「毎回、月の終わりを期限にする」を選べる (選ばなければその日)。毎年のくり返しが持つのは、うるう年の 2 月 29 日だけ。
+- 月で数える物は、始める日も同じ月数だけ進める (日数で保つと、12/1〜12/31 の次の次が 1/29〜2/28 になる)。日で数える物は、期限までの日数を保つ。
+- 次の期限は見えていた期限から数えるので、別の画面で直されていたら書かずに断る (`editIfUnchanged`)。
+- 「元に戻す」は、その保存の前の姿へ戻す (一覧で終えたときも、欄から「完了」で保存したときも)。足したばかりのタスクには出さない。
+- 欄に無い値 (終えた回数・前の回の日・進めた先の期限) は、保存のときに、いま比べている行から読む (欄を開いている間に回を終えても、古い回数で上書きしない)。
+- 完了していたタスクをくり返すようにしたときは、その完了の日を前の回の日として残す。
+- くり返すタスクは終わりが無いので、進み具合の平均には数えない (期限を過ぎた・もうすぐの数には数える)。
+- 前のタスクがくり返すときは、終えて進めた先の期限 (`rolledTo`) がこのタスクの期限より後なら「この回の分は済んだ」と見る。手で期限を延ばしただけの回は、終えたと数えない。
+- 期限の無いくり返しは、書く側 (`parseProjectTask`) だけが断る。保管層の関係には置かない —— 古い版の画面が期限を消した行を、復元と点検が行ごと落とさない (読む側は、くり返さないタスクとして見せる)。
+
+残した物:
+
+- 「第 2 火曜日」「平日だけ」「月の最後の平日」のような決め方は無い。土日・祝日に当たっても日をずらさない。
+- 始める日には「月の終わり」を選ぶ欄が無い (31 日を入れれば、月の終わりとして数える)。毎年のくり返しで、2 月の終わりを選ぶ欄も無い (うるう年の 2 月 29 日を入れる)。
+- 終えた回の一覧 (いつ・誰が) は残さない (回数と前の回の日だけ)。
+- くり返しの終わりの日は決められない。やめるときは「くり返さない」へ直すか、消す (回数の記録は消える)。プロジェクトの終える日より後になれば、その行が言う。
+- 画面を開いたまま日をまたいだとき、一覧の「期限を過ぎています」の色と字は、開き直すまで前の日のまま (書き込む日付は、押した時の日)。
+
 ## 3年の資金計画の画面 (2026-12-30 · 利用者の答え「オススメで」)
 
 86 画面目「3年の資金計画」(サイドバーの「経営・ガバナンス」)。年の額を入れると、36 か月の月末の現金と、足りなくなる月・要る額が出る。前の年ごとの試算では、売上が入る前の月に現金が無くなることが見えなかった。
@@ -60,7 +85,7 @@
 残した物:
 
 - ホームの「今やること」には、期限を過ぎたタスクと今日が期限のタスクを出した (上の節)。
-- 繰り返すタスク・添付ファイル・複数人の同時編集は無い (記録はこの端末の中だけ)。
+- 添付ファイル・複数人の同時編集は無い (記録はこの端末の中だけ)。くり返すタスクは足した (上の節)。
 - ひな形の日数は例で、業種の決まりではない。
 
 ## ゴールコーチ: 途中まで済んだ・人に頼む・目標を達成したという話 (「#4 は半分できた」「#4 は田中さんに頼む」「目標を達成した」「目標達成できそう？」「次のおすすめは？」) (2026-12-29 · 利用者の答え「進めて」)
@@ -24261,7 +24286,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **122 ファイル / 334 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **124 ファイル / 339 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -24279,6 +24304,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/business.ts` | 5 |
 | `src/main/clients/linux.ts` | 5 |
 | `src/renderer/data/cashflowDebtService.ts` | 5 |
+| `src/renderer/data/projects.ts` | 5 |
 | `src/renderer/library/library.ts` | 5 |
 | `src/renderer/pages/VillagePage.tsx` | 5 |
 | `src/shared/buildingIso.ts` | 5 |
@@ -24320,7 +24346,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/hydroponicsSetup.ts` | 2 |
 | `src/renderer/data/importFile.ts` | 2 |
 | `src/renderer/data/kpiActuals.ts` | 2 |
-| `src/renderer/data/projects.ts` | 2 |
 | `src/renderer/data/sales.ts` | 2 |
 | `src/renderer/data/statementAccounts.ts` | 2 |
 | `src/renderer/data/statementEquity.ts` | 2 |
@@ -24346,6 +24371,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/ollama.ts` | 1 |
 | `src/main/oauth.ts` | 1 |
 | `src/main/userPresence.ts` | 1 |
+| `src/renderer/components/ProjectDetail.tsx` | 1 |
 | `src/renderer/components/RealtimeTicker.tsx` | 1 |
 | `src/renderer/data/assistantContext.ts` | 1 |
 | `src/renderer/data/backup.ts` | 1 |
@@ -24381,6 +24407,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/shared/fxCurrency.ts` | 1 |
 | `src/shared/httpLimits.ts` | 1 |
 | `src/shared/hydroponicsControl.ts` | 1 |
+| `src/shared/isoDate.ts` | 1 |
 | `src/shared/managementScorecard.ts` | 1 |
 | `src/shared/passwordStrength.ts` | 1 |
 | `src/shared/taxCapitalGains.ts` | 1 |
