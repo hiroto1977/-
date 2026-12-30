@@ -35,7 +35,9 @@ import {
   usualDayAfterDue,
   usualDaysAfterMonthEnd,
   orphanRows,
+  projectBudgetAlert,
   projectDueAlert,
+  projectIssueAlert,
   parseProject,
   parseProjectCost,
   parseProjectIssue,
@@ -486,6 +488,51 @@ describe('全プロジェクトを通した一覧', () => {
     expect(projectDueAlert([P()], [tasks[1]!], TODAY)).toEqual({ over: 0, today: 1, task: '仕事today', project: '春の新商品' });
     expect(projectDueAlert([P()], [tasks[0]!], TODAY)).toBeNull();
     expect(projectDueAlert([P({ status: 'paused' })], tasks, TODAY)).toBeNull();
+  });
+
+  it('困りごと: 動いているプロジェクトの、対応中で期限を過ぎた・今日の物だけを数え、いちばん早い物を言う', () => {
+    const issue = (title: string, over: object = {}) => readProjectIssue({ project: 'p', title, level: 'normal', status: 'open', ...over });
+    const issues = [
+      issue('今日', { due: TODAY }),
+      issue('遅い', { due: '2026-12-20' }),
+      issue('早い', { due: '2026-12-01' }),
+      issue('同じ日', { due: '2026-12-01' }),
+      issue('もうすぐ', { due: '2027-01-02' }),
+      issue('期限なし'),
+      issue('解決', { due: '2026-11-01', status: 'closed' }),
+      issue('止めた', { due: '2026-11-01', project: 'stop' }),
+      issue('親なし', { due: '2026-11-01', project: 'gone' }),
+    ];
+    const projects = [P(), P({ key: 'stop', name: '止めた計画', status: 'paused' })];
+    expect(projectIssueAlert(projects, issues, TODAY)).toEqual({ over: 3, today: 1, issue: '早い', project: '春の新商品' });
+    expect(projectIssueAlert(projects, [issues[0]!], TODAY)).toEqual({ over: 0, today: 1, issue: '今日', project: '春の新商品' });
+    // 期限の遅い物を先に入れても、いちばん早い物を言う。
+    expect(projectIssueAlert(projects, [issues[1]!, issues[2]!], TODAY)?.issue).toBe('早い');
+    expect(projectIssueAlert(projects, issues.slice(4), TODAY)).toBeNull();
+    expect(projectIssueAlert([P({ status: 'done' })], issues, TODAY)).toBeNull();
+    expect(projectIssueAlert([P({ status: 'planning' })], [issues[1]!], TODAY)?.over).toBe(1);
+  });
+
+  it('予算: 動いているプロジェクトで、使ったお金が予算を超えた物を数え、いちばん大きく超えた物と額を言う', () => {
+    const cost = (project: string, amount: number | null) => ({ project, date: '2026-12-01', item: 'x', amount });
+    const projects = [
+      P({ key: 'a', name: '少し超えた', budget: 1000 }),
+      P({ key: 'b', name: '大きく超えた', budget: 1000 }),
+      P({ key: 'c', name: 'ちょうど', budget: 1000 }),
+      P({ key: 'd', name: '予算なし', budget: null }),
+      P({ key: 'e', name: '止めた', budget: 1, status: 'paused' }),
+      P({ key: 'f', name: '使っていない', budget: 0 }),
+    ];
+    const costs = [cost('a', 600), cost('a', 500), cost('b', 3000), cost('b', null), cost('c', 1000), cost('d', 9_999_999), cost('e', 500), cost('gone', 500)];
+    expect(projectBudgetAlert(projects, costs)).toEqual({ projects: 2, project: '大きく超えた', over: 2000 });
+    expect(projectBudgetAlert(projects.slice(0, 1), costs)).toEqual({ projects: 1, project: '少し超えた', over: 100 });
+    // 予算ちょうど・予算なし・止めた物・使っていない物は数えない。
+    expect(projectBudgetAlert(projects.slice(2), costs)).toBeNull();
+    expect(projectBudgetAlert(projects, [])).toBeNull();
+    // 金額の読めない行は足さない (読める分が予算の中なら、超えていない)。
+    expect(projectBudgetAlert([projects[0]!], [cost('a', 900), cost('a', null)])).toBeNull();
+    // 同じ額だけ超えていれば、先に入れた物を言う。
+    expect(projectBudgetAlert([projects[0]!, projects[1]!], [cost('a', 1500), cost('b', 1500)])?.project).toBe('少し超えた');
   });
 
   it('親の無い記録だけを拾う', () => {

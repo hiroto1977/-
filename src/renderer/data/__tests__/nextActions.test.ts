@@ -76,6 +76,8 @@ const QUIET: NextActionInputs = {
   foodPermit: null,
   dailyCheck: null,
   projectDue: null,
+  projectIssues: null,
+  projectBudget: null,
 };
 
 const ROSTER = [
@@ -864,6 +866,8 @@ describe('順位と上限', () => {
       ...ids({ foodPermit: { level: 'soon', name: '飲食店営業許可', daysLeft: 20, others: 1 } }),
       ...ids({ dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 } }),
       ...ids({ projectDue: { over: 1, today: 0, task: 'a', project: 'b' } }),
+      ...ids({ projectIssues: { over: 1, today: 0, issue: 'a', project: 'b' } }),
+      ...ids({ projectBudget: { projects: 1, project: 'b', over: 1 } }),
     ]);
     expect([...seen].sort()).toEqual([
       'assignments-over',
@@ -884,6 +888,8 @@ describe('順位と上限', () => {
       'improvement-await',
       'month-close',
       'projects-due',
+      'projects-issues-due',
+      'projects-over-budget',
       'sales-gap',
       'security-critical',
       'trend-revenue',
@@ -891,6 +897,54 @@ describe('順位と上限', () => {
     ]);
     // 改善サイクルと業務の割当の規則が 1 度に出す名前は片方だけ (もう片方は上の describe が通す)。
     expect(seen.size).toBe(NEXT_ACTION_RULE_COUNT);
+  });
+});
+
+describe('プロジェクト —— 困りごとの対応の期限と、予算の超過', () => {
+  it('困りごと: 「急ぎ」で出し、件数・いちばん早い物・直し方を言う', () => {
+    expect(run({ projectIssues: { over: 2, today: 1, issue: '会場が取れない', project: '春の催し' } }).actions).toEqual([
+      {
+        id: 'projects-issues-due',
+        level: 'now',
+        title: 'プロジェクトに、対応の期限を過ぎた困りごと 2 件・今日が対応の期限の困りごと 1 件があります',
+        why: 'いちばん早い物は「会場が取れない」（春の催し）です。解決していれば状態を「解決」に、まだなら「いつまでに」を直します。',
+        target: 'projects',
+      },
+    ]);
+  });
+
+  it('困りごと: 0 件の側は言わない・読めない名前と長すぎる名前も出せる', () => {
+    const a = (over: number, today: number) => run({ projectIssues: { over, today, issue: 'あ'.repeat(61), project: '' } }).actions[0];
+    expect(a(1, 0)?.title).toBe('プロジェクトに、対応の期限を過ぎた困りごと 1 件があります');
+    expect(a(0, 1)?.title).toBe('プロジェクトに、今日が対応の期限の困りごと 1 件があります');
+    expect(a(0, 1)?.why).toContain(`「${'あ'.repeat(60)}…」（(名前が読めません)）です。`);
+  });
+
+  it('予算: 「早めに」で出し、件数・いちばん大きく超えた物と額を言う', () => {
+    expect(run({ projectBudget: { projects: 1, project: '春の催し', over: 1_234_567.4 } }).actions).toEqual([
+      {
+        id: 'projects-over-budget',
+        level: 'soon',
+        title: '使ったお金が予算を超えたプロジェクトが 1 件あります',
+        why: 'いちばん大きく超えているのは「春の催し」で、1,234,567 円の超過です。残りの使い道を見直すか、予算を直します。',
+        target: 'projects',
+      },
+    ]);
+    const many = run({ projectBudget: { projects: 3, project: '', over: 500 } }).actions[0];
+    expect(many?.title).toBe('使ったお金が予算を超えたプロジェクトが 3 件あります');
+    expect(many?.why).toBe('いちばん大きく超えているのは「(名前が読めません)」で、500 円の超過です。ほかに 2 件あります。残りの使い道を見直すか、予算を直します。');
+  });
+
+  it('順位: 困りごとはタスクの期限のすぐ後 (急ぎ)。予算は苦情の後・バックアップの前 (早めに)。無ければ出さない', () => {
+    expect(ids({ projectIssues: null, projectBudget: null })).toEqual([]);
+    expect(
+      ids({
+        dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 },
+        projectBudget: { projects: 1, project: 'b', over: 1 },
+        projectIssues: { over: 1, today: 0, issue: 'a', project: 'b' },
+        projectDue: { over: 1, today: 0, task: 'a', project: 'b' },
+      }),
+    ).toEqual(['projects-due', 'projects-issues-due', 'projects-over-budget', 'daily-check']);
   });
 });
 
@@ -902,6 +956,8 @@ describe('定型・定量・判断の仕分け', () => {
     'claims-harassment': ['judge', null],
     'security-critical': ['routine', null],
     'projects-due': ['routine', null],
+    'projects-issues-due': ['routine', null],
+    'projects-over-budget': ['measure', '予算と使ったお金の差'],
     'deadline-now': ['routine', null],
     'deadline-soon': ['routine', null],
     'food-permit-now': ['routine', null],
@@ -930,7 +986,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([7, 2, 15]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([8, 2, 16]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -944,7 +1000,7 @@ describe('定型・定量・判断の仕分け', () => {
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
     const found = new Set([...literal, 'deadline-now', 'deadline-soon', 'food-permit-now', 'food-permit-soon']);
     // 針が生きていること: 素の字面の id は 19 個 (deadline と食品の許可はテンプレートで組む)。
-    expect(literal).toHaveLength(20);
+    expect(literal).toHaveLength(22);
     expect(src).toContain('id: `deadline-${level}`');
     expect(src).toContain('id: `food-permit-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
@@ -1011,7 +1067,7 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
         'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録・プロジェクトのタスクの期限) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 22,
+      NEXT_ACTION_RULE_COUNT: 24,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);

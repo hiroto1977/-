@@ -18,7 +18,7 @@ import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
 import type { DailyCheckGap } from './dailyChecks';
-import { MAX_PROJECT_NAME_CHARS, type ProjectDueAlert } from './projects';
+import { MAX_PROJECT_NAME_CHARS, type ProjectBudgetAlert, type ProjectDueAlert, type ProjectIssueAlert } from './projects';
 import { displayField } from '../../shared/apiResponse';
 import { permitDaysText, type FoodPermitAlert } from './foodBusiness';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
@@ -78,6 +78,8 @@ export function nextActionMeasure(id: string): string | null {
       return '週あたりの割当時間';
     case 'trend-revenue':
       return '売上の推移';
+    case 'projects-over-budget':
+      return '予算と使ったお金の差';
     default:
       return null;
   }
@@ -149,6 +151,10 @@ export interface NextActionInputs {
   readonly dailyCheck: DailyCheckGap | null;
   /** プロジェクトの、期限を過ぎた・今日が期限のタスク (`projects.ts` の `projectDueAlert`。無ければ `null`)。 */
   readonly projectDue: ProjectDueAlert | null;
+  /** プロジェクトの、対応の期限を過ぎた・今日が期限の困りごと (`projectIssueAlert`。無ければ `null`)。 */
+  readonly projectIssues: ProjectIssueAlert | null;
+  /** 使ったお金が予算を超えたプロジェクト (`projectBudgetAlert`。無ければ `null`)。 */
+  readonly projectBudget: ProjectBudgetAlert | null;
 }
 
 export interface NextActions {
@@ -446,12 +452,42 @@ function projectsDue(i: NextActionInputs): NextAction | null {
   const p = i.projectDue;
   if (p === null) return null;
   const parts = [p.over === 0 ? '' : `期限を過ぎたタスク ${p.over} 件`, p.today === 0 ? '' : `今日が期限のタスク ${p.today} 件`].filter((x) => x !== '');
-  const name = (v: string): string => displayField(v, MAX_PROJECT_NAME_CHARS) || '(名前が読めません)';
+  const name = projectName;
   return {
     id: 'projects-due',
     level: 'now',
     title: `プロジェクトに、${parts.join('・')}があります`,
     why: `いちばん早い物は「${name(p.task)}」（${name(p.project)}）です。終わっていれば状態を「完了」に、延ばすなら期限を直します。続けないプロジェクトは、状態を「止めている」にするとここに出ません。`,
+    target: 'projects',
+  };
+}
+
+const projectName = (v: string): string => displayField(v, MAX_PROJECT_NAME_CHARS) || '(名前が読めません)';
+
+/** プロジェクトの困りごとの、対応の期限 (過ぎた・今日)。 */
+function projectIssuesDue(i: NextActionInputs): NextAction | null {
+  const p = i.projectIssues;
+  if (p === null) return null;
+  const parts = [p.over === 0 ? '' : `対応の期限を過ぎた困りごと ${p.over} 件`, p.today === 0 ? '' : `今日が対応の期限の困りごと ${p.today} 件`].filter((x) => x !== '');
+  return {
+    id: 'projects-issues-due',
+    level: 'now',
+    title: `プロジェクトに、${parts.join('・')}があります`,
+    why: `いちばん早い物は「${projectName(p.issue)}」（${projectName(p.project)}）です。解決していれば状態を「解決」に、まだなら「いつまでに」を直します。`,
+    target: 'projects',
+  };
+}
+
+/** 使ったお金が予算を超えたプロジェクト。 */
+function projectsOverBudget(i: NextActionInputs): NextAction | null {
+  const p = i.projectBudget;
+  if (p === null) return null;
+  const others = p.projects === 1 ? '' : `ほかに ${p.projects - 1} 件あります。`;
+  return {
+    id: 'projects-over-budget',
+    level: 'soon',
+    title: `使ったお金が予算を超えたプロジェクトが ${p.projects} 件あります`,
+    why: `いちばん大きく超えているのは「${projectName(p.project)}」で、${Math.round(p.over).toLocaleString('ja-JP')} 円の超過です。${others}残りの使い道を見直すか、予算を直します。`,
     target: 'projects',
   };
 }
@@ -463,11 +499,13 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   deadlineUrgent,
   foodPermitNow,
   projectsDue,
+  projectIssuesDue,
   goalMissing,
   goalBehind,
   goalPlanShort,
   goalCapacityShort,
   claimsOpen,
+  projectsOverBudget,
   backup,
   monthCloseLeft,
   deadlineSoon,
