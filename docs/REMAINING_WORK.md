@@ -1,5 +1,21 @@
 # Service Hub — 残りの作業手順書
 
+## 可視化の「連携」の面を、自分の記録で描く (2026-12-30 · 利用者の依頼「後で様々な事業とも連携出来る様にして」)
+
+「可視化」の題材に「自分の記録」を足した。記録があれば見本より先に並び、選ぶ前から最初の 1 つを描く。
+
+- 表を作るのは `src/renderer/data/linkedSources.ts`。売上集計 → 売り先 × 月 (`salesChannelSource`)・KPI 実績 → 事業 × 月の売上高 (`kpiUnitSource`)・KPI 実績 → 費用の項目 × 月 (`kpiCostSource`)。
+- 読める行を選ぶのは、売上集計・KPI の画面と同じ漏斗 (`readableSalesRows` / `readableKpiRows`)。落とした件数は図の下で言う。
+- 月は、いちばん新しい月から 12 か月まで (間の月は抜かない)。事業は売上高の大きい順に 6 つまで。入れなかった分は図の下で言う。
+- 売上の記録が無い月は 0 (記録の合計)。KPI の実績が無い月は「値なし」(0 にしない)。
+- 金額は万円 (小数 1 桁) にする。人件費は販管費の内数なので、販管費からは引いて並べる。
+
+残した物:
+
+- つないだのは売上集計と KPI 実績だけ。ほかの記録 (経費・資金計画・水耕栽培の記録・プロジェクトの費用 など) は、同じ形 (`LinkedSource` を作る関数を足す) でつなげる。
+- 月より細かい (日・週) ・粗い (四半期・年) まとめ方は選べない。12 か月より前を見る口も無い。
+- 画面の自己検査の件数は見本だけを数える (自分の記録の題材は、選んだときの個別の結果に出る)。
+
 ## 可視化の「連携」の面 (2026-12-30 · 利用者の依頼「折れ線グラフ/棒グラフ/円グラフ/レーダーを全て連携させた形で組んで」)
 
 「可視化」の最初の面を「連携」にした。1 つの表 (項目 × 時点) と 1 つの選び方 (時点・項目) から、折れ線・棒・円・レーダーの 4 つを同時に描く。
@@ -12,7 +28,6 @@
 
 残した物:
 
-- 自分の記録 (売上集計のチャネル × 月 など) をこの面で描く口は無い。`LinkedTable` を作って `LinkedCharts` へ渡せば描ける。
 - 図の中の線・棒・切れを押して選ぶ形は無い (キーボードで選べる操作子だけ)。
 - 画面の自己検査は、棒の座標を見ていない (単体の検査が見る)。
 - レーダーは項目ごとの最大を 100 とするので、項目どうしの大きさは比べられない (図の下にそう書いてある)。
@@ -24304,7 +24319,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **126 ファイル / 344 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **127 ファイル / 347 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -24346,6 +24361,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/financialStatements.ts` | 3 |
 | `src/renderer/data/fundPlan.ts` | 3 |
 | `src/renderer/data/linkedCharts.ts` | 3 |
+| `src/renderer/data/linkedSources.ts` | 3 |
 | `src/renderer/pages/StocksPage.tsx` | 3 |
 | `src/shared/craftChocolate.ts` | 3 |
 | `src/shared/invoiceTax.ts` | 3 |

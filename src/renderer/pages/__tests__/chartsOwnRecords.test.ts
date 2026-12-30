@@ -1,0 +1,140 @@
+/** @vitest-environment jsdom */
+/**
+ * 可視化の「連携」の面を、自分の記録で描く (2026-12-30 · 利用者の依頼「後で様々な事業とも連携出来る様にして」)。
+ *
+ * 実物の保管層へ売上集計・KPI 実績の記録を入れて、実物の画面を描く。題材に「自分の記録」が出ること・
+ * 図が記録の数字を描くこと・入れなかった記録を言うことを見る。期待値は `ownLinkedSources` から作る。
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { ChartsPage } from '../ChartsPage';
+import { CHART_DATASETS } from '../../data/chartFixtures';
+import { linkedSummary } from '../../data/linkedCharts';
+import { ownLinkedSources } from '../../data/linkedSources';
+import { SALES_COLLECTION, type SalesEntry } from '../../data/sales';
+import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../../data/kpiActuals';
+import { getRecordStore } from '../../data/store';
+import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
+import { _resetNavigationIntentForTests } from '../../navigate';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
+import { settleUntil, waitForElement } from '../../__tests__/jsdomWait';
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeEach(async () => {
+  await resetRecordStore();
+  _resetCollectionSubscribersForTests();
+  _resetNavigationIntentForTests();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  container.remove();
+});
+
+async function mount(): Promise<void> {
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(ChartsPage)));
+}
+
+const q = (sel: string): HTMLElement | null => container.querySelector<HTMLElement>(sel);
+const all = (sel: string): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>(sel));
+const text = (sel: string): string => q(sel)?.textContent ?? '';
+const picker = (): HTMLSelectElement => q('select[aria-label="データセット選択"]') as HTMLSelectElement;
+const options = (): string[] => Array.from(picker().options).map((o) => o.textContent ?? '');
+async function choose(value: string): Promise<void> {
+  await act(async () => {
+    picker().value = value;
+    picker().dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+
+const SALES: SalesEntry[] = [
+  { date: '2099-01-10', channel: 'shopify', amount: 120_000, orders: 1 },
+  { date: '2099-03-02', channel: 'amazon', amount: 300_000, orders: 2 },
+  { date: '2099-03-05', channel: 'shopify', amount: 50_000, orders: 1 },
+];
+const KPI: KpiActual[] = [
+  { period: '2099-02', unit: '店舗', revenue: 500_000, cogs: 200_000, advertising: 10_000, sga: 150_000, depreciation: 5_000, laborCost: 100_000 },
+  { period: '2099-03', unit: '通販', revenue: 900_000, cogs: 300_000, advertising: 50_000, sga: 100_000, depreciation: 0 },
+];
+async function seed(sales: readonly SalesEntry[], kpi: readonly KpiActual[]): Promise<void> {
+  for (const s of sales) await getRecordStore().insert(SALES_COLLECTION, s);
+  for (const k of kpi) await getRecordStore().insert(KPI_ACTUALS_COLLECTION, k);
+}
+
+describe('可視化 —— 自分の記録で連携して描く', () => {
+  it('記録が無ければ、題材は見本だけ。見本の数字だと言い、記録を入れる画面の名前を言う', async () => {
+    await mount();
+    await waitForElement(() => q('[data-linked-own-hint]'), '見本だという文');
+    expect(options()).toEqual(CHART_DATASETS.map((d) => d.label));
+    expect(text('[data-linked-own-hint]')).toBe(
+      'いま描いているのは見本の数字です。「売上集計」か「経営指標・損益分岐点」の画面に記録を入れると、題材に「自分の記録」が出て、自分の数字で同じ図を描けます。',
+    );
+    expect(q('[data-linked-own-note]')).toBeNull();
+  });
+
+  it('★ 記録があれば「自分の記録」が見本より先に並び、選ぶ前から最初の 1 つ (売り先ごとの売上) を描く', async () => {
+    await seed(SALES, KPI);
+    await mount();
+    const own = ownLinkedSources(SALES, KPI);
+    expect(own.map((s) => s.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs']);
+    await settleUntil(() => options().length === CHART_DATASETS.length + 3, '自分の記録の題材');
+    expect(options()).toEqual([...own.map((s) => s.label), ...CHART_DATASETS.map((d) => d.label)]);
+    expect(picker().value).toBe('own-sales-channels');
+    const sales = own[0]!;
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', 'Amazon', 'Shopify']);
+    expect(Array.from((q('select[aria-label="時点"]') as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['99/1月', '2月', '3月']);
+    expect(all('[data-linked-summary] p').map((p) => p.textContent)).toEqual(linkedSummary(sales.table, {}, '万円'));
+    expect(text('[data-linked-summary]')).toContain('3月: 合計 35 万円。いちばん大きいのは「Amazon」の 30 万円');
+    expect(text('[data-linked-chart="bar"] figcaption')).toBe('3月の項目ごとの値');
+    // 自分の記録を描いているあいだは、見本だという文は出さない。入れなかった記録も無いので、断りも出ない。
+    expect(q('[data-linked-own-hint]')).toBeNull();
+    expect(q('[data-linked-own-note]')).toBeNull();
+  });
+
+  it('題材を替えると、事業ごとの売上高・費用の内訳も同じ図で描ける。見本へも戻れる', async () => {
+    await seed(SALES, KPI);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 3, '自分の記録の題材');
+    await choose('own-kpi-units');
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', '通販', '店舗']);
+    // 店舗は 3 月の実績が無い: 0 の棒ではなく「値なし」。
+    expect(text('[data-linked-chart="bar"]')).toContain('値なし: 店舗');
+    expect(text('[data-linked-summary]')).toContain('値の無い項目が 1 つあります。');
+    await choose('own-kpi-costs');
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', '売上原価', '広告宣伝費', '人件費', '販管費ほか', '減価償却費']);
+    expect(text('[data-linked-summary]')).toContain('3月: 合計 45 万円。いちばん大きいのは「売上原価」の 30 万円');
+    await choose(CHART_DATASETS[0]!.id);
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', ...CHART_DATASETS[0]!.table!.rows]);
+    // 自分の記録があるので、見本を選んでも「記録を入れると…」の案内は出さない。
+    expect(q('[data-linked-own-hint]')).toBeNull();
+  });
+
+  it('読めない記録・入れきれない月は、図の下で言う (選んでいる題材の分だけ)', async () => {
+    const bad = { date: '2099-02-31', channel: 'base', amount: 9_990_000, orders: 1 } as SalesEntry;
+    await seed([...SALES, bad, { date: '2097-12-01', channel: 'base', amount: 10_000, orders: 1 }], KPI);
+    await mount();
+    await waitForElement(() => q('[data-linked-own-note]'), '断り');
+    expect(text('[data-linked-own-note]')).toBe('いちばん新しい 12 か月を描いています（それより前の 4 か月は入れていません）。読めない記録 1 件は入れていません。');
+    // 12 か月より前にしか記録の無い売り先 (BASE) は並ばず、読めない 999 万円は合計に入らない。
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', 'Amazon', 'Shopify']);
+    expect(text('[data-linked-summary]')).toContain('3月: 合計 35 万円。');
+    await choose('own-kpi-units');
+    expect(q('[data-linked-own-note]')).toBeNull();
+  });
+
+  it('売上の記録だけなら、売上の題材だけが足される', async () => {
+    await seed(SALES, []);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    expect(options()[0]).toBe('自分の記録: 売り先ごとの売上 (月次)');
+    expect(picker().value).toBe('own-sales-channels');
+  });
+});

@@ -93,7 +93,7 @@ export interface ChartDataset {
  * 表を 1 つ持つ題材を作る。折れ線・円・レーダーは、表のいちばん新しい時点から導く ——
  * 連携の面と 1 つずつの面が、同じ数を描く。
  */
-function fromTable(head: Pick<ChartDataset, 'id' | 'label' | 'description' | 'unit'>, table: LinkedTable): ChartDataset {
+export function fromTable(head: Pick<ChartDataset, 'id' | 'label' | 'description' | 'unit'>, table: LinkedTable): ChartDataset {
   const v = linkedViews(table);
   return { ...head, table, xLabels: table.cols, line: v.line, pie: v.pie, radarAxes: v.radarAxes, radar: v.radar };
 }
