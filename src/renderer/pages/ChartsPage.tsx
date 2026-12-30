@@ -11,7 +11,11 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { LineChartView, PieChartView, RadarChartView } from '../components/Charts';
 import { LinkedCharts } from '../components/LinkedCharts';
 import { Section } from '../components/StatusBar';
-import { CHART_DATASETS, findDataset, type ChartDataset } from '../data/chartFixtures';
+import { CHART_DATASETS, findDataset, fromTable, type ChartDataset } from '../data/chartFixtures';
+import { useCollection } from '../data/useCollection';
+import { SALES_COLLECTION, type SalesEntry } from '../data/sales';
+import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
+import { ownLinkedSources } from '../data/linkedSources';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
 import { useOpenOnAttention } from '../components/useOpenOnAttention';
 import { takeNavigationIntent } from '../navigate';
@@ -50,7 +54,13 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   // `TypeError: Cannot read properties of undefined (reading 'id')`)。
   // つまり下の自己検査が持つ「0 件は緑でも赤でもない」の枝は**到達不能**で、
   // 見本が空になった瞬間に画面は注記ではなく例外を出していた。
-  const [datasetId, setDatasetId] = useState<string>(datasets[0]?.id ?? '');
+  // 自分の記録 (売上集計・KPI 実績) から作れる表は、見本より先に並べる。選ぶ前は、並びの最初の題材を描く ——
+  // 記録が届いたら、自分の記録が最初に出る (届く前の見本を選んだことにしない)。
+  const { records: salesRecords } = useCollection<SalesEntry>(SALES_COLLECTION);
+  const { records: kpiRecords } = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
+  const own = useMemo(() => ownLinkedSources(salesRecords.map((r) => r.data), kpiRecords.map((r) => r.data)), [salesRecords, kpiRecords]);
+  const choices = useMemo(() => [...own.map((s) => fromTable(s, s.table)), ...datasets], [own, datasets]);
+  const [picked, setPicked] = useState<string | null>(null);
   const [donut, setDonut] = useState(false);
   const [zeroBased, setZeroBased] = useState(false);
   // 3 つの図を面に分けて切り替える (2026-12-14 · スマホで約 2.0 枚あった)。どれも描いたまま (`hidden`)。
@@ -59,7 +69,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   const panel = (key: ChartsViewKey) => ({ 'data-charts-panel': key, hidden: chartsView !== key });
 
   // 見本が 0 件なら「選ばれているデータセット」は存在しない (null にする)。
-  const dataset = findDataset(datasetId, datasets) ?? datasets[0] ?? null;
+  const dataset = (picked === null ? null : findDataset(picked, choices)) ?? choices[0] ?? null;
+  const ownSource = own.find((s) => s.id === dataset?.id) ?? null;
   const check = useMemo(() => (dataset === null ? null : checkDataset(dataset)), [dataset]);
   const overall = useMemo(() => runSelfCheck(datasets), [datasets]);
   // 個別の検査結果は畳んで出す (2026-12-14)。1 つでも落ちていれば開いて出す —— 失敗を畳みに隠さない。
@@ -90,11 +101,11 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
             <label>
               <span style={{ marginRight: 6, fontSize: 12 }}>題材</span>
               <select
-                value={datasetId}
-                onChange={(e) => setDatasetId(e.target.value)}
+                value={dataset.id}
+                onChange={(e) => setPicked(e.target.value)}
                 aria-label="データセット選択"
               >
-                {datasets.map((d) => (
+                {choices.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.label}
                   </option>
@@ -138,7 +149,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
           <Section title="連携する 4 つの図">
             {dataset.table === undefined ? (
               <p data-linked-none style={{ fontSize: 13 }}>
-                この題材には、連携して描く表がありません。上の「題材」で「{datasets.find((d) => d.table !== undefined)?.label ?? '表を持つ題材'}」を選んでください。
+                この題材には、連携して描く表がありません。上の「題材」で「{choices.find((d) => d.table !== undefined)?.label ?? '表を持つ題材'}」を選んでください。
               </p>
             ) : (
               <>
@@ -146,6 +157,17 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
                   時点と項目を選ぶと、4 つの図が同時に変わります。
                 </p>
                 <LinkedCharts key={dataset.id} table={dataset.table} unit={dataset.unit} label={dataset.label} />
+                {ownSource !== null && (ownSource.note !== '' || ownSource.dropped > 0) && (
+                  <p data-linked-own-note style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>
+                    {ownSource.note}
+                    {ownSource.dropped > 0 ? `読めない記録 ${ownSource.dropped} 件は入れていません。` : ''}
+                  </p>
+                )}
+                {own.length === 0 && (
+                  <p data-linked-own-hint style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>
+                    いま描いているのは見本の数字です。「売上集計」か「経営指標・損益分岐点」の画面に記録を入れると、題材に「自分の記録」が出て、自分の数字で同じ図を描けます。
+                  </p>
+                )}
               </>
             )}
           </Section>
