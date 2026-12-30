@@ -773,7 +773,7 @@ export const SERVICES: ServiceDefinition[] = [
     label: '可視化',
     english: 'Charts',
     icon: '図',
-    description: '折れ線・円・レーダーで数値を可視化 (仮想データ + 自己検査つき)',
+    description: '折れ線・棒・円・レーダーで数値を可視化 (同じ表から連携して描く・仮想データ + 自己検査つき)',
     page: ChartsPage,
     category: 'tools',
   },

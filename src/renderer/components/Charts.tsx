@@ -8,9 +8,12 @@
 
 import type { ReactElement } from 'react';
 import {
+  barChart,
   lineChart,
   pieChart,
   radarChart,
+  type BarChartOptions,
+  type BarInput,
   type LineChartOptions,
   type LineSeries,
   type PieChartOptions,
@@ -44,7 +47,15 @@ function EmptyChart({ reason }: { reason: string }): ReactElement {
   );
 }
 
-function Legend({ labels }: { labels: readonly string[] }): ReactElement {
+/** 色の決め方。既定は並びの順 (`seriesColor`)。連携する図は、項目の色を図どうしで揃えるために渡す。 */
+export type ColorFor = (label: string, index: number) => string;
+const byIndex: ColorFor = (_, i) => seriesColor(i);
+/** 選んだ物の縁取り (塗りは変えない —— 薄めると、上に載る字の対比が変わる)。 */
+const EMPHASIS_STROKE = 'var(--text)';
+const PIE_GAP_STROKE = 'var(--bg, #0f1117)';
+const AXIS_INK = 'var(--text-mute, #888)';
+
+function Legend({ labels, colorFor = byIndex }: { labels: readonly string[]; colorFor?: ColorFor }): ReactElement {
   return (
     <ul
       style={{
@@ -65,7 +76,7 @@ function Legend({ labels }: { labels: readonly string[] }): ReactElement {
               width: 10,
               height: 10,
               borderRadius: 2,
-              background: seriesColor(i),
+              background: colorFor(label, i),
               display: 'inline-block',
             }}
           />
@@ -83,6 +94,10 @@ export interface LineChartViewProps {
   readonly options?: LineChartOptions;
   readonly title?: string;
   readonly unit?: string;
+  /** 縦の線を引く時点 (横軸の位置)。 */
+  readonly markIndex?: number;
+  /** 太く描く系列 (並びの位置)。null・省略なら、どれも同じ太さ。 */
+  readonly emphasis?: number | null;
 }
 
 export function LineChartView({
@@ -90,6 +105,8 @@ export function LineChartView({
   options,
   title,
   unit,
+  markIndex,
+  emphasis = null,
 }: LineChartViewProps): ReactElement {
   const width = options?.width ?? 480;
   const height = options?.height ?? 200;
@@ -97,6 +114,7 @@ export function LineChartView({
   const gutter = options?.gutter ?? 52;
   const geo = lineChart(series, { ...options, gutter });
   if (geo.series.length === 0) return <EmptyChart reason="データがありません（描ける値がありません）" />;
+  const mark = geo.xTicks.find((t) => t.value === markIndex);
 
   return (
     <figure style={{ margin: 0 }}>
@@ -138,19 +156,22 @@ export function LineChartView({
             strokeDasharray="4 3"
           />
         )}
+        {mark !== undefined && (
+          <line data-chart-mark x1={mark.pos} y1={0} x2={mark.pos} y2={height - 10} stroke={EMPHASIS_STROKE} strokeWidth={1} strokeDasharray="2 2" />
+        )}
         {geo.series.map((s, i) => (
-          <g key={s.label}>
+          <g key={s.label} data-chart-series={s.label} data-chart-emphasis={emphasis === i ? 'true' : undefined}>
             <polyline
               points={s.polyline}
               fill="none"
               stroke={seriesColor(i)}
-              strokeWidth={1.8}
+              strokeWidth={emphasis === null ? 1.8 : emphasis === i ? 3.2 : 1.2}
               strokeLinejoin="round"
               strokeLinecap="round"
             />
             {/* 点が 1 つだけだと polyline は何も描かないので、必ず丸も打つ */}
             {s.points.map((p) => (
-              <circle key={`${s.label}-${p.x}-${p.y}`} cx={p.x} cy={p.y} r={2.2} fill={seriesColor(i)} />
+              <circle key={`${s.label}-${p.x}-${p.y}`} cx={p.x} cy={p.y} r={emphasis === i ? 3.2 : 2.2} fill={seriesColor(i)} />
             ))}
           </g>
         ))}
@@ -178,9 +199,12 @@ export interface PieChartViewProps {
   readonly slices: readonly PieSlice[];
   readonly options?: PieChartOptions;
   readonly title?: string;
+  readonly colorFor?: ColorFor;
+  /** 縁取りで目立たせる切れ (名前)。 */
+  readonly emphasisLabel?: string | null;
 }
 
-export function PieChartView({ slices, options, title }: PieChartViewProps): ReactElement {
+export function PieChartView({ slices, options, title, colorFor = byIndex, emphasisLabel = null }: PieChartViewProps): ReactElement {
   const size = options?.size ?? 200;
   const geo = pieChart(slices, options);
   if (geo.slices.length === 0) {
@@ -203,9 +227,10 @@ export function PieChartView({ slices, options, title }: PieChartViewProps): Rea
           <path
             key={s.label}
             d={s.path}
-            fill={seriesColor(i)}
-            stroke="var(--bg, #0f1117)"
-            strokeWidth={1}
+            fill={colorFor(s.label, i)}
+            stroke={s.label === emphasisLabel ? EMPHASIS_STROKE : PIE_GAP_STROKE}
+            strokeWidth={s.label === emphasisLabel ? 2.5 : 1}
+            data-chart-emphasis={s.label === emphasisLabel ? 'true' : undefined}
           >
             <title>{`${s.label}: ${s.value}（${Math.round(s.ratio * 1000) / 10}%）`}</title>
           </path>
@@ -221,14 +246,14 @@ export function PieChartView({ slices, options, title }: PieChartViewProps): Rea
               fontSize={9}
               textAnchor="middle"
               dominantBaseline="middle"
-              fill={readableInk(seriesColor(i)) ?? 'var(--text)'}
+              fill={readableInk(colorFor(s.label, i)) ?? 'var(--text)'}
             >
               {Math.round(s.ratio * 100)}%
             </text>
           ) : null,
         )}
       </svg>
-      <Legend labels={geo.slices.map((s) => s.label)} />
+      <Legend labels={geo.slices.map((s) => s.label)} colorFor={colorFor} />
     </figure>
   );
 }
@@ -240,6 +265,9 @@ export interface RadarChartViewProps {
   readonly series: readonly RadarSeries[];
   readonly options?: RadarChartOptions;
   readonly title?: string;
+  readonly colorFor?: ColorFor;
+  /** 名前を濃く・太く書く軸 (並びの位置)。 */
+  readonly emphasisAxis?: number | null;
 }
 
 export function RadarChartView({
@@ -247,6 +275,8 @@ export function RadarChartView({
   series,
   options,
   title,
+  colorFor = byIndex,
+  emphasisAxis = null,
 }: RadarChartViewProps): ReactElement {
   const size = options?.size ?? 220;
   const geo = radarChart(axes, series, options);
@@ -290,27 +320,97 @@ export function RadarChartView({
           <polygon
             key={s.label}
             points={s.polygon}
-            fill={seriesColor(i)}
+            fill={colorFor(s.label, i)}
             fillOpacity={0.18}
-            stroke={seriesColor(i)}
+            stroke={colorFor(s.label, i)}
             strokeWidth={1.6}
           />
         ))}
-        {geo.axes.map((a) => (
+        {geo.axes.map((a, i) => (
           <text
             key={`t-${a.label}`}
+            data-chart-emphasis={emphasisAxis === i ? 'true' : undefined}
+            fontWeight={emphasisAxis === i ? 700 : undefined}
             x={a.labelAt.x}
             y={a.labelAt.y}
             fontSize={9}
             textAnchor="middle"
             dominantBaseline="middle"
-            fill="var(--text-mute, #888)"
+            fill={emphasisAxis === i ? 'var(--text)' : AXIS_INK}
           >
             {a.label}
           </text>
         ))}
       </svg>
-      <Legend labels={geo.series.map((s) => s.label)} />
+      <Legend labels={geo.series.map((s) => s.label)} colorFor={colorFor} />
+    </figure>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+
+export interface BarChartViewProps {
+  readonly items: readonly BarInput[];
+  readonly options?: BarChartOptions;
+  readonly title?: string;
+  readonly unit?: string;
+  /** 縁取りで目立たせる棒 (項目の並びの位置)。 */
+  readonly emphasis?: number | null;
+}
+
+export function BarChartView({ items, options, title, unit, emphasis = null }: BarChartViewProps): ReactElement {
+  const width = options?.width ?? 320;
+  const height = options?.height ?? 200;
+  const gutter = options?.gutter ?? 52;
+  const geo = barChart(items, { ...options, gutter });
+  if (geo.bars.length === 0) return <EmptyChart reason="データがありません（描ける値がありません）" />;
+  const missing = geo.slots.filter((s) => !s.drawn).map((s) => s.label);
+
+  return (
+    <figure style={{ margin: 0 }}>
+      {title !== undefined && <figcaption style={{ fontSize: 12, marginBottom: 4 }}>{title}</figcaption>}
+      <svg viewBox={`0 0 ${width} ${height}`} width="100%" height={height} role="img" aria-label={`${title ?? '棒グラフ'}（${geo.bars.length} 本）`} style={{ overflow: 'visible' }}>
+        {geo.yTicks.map((t) => (
+          <g key={`y${t.value}`}>
+            <line x1={gutter} y1={t.pos} x2={width} y2={t.pos} stroke="var(--border)" strokeWidth={0.5} />
+            <text x={gutter - 4} y={t.pos + 3} fontSize={9} textAnchor="end" fill="var(--text-muted)">
+              {t.label}
+              {unit !== undefined && unit !== '—' ? ` ${unit}` : ''}
+            </text>
+          </g>
+        ))}
+        {geo.bars.map((b) => (
+          <rect
+            key={`b-${b.index}`}
+            data-chart-bar={b.label}
+            data-chart-emphasis={emphasis === b.index ? 'true' : undefined}
+            x={b.x}
+            y={b.y}
+            width={b.width}
+            height={b.height}
+            fill={seriesColor(b.index)}
+            stroke={emphasis === b.index ? EMPHASIS_STROKE : 'none'}
+            strokeWidth={emphasis === b.index ? 2.5 : 0}
+          >
+            <title>{`${b.label}: ${b.value}`}</title>
+          </rect>
+        ))}
+        <line x1={gutter} y1={geo.zeroY} x2={width} y2={geo.zeroY} stroke="var(--text-muted)" strokeWidth={1} />
+        {geo.slots.map((s) => (
+          <text
+            key={`x-${s.index}`}
+            x={s.center}
+            y={height - 1}
+            fontSize={9}
+            textAnchor="middle"
+            fontWeight={emphasis === s.index ? 700 : undefined}
+            fill={emphasis === s.index ? 'var(--text)' : 'var(--text-muted)'}
+          >
+            {s.label}
+          </text>
+        ))}
+      </svg>
+      {missing.length > 0 && <p style={{ fontSize: 11, color: 'var(--text-muted)', margin: '4px 0 0' }}>値なし: {missing.join('・')}</p>}
     </figure>
   );
 }

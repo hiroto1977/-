@@ -38,17 +38,18 @@ const shown = (): string[] =>
     .filter((p) => !p.hidden)
     .map((p) => p.getAttribute('data-charts-panel') ?? '');
 
-describe('可視化 —— 3 つの図を面に分けて切り替える', () => {
-  it('面のボタンは台帳の名前と並びで出て、既定は折れ線だけが見える', async () => {
+describe('可視化 —— 図を面に分けて切り替える', () => {
+  it('面のボタンは台帳の名前と並びで出て、既定は連携だけが見える', async () => {
     await mount();
     const labels = Array.from(container.querySelectorAll('[data-charts-view]')).map((b) => b.textContent);
     expect(labels).toEqual(CHARTS_VIEWS.map((v) => v.label));
-    expect(shown()).toEqual(['line']);
-    expect(q('[data-charts-view="line"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(shown()).toEqual(['linked']);
+    expect(q('[data-charts-view="linked"]')!.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('面ごとに、その図の区画が入っている (どれも描いたまま)', async () => {
     await mount();
+    expect(q('[data-charts-panel="linked"]')!.textContent).toContain('連携する 4 つの図');
     expect(q('[data-charts-panel="line"]')!.textContent).toContain('折れ線グラフ');
     expect(q('[data-charts-panel="pie"]')!.textContent).toContain('円グラフ');
     expect(q('[data-charts-panel="radar"]')!.textContent).toContain('レーダーチャート');
@@ -78,9 +79,10 @@ describe('可視化 —— 3 つの図を面に分けて切り替える', () => 
     expect(shown()).toEqual(['radar']);
   });
 
-  it('最初の面の決め方: 面の鍵 → その面 / 読めない物 → 折れ線', () => {
+  it('最初の面の決め方: 面の鍵 → その面 / 読めない物 → 最初の面 (連携)', () => {
     expect(initialChartsView('pie')).toBe('pie');
-    expect(initialChartsView('nope')).toBe('line');
-    expect(initialChartsView(undefined)).toBe('line');
+    expect(initialChartsView('line')).toBe('line');
+    expect(initialChartsView('nope')).toBe('linked');
+    expect(initialChartsView(undefined)).toBe('linked');
   });
 });

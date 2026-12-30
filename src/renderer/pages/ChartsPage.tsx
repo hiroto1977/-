@@ -1,5 +1,6 @@
 /**
  * 可視化 — 折れ線 / 円 / レーダーの 3 種を仮想データで動かして確かめるページ。
+ * 最初の面「連携」は、1 つの表から折れ線・棒・円・レーダーの 4 つを同時に描く (`components/LinkedCharts`)。
  *
  * 「描画された」ことと「正しく描画された」ことは別なので、図の下に
  * **自己検査の結果**を出す。テストと同じ関数 (`runSelfCheck`) を呼ぶので、
@@ -8,6 +9,7 @@
 
 import { useMemo, useState, type ReactElement } from 'react';
 import { LineChartView, PieChartView, RadarChartView } from '../components/Charts';
+import { LinkedCharts } from '../components/LinkedCharts';
 import { Section } from '../components/StatusBar';
 import { CHART_DATASETS, findDataset, type ChartDataset } from '../data/chartFixtures';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
@@ -36,10 +38,10 @@ export interface ChartsPageProps {
   readonly datasets?: readonly ChartDataset[];
 }
 
-/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は折れ線。 */
+/** 移動の指示で預かった面 (コンシェルジュが名指す)。読めない鍵は、最初の面 (連携)。 */
 export function initialChartsView(view: unknown): ChartsViewKey {
   const hit = CHARTS_VIEWS.find((v) => v.key === view);
-  return hit ? hit.key : 'line';
+  return hit ? hit.key : 'linked';
 }
 
 export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): ReactElement {
@@ -67,7 +69,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
     <div className="page">
       <h1>可視化</h1>
       <p style={{ color: 'var(--text-mute, #888)', fontSize: 13 }}>
-        システムの数値を折れ線・円・レーダーで表示します。ここでは仮想データを流して
+        システムの数値を折れ線・棒・円・レーダーで表示します。ここでは仮想データを流して
         図と座標が正しいかを確かめられます（外部ライブラリなし・SVG を自前で描画）。
       </p>
 
@@ -130,6 +132,23 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               {v.label}
             </button>
           ))}
+        </div>
+
+        <div {...panel('linked')}>
+          <Section title="連携する 4 つの図">
+            {dataset.table === undefined ? (
+              <p data-linked-none style={{ fontSize: 13 }}>
+                この題材には、連携して描く表がありません。上の「題材」で「{datasets.find((d) => d.table !== undefined)?.label ?? '表を持つ題材'}」を選んでください。
+              </p>
+            ) : (
+              <>
+                <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '0 0 8px' }}>
+                  時点と項目を選ぶと、4 つの図が同時に変わります。
+                </p>
+                <LinkedCharts key={dataset.id} table={dataset.table} unit={dataset.unit} label={dataset.label} />
+              </>
+            )}
+          </Section>
         </div>
 
         <div {...panel('line')}>

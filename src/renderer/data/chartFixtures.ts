@@ -16,6 +16,7 @@
  */
 
 import type { LineSeries, PieSlice, RadarSeries } from './charts';
+import { linkedViews, type LinkedTable } from './linkedCharts';
 
 /**
  * 線形合同法 (Numerical Recipes のパラメータ)。
@@ -81,6 +82,20 @@ export interface ChartDataset {
   readonly radar: readonly RadarSeries[];
   /** 値の単位 (軸ラベルの補助表示用)。 */
   readonly unit: string;
+  /**
+   * 連携する図の表 (項目 × 時点)。持つ題材では、折れ線・円・レーダーもこの表から導く (`fromTable`)。
+   * 持たない題材は、3 つの図が別々の見本を持つ (連携の面では「表がありません」と言う)。
+   */
+  readonly table?: LinkedTable;
+}
+
+/**
+ * 表を 1 つ持つ題材を作る。折れ線・円・レーダーは、表のいちばん新しい時点から導く ——
+ * 連携の面と 1 つずつの面が、同じ数を描く。
+ */
+function fromTable(head: Pick<ChartDataset, 'id' | 'label' | 'description' | 'unit'>, table: LinkedTable): ChartDataset {
+  const v = linkedViews(table);
+  return { ...head, table, xLabels: table.cols, line: v.line, pie: v.pie, radarAxes: v.radarAxes, radar: v.radar };
 }
 
 /**
@@ -92,6 +107,44 @@ export interface ChartDataset {
  * 目で確かめられるようにするため。
  */
 export const CHART_DATASETS: readonly ChartDataset[] = [
+  fromTable(
+    {
+      id: 'channels',
+      label: '売り先ごとの売上 (月次)',
+      description: '5 つの売り先の月ごとの売上。1 つの表から、折れ線・棒・円・レーダーを同時に描く (連携の面)。',
+      unit: '万円',
+    },
+    {
+      rows: ['店頭', '通販', '卸売', '催事', '定期便'],
+      cols: MONTH_LABELS,
+      values: [
+        syntheticSeries(711, 12, 420, 0.1, 0.01),
+        syntheticSeries(712, 12, 260, 0.15, 0.04),
+        syntheticSeries(713, 12, 180, 0.12, 0),
+        syntheticSeries(714, 12, 60, 0.6, 0),
+        syntheticSeries(715, 12, 90, 0.05, 0.03),
+      ],
+    },
+  ),
+  fromTable(
+    {
+      id: 'costs',
+      label: '費用の内訳 (月次)',
+      description: '5 つの費用の月ごとの額。どの費用が大きいか・いつ増えたかを、4 つの図で見比べる (連携の面)。',
+      unit: '万円',
+    },
+    {
+      rows: ['仕入', '人件費', '家賃', '広告', 'その他'],
+      cols: MONTH_LABELS,
+      values: [
+        syntheticSeries(721, 12, 520, 0.1, 0.01),
+        syntheticSeries(722, 12, 260, 0.04, 0.005),
+        syntheticSeries(723, 12, 80, 0, 0),
+        syntheticSeries(724, 12, 40, 0.7, 0),
+        syntheticSeries(725, 12, 55, 0.3, 0),
+      ],
+    },
+  ),
   {
     id: 'finance',
     label: '財務 (月次)',
