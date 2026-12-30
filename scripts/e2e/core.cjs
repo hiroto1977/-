@@ -2219,6 +2219,87 @@ async function projectsSuite(browser) {
 }
 
 /**
+ * 可視化の「連携」の面を、自分の記録で描く (2026-12-30)。スマホの幅で、記録を入れて開き、まとめ方を替える。
+ *
+ * 見本の題材だけを開く全画面の走査 (opened suite) には、**自分の記録の題材の長い名前**が映らない ——
+ * 369px の実物で、題材の欄が右へ 463px まで出ており、折れ線の横軸の名前が縦軸の字と重なっていた (同日に直した)。
+ * 記録は保管層へ直に入れる (売上集計の入力欄を通す道は desktop suite が見ている)。
+ */
+async function chartsSuite(browser) {
+  console.log('--- 可視化の連携の面 (自分の記録・スマホ幅) ---');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  // 「かわいい」のデザインで測る: 題材の欄のはみ出しは、このデザインの欄の形 (字の大きさ・余白) でだけ出ていた。
+  await ctx.addInitScript(() => localStorage.setItem('servicehub.design', 'cute'));
+  const page = await ctx.newPage();
+  const errs = [];
+  collectErrors(page, errs);
+  await page.goto(FILE, { waitUntil: 'domcontentloaded' });
+  await setupVault(page);
+  await gotoService(page, '#charts', '[data-linked-charts]');
+  await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('business-hub-data');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const tx = db.transaction('records', 'readwrite');
+          const store = tx.objectStore('records');
+          const channels = ['shopify', 'amazon', 'base'];
+          let n = 0;
+          // 2098-04 から 14 か月。月ごとに 3 つの売り先 (額は決まった式で散らす)。
+          for (let m = 0; m < 14; m += 1) {
+            const month = `${2098 + Math.floor((m + 3) / 12)}-${String(((m + 3) % 12) + 1).padStart(2, '0')}`;
+            channels.forEach((channel, k) => {
+              n += 1;
+              store.put({ id: `e2e-chart-${n}`, collection: 'sales-entries', createdAt: 1000 + n, updatedAt: 1000 + n, data: { date: `${month}-10`, channel, amount: 50000 + ((m * 37 + k * 91) % 400) * 1000, orders: 1 } });
+            });
+          }
+          // 欄の幅は、いちばん長い題材の名前で決まる —— 名前のいちばん長い題材 (資金計画) も出しておく。
+          store.put({ id: 'e2e-chart-plan', collection: 'fund-plan', createdAt: 2000, updatedAt: 2000, data: { labor1: 240, labor2: 300, labor3: 360, other1: 120, other2: 150, other3: 180 } });
+          tx.oncomplete = () => {
+            db.close();
+            resolve(n);
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await gotoService(page, '#charts', '[data-linked-charts]');
+  const picker = page.locator('select[aria-label="データセット選択"]');
+  await page.waitForFunction(() => document.querySelector('select[aria-label="データセット選択"]')?.value === 'own-sales-channels', undefined, { timeout: 15000 });
+  const firstLabel = await picker.locator('option').first().innerText();
+  const labels = await picker.evaluate((el) => [...el.options].map((o) => o.textContent ?? ''));
+  ok(
+    firstLabel === '自分の記録: 売り先ごとの売上 (月次)' && labels.includes('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)'),
+    `charts: 記録を入れると、題材の先頭に自分の記録が出て、選ぶ前から描く。資金計画の題材も並ぶ (実際 ${firstLabel} / 題材 ${labels.length} 個)`,
+  );
+  const wideCount = () =>
+    page.evaluate(() => [...document.querySelectorAll('[data-linked-charts], [data-linked-charts] *, select')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  const wide = await wideCount();
+  ok(wide === 0, `charts: 自分の記録の長い題材の名前でも、幅 360px (かわいい) で右へはみ出す部品が無い (実際 ${wide} 件)`);
+  // 折れ線: 横軸の名前の行は、縦軸の目盛りの字のどれよりも下に在る (同じ行に重ならない)。
+  const rows = await page.evaluate(() => {
+    const svg = document.querySelector('[data-linked-chart="line"] svg[data-line-chart]');
+    const xs = [...svg.querySelectorAll('[data-chart-x-label]')].map((t) => t.getBoundingClientRect().top);
+    const ys = [...svg.querySelectorAll('text[text-anchor="end"]')].map((t) => t.getBoundingClientRect().bottom);
+    return { labels: xs.length, ticks: ys.length, gap: Math.min(...xs) - Math.max(...ys) };
+  });
+  ok(rows.labels === 12 && rows.ticks >= 2 && rows.gap >= 0, `charts: 折れ線の横軸の名前 (12 個) は、縦軸の目盛りの字より下の行に在る (実際 名前 ${rows.labels}・目盛り ${rows.ticks}・すき間 ${Math.round(rows.gap * 10) / 10}px)`);
+  await page.locator('select[aria-label="時点のまとめ方"]').selectOption('quarter');
+  await page.waitForFunction(() => document.querySelectorAll('select[aria-label="時点"] option').length === 5, undefined, { timeout: 15000 });
+  const quarter = { picked: await picker.inputValue(), last: await page.evaluate(() => [...(document.querySelector('select[aria-label="時点"]')?.options ?? [])].at(-1)?.textContent ?? ''), label: await picker.locator('option').first().innerText() };
+  ok(
+    quarter.picked === 'own-sales-channels' && quarter.last === '4〜6月' && quarter.label === '自分の記録: 売り先ごとの売上 (四半期)',
+    `charts: まとめ方を四半期にすると、同じ題材のまま 5 つの四半期に替わる (実際 ${quarter.picked} / ${quarter.last} / ${quarter.label})`,
+  );
+  const wideQuarter = await wideCount();
+  ok(wideQuarter === 0, `charts: 四半期の名前でも、幅 360px で右へはみ出す部品が無い (実際 ${wideQuarter} 件)`);
+  ok(errs.length === 0, `charts: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
+  await ctx.close();
+}
+
+/**
  * パスワード変更と、控えた 24 語での復旧 — **実 IndexedDB で通ること**。
  *
  * 2026-08-24 に 2 つ直した経路である。
@@ -6939,6 +7020,8 @@ function installWaitMarginRecorder(browser) {
     ['projects', projectsSuite, 8],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
     ['fundPlan', fundPlanSuite, 6],
+    // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
+    ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5
     ['village', villageSuite, 22],
