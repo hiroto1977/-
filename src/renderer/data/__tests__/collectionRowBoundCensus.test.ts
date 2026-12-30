@@ -65,6 +65,7 @@ const OTHER_BOUNDS: Readonly<Record<string, Bound>> = {
   'craft-chocolate-investments': { kind: 'latest-one', why: '設備投資の一覧は 1 記録の中にまとまる。最新の 1 件だけを採用し、行の一覧は描かない。' },
   'craft-chocolate-plan': { kind: 'latest-one', why: 'カカオ・クラフトチョコの試算の入力。最新の 1 件だけを採用して欄を開き、行の一覧は描かない。' },
   'fund-plan': { kind: 'latest-one', why: '3 年の資金計画の入力。最新の 1 件だけを採用して欄を開き、行の一覧は描かない (2026-12-30)。' },
+  'fund-plan-cycle': { kind: 'latest-one', why: '計画と実績の輪の記録。最新の 1 件だけを採用し、中の月は 36 か月までしか読まない (2026-12-30)。' },
   'hydroponics-control': { kind: 'latest-one', why: '水耕栽培の運転の設定。最新の 1 件だけを採用して目標域と調製を決め、行の一覧は描かない。' },
   'highlight-settings': { kind: 'latest-one', why: '経営ハイライトのしきい値。最新の 1 件だけを採用して判定に使い、行の一覧は描かない。' },
   'overview-overrides': {

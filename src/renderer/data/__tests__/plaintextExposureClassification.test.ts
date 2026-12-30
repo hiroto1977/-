@@ -95,6 +95,7 @@ const NOT_SENSITIVE: Readonly<Record<string, string>> = {
   'craft-chocolate-investments': '設備の名前と取得額・使う年数の一覧。人について語らない。',
   'craft-chocolate-plan': 'カカオの木の本数・仕込み・単価・稼働日などの試算の入力。数値だけで、人について語らない。',
   'fund-plan': '3 年の資金計画の入力 (売上・人件費の総額・借入ほか)。自社の額だけで、人について語らない。',
+  'fund-plan-cycle': '資金計画の月ごとの実績 (売上・支払い・月末の現金) と、差の理由・次にやる事。自社の額と自社の打ち手だけで、人について語る欄は無い。',
   'hydroponics-readings': '測定値と日時。人について語らない。',
   'hydroponics-batches': 'ロットの日程。人について語らない。',
   'hydroponics-control': '栽培の運転の目標域と調製の設定 (水温・EC・タンク容量ほか)。数だけ。',

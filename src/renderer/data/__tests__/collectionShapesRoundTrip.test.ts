@@ -39,6 +39,7 @@ import { HYDROPONICS_DEFAULTS } from '../hydroponicsSetup';
 import { DEFAULT_CROP_LIST } from '../../../shared/hydroponicCrops';
 import { BEE_PLAN_DEFAULTS, CHOCO_PLAN_DEFAULTS, FISH_PLAN_DEFAULTS } from '../farmSetup';
 import { FUND_PLAN_EXAMPLE, fundPlanForm, fundPlanOf } from '../fundPlan';
+import { fundCycleForm, fundCycleOf } from '../fundCycle';
 import { DEFAULT_INVESTMENTS, DEFAULT_SIDE_PRODUCTS, INVESTMENT_SPEC, SIDE_PRODUCT_SPEC } from '../../../shared/craftChocolate';
 import { BEE_PRODUCT_SPEC, DEFAULT_BEE_PRODUCTS } from '../../../shared/beekeeping';
 import { DEFAULT_FISH_SPECIES, FISH_SPECIES_SPEC } from '../../../shared/aquaculture';
@@ -206,6 +207,12 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
   it('fund-plan: 入力欄 → 保存する計画 (2026-12-30)', () => {
     roundTrips('fund-plan', fundPlanOf(fundPlanForm(FUND_PLAN_EXAMPLE)));
     roundTrips('fund-plan', fundPlanOf(fundPlanForm(null)));
+  });
+
+  it('fund-plan-cycle: 入力欄 → 保存する輪の記録 (2026-12-30)', () => {
+    const form = fundCycleForm({ months: [{ t: 2, sales: 90, cost: null, labor: 40, other: null, balance: 380, cause: '理由', action: '', done: false }] });
+    roundTrips('fund-plan-cycle', fundCycleOf(form));
+    roundTrips('fund-plan-cycle', fundCycleOf(fundCycleForm(null)));
   });
 
   it('hydroponics-readings / -batches / -control: 書く側の parse (パス 194)', () => {

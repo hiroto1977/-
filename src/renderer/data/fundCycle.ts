@@ -1,0 +1,327 @@
+/**
+ * 計画と実績の輪 (2026-12-30 · 利用者の依頼「3年の資金計画と連動して PDCA / OODA を常に回転させ、
+ * 棒・折れ線・円・レーダーで見られるように」)。
+ *
+ * 資金計画の 1 か月が 1 つの輪になる。月ごとに入れるのは 4 つ —— 実績・計画との差の理由・次にやる事・やった印。
+ * 同じ 4 つを、PDCA (計画 → 実行 → 評価 → 改善) と OODA (観察 → 状況判断 → 意思決定 → 行動) の 2 つの呼び方で見る。
+ * 1 か月を回し終えると、次の月の輪へ進む。
+ *
+ * 金額は資金計画と同じ **万円・税込み**。ここは純関数だけで、原因や打ち手はアプリが決めない (利用者が書く)。
+ */
+
+import { isCalendarMonth } from '../../shared/isoDate';
+import { isFiniteNumber } from '../../shared/num';
+import { clampToCeiling } from '../../shared/inputCeiling';
+import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
+import { readNumberOrNull } from './inputGuards';
+import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlanMonth, type FundPlanResult } from './fundPlan';
+
+export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
+
+/** 実績を入れる項目 (資金計画の月の表と同じ名前の欄)。 */
+export const CYCLE_ITEMS = ['sales', 'cost', 'labor', 'other', 'balance'] as const;
+export type CycleItem = (typeof CYCLE_ITEMS)[number];
+export const CYCLE_ITEM_LABELS: Readonly<Record<CycleItem, string>> = {
+  sales: '売上',
+  cost: '仕入れ',
+  labor: '人件費',
+  other: '経費',
+  balance: '月末の現金',
+};
+/** 理由・やる事の字数の天井。 */
+export const MAX_CYCLE_NOTE_CHARS = 200;
+
+/** 1 か月分の記録。数は万円で、入れていなければ null。 */
+export interface CycleMonth extends Readonly<Record<CycleItem, number | null>> {
+  /** 何か月目か (1〜36)。 */
+  readonly t: number;
+  readonly cause: string;
+  readonly action: string;
+  readonly done: boolean;
+}
+
+/** 保存する形 —— 何か入れた月だけを並べる。 */
+export interface FundCycle extends Record<string, unknown> {
+  readonly months: readonly CycleMonth[];
+}
+
+/** 1 か月分の入力欄。 */
+export interface CycleRowForm extends Readonly<Record<CycleItem, string>> {
+  readonly cause: string;
+  readonly action: string;
+  readonly done: boolean;
+}
+/** 入力欄は 36 か月ぶん (添字 = 何か月目か − 1)。 */
+export type FundCycleForm = readonly CycleRowForm[];
+
+const EMPTY_ROW: CycleRowForm = { sales: '', cost: '', labor: '', other: '', balance: '', cause: '', action: '', done: false };
+
+const noteOf = (v: unknown): string => (typeof v === 'string' ? clampToCeiling(v, MAX_CYCLE_NOTE_CHARS) : '');
+
+/** 保存値 → 入力欄。読めない月・読めない欄は空のまま (壊れた保存値で画面を落とさない)。 */
+export function fundCycleForm(saved: FundCycle | null): FundCycleForm {
+  const rows: CycleRowForm[] = Array.from({ length: FUND_PLAN_MONTHS }, () => EMPTY_ROW);
+  const months: readonly unknown[] = Array.isArray(saved?.months) ? saved.months : [];
+  for (const raw of months) {
+    const m: Readonly<Record<string, unknown>> = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+    const t = m.t;
+    if (!Number.isInteger(t) || (t as number) < 1 || (t as number) > FUND_PLAN_MONTHS) continue;
+    const row: Record<string, unknown> = { cause: noteOf(m.cause), action: noteOf(m.action), done: m.done === true };
+    for (const k of CYCLE_ITEMS) row[k] = isFiniteNumber(m[k]) ? String(m[k]) : '';
+    rows[(t as number) - 1] = row as unknown as CycleRowForm;
+  }
+  return rows;
+}
+
+/** 1 か月分の入力欄 → 記録。何も入れていなければ null。 */
+export function cycleMonthOf(row: CycleRowForm, t: number): CycleMonth | null {
+  const out = {
+    t,
+    sales: readNumberOrNull(row.sales),
+    cost: readNumberOrNull(row.cost),
+    labor: readNumberOrNull(row.labor),
+    other: readNumberOrNull(row.other),
+    balance: readNumberOrNull(row.balance),
+    cause: row.cause.trim(),
+    action: row.action.trim(),
+    done: row.done,
+  };
+  return hasActual(out) || out.cause !== '' || out.action !== '' || out.done ? out : null;
+}
+
+/** 入力欄 → 36 か月ぶんの記録 (入れていない月は null)。 */
+export function cycleMonths(form: FundCycleForm): readonly (CycleMonth | null)[] {
+  return form.map((row, i) => cycleMonthOf(row, i + 1));
+}
+
+/** 入力欄 → 保存する形。 */
+export function fundCycleOf(form: FundCycleForm): FundCycle {
+  return { months: cycleMonths(form).filter((m): m is CycleMonth => m !== null) };
+}
+
+function hasActual(m: Readonly<Record<CycleItem, number | null>>): boolean {
+  return CYCLE_ITEMS.some((k) => m[k] !== null);
+}
+
+/** 輪の呼び方。段は 4 つで、左から順に進む。 */
+export const CYCLE_MODES = {
+  pdca: { label: 'PDCA', steps: ['計画', '実行', '評価', '改善'] },
+  ooda: { label: 'OODA', steps: ['観察', '状況判断', '意思決定', '行動'] },
+} as const;
+export type CycleMode = keyof typeof CYCLE_MODES;
+export const CYCLE_STEPS = 4;
+
+/** 月ごとに入れる 4 つ (実績・理由・やる事・やった印) が、入っているか。 */
+function marks(m: CycleMonth | null): readonly [boolean, boolean, boolean, boolean] {
+  return m === null ? [false, false, false, false] : [hasActual(m), m.cause !== '', m.action !== '', m.done];
+}
+
+/** 次に入れる物 (4 つのうち、最初に欠けている物)。回し終えていれば 4。 */
+function missing(m: CycleMonth | null): number {
+  const at = marks(m).indexOf(false);
+  return at === -1 ? CYCLE_STEPS : at;
+}
+
+/** この月の輪を回し終えたか (4 つとも入っている)。 */
+export function cycleDone(m: CycleMonth | null): boolean {
+  return missing(m) === CYCLE_STEPS;
+}
+
+/**
+ * 何段まで済んだか (0〜4)。4 は回し終えた。
+ * PDCA の「計画」は資金計画そのものなので、初めから済んでいる。「改善」は、やる事を決めて、やった印が付いて済む。
+ * OODA の 4 段は、入れる 4 つと 1 つずつ対応する。
+ */
+export function cycleProgress(m: CycleMonth | null, mode: CycleMode): number {
+  const at = missing(m);
+  if (mode === 'ooda') return at;
+  return at === CYCLE_STEPS ? CYCLE_STEPS : Math.min(at + 1, CYCLE_STEPS - 1);
+}
+
+const NEXT_THINGS = [
+  '実績 (売上・支払い・月末の現金) を入れる',
+  '計画との差の理由を書く',
+  '次にやる事を 1 つ決めて書く',
+  '決めた事をやったら、やった印を付ける',
+] as const;
+
+/** 今日が、計画の何か月目か。1 か月目の年月を決めていない・今日が読めないときは null (範囲の外の数もそのまま返す)。 */
+export function planMonthIndex(start: string, today: string): number | null {
+  const now = today.slice(0, 7);
+  if (!isCalendarMonth(start) || !isCalendarMonth(now)) return null;
+  const at = (s: string): number => Number(s.slice(0, 4)) * 12 + Number(s.slice(5, 7));
+  return at(now) - at(start) + 1;
+}
+
+const clampMonth = (t: number): number => Math.min(Math.max(t, 1), FUND_PLAN_MONTHS);
+
+/**
+ * いま回している月。途中の輪が在ればその月 (いちばん古い物)。無ければ、最後に入れた月の次。
+ * まだ何も入れていなくて、今日が計画の何か月目か分かるなら、終わったばかりの月 (先月) から始める。
+ */
+export function cycleFocus(months: readonly (CycleMonth | null)[], nowT: number | null): number {
+  const open = months.find((m) => m !== null && !cycleDone(m));
+  if (open) return open.t;
+  const last = Math.max(0, ...months.map((m) => m?.t ?? 0));
+  return clampMonth(last === 0 && nowT !== null ? nowT - 1 : last + 1);
+}
+
+/** 回し終えた輪の数。 */
+export function cycleRotations(months: readonly (CycleMonth | null)[]): number {
+  return months.filter(cycleDone).length;
+}
+
+/** 計画と実績の差 (1 項目)。実績を入れていなければ差も比も null。比は計画が 0 より大きいときだけ。 */
+export interface CycleGap {
+  readonly item: CycleItem;
+  readonly plan: number;
+  readonly actual: number | null;
+  readonly diff: number | null;
+  readonly pct: number | null;
+}
+
+export function cycleGaps(plan: FundPlanMonth, m: CycleMonth | null): readonly CycleGap[] {
+  return CYCLE_ITEMS.map((item) => {
+    const actual = m?.[item] ?? null;
+    const planned = plan[item];
+    return {
+      item,
+      plan: planned,
+      actual,
+      diff: actual === null ? null : actual - planned,
+      pct: actual === null || !(planned > 0) ? null : (actual / planned) * 100,
+    };
+  });
+}
+
+/** 実績の現金と計画の差が、そのまま続いたときの見通し。月末の現金の実績が 1 つも無ければ null。 */
+export interface CycleOutlook {
+  /** 月末の現金の実績が在る、いちばん新しい月。 */
+  readonly t: number;
+  /** 実績 − 計画 (万円)。 */
+  readonly shift: number;
+  /** その後の月で、いちばん少ない月末 (後の月が無ければ null)。 */
+  readonly lowest: { readonly t: number; readonly balance: number } | null;
+  /** その後の月で、最初に足りなくなる月 (無ければ 0)。 */
+  readonly firstShort: number;
+}
+
+export function cycleOutlook(result: FundPlanResult, months: readonly (CycleMonth | null)[]): CycleOutlook | null {
+  const known = months.filter((m): m is CycleMonth & { balance: number } => m !== null && m.balance !== null);
+  const latest = known[known.length - 1];
+  const plan = latest && result.months[latest.t - 1];
+  if (!latest || !plan) return null;
+  const shift = latest.balance - plan.balance;
+  const after = result.months.slice(latest.t).map((m) => ({ t: m.t, balance: m.balance + shift }));
+  const lowest = after.reduce<{ t: number; balance: number } | null>((a, m) => (a === null || m.balance < a.balance ? m : a), null);
+  return { t: latest.t, shift, lowest, firstShort: after.find((m) => m.balance < 0)?.t ?? 0 };
+}
+
+const pctText = (pct: number): string => `${Math.round(pct)}%`;
+const moreLess = (diff: number): string => `${manText(Math.abs(diff))}万円${diff < 0 ? '少ない' : '多い'}`;
+
+/**
+ * いまの輪を文で言う (図だけに頼らない)。1 行目は段と次にやる事・2 行目は計画といちばん差が大きい項目・
+ * 3 行目は現金の見通し。原因は言わない (差の事実だけ)。
+ */
+export function cycleSummary(
+  result: FundPlanResult,
+  months: readonly (CycleMonth | null)[],
+  t: number,
+  mode: CycleMode,
+  start: string,
+): readonly string[] {
+  const label = (at: number): string => planMonthLabel(start, at, true);
+  const m = months[t - 1] ?? null;
+  const plan = result.months[t - 1];
+  if (!plan) return [];
+  const { steps, label: name } = CYCLE_MODES[mode];
+  const p = cycleProgress(m, mode);
+  const lines: string[] = [
+    p === CYCLE_STEPS
+      ? `${label(t)}の輪は回し終えました。`
+      : `${label(t)}の輪は、${name} の「${steps[p] as string}」の段です。次にやる事: ${NEXT_THINGS[missing(m)] as string}。`,
+  ];
+  const gaps = cycleGaps(plan, m).filter((g): g is CycleGap & { diff: number } => g.diff !== null && g.item !== 'balance' && Math.round(g.diff) !== 0);
+  if (gaps.length > 0) {
+    const top = gaps.reduce((a, g) => (Math.abs(g.diff) > Math.abs(a.diff) ? g : a));
+    lines.push(`計画といちばん差が大きいのは「${CYCLE_ITEM_LABELS[top.item]}」で、計画より ${moreLess(top.diff)}です${top.pct === null ? '' : ` (計画の ${pctText(top.pct)})`}。`);
+  }
+  const o = cycleOutlook(result, months);
+  if (o !== null) {
+    const head = Math.round(o.shift) === 0 ? `${label(o.t)}の月末の現金は、計画どおりです。` : `${label(o.t)}の月末の現金は、計画より ${moreLess(o.shift)}です。`;
+    const tail =
+      o.lowest === null
+        ? ''
+        : o.firstShort > 0
+          ? `この差がそのまま続くと、${label(o.firstShort)}に現金が足りなくなります。`
+          : `この差がそのまま続いても、いちばん少ない${label(o.lowest.t)}で ${manText(o.lowest.balance)}万円残ります。`;
+    lines.push(head + tail);
+  }
+  return lines;
+}
+
+/** レーダーの目盛りの上端 (計画どおりが 100)。 */
+export const CYCLE_RADAR_MAX = 200;
+export const CYCLE_PLAN_LABEL = '計画';
+export const CYCLE_ACTUAL_LABEL = '実績';
+export const CYCLE_AVERAGE_LABEL = '入れた月の平均';
+export const CYCLE_DONE_LABEL = '回し終えた';
+
+export interface CycleViews {
+  /** 折れ線: 選んだ月の年の、月末の現金 (計画と実績)。 */
+  readonly line: readonly LineSeries[];
+  readonly lineLabels: readonly string[];
+  /** 折れ線の中の、選んだ月の位置。 */
+  readonly lineMark: number;
+  /** 棒: 選んだ月の、実績 − 計画 (万円)。 */
+  readonly bars: readonly BarInput[];
+  /** 円: 選んだ月までの輪が、いまどの段に在るか (月の数)。 */
+  readonly pie: readonly PieSlice[];
+  /** レーダー: 実績 ÷ 計画 (%)。選んだ月と、入れた月の平均。 */
+  readonly radarAxes: readonly string[];
+  readonly radar: readonly RadarSeries[];
+}
+
+const mean = (xs: readonly number[]): number => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
+/** レーダーに置く値。比が無い項目は中心 (0)・上端を超える比は上端。 */
+const onRadar = (pct: number | null): number => Math.round(Math.min(Math.max(pct ?? 0, 0), CYCLE_RADAR_MAX) * 10) / 10;
+
+/** 選んだ月から、4 つの図の入力を作る (4 つとも同じ月・同じ記録から導く)。 */
+export function cycleViews(
+  result: FundPlanResult,
+  months: readonly (CycleMonth | null)[],
+  t: number,
+  mode: CycleMode,
+  start: string,
+): CycleViews {
+  const at = clampMonth(t);
+  const from = Math.floor((at - 1) / 12) * 12;
+  const year = result.months.slice(from, from + 12);
+  const gapsAt = (m: FundPlanMonth): readonly CycleGap[] => cycleGaps(m, months[m.t - 1] ?? null);
+  const selected = result.months[at - 1];
+  const gaps = selected ? gapsAt(selected) : [];
+  const through = Math.max(at, ...months.map((m) => m?.t ?? 0));
+  const { steps } = CYCLE_MODES[mode];
+  const counts = new Array<number>(CYCLE_STEPS + 1).fill(0);
+  for (const m of months.slice(0, through)) counts[cycleProgress(m, mode)]! += 1;
+  const all = result.months.map(gapsAt);
+  return {
+    line: [
+      { label: CYCLE_PLAN_LABEL, values: year.map((m) => m.balance) },
+      { label: CYCLE_ACTUAL_LABEL, values: year.map((m) => months[m.t - 1]?.balance ?? Number.NaN) },
+    ],
+    lineLabels: year.map((m) => planMonthLabel(start, m.t)),
+    lineMark: at - 1 - from,
+    bars: gaps.map((g) => ({ label: CYCLE_ITEM_LABELS[g.item], value: g.diff })),
+    pie: counts.map((value, p) => ({ label: p === CYCLE_STEPS ? CYCLE_DONE_LABEL : `「${steps[p] as string}」の段`, value })),
+    radarAxes: CYCLE_ITEMS.map((k) => CYCLE_ITEM_LABELS[k]),
+    radar: [
+      { label: selected ? planMonthLabel(start, at) : '', values: CYCLE_ITEMS.map((_, i) => onRadar(gaps[i]?.pct ?? null)) },
+      {
+        label: CYCLE_AVERAGE_LABEL,
+        values: CYCLE_ITEMS.map((_, i) => onRadar(mean(all.map((g) => g[i]?.pct ?? null).filter((v): v is number => v !== null)))),
+      },
+    ],
+  };
+}

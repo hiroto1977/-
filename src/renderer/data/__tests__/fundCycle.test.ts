@@ -1,0 +1,451 @@
+/**
+ * 計画と実績の輪 (PDCA / OODA) の純関数の検査 (2026-12-30)。
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  CYCLE_ACTUAL_LABEL,
+  CYCLE_AVERAGE_LABEL,
+  CYCLE_DONE_LABEL,
+  CYCLE_ITEMS,
+  CYCLE_ITEM_LABELS,
+  CYCLE_MODES,
+  CYCLE_PLAN_LABEL,
+  CYCLE_RADAR_MAX,
+  CYCLE_STEPS,
+  FUND_CYCLE_COLLECTION,
+  MAX_CYCLE_NOTE_CHARS,
+  cycleDone,
+  cycleFocus,
+  cycleGaps,
+  cycleMonthOf,
+  cycleMonths,
+  cycleOutlook,
+  cycleProgress,
+  cycleRotations,
+  cycleSummary,
+  cycleViews,
+  fundCycleForm,
+  fundCycleOf,
+  planMonthIndex,
+  type CycleMonth,
+  type CycleRowForm,
+  type FundCycle,
+} from '../fundCycle';
+import type { FundPlanMonth, FundPlanResult } from '../fundPlan';
+
+/** 計画: 毎月 売上 100・仕入れ 30・人件費 40・経費 20、月末の現金は 500 から毎月 10 ずつ減る (36 か月目は 150)。 */
+const planMonth = (t: number, over: Partial<FundPlanMonth> = {}): FundPlanMonth => ({
+  t, sales: 100, receipts: 100, cost: 30, labor: 40, other: 20, interest: 0, repay: 0, vat: 0, corp: 0, change: -10, balance: 510 - 10 * t, ...over,
+});
+const resultOf = (months: readonly FundPlanMonth[]): FundPlanResult => ({ months } as unknown as FundPlanResult);
+const RESULT = resultOf(Array.from({ length: 36 }, (_, i) => planMonth(i + 1)));
+
+const EMPTY: CycleRowForm = { sales: '', cost: '', labor: '', other: '', balance: '', cause: '', action: '', done: false };
+const month = (t: number, over: Partial<CycleMonth> = {}): CycleMonth => ({
+  t, sales: null, cost: null, labor: null, other: null, balance: null, cause: '', action: '', done: false, ...over,
+});
+/** 4 つとも入った月。 */
+const full = (t: number, over: Partial<CycleMonth> = {}): CycleMonth => month(t, { sales: 90, cause: '理由', action: 'やる事', done: true, ...over });
+/** 36 か月ぶんの並び (入れた月だけを置く)。 */
+const months = (...ms: readonly CycleMonth[]): (CycleMonth | null)[] => {
+  const out: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+  for (const m of ms) out[m.t - 1] = m;
+  return out;
+};
+
+describe('名前と天井', () => {
+  it('collection の名前・項目・段の数', () => {
+    expect(FUND_CYCLE_COLLECTION).toBe('fund-plan-cycle');
+    expect(CYCLE_ITEMS).toEqual(['sales', 'cost', 'labor', 'other', 'balance']);
+    expect(CYCLE_ITEM_LABELS).toEqual({ sales: '売上', cost: '仕入れ', labor: '人件費', other: '経費', balance: '月末の現金' });
+    expect(MAX_CYCLE_NOTE_CHARS).toBe(200);
+    expect(CYCLE_STEPS).toBe(4);
+    expect(CYCLE_RADAR_MAX).toBe(200);
+    expect(CYCLE_MODES).toEqual({
+      pdca: { label: 'PDCA', steps: ['計画', '実行', '評価', '改善'] },
+      ooda: { label: 'OODA', steps: ['観察', '状況判断', '意思決定', '行動'] },
+    });
+    expect([CYCLE_PLAN_LABEL, CYCLE_ACTUAL_LABEL, CYCLE_AVERAGE_LABEL, CYCLE_DONE_LABEL]).toEqual(['計画', '実績', '入れた月の平均', '回し終えた']);
+  });
+});
+
+describe('fundCycleForm —— 保存値 → 入力欄', () => {
+  it('保存が無ければ、36 か月ぶんの空の欄', () => {
+    const form = fundCycleForm(null);
+    expect(form).toHaveLength(36);
+    expect(form).toEqual(new Array(36).fill(EMPTY));
+  });
+
+  it('入れた月だけが埋まる (添字 = 何か月目か − 1)', () => {
+    const form = fundCycleForm({ months: [month(1, { sales: 90, balance: 0 }), month(36, { cost: 12.5, cause: '理由', action: 'やる事', done: true })] });
+    expect(form[0]).toEqual({ ...EMPTY, sales: '90', balance: '0' });
+    expect(form[35]).toEqual({ ...EMPTY, cost: '12.5', cause: '理由', action: 'やる事', done: true });
+    expect(form[1]).toEqual(EMPTY);
+  });
+
+  it('★ 壊れた保存値で落ちない —— 読めない月は飛ばし、読めない欄は空のまま', () => {
+    const broken = {
+      months: [
+        null,
+        'x',
+        42,
+        { t: 0, sales: 1 },
+        { t: 37, sales: 1 },
+        { t: 1.5, sales: 1 },
+        { t: '2', sales: 1 },
+        { t: 3, sales: '90', cost: Number.NaN, labor: Infinity, other: null, balance: {}, cause: 42, action: ['x'], done: 'true' },
+      ],
+    } as unknown as FundCycle;
+    const form = fundCycleForm(broken);
+    expect(form.slice(0, 2).concat(form.slice(3))).toEqual(new Array(35).fill(EMPTY));
+    // 3 か月目は月として読めるので、読める欄だけを採る (この標本では 1 つも読めない)。
+    expect(form[2]).toEqual(EMPTY);
+  });
+
+  it('months が配列でなければ、空の欄', () => {
+    for (const bad of [{ months: 'x' }, { months: { 0: month(1, { sales: 1 }) } }, {}, { months: null }]) {
+      expect(fundCycleForm(bad as unknown as FundCycle)).toEqual(new Array(36).fill(EMPTY));
+    }
+  });
+
+  it('同じ月が 2 つ在れば、後の物を採る', () => {
+    expect(fundCycleForm({ months: [month(4, { sales: 1 }), month(4, { sales: 2 })] })[3]!.sales).toBe('2');
+  });
+
+  it('理由とやる事は、天井の字数で切る', () => {
+    const long = 'あ'.repeat(MAX_CYCLE_NOTE_CHARS + 5);
+    const row = fundCycleForm({ months: [month(1, { cause: long, action: long })] })[0]!;
+    expect(row.cause).toBe('あ'.repeat(MAX_CYCLE_NOTE_CHARS));
+    expect(row.action).toBe('あ'.repeat(MAX_CYCLE_NOTE_CHARS));
+  });
+});
+
+describe('cycleMonthOf / cycleMonths / fundCycleOf —— 入力欄 → 記録', () => {
+  it('何も入れていない月は null', () => {
+    expect(cycleMonthOf(EMPTY, 1)).toBeNull();
+    expect(cycleMonthOf({ ...EMPTY, cause: '  ', action: ' ' }, 1)).toBeNull();
+  });
+
+  it.each([
+    ['sales', { sales: '90' }, { sales: 90 }],
+    ['cost', { cost: '30' }, { cost: 30 }],
+    ['labor', { labor: '40' }, { labor: 40 }],
+    ['other', { other: '0' }, { other: 0 }],
+    ['balance', { balance: '1,200' }, { balance: 1200 }],
+    ['cause', { cause: ' 理由 ' }, { cause: '理由' }],
+    ['action', { action: ' やる事 ' }, { action: 'やる事' }],
+    ['done', { done: true }, { done: true }],
+  ] as const)('%s だけ入れても、その月の記録になる', (_, patch, want) => {
+    expect(cycleMonthOf({ ...EMPTY, ...patch }, 7)).toEqual(month(7, want));
+  });
+
+  it('読めない数は、入れていない扱い (null)', () => {
+    expect(cycleMonthOf({ ...EMPTY, sales: 'abc', cause: '理由' }, 2)).toEqual(month(2, { cause: '理由' }));
+  });
+
+  it('cycleMonths は 36 か月ぶん・fundCycleOf は入れた月だけ', () => {
+    const form = fundCycleForm({ months: [month(2, { sales: 90 }), month(5, { done: true })] });
+    const all = cycleMonths(form);
+    expect(all).toHaveLength(36);
+    expect(all.map((m) => m?.t ?? 0).filter((t) => t > 0)).toEqual([2, 5]);
+    expect(all[1]).toEqual(month(2, { sales: 90 }));
+    expect(fundCycleOf(form)).toEqual({ months: [month(2, { sales: 90 }), month(5, { done: true })] });
+    expect(fundCycleOf(fundCycleForm(null))).toEqual({ months: [] });
+  });
+});
+
+describe('cycleProgress / cycleDone —— 何段まで済んだか', () => {
+  const states: readonly (readonly [string, CycleMonth | null, number, number])[] = [
+    ['記録なし', null, 1, 0],
+    ['理由だけ (実績が無い)', month(1, { cause: '理由', action: 'やる事', done: true }), 1, 0],
+    ['実績だけ', month(1, { balance: 0 }), 2, 1],
+    ['実績と、やる事 (理由が無い)', month(1, { sales: 1, action: 'やる事', done: true }), 2, 1],
+    ['実績と理由', month(1, { cost: 1, cause: '理由' }), 3, 2],
+    ['実績・理由・やる事 (やる前)', month(1, { labor: 1, cause: '理由', action: 'やる事' }), 3, 3],
+    ['実績・理由・やった印 (やる事が無い)', month(1, { other: 1, cause: '理由', done: true }), 3, 2],
+    ['4 つとも', full(1), 4, 4],
+  ];
+  it.each(states)('%s', (_, m, pdca, ooda) => {
+    expect(cycleProgress(m, 'pdca')).toBe(pdca);
+    expect(cycleProgress(m, 'ooda')).toBe(ooda);
+    expect(cycleDone(m)).toBe(ooda === 4);
+  });
+
+  it('項目のどれか 1 つでも入っていれば、実績が在る', () => {
+    for (const k of CYCLE_ITEMS) expect(cycleProgress(month(1, { [k]: 0 }), 'ooda')).toBe(1);
+  });
+});
+
+describe('planMonthIndex —— 今日が計画の何か月目か', () => {
+  it.each([
+    ['2027-04', '2027-04-01', 1],
+    ['2027-04', '2027-04-30', 1],
+    ['2027-04', '2027-05-01', 2],
+    ['2027-04', '2028-03-31', 12],
+    ['2027-04', '2028-04-01', 13],
+    ['2027-04', '2027-03-31', 0],
+    ['2027-04', '2026-04-01', -11],
+    ['2027-12', '2028-01-15', 2],
+    ['2027-04', '2031-04-01', 49],
+  ])('1 か月目が %s・今日が %s → %i', (start, today, want) => {
+    expect(planMonthIndex(start, today)).toBe(want);
+  });
+
+  it('1 か月目を決めていない・今日が読めないときは null', () => {
+    expect(planMonthIndex('', '2027-04-01')).toBeNull();
+    expect(planMonthIndex('2027-13', '2027-04-01')).toBeNull();
+    expect(planMonthIndex('2027-04', '')).toBeNull();
+    expect(planMonthIndex('2027-04', '2027-00-01')).toBeNull();
+  });
+});
+
+describe('cycleFocus / cycleRotations —— いま回している月', () => {
+  it('何も入れていなくて、今日も分からなければ 1 か月目', () => {
+    expect(cycleFocus(months(), null)).toBe(1);
+  });
+
+  it('何も入れていなければ、終わったばかりの月 (先月) から', () => {
+    expect(cycleFocus(months(), 5)).toBe(4);
+    expect(cycleFocus(months(), 2)).toBe(1);
+    expect(cycleFocus(months(), 1)).toBe(1);
+    expect(cycleFocus(months(), 0)).toBe(1);
+    expect(cycleFocus(months(), -3)).toBe(1);
+    expect(cycleFocus(months(), 37)).toBe(36);
+    expect(cycleFocus(months(), 60)).toBe(36);
+  });
+
+  it('途中の輪が在れば、その月 (いちばん古い物)', () => {
+    expect(cycleFocus(months(full(1), month(2, { sales: 1 }), month(4, { sales: 1 })), 9)).toBe(2);
+    expect(cycleFocus(months(month(3, { cause: '理由' })), null)).toBe(3);
+  });
+
+  it('途中の輪が無ければ、最後に入れた月の次 (今日が何か月目でも)', () => {
+    expect(cycleFocus(months(full(1), full(2)), 9)).toBe(3);
+    expect(cycleFocus(months(full(5)), null)).toBe(6);
+    expect(cycleFocus(months(full(36)), null)).toBe(36);
+  });
+
+  it('回し終えた輪の数', () => {
+    expect(cycleRotations(months())).toBe(0);
+    expect(cycleRotations(months(full(1), month(2, { sales: 1 }), full(9)))).toBe(2);
+  });
+});
+
+describe('cycleGaps —— 計画と実績の差', () => {
+  it('実績を入れていない項目は、差も比も null', () => {
+    expect(cycleGaps(planMonth(1), null)).toEqual([
+      { item: 'sales', plan: 100, actual: null, diff: null, pct: null },
+      { item: 'cost', plan: 30, actual: null, diff: null, pct: null },
+      { item: 'labor', plan: 40, actual: null, diff: null, pct: null },
+      { item: 'other', plan: 20, actual: null, diff: null, pct: null },
+      { item: 'balance', plan: 500, actual: null, diff: null, pct: null },
+    ]);
+  });
+
+  it('差は 実績 − 計画・比は 実績 ÷ 計画 (%)', () => {
+    const gaps = cycleGaps(planMonth(1), month(1, { sales: 88, cost: 30, labor: 50, other: 0, balance: 450 }));
+    expect(gaps.map((g) => [g.actual, g.diff, g.pct])).toEqual([
+      [88, -12, 88],
+      [30, 0, 100],
+      [50, 10, 125],
+      [0, -20, 0],
+      [450, -50, 90],
+    ]);
+  });
+
+  it('計画が 0 以下の項目は、差は出すが比は出さない', () => {
+    const gaps = cycleGaps(planMonth(1, { cost: 0, balance: -40 }), month(1, { cost: 5, balance: 10 }));
+    expect(gaps[1]).toEqual({ item: 'cost', plan: 0, actual: 5, diff: 5, pct: null });
+    expect(gaps[4]).toEqual({ item: 'balance', plan: -40, actual: 10, diff: 50, pct: null });
+  });
+});
+
+describe('cycleOutlook —— 現金の見通し', () => {
+  it('月末の現金の実績が 1 つも無ければ null', () => {
+    expect(cycleOutlook(RESULT, months())).toBeNull();
+    expect(cycleOutlook(RESULT, months(month(1, { sales: 90 })))).toBeNull();
+  });
+
+  it('いちばん新しい実績の差を、その後の月へそのまま足す', () => {
+    // 3 か月目: 計画 480・実績 450 (−30)。その後のいちばん少ない月は 36 か月目の 150 − 30 = 120。
+    const o = cycleOutlook(RESULT, months(month(1, { balance: 999 }), month(3, { balance: 450 }), month(5, { sales: 1 })));
+    expect(o).toEqual({ t: 3, shift: -30, lowest: { t: 36, balance: 120 }, firstShort: 0 });
+  });
+
+  it('足りなくなる最初の月', () => {
+    // 2 か月目: 計画 490・実績 300 (−190)。510 − 10t − 190 < 0 になる最初は t = 33。
+    const o = cycleOutlook(RESULT, months(month(2, { balance: 300 })));
+    expect(o).toEqual({ t: 2, shift: -190, lowest: { t: 36, balance: -40 }, firstShort: 33 });
+  });
+
+  it('ちょうど 0 は、足りないに入れない', () => {
+    // 36 か月目の計画 150 に −150 でちょうど 0。
+    expect(cycleOutlook(RESULT, months(month(1, { balance: 350 })))).toEqual({ t: 1, shift: -150, lowest: { t: 36, balance: 0 }, firstShort: 0 });
+  });
+
+  it('いちばん少ない月が 2 つ在れば、先の月', () => {
+    const flat = resultOf([planMonth(1, { balance: 100 }), planMonth(2, { balance: 50 }), planMonth(3, { balance: 50 }), planMonth(4, { balance: 80 })]);
+    expect(cycleOutlook(flat, [month(1, { balance: 110 }), null, null, null])?.lowest).toEqual({ t: 2, balance: 60 });
+  });
+
+  it('最後の月に実績が在れば、その後の月は無い', () => {
+    expect(cycleOutlook(RESULT, months(month(36, { balance: 200 })))).toEqual({ t: 36, shift: 50, lowest: null, firstShort: 0 });
+  });
+
+  it('計画に無い月の実績は、見通しに使わない', () => {
+    expect(cycleOutlook(resultOf([planMonth(1)]), [null, month(2, { balance: 1 })])).toBeNull();
+  });
+});
+
+describe('cycleSummary —— いまの輪を文で言う', () => {
+  it('計画に無い月は、何も言わない', () => {
+    expect(cycleSummary(RESULT, months(), 37, 'pdca', '')).toEqual([]);
+  });
+
+  it('記録が無い月 —— 段と、次にやる事 (呼び方ごと)', () => {
+    expect(cycleSummary(RESULT, months(), 2, 'pdca', '')).toEqual(['2か月目の輪は、PDCA の「実行」の段です。次にやる事: 実績 (売上・支払い・月末の現金) を入れる。']);
+    expect(cycleSummary(RESULT, months(), 2, 'ooda', '2027-04')).toEqual(['2027年5月の輪は、OODA の「観察」の段です。次にやる事: 実績 (売上・支払い・月末の現金) を入れる。']);
+  });
+
+  it.each([
+    [month(1, { sales: 100 }), '評価', '状況判断', '計画との差の理由を書く'],
+    [month(1, { sales: 100, cause: '理由' }), '改善', '意思決定', '次にやる事を 1 つ決めて書く'],
+    [month(1, { sales: 100, cause: '理由', action: 'やる事' }), '改善', '行動', '決めた事をやったら、やった印を付ける'],
+  ] as const)('段ごとの、次にやる事 %#', (m, pdca, ooda, next) => {
+    expect(cycleSummary(RESULT, months(m), 1, 'pdca', '')[0]).toBe(`1か月目の輪は、PDCA の「${pdca}」の段です。次にやる事: ${next}。`);
+    expect(cycleSummary(RESULT, months(m), 1, 'ooda', '')[0]).toBe(`1か月目の輪は、OODA の「${ooda}」の段です。次にやる事: ${next}。`);
+  });
+
+  it('回し終えた月', () => {
+    expect(cycleSummary(RESULT, months(full(1, { sales: 100 })), 1, 'pdca', '')).toEqual(['1か月目の輪は回し終えました。']);
+    expect(cycleSummary(RESULT, months(full(1, { sales: 100 })), 1, 'ooda', '')).toEqual(['1か月目の輪は回し終えました。']);
+  });
+
+  it('計画といちばん差が大きい項目 (月末の現金は除く・差が 0 の項目は除く)', () => {
+    const m = month(1, { sales: 88, cost: 30, labor: 60, other: 20.4, balance: 100 });
+    const lines = cycleSummary(RESULT, months(m), 1, 'pdca', '');
+    expect(lines[1]).toBe('計画といちばん差が大きいのは「人件費」で、計画より 20万円多いです (計画の 150%)。');
+  });
+
+  it('少ないときの言い方・比が出せないときは比を言わない', () => {
+    expect(cycleSummary(RESULT, months(month(1, { sales: 88 })), 1, 'pdca', '')[1]).toBe('計画といちばん差が大きいのは「売上」で、計画より 12万円少ないです (計画の 88%)。');
+    const zero = resultOf([planMonth(1, { cost: 0 })]);
+    expect(cycleSummary(zero, [month(1, { cost: 7 })], 1, 'pdca', '')[1]).toBe('計画といちばん差が大きいのは「仕入れ」で、計画より 7万円多いです。');
+  });
+
+  it('差が同じ大きさなら、先の項目', () => {
+    expect(cycleSummary(RESULT, months(month(1, { sales: 110, cost: 20 })), 1, 'pdca', '')[1]).toContain('「売上」');
+  });
+
+  it('差が無ければ (四捨五入して 0)、差の行は出さない', () => {
+    expect(cycleSummary(RESULT, months(month(1, { sales: 100.4, cost: 29.6 })), 1, 'pdca', '')).toHaveLength(1);
+    // 0.5 は四捨五入して 1 になるので、出す。
+    expect(cycleSummary(RESULT, months(month(1, { sales: 100.5 })), 1, 'pdca', '')).toHaveLength(2);
+  });
+
+  it('現金の見通し —— 残る・足りなくなる・計画どおり・後の月が無い', () => {
+    const last = (ms: (CycleMonth | null)[], t = 1): string => cycleSummary(RESULT, ms, t, 'pdca', '2027-04').at(-1) as string;
+    expect(last(months(month(3, { balance: 450 })))).toBe('2027年6月の月末の現金は、計画より 30万円少ないです。この差がそのまま続いても、いちばん少ない2030年3月で 120万円残ります。');
+    expect(last(months(month(2, { balance: 300 })))).toBe('2027年5月の月末の現金は、計画より 190万円少ないです。この差がそのまま続くと、2029年12月に現金が足りなくなります。');
+    expect(last(months(month(2, { balance: 520 })))).toBe('2027年5月の月末の現金は、計画より 30万円多いです。この差がそのまま続いても、いちばん少ない2030年3月で 180万円残ります。');
+    expect(last(months(month(2, { balance: 490.4 })))).toBe('2027年5月の月末の現金は、計画どおりです。この差がそのまま続いても、いちばん少ない2030年3月で 150万円残ります。');
+    expect(last(months(month(36, { balance: 200 })), 36)).toBe('2030年3月の月末の現金は、計画より 50万円多いです。');
+  });
+
+  it('見通しは、見ている月ではなく、いちばん新しい実績から言う', () => {
+    const lines = cycleSummary(RESULT, months(month(3, { balance: 450 })), 1, 'pdca', '');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('3か月目の月末の現金は');
+  });
+});
+
+describe('cycleViews —— 4 つの図の入力', () => {
+  const recorded = months(
+    full(1, { sales: 90, cost: 30, labor: 44, other: 10, balance: 450 }),
+    month(2, { sales: 110, balance: 500 }),
+    month(14, { sales: 50, cause: '理由' }),
+  );
+
+  it('折れ線: 選んだ月の年の 12 か月 (計画と実績・実績の無い月は NaN)', () => {
+    const v = cycleViews(RESULT, recorded, 2, 'pdca', '2027-04');
+    expect(v.line.map((s) => s.label)).toEqual(['計画', '実績']);
+    expect(v.line[0]!.values).toEqual([500, 490, 480, 470, 460, 450, 440, 430, 420, 410, 400, 390]);
+    expect(v.line[1]!.values.slice(0, 2)).toEqual([450, 500]);
+    expect(v.line[1]!.values.slice(2).every((x) => Number.isNaN(x))).toBe(true);
+    expect(v.lineLabels).toEqual(['2027/4', '2027/5', '2027/6', '2027/7', '2027/8', '2027/9', '2027/10', '2027/11', '2027/12', '2028/1', '2028/2', '2028/3']);
+    expect(v.lineMark).toBe(1);
+  });
+
+  it('折れ線: 年の境目 (12 か月目は 1 年目・13 か月目は 2 年目)', () => {
+    const y1 = cycleViews(RESULT, recorded, 12, 'pdca', '');
+    expect([y1.lineLabels[0], y1.lineLabels[11], y1.lineMark]).toEqual(['1か月目', '12か月目', 11]);
+    const y2 = cycleViews(RESULT, recorded, 13, 'pdca', '');
+    expect([y2.lineLabels[0], y2.lineLabels[11], y2.lineMark]).toEqual(['13か月目', '24か月目', 0]);
+    expect(y2.line[0]!.values[0]).toBe(380);
+    const y3 = cycleViews(RESULT, recorded, 36, 'pdca', '');
+    expect([y3.lineLabels[0], y3.lineLabels[11], y3.lineMark]).toEqual(['25か月目', '36か月目', 11]);
+  });
+
+  it('棒: 選んだ月の 実績 − 計画 (入れていない項目は null)', () => {
+    expect(cycleViews(RESULT, recorded, 1, 'pdca', '').bars).toEqual([
+      { label: '売上', value: -10 },
+      { label: '仕入れ', value: 0 },
+      { label: '人件費', value: 4 },
+      { label: '経費', value: -10 },
+      { label: '月末の現金', value: -50 },
+    ]);
+    expect(cycleViews(RESULT, recorded, 2, 'pdca', '').bars.map((b) => b.value)).toEqual([10, null, null, null, 10]);
+    expect(cycleViews(RESULT, recorded, 3, 'pdca', '').bars.map((b) => b.value)).toEqual([null, null, null, null, null]);
+  });
+
+  it('円: 1 か月目から、見ている月と記録の在る月までを、段ごとに数える (呼び方ごと)', () => {
+    // 記録は 14 か月目まで: 1 = 回し終えた・2 = 実績だけ・14 = 実績と理由・ほか 11 か月は記録なし。
+    expect(cycleViews(RESULT, recorded, 1, 'pdca', '').pie).toEqual([
+      { label: '「計画」の段', value: 0 },
+      { label: '「実行」の段', value: 11 },
+      { label: '「評価」の段', value: 1 },
+      { label: '「改善」の段', value: 1 },
+      { label: '回し終えた', value: 1 },
+    ]);
+    expect(cycleViews(RESULT, recorded, 1, 'ooda', '').pie).toEqual([
+      { label: '「観察」の段', value: 11 },
+      { label: '「状況判断」の段', value: 1 },
+      { label: '「意思決定」の段', value: 1 },
+      { label: '「行動」の段', value: 0 },
+      { label: '回し終えた', value: 1 },
+    ]);
+    // 見ている月のほうが後なら、そこまで数える。
+    expect(cycleViews(RESULT, recorded, 20, 'ooda', '').pie.map((s) => s.value)).toEqual([17, 1, 1, 0, 1]);
+    expect(cycleViews(RESULT, months(), 3, 'ooda', '').pie.map((s) => s.value)).toEqual([3, 0, 0, 0, 0]);
+  });
+
+  it('レーダー: 実績 ÷ 計画 (%)。選んだ月と、入れた月の平均', () => {
+    const v = cycleViews(RESULT, recorded, 1, 'pdca', '2027-04');
+    expect(v.radarAxes).toEqual(['売上', '仕入れ', '人件費', '経費', '月末の現金']);
+    expect(v.radar.map((s) => s.label)).toEqual(['2027/4', '入れた月の平均']);
+    expect(v.radar[0]!.values).toEqual([90, 100, 110, 50, 90]);
+    // 売上の平均は (90 + 110 + 50) ÷ 3・月末の現金は (90 + 500 ÷ 490 × 100) ÷ 2。
+    expect(v.radar[1]!.values).toEqual([83.3, 100, 110, 50, 96]);
+  });
+
+  it('レーダー: 入れていない項目は中心 (0)・上端を超える比は上端・マイナスは 0', () => {
+    expect(cycleViews(RESULT, recorded, 3, 'pdca', '').radar[0]!.values).toEqual([0, 0, 0, 0, 0]);
+    const wild = months(month(1, { sales: 250, cost: 60.04, other: -5 }));
+    expect(cycleViews(RESULT, wild, 1, 'pdca', '').radar[0]!.values).toEqual([200, 200, 0, 0, 0]);
+    expect(cycleViews(RESULT, months(month(1, { cost: 30.04 })), 1, 'pdca', '').radar[0]!.values[1]).toBe(100.1);
+    expect(cycleViews(RESULT, months(), 1, 'pdca', '').radar[1]!.values).toEqual([0, 0, 0, 0, 0]);
+  });
+
+  it('範囲の外の月は、端の月に寄せる', () => {
+    expect(cycleViews(RESULT, recorded, 0, 'pdca', '').lineMark).toBe(0);
+    expect(cycleViews(RESULT, recorded, 99, 'pdca', '').radar[0]!.label).toBe('36か月目');
+    expect(cycleViews(RESULT, recorded, 99, 'pdca', '').lineMark).toBe(11);
+  });
+
+  it('計画の月が無いとき、棒は空・レーダーの名前は空', () => {
+    const v = cycleViews(resultOf([]), months(), 1, 'pdca', '');
+    expect(v.bars).toEqual([]);
+    expect(v.line.map((s) => s.values)).toEqual([[], []]);
+    expect(v.radar[0]).toEqual({ label: '', values: [0, 0, 0, 0, 0] });
+  });
+});

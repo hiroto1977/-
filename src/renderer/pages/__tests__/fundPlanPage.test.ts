@@ -80,7 +80,8 @@ describe('入れて、見る', () => {
   it('欄は全部の鍵を 1 つずつ持ち、打つと数字が変わる', async () => {
     await seedPlan();
     await mount();
-    expect(all('[data-guard]')).toHaveLength(FUND_PLAN_NUMBER_KEYS.length);
+    // 輪の面の実績の欄 (5 つ) は、計画の欄に数えない。
+    expect(all('[data-guard]').filter((e) => e.closest('[data-fund-cycle]') === null)).toHaveLength(FUND_PLAN_NUMBER_KEYS.length);
     await set('自己資金 (万円)', '1,500');
     expect(text('[data-fund-lowest]')).toBe('1,351万円');
     await set('1 か月目 (開業の月)', '2027-04');
@@ -252,5 +253,43 @@ describe('紙と前提', () => {
     const before = await at20();
     await act(async () => void (await getRecordStore().insert(PARAMETER_OVERRIDES_COLLECTION, { values: { 'fundPlan.corporateInterimLine': 100_000_000 } })));
     await settleUntil(() => text('[data-fund-month="20"]') !== before, '20 か月目の税金が変わる');
+  });
+});
+
+describe('計画と実績の輪 (PDCA / OODA)', () => {
+  const planCell = (item: string): string => q(`[data-cycle-gap="${item}"]`)!.querySelectorAll('td')[1]!.textContent ?? '';
+
+  it('計画が空の間は出さず、数字を入れると出る', async () => {
+    await mount();
+    expect(q('[data-fund-cycle]')).toBeNull();
+    await click('[data-fund-example]');
+    await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
+    expect(all('[data-cycle-chart]')).toHaveLength(4);
+    expect(text('[data-cycle-summary]')).toContain('1か月目の輪は、PDCA の「実行」の段です。');
+  });
+
+  it('★ 比べる相手は計画どおりの数字 (「もし」を選んでも変わらない)・計画を直すと変わる', async () => {
+    await seedPlan();
+    await mount();
+    await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
+    const before = planCell('sales');
+    expect(Number(before)).toBeGreaterThan(0);
+    await set('売上は計画の何パーセントか', '50');
+    expect(planCell('sales')).toBe(before);
+    await set('軽減の売上 1年目', '1200');
+    expect(planCell('sales')).not.toBe(before);
+  });
+
+  it('1 か月目の年月を入れると、輪の月も年月で呼ぶ', async () => {
+    await seedPlan({ start: '2027-04' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2027, 7, 10));
+    try {
+      await mount();
+      await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
+      expect(text('[data-cycle-summary]')).toContain('2027年7月の輪は、');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

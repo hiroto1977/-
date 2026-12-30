@@ -2142,6 +2142,26 @@ async function fundPlanSuite(browser) {
   await gotoService(page, '#fund-plan', '[data-fund-summary]');
   const kept = await page.getByLabel('自己資金 (万円)').inputValue();
   ok(kept === '650', `fundPlan: 開き直しても計画が残る (実際 ${kept})`);
+  // 計画と実績の輪 (PDCA / OODA · 2026-12-30): 実績・理由・やる事・やった印を入れて保存すると、次の月の輪へ進む。
+  await page.waitForSelector('[data-cycle-save]', { timeout: 15000 });
+  await page.getByLabel('売上の実績 (万円)').fill('80');
+  await page.getByLabel('月末の現金の実績 (万円)').fill('300');
+  await page.getByLabel('計画との差の理由').fill('雨の日が多かった');
+  await page.getByLabel('次にやる事').fill('持ち帰りを試す');
+  await page.getByLabel('決めた事をやった').click();
+  await page.locator('[data-cycle-save]').click();
+  await page.waitForSelector('[data-cycle-saved]', { timeout: 15000 });
+  const turned = await page.locator('[data-cycle-rotations]').innerText();
+  ok(turned === '回し終えた輪: 1 回', `fundPlan: 4 つとも入れて保存すると、輪を 1 回、回し終える (実際 ${turned})`);
+  const cycleMonth = await page.getByLabel('輪を見る月').inputValue();
+  ok(cycleMonth === '2', `fundPlan: 回し終えると、次の月の輪へ進む (実際 ${cycleMonth} か月目)`);
+  await page.locator('[data-cycle-mode="ooda"]').click();
+  const oodaLine = await page.locator('[data-cycle-summary]').innerText();
+  ok(oodaLine.includes('OODA の「観察」の段'), 'fundPlan: OODA を選ぶと、同じ輪を観察からの段で言う');
+  const cycleCharts = await page.locator('[data-cycle-chart]:has(svg)').count();
+  ok(cycleCharts === 4, `fundPlan: 輪の 4 つの図 (折れ線・棒・円・レーダー) が描かれる (実際 ${cycleCharts} つ)`);
+  const cycleWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-cycle] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(cycleWide === 0, `fundPlan: 輪の面が幅 360px で右へはみ出さない (実際 ${cycleWide} 件)`);
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7060,7 +7080,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 6],
+    ['fundPlan', fundPlanSuite, 11],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
