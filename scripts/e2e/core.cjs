@@ -2158,6 +2158,8 @@ async function fundPlanSuite(browser) {
   await page.locator('[data-cycle-mode="ooda"]').click();
   const oodaLine = await page.locator('[data-cycle-summary]').innerText();
   ok(oodaLine.includes('OODA の「観察」の段'), 'fundPlan: OODA を選ぶと、同じ輪を観察からの段で言う');
+  // 棒は、実績の無い月では描かない (0 の棒にしない)。次の月の実績を 1 つ入れてから、4 つを数える。
+  await page.getByLabel('売上の実績 (万円)').fill('90');
   const cycleCharts = await page.locator('[data-cycle-chart]:has(svg)').count();
   ok(cycleCharts === 4, `fundPlan: 輪の 4 つの図 (折れ線・棒・円・レーダー) が描かれる (実際 ${cycleCharts} つ)`);
   const cycleWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-cycle] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
