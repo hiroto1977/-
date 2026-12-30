@@ -5,18 +5,26 @@
  * 記録の無い月の扱い (売上 = 0・実績 = 値なし) を留める。
  */
 import { describe, expect, it } from 'vitest';
-import { LINKED_MONTHS_MAX, LINKED_UNITS_MAX, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, salesChannelSource } from '../linkedSources';
+import { LINKED_MONTHS_MAX, LINKED_UNITS_MAX, UNNAMED_PROJECT_LABEL, fundPlanSource, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, projectCostSource, salesChannelSource, type OwnRecords } from '../linkedSources';
+import { FUND_PLAN_EXAMPLE } from '../fundPlan';
 import { readableSalesRows, type SalesEntry } from '../sales';
 import { readableKpiRows, type KpiActual } from '../kpiActuals';
 
 const sale = (date: string, channel: SalesEntry['channel'], amount: number): SalesEntry => ({ date, channel, amount, orders: 1 });
 const actual = (period: string, unit: string, revenue: number, more: Partial<KpiActual> = {}): KpiActual => ({ period, unit, revenue, cogs: 0, advertising: 0, sga: 0, depreciation: 0, ...more });
 
+const none: OwnRecords = { sales: [], actuals: [], projects: [], projectCosts: [], fundPlan: null };
+
 describe('月の並び', () => {
   it('いちばん古い月から新しい月まで、間の月も抜かずに並べる (年をまたぐ)', () => {
     expect(monthSpan(['2026-11', '2027-02', '2026-11'])).toEqual({ months: ['2026-11', '2026-12', '2027-01', '2027-02'], cut: 0 });
     expect(monthSpan(['2027-03'])).toEqual({ months: ['2027-03'], cut: 0 });
     expect(monthSpan([])).toEqual({ months: [], cut: 0 });
+  });
+
+  it('月として読めない字は入れない (輪が終わらなくなる字を渡しても、すぐ返る)', () => {
+    expect(monthSpan(['abc', '2027-03', '2027-13', 'zzzz-zz'])).toEqual({ months: ['2027-03'], cut: 0 });
+    expect(monthSpan(['c', 'u'])).toEqual({ months: [], cut: 0 });
   });
 
   it('新しいほうから 12 か月まで。入れなかった月の数を返す', () => {
@@ -144,9 +152,86 @@ describe('KPI 実績 → 費用 × 月', () => {
 
 describe('作れた表だけを並べる', () => {
   it('記録が無ければ空。売上だけ・実績だけなら、その分だけ', () => {
-    expect(ownLinkedSources([], [])).toEqual([]);
-    expect(ownLinkedSources([sale('2027-01-10', 'base', 1)], []).map((s) => s.id)).toEqual(['own-sales-channels']);
-    expect(ownLinkedSources([], [actual('2027-01', 'a', 1)]).map((s) => s.id)).toEqual(['own-kpi-units', 'own-kpi-costs']);
-    expect(ownLinkedSources([sale('2027-01-10', 'base', 1)], [actual('2027-01', 'a', 1)]).map((s) => s.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs']);
+    expect(ownLinkedSources(none)).toEqual([]);
+    expect(ownLinkedSources({ ...none, sales: [sale('2027-01-10', 'base', 1)] }).map((s) => s.id)).toEqual(['own-sales-channels']);
+    expect(ownLinkedSources({ ...none, actuals: [actual('2027-01', 'a', 1)] }).map((s) => s.id)).toEqual(['own-kpi-units', 'own-kpi-costs']);
+    expect(ownLinkedSources({ ...none, sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)] }).map((s) => s.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs']);
+  });
+});
+
+describe('プロジェクトの使ったお金 → プロジェクト × 月', () => {
+  const project = (key: string, name: string) => ({ key, name });
+  const cost = (project: string, date: string, amount: unknown) => ({ project, date, item: 'x', amount });
+  const projects = [project('p1', '新店の開業'), project('p2', 'サイトの作り直し')];
+
+  it('プロジェクトと月で合計し、万円にする。使った額の大きい順。記録の無い月は 0', () => {
+    const s = projectCostSource(projects, [cost('p1', '2027-01-10', 120_000), cost('p1', '2027-01-20', 30_000), cost('p2', '2027-03-02', 1_234_567), cost('p1', '2027-03-05', 50_000)])!;
+    expect(s.id).toBe('own-project-costs');
+    expect(s.label).toBe('自分の記録: プロジェクトごとの使ったお金 (月次)');
+    expect(s.description).toBe('「プロジェクト管理」に入れた「使ったお金」を、プロジェクトと月で合計した表。記録の無い月は 0。');
+    expect(s.unit).toBe('万円');
+    expect(s.table).toEqual({ rows: ['サイトの作り直し', '新店の開業'], cols: ['27/1月', '2月', '3月'], values: [[0, 0, 123.5], [15, 0, 5]] });
+    expect([s.dropped, s.note]).toEqual([0, '']);
+  });
+
+  it('日付・金額が読めない行と、プロジェクトが見つからない行は入れず、数を返す', () => {
+    const s = projectCostSource(projects, [cost('p1', '2027-01-10', 10_000), cost('p1', '2027-02-31', 10_000), cost('p1', '2027-01-11', '10000'), cost('p1', '2027-01-12', -1), cost('zz', '2027-01-13', 10_000)])!;
+    expect(s.table.values).toEqual([[1]]);
+    expect(s.dropped).toBe(4);
+    // 読める行が 1 つも無ければ、表を作らない。
+    expect(projectCostSource(projects, [cost('zz', '2027-01-13', 10_000)])).toBeNull();
+    expect(projectCostSource(projects, [])).toBeNull();
+  });
+
+  it('同じ額なら印の順。7 件目からは入れず、断りで言う。12 か月より前も断りで言う', () => {
+    const many = Array.from({ length: LINKED_UNITS_MAX + 2 }, (_, i) => project(`k${i}`, `計画${i}`));
+    const s = projectCostSource(many, [...[...many].reverse().map((p) => cost(p.key, '2027-03-01', 10_000)), cost('k7', '2027-03-02', 10_000), cost('k0', '2026-01-01', 10_000)])!;
+    expect(s.table.rows).toEqual(['計画7', '計画0', '計画1', '計画2', '計画3', '計画4']);
+    expect(s.table.cols).toHaveLength(LINKED_MONTHS_MAX);
+    // 並べる月より前の記録は、順位にも額にも入れない (k0 は 1 万円のまま)。
+    expect(s.table.values[1]![LINKED_MONTHS_MAX - 1]).toBe(1);
+    expect(s.note).toBe('いちばん新しい 12 か月を描いています（それより前の 3 か月は入れていません）。使った額の大きい 6 件を描いています（ほかの 2 件は入れていません）。');
+  });
+
+  it('名前の無いプロジェクトは呼び方を付け、同じ名前は 2 つ目から番号で見分ける', () => {
+    const s = projectCostSource([project('a', ''), project('b', '改装'), project('c', '改装'), project('d', '改装')], [cost('a', '2027-01-01', 40_000), cost('b', '2027-01-01', 30_000), cost('c', '2027-01-01', 20_000), cost('d', '2027-01-01', 10_000)])!;
+    expect(s.table.rows).toEqual([UNNAMED_PROJECT_LABEL, '改装', '改装 (2)', '改装 (3)']);
+    expect(UNNAMED_PROJECT_LABEL).toBe('名前の無いプロジェクト');
+  });
+});
+
+describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
+  it('計画に入れた額をそのまま並べる (売上は並べない)。仕入れは売上 × 原価率。借入は返済と利息の合計', () => {
+    const s = fundPlanSource({ ...FUND_PLAN_EXAMPLE, salesReduced1: 600, salesStandard1: 33, costPct: 35, labor1: 240, other1: 120, repay1: 5, interest1: 7 })!;
+    expect(s.id).toBe('own-fund-plan');
+    expect(s.label).toBe('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)');
+    expect(s.description).toBe('「3年の資金計画」に保存した計画の、年ごとのお金の出ていく先 (計画に入れた額・税込み)。仕入れは売上 × 原価率。税金と設備の投資は入れていません。');
+    expect(s.unit).toBe('万円');
+    expect(s.table.rows).toEqual(['仕入れ', '人件費', 'そのほかの経費', '借入の返済と利息']);
+    expect(s.table.cols).toEqual(['1年目', '2年目', '3年目']);
+    expect(s.table.values.map((row) => row[0])).toEqual([221.6, 240, 120, 12]);
+    expect([s.dropped, s.note]).toEqual([0, '']);
+  });
+
+  it('2 年目・3 年目は、その年の欄から取る', () => {
+    const s = fundPlanSource({ ...FUND_PLAN_EXAMPLE, salesReduced2: 900, salesStandard2: 0, salesReduced3: 1100, salesStandard3: 50, labor2: 300, labor3: 360, other2: 1, other3: 2, repay2: 100, repay3: 90, interest2: 14, interest3: 12 })!;
+    expect(s.table.values[0]!.slice(1)).toEqual([315, 402.5]);
+    expect(s.table.values[1]!.slice(1)).toEqual([300, 360]);
+    expect(s.table.values[2]!.slice(1)).toEqual([1, 2]);
+    expect(s.table.values[3]!.slice(1)).toEqual([114, 102]);
+  });
+
+  it('保存が無い・どの額も 0 なら作らない。壊れた欄とマイナスは 0 として読む', () => {
+    expect(fundPlanSource(null)).toBeNull();
+    expect(fundPlanSource({})).toBeNull();
+    expect(fundPlanSource({ labor1: 'abc', other1: -5, salesReduced1: Number.NaN })).toBeNull();
+    const s = fundPlanSource({ labor2: 10, other1: -5, salesReduced1: 'x' })!;
+    expect(s.table.values).toEqual([[0, 0, 0], [0, 10, 0], [0, 0, 0], [0, 0, 0]]);
+  });
+
+  it('全部の表: 作れた物だけを、売上 → 事業 → 費用 → プロジェクト → 資金計画 の順に', () => {
+    const all = ownLinkedSources({ sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE });
+    expect(all.map((x) => x.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs', 'own-project-costs', 'own-fund-plan']);
+    expect(ownLinkedSources({ ...none, fundPlan: FUND_PLAN_EXAMPLE }).map((x) => x.id)).toEqual(['own-fund-plan']);
   });
 });

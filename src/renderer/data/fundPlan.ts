@@ -27,7 +27,7 @@ export const MAX_LAG_MONTHS = 3;
 export const SINGLE_KEYS = ['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation', 'costPct', 'corpTaxPct'] as const;
 /** 年ごとに 3 つ在る数の欄。鍵は `salesReduced1`〜`salesReduced3` のように年を付ける。 */
 export const YEAR_ITEMS = ['salesReduced', 'salesStandard', 'labor', 'other', 'interest', 'repay'] as const;
-const YEARS = [1, 2, 3] as const;
+export const YEARS = [1, 2, 3] as const;
 
 type SingleKey = (typeof SINGLE_KEYS)[number];
 export type YearItem = (typeof YEAR_ITEMS)[number];

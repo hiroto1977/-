@@ -15,6 +15,9 @@ import { CHART_DATASETS, findDataset, fromTable, type ChartDataset } from '../da
 import { useCollection } from '../data/useCollection';
 import { SALES_COLLECTION, type SalesEntry } from '../data/sales';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
+import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../data/projects';
+import { FUND_PLAN_COLLECTION } from '../data/fundPlan';
+import { latestRecord } from '../data/latestRecord';
 import { ownLinkedSources } from '../data/linkedSources';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
 import { useOpenOnAttention } from '../components/useOpenOnAttention';
@@ -54,11 +57,25 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   // `TypeError: Cannot read properties of undefined (reading 'id')`)。
   // つまり下の自己検査が持つ「0 件は緑でも赤でもない」の枝は**到達不能**で、
   // 見本が空になった瞬間に画面は注記ではなく例外を出していた。
-  // 自分の記録 (売上集計・KPI 実績) から作れる表は、見本より先に並べる。選ぶ前は、並びの最初の題材を描く ——
+  // 自分の記録 (売上集計・KPI 実績・プロジェクトの使ったお金・保存した資金計画) から作れる表は、見本より先に並べる。選ぶ前は、並びの最初の題材を描く ——
   // 記録が届いたら、自分の記録が最初に出る (届く前の見本を選んだことにしない)。
   const { records: salesRecords } = useCollection<SalesEntry>(SALES_COLLECTION);
   const { records: kpiRecords } = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
-  const own = useMemo(() => ownLinkedSources(salesRecords.map((r) => r.data), kpiRecords.map((r) => r.data)), [salesRecords, kpiRecords]);
+  const { records: projectRecords } = useCollection<Record<string, unknown>>(PROJECTS_COLLECTION);
+  const { records: projectCostRecords } = useCollection<Record<string, unknown>>(PROJECT_COSTS_COLLECTION);
+  const { records: fundPlanRecords } = useCollection<Record<string, unknown>>(FUND_PLAN_COLLECTION);
+  const own = useMemo(
+    () =>
+      ownLinkedSources({
+        sales: salesRecords.map((r) => r.data),
+        actuals: kpiRecords.map((r) => r.data),
+        projects: projectRecords.map((r) => r.data),
+        projectCosts: projectCostRecords.map((r) => r.data),
+        // 資金計画は、いちばん新しい保存を採る (資金計画の画面と同じ 1 件)。
+        fundPlan: latestRecord(fundPlanRecords)?.data ?? null,
+      }),
+    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords],
+  );
   const choices = useMemo(() => [...own.map((s) => fromTable(s, s.table)), ...datasets], [own, datasets]);
   const [picked, setPicked] = useState<string | null>(null);
   const [donut, setDonut] = useState(false);
@@ -165,7 +182,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
                 )}
                 {own.length === 0 && (
                   <p data-linked-own-hint style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>
-                    いま描いているのは見本の数字です。「売上集計」か「経営指標・損益分岐点」の画面に記録を入れると、題材に「自分の記録」が出て、自分の数字で同じ図を描けます。
+                    いま描いているのは見本の数字です。「売上集計」「経営指標・損益分岐点」「プロジェクト管理」に記録を入れるか、「3年の資金計画」を保存すると、題材に自分の数字が出て、自分の数字で同じ図を描けます。
                   </p>
                 )}
               </>

@@ -204,6 +204,10 @@ const SITES: readonly Site[] = [
     why: '3 年の資金計画の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
   },
   {
+    file: 'src/renderer/pages/ChartsPage.tsx', fn: 'ChartsPage', callee: L, arg: null, kind: 'adopts', constant: 'FUND_PLAN_COLLECTION',
+    why: '可視化の「連携」の面が、保存した資金計画を描く (資金計画の画面と同じ、いちばん新しい 1 件)。読むだけで、書かない。',
+  },
+  {
     file: 'src/renderer/data/farmSetup.ts', fn: 'chocoInvestmentsFromRecords', callee: L, arg: null, kind: 'adopts',
     constant: 'CHOCO_INVESTMENTS_COLLECTION',
     why: '初期投資の一覧は最新の 1 件を採用する (一覧はまるごと 1 記録で、増減のたびに 1 件足す)。',
