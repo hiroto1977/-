@@ -44,11 +44,9 @@ function nextMonth(ym: string): string {
  */
 export function monthSpan(months: readonly string[]): { readonly months: readonly string[]; readonly cut: number } {
   const sorted = [...new Set(months)].sort();
-  const first = sorted[0];
-  const last = sorted[sorted.length - 1];
-  if (first === undefined || last === undefined) return { months: [], cut: 0 };
   const all: string[] = [];
-  for (let m = first; m <= last; m = nextMonth(m)) all.push(m);
+  // 記録が 1 つも無ければ、最初も最後も無い (比べても成り立たないので、1 度も回らない)。
+  for (let m = sorted[0] as string; m <= (sorted[sorted.length - 1] as string); m = nextMonth(m)) all.push(m);
   const kept = all.slice(-LINKED_MONTHS_MAX);
   return { months: kept, cut: all.length - kept.length };
 }
@@ -94,8 +92,8 @@ export function kpiUnitSource(actuals: readonly KpiActual[]): LinkedSource | nul
   const inSpan = read.rows.filter((r) => span.months.includes(r.period));
   const total = new Map<string, number>();
   for (const r of inSpan) total.set(kpiUnitText(r), (total.get(kpiUnitText(r)) ?? 0) + r.revenue);
-  // 売上の大きい順。同じ額なら名前の順 (並びが記録の順で変わらないように)。
-  const units = [...total.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map(([u]) => u);
+  // 売上の大きい順。同じ額なら名前の順 (先に名前で並べておく —— 並べ替えは、同じ額の順を保つ)。
+  const units = [...total.keys()].sort().sort((a, b) => (total.get(b) as number) - (total.get(a) as number));
   const kept = units.slice(0, LINKED_UNITS_MAX);
   const more = units.length - kept.length;
   return {
@@ -114,7 +112,7 @@ export function kpiUnitSource(actuals: readonly KpiActual[]): LinkedSource | nul
       ),
     },
     dropped: read.dropped,
-    note: [cutNote(span.cut), more > 0 ? `売上高の大きい ${LINKED_UNITS_MAX} 事業を描いています（ほかの ${more} 事業は入れていません）。` : ''].filter((s) => s !== '').join(''),
+    note: cutNote(span.cut) + (more > 0 ? `売上高の大きい ${LINKED_UNITS_MAX} 事業を描いています（ほかの ${more} 事業は入れていません）。` : ''),
   };
 }
 

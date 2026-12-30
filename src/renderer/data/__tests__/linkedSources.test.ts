@@ -44,6 +44,8 @@ describe('売上集計 → 売り先 × 月', () => {
       values: [[0, 0, 123.5], [15, 0, 5]],
     });
     expect([s.unit, s.dropped, s.note, s.id]).toEqual(['万円', 0, '', 'own-sales-channels']);
+    expect(s.label).toBe('自分の記録: 売り先ごとの売上 (月次)');
+    expect(s.description).toBe('「売上集計」に入れた記録を、売り先と月で合計した表。記録の無い月は 0。');
   });
 
   it('★ 表の合計は、売上集計の画面と同じ漏斗の合計 (読めない行は入れず、数を返す)', () => {
@@ -77,8 +79,10 @@ describe('KPI 実績 → 事業 × 月の売上高', () => {
       values: [[null, null, 200], [0, null, 120], [50, null, 70]],
     });
     expect([s.unit, s.dropped, s.note]).toEqual(['万円', 0, '']);
-    const tie = kpiUnitSource([actual('2027-01', 'b', 100), actual('2027-01', 'a', 100)])!;
-    expect(tie.table.rows).toEqual(['a', 'b']);
+    expect(s.label).toBe('自分の記録: 事業ごとの売上高 (月次)');
+    expect(s.description).toBe('「経営指標・損益分岐点」に入れた実績の売上高を、事業と月で並べた表。実績を入れていない月は値なし。');
+    const tie = kpiUnitSource([actual('2027-01', 'c', 100), actual('2027-01', 'b', 100), actual('2027-01', 'a', 100), actual('2027-01', 'd', 900)])!;
+    expect(tie.table.rows).toEqual(['d', 'a', 'b', 'c']);
   });
 
   it('同じ事業・同じ月の実績が 2 件あれば足す (KPI の画面の合算と同じ)', () => {
@@ -96,6 +100,12 @@ describe('KPI 実績 → 事業 × 月の売上高', () => {
     expect(s.dropped).toBe(1);
     expect(kpiUnitSource([actual('bad', 'x', 1)])).toBeNull();
     expect(kpiUnitSource([])).toBeNull();
+  });
+
+  it('12 か月より前にしか実績の無い事業は並べず、順位にも数えない', () => {
+    const s = kpiUnitSource([actual('2025-01', '昔の事業', 99_000_000), actual('2026-03', '店舗', 10_000), actual('2025-02', '店舗', 50_000_000), actual('2026-03', '通販', 20_000)])!;
+    // 店舗は 12 か月より前の売上高が大きいが、描く 12 か月では通販のほうが大きい。
+    expect(s.table.rows).toEqual(['通販', '店舗']);
   });
 
   it('月と事業の両方を入れきれないときは、断りを 2 つとも言う', () => {
@@ -118,6 +128,8 @@ describe('KPI 実績 → 費用 × 月', () => {
       values: [[40, null, 1], [8, null, 0], [25, null, 0], [21, null, 0], [2, null, 0]],
     });
     expect([s.unit, s.dropped, s.note, s.id]).toEqual(['万円', 0, '', 'own-kpi-costs']);
+    expect(s.label).toBe('自分の記録: 費用の内訳 (月次)');
+    expect(s.description).toBe('「経営指標・損益分岐点」に入れた実績の費用を、項目と月で合計した表 (全事業の合計)。人件費は販管費の内数なので、販管費からは引いてあります。');
   });
 
   it('12 か月より前は入れず、そう言う。読める実績が無ければ null', () => {
