@@ -65,7 +65,8 @@ export function clampSelection(table: LinkedTable, sel: { readonly col?: unknown
 
 /** 時点を 1 つ前・次へ動かす。端では動かない。 */
 export function stepCol(table: LinkedTable, sel: LinkedSelection, by: 1 | -1): LinkedSelection {
-  return clampSelection(table, { col: Math.min(Math.max(sel.col + by, 0), table.cols.length - 1), row: sel.row });
+  // 最後より先は、`clampSelection` が最後の時点へ戻す。
+  return clampSelection(table, { col: Math.max(sel.col + by, 0), row: sel.row });
 }
 
 /** 項目の、読める値。 */
@@ -73,18 +74,21 @@ function rowValues(table: LinkedTable, row: number): number[] {
   return table.cols.map((_, c) => cellOf(table, row, c)).filter((v): v is number => v !== null);
 }
 
-/** 平均。値が 1 つも無ければ null。 */
-function mean(values: readonly number[]): number | null {
-  return values.length === 0 ? null : values.reduce((a, v) => a + v, 0) / values.length;
+/** 平均。値が 1 つも無い項目では数にならない (NaN) —— 呼ぶ側は、値がある項目でだけ使う。 */
+function mean(values: readonly number[]): number {
+  return values.reduce((a, v) => a + v, 0) / values.length;
 }
+
+const isPositive = (v: number | null): v is number => (v as number) > 0;
 
 /**
  * 値を、その項目のいちばん大きい値を 100 とした数にする。
  * いちばん大きい値が 0 以下の項目 (比べる物が無い) と、読めない値は 0 —— レーダーは軸を抜けないので、中心に置く。
  */
 function ofPeak(value: number | null, peak: number): number {
-  if (value === null || !(peak > 0)) return 0;
-  return Math.round((Math.max(value, 0) / peak) * RADAR_SCALE_MAX * 10) / 10;
+  if (!isPositive(peak)) return 0;
+  // 読めない値 (null) は `Number` で 0 になり、0 以下の値と同じく中心に置く。
+  return Math.round((Math.max(Number(value), 0) / peak) * RADAR_SCALE_MAX * 10) / 10;
 }
 
 /** 表と選び方から、4 つの図の入力を作る。 */
@@ -92,7 +96,8 @@ export function linkedViews(table: LinkedTable, wanted: { readonly col?: unknown
   const selection = clampSelection(table, wanted);
   const { col } = selection;
   const colLabel = table.cols[col] ?? '';
-  const at = table.rows.map((_, r) => (table.cols.length === 0 ? null : cellOf(table, r, col)));
+  // 時点が 1 つも無い表では、どの値も読めない (null)。
+  const at = table.rows.map((_, r) => cellOf(table, r, col));
   const peaks = table.rows.map((_, r) => Math.max(0, ...rowValues(table, r)));
   return {
     selection,
@@ -134,7 +139,8 @@ export function linkedSummary(table: LinkedTable, wanted: { readonly col?: unkno
     const total = read.reduce((a, x) => a + x.value, 0);
     const top = read.reduce((a, x) => (x.value > a.value ? x : a));
     const positive = read.reduce((a, x) => a + Math.max(x.value, 0), 0);
-    const share = positive > 0 && top.value > 0 ? `（割合 ${Math.round((top.value / positive) * 1000) / 10}%）` : '';
+    // いちばん大きい値が正なら、正の値の合計も正 (割れる)。
+    const share = top.value > 0 ? `（割合 ${Math.round((top.value / positive) * 1000) / 10}%）` : '';
     lines.push(`${colLabel}: 合計 ${withUnit(total, unit)}。いちばん大きいのは「${top.label}」の ${withUnit(top.value, unit)}${share}。${missing > 0 ? `値の無い項目が ${missing} つあります。` : ''}`);
   }
   if (row !== null) {
@@ -144,9 +150,10 @@ export function linkedSummary(table: LinkedTable, wanted: { readonly col?: unkno
     if (value === null) {
       lines.push(`「${label}」: ${colLabel}の値がありません。`);
     } else {
-      const before = col > 0 ? cellOf(table, row, col - 1) : null;
-      const change = before !== null && before > 0 ? `・前の時点（${table.cols[col - 1] as string}）より ${signed(((value - before) / before) * 100)}` : '';
-      lines.push(`「${label}」: ${colLabel}は ${withUnit(value, unit)}${change}・全体の平均は ${withUnit(average as number, unit)}。`);
+      // 最初の時点には前が無い (読めない値と同じ扱い)。
+      const before = cellOf(table, row, col - 1);
+      const change = isPositive(before) ? `・前の時点（${table.cols[col - 1] as string}）より ${signed(((value - before) / before) * 100)}` : '';
+      lines.push(`「${label}」: ${colLabel}は ${withUnit(value, unit)}${change}・全体の平均は ${withUnit(average, unit)}。`);
     }
   }
   return lines;

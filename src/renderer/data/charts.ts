@@ -522,8 +522,9 @@ export function barChart(items: readonly BarInput[], options: BarChartOptions = 
   const left = pad + gutter;
   const bottom = height - pad - footer;
 
-  const read = items.map((it, index) => ({ ...it, index })).filter((it): it is BarInput & { value: number; index: number } => it.value !== null && Number.isFinite(it.value));
-  const slotWidth = items.length === 0 ? 0 : (width - pad - left) / items.length;
+  const read = items.map((it, index) => ({ ...it, index })).filter((it): it is BarInput & { value: number; index: number } => Number.isFinite(it.value));
+  // 項目が 0 件のときは割れないが、その値を使う置き場も棒も無い。
+  const slotWidth = (width - pad - left) / items.length;
   const slots: BarSlotGeometry[] = items.map((it, index) => ({
     label: it.label,
     index,

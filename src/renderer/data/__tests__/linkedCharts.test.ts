@@ -164,6 +164,12 @@ describe('文で言う', () => {
     expect(linkedSummary(part, {}, '件')).toEqual(['x: 合計 10 件。いちばん大きいのは「a」の 10 件（割合 100%）。値の無い項目が 1 つあります。']);
   });
 
+  it('いちばん大きい項目は、先頭とは限らない。同じ値なら先の項目。全部 0 なら割合を言わない', () => {
+    const t: LinkedTable = { rows: ['a', 'b', 'c'], cols: ['x', 'y'], values: [[10, 0], [30, 0], [30, 0]] };
+    expect(linkedSummary(t, { col: 0 }, '件')).toEqual(['x: 合計 70 件。いちばん大きいのは「b」の 30 件（割合 42.9%）。']);
+    expect(linkedSummary(t, { col: 1 }, '件')).toEqual(['y: 合計 0 件。いちばん大きいのは「a」の 0 件。']);
+  });
+
   it('全部が 0 以下なら割合を言わない。項目か時点が無い表は何も言わない', () => {
     const t: LinkedTable = { rows: ['a', 'b'], cols: ['x'], values: [[-5], [-10]] };
     expect(linkedSummary(t, {}, '件')).toEqual(['x: 合計 -15 件。いちばん大きいのは「a」の -5 件。']);
@@ -184,6 +190,7 @@ describe('棒の座標', () => {
     expect(g.bars.map((b) => b.y + b.height)).toEqual([170, 170, 170]);
     // 置き場は左の溝の右から等分 (幅 240 ÷ 3)。棒は置き場の 6 割で、まん中に置く。
     expect(g.slots.map((s) => s.center)).toEqual([90, 170, 250]);
+    expect(g.slots.map((s) => s.drawn)).toEqual([true, true, true]);
     expect(g.bars.map((b) => [b.x, b.width])).toEqual([[66, 48], [146, 48], [226, 48]]);
     expect(g.yTicks.map((t) => [t.label, t.pos])).toEqual([['0', 170], ['33.3', 116.7], ['66.7', 63.3], ['100', 10]]);
   });
@@ -198,6 +205,7 @@ describe('棒の座標', () => {
     const g = barChart([{ label: 'a', value: 50 }, { label: 'b', value: -50 }], opts);
     expect([g.min, g.max, g.zeroY]).toEqual([-50, 50, 90]);
     expect(g.bars.map((b) => [b.y, b.height])).toEqual([[10, 80], [90, 80]]);
+    expect(g.yTicks.map((t) => [t.label, t.pos])).toEqual([['-50', 170], ['-16.7', 116.7], ['16.7', 63.3], ['50', 10]]);
     const down = barChart([{ label: 'a', value: -20 }, { label: 'b', value: -40 }], opts);
     expect([down.min, down.max, down.zeroY]).toEqual([-40, 0, 10]);
     expect(down.bars.map((b) => [b.y, b.height])).toEqual([[10, 80], [10, 160]]);
@@ -232,5 +240,8 @@ describe('棒の座標', () => {
     expect(tight.zeroY).toBe(45);
     expect(tight.bars[0]).toMatchObject({ y: 25, height: 20, x: 67, width: 6 });
     expect(tight.yTicks).toHaveLength(2);
+    // 余白の上限は、幅と高さの小さいほうで決まる。
+    expect(barChart([{ label: 'a', value: 10 }], { width: 1000, height: 100, pad: 90, footer: 0 }).bars[0]).toMatchObject({ y: 25, height: 50 });
+    expect(barChart([{ label: 'a', value: 10 }], { width: 100, height: 1000, pad: 90, footer: 0 }).bars[0]).toMatchObject({ y: 25, height: 950, x: 35, width: 30 });
   });
 });
