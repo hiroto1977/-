@@ -227,4 +227,14 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     expect(time().value).toBe('1');
     expect(text('[data-linked-summary]')).toContain('99/1〜3月: 合計 47 万円。');
   });
+
+  it('題材の欄は、長い名前でも行の幅までに収まる形 (スマホで右へはみ出さない)', async () => {
+    await seed(SALES, []);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    // 実物の幅は jsdom では測れない (369px の実物で 463px まで出ていた)。縮める指定が在ることを留める。
+    expect([picker().style.maxWidth, picker().style.minWidth]).toEqual(['100%', '0px']);
+    const label = picker().parentElement as HTMLElement;
+    expect([label.style.display, label.style.maxWidth, label.style.minWidth]).toEqual(['flex', '100%', '0px']);
+  });
 });

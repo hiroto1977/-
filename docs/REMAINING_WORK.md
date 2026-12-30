@@ -15,6 +15,7 @@
 - つないだのは売上集計・KPI 実績・プロジェクトの「使ったお金」(`projectCostSource` —— プロジェクト × 月・日付か金額が読めない行と、プロジェクトが見つからない行は入れずに数を言う)・保存した 3 年の資金計画 (`fundPlanSource` —— お金の出ていく先 × 年。計画に入れた額そのまま。売上は並べない: 入るお金と出るお金を同じ表に置くと、合計と円グラフが意味の無い数になる)。ほかの記録 (水耕栽培の記録 など) は、同じ形 (`LinkedSource` を作る関数を足す) でつなげる。
 - 資金計画の題材は、税金・設備の投資・月ごとの現金を描かない (資金計画の画面が数える)。保存していない入力中の計画も描かない。
 - 時点のまとめ方は、月・四半期・年から選べる (`LinkedPeriod` —— 題材の欄の隣の「まとめ方」。四半期と年は暦の区切りで、決算の期は見ない)。どのまとめ方でも、並べるのはいちばん新しい 12 個まで (年なら 12 年)。まとめ方を替えると、選んでいた時点は持ち越さず、いちばん新しい時点から描く。KPI の実績が一部の月だけの四半期・年は、入っている月だけの合計 (説明で言う)。
+- 369px の実物で、自分の記録を入れて測った (2026-12-30): 題材の欄が長い名前で右へ 463px まで出ていた → 行の幅までに収める指定を足した。折れ線の横軸の名前が、縦軸のいちばん下の目盛りの字と同じ行で重なっていた → 横軸の名前は図の下に足した行 (`LINE_X_LABEL_ROW`) に書く。直した後は、月・四半期・年・プロジェクト・資金計画の 5 通りで、右へ出る物 0・24px より小さい操作子 0・console のエラー 0。実機の e2e は、自分の記録を入れた可視化の画面を測っていない (見本の題材だけ)。
 - 月より細かい (日・週) まとめ方・決算の期に合わせた区切りは選べない。並べる 12 個より前を見る口も無い。選んだまとめ方は保存しない (画面を開き直すと月ごと)。
 - 画面の自己検査の件数は見本だけを数える (自分の記録の題材は、選んだときの個別の結果に出る)。
 
@@ -24321,7 +24322,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **127 ファイル / 349 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **127 ファイル / 350 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -24374,6 +24375,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/storage.ts` | 2 |
 | `src/renderer/App.tsx` | 2 |
 | `src/renderer/components/AxonometricCharts.tsx` | 2 |
+| `src/renderer/components/Charts.tsx` | 2 |
 | `src/renderer/components/RecordShapeAuditPanel.tsx` | 2 |
 | `src/renderer/data/appKnowledge.ts` | 2 |
 | `src/renderer/data/businessUnits.ts` | 2 |
@@ -24408,7 +24410,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/ollama.ts` | 1 |
 | `src/main/oauth.ts` | 1 |
 | `src/main/userPresence.ts` | 1 |
-| `src/renderer/components/Charts.tsx` | 1 |
 | `src/renderer/components/ProjectDetail.tsx` | 1 |
 | `src/renderer/components/RealtimeTicker.tsx` | 1 |
 | `src/renderer/data/assistantContext.ts` | 1 |

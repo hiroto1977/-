@@ -117,9 +117,11 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
         <>
         <Section title="データセット">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-            <label>
-              <span style={{ marginRight: 6, fontSize: 12 }}>題材</span>
+            {/* 題材の名前は長い (自分の記録の題材)。欄が画面の右へはみ出さないよう、行の幅までに収める。 */}
+            <label style={{ display: 'flex', alignItems: 'center', minWidth: 0, maxWidth: '100%' }}>
+              <span style={{ marginRight: 6, fontSize: 12, flex: 'none' }}>題材</span>
               <select
+                style={{ minWidth: 0, maxWidth: '100%', flex: '1 1 auto' }}
                 value={dataset.id}
                 onChange={(e) => setPicked(e.target.value)}
                 aria-label="データセット選択"
