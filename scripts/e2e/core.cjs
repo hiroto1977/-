@@ -2164,6 +2164,7 @@ async function projectsSuite(browser) {
   await gotoService(page, '#projects', '[data-project-form]');
   await page.getByLabel('プロジェクトの名前').fill('教室を開く');
   await page.getByLabel('プロジェクトを始める日').fill('2026-01-05');
+  await page.getByLabel('プロジェクトの予算').fill('10000');
   await page.getByLabel('タスクのひな形').selectOption('open-shop');
   await page.locator('[data-project-save]').click();
   await page.waitForSelector('[data-project-bar]', { timeout: 15000 });
@@ -2211,9 +2212,49 @@ async function projectsSuite(browser) {
     return [...detail.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length;
   });
   ok(wideAfter === 0, `projects: 終えた知らせとくり返すタスクの行も、幅 360px で右へはみ出さない (実際 ${wideAfter} 件)`);
+  // ホームの「今やること」に出す材料: 予算 (1 万円) を超える額と、対応の期限を過ぎた困りごと。
+  await page.getByLabel('お金を使った日').fill('2026-01-10');
+  await page.getByLabel('何に使ったか').fill('会場の手付金');
+  await page.getByLabel('使った金額').fill('15000');
+  await page.locator('[data-project-cost-add]').click();
+  await page.waitForSelector('[data-project-cost]', { timeout: 15000 });
+  await page.getByLabel('困りごと', { exact: true }).fill('材料の届く日が決まらない');
+  await page.getByLabel('困りごとをいつまでに').fill('2026-01-20');
+  await page.locator('[data-project-issue-add]').click();
+  await page.waitForSelector('[data-project-issue]', { timeout: 15000 });
   await page.locator('[data-project-sheet-open]').click();
   const rows = await page.locator('[data-project-sheet-task]').count();
   ok(rows === 8, `projects: 報告書にタスクが 8 行並ぶ (実際 ${rows} 行)`);
+  // ホームの「今やること」(2026-12-30): プロジェクトの知らせが出て、スマホの幅に収まる。
+  // 一覧は 5 件までなので、予算の知らせは「早めに」の順位しだいで「ほかに N 件」の側に入る —— 出ているか、数に入っているかを見る。
+  await gotoService(page, '#home', '[data-next-action="projects-due"]');
+  const home = await page.evaluate(() => {
+    const text = (id) => (document.querySelector(`[data-next-action="${id}"]`)?.textContent ?? '').replace(/\s+/g, ' ');
+    const panel = document.querySelector('[data-next-actions]');
+    return {
+      due: text('projects-due'),
+      issue: text('projects-issues-due'),
+      budget: text('projects-over-budget'),
+      hidden: (document.querySelector('[data-next-hidden]')?.textContent ?? '').replace(/\s+/g, ' '),
+      wide: [...panel.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length,
+    };
+  });
+  ok(
+    home.due.includes('期限を過ぎたタスク 6 件') && home.due.includes('教室を開く'),
+    `projects: ホームの「今やること」に、期限を過ぎたタスクの件数とプロジェクトの名前が出る (実際 ${home.due.slice(0, 80)})`,
+  );
+  ok(
+    home.issue.includes('対応の期限を過ぎた困りごと 1 件') && home.issue.includes('材料の届く日が決まらない'),
+    `projects: ホームの「今やること」に、対応の期限を過ぎた困りごとが出る (実際 ${home.issue.slice(0, 80)})`,
+  );
+  ok(
+    home.budget.includes('5,000 円の超過') || /ほかに [1-9]\d* 件あります/.test(home.hidden),
+    `projects: 予算の超過は一覧に出るか、「ほかに N 件」の数に入る (実際 ${home.budget.slice(0, 60)} / ${home.hidden.slice(0, 40)})`,
+  );
+  ok(home.wide === 0, `projects: ホームの「今やること」が幅 360px で右へはみ出さない (実際 ${home.wide} 件)`);
+  await page.locator('[data-next-action="projects-due"] [data-next-open]').click();
+  await page.waitForSelector('[data-project-row="教室を開く"]', { timeout: 15000 });
+  ok(true, 'projects: 知らせのボタンでプロジェクト管理の画面が開く');
   ok(errs.length === 0, `projects: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
   await ctx.close();
 }
@@ -7017,7 +7058,7 @@ function installWaitMarginRecorder(browser) {
     ['opened', openedSuite, 145],
     ['tablet', tabletSuite, 2],
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
-    ['projects', projectsSuite, 8],
+    ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
     ['fundPlan', fundPlanSuite, 6],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
