@@ -12,6 +12,7 @@ import { MAX_PROJECT_NAME_CHARS, readProject, readProjectCost } from './projects
 import { YEARS, fundPlanForm, fundPlanOf, type FundPlan } from './fundPlan';
 import { displayField } from '../../shared/apiResponse';
 import { nonNeg } from '../../shared/num';
+import { isCalendarMonth } from '../../shared/isoDate';
 import type { LinkedTable } from './linkedCharts';
 
 /** 図に並べる月の数の上限 (いちばん新しい月から数える)。横軸に読める字で並ぶ数。 */
@@ -47,7 +48,8 @@ function nextMonth(ym: string): string {
  * 記録の無い月を抜くと、折れ線の横の間隔が時間と合わなくなる。
  */
 export function monthSpan(months: readonly string[]): { readonly months: readonly string[]; readonly cut: number } {
-  const sorted = [...new Set(months)].sort();
+  // 月として読めない字は入れない (次の月を数えられず、並べる輪が終わらなくなる)。
+  const sorted = [...new Set(months)].filter(isCalendarMonth).sort();
   const all: string[] = [];
   // 記録が 1 つも無ければ、最初も最後も無い (比べても成り立たないので、1 度も回らない)。
   for (let m = sorted[0] as string; m <= (sorted[sorted.length - 1] as string); m = nextMonth(m)) all.push(m);

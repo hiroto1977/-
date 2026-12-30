@@ -22,6 +22,11 @@ describe('月の並び', () => {
     expect(monthSpan([])).toEqual({ months: [], cut: 0 });
   });
 
+  it('月として読めない字は入れない (輪が終わらなくなる字を渡しても、すぐ返る)', () => {
+    expect(monthSpan(['abc', '2027-03', '2027-13', 'zzzz-zz'])).toEqual({ months: ['2027-03'], cut: 0 });
+    expect(monthSpan(['c', 'u'])).toEqual({ months: [], cut: 0 });
+  });
+
   it('新しいほうから 12 か月まで。入れなかった月の数を返す', () => {
     const s = monthSpan(['2025-01', '2026-03']);
     expect(LINKED_MONTHS_MAX).toBe(12);
