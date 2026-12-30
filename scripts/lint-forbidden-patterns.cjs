@@ -1022,7 +1022,9 @@ const KNOWN_SUPPRESSIONS = [
   // 2026-11-05 (旧UI廃止 S3): 16 → 18。村の殻は解錠だけでは業務レコードの DB を開かないので、vaultOpacity の陽性対照
   // (平文を植えて探し方が当たることを確かめる 2 本) は、固定の名前を開かず「既に在る DB のうち store を持つ最初の物」を探して植える
   // (存在しない名前を開くと空の DB を作ってしまう)。`indexedDB.databases()` と `open` の 2 行ぶん増えた。
-  '保管領域 (IndexedDB) の内部を直接触っている :: scripts/e2e/core.cjs :: 18',
+  // 2026-12-30: 18 → 21。charts suite が、自分の記録 (架空の売上 42 件と資金計画 1 件) を保管領域へ直に置いてから「可視化」を開く
+  // (open / transaction / objectStore の 3 行)。画面から 43 件を打ち込む代わりで、見るのはスマホ幅の割り付けだけである。
+  '保管領域 (IndexedDB) の内部を直接触っている :: scripts/e2e/core.cjs :: 21',
   // 2026-09-09 (パス 136): 各保管層が自分の DB を消す (deleteRecordDatabase / deleteLibraryDatabase /
   // deletePreferencesDatabase — ハードリセットの在庫 security/eraseAll.ts が呼ぶ)。27→28 / 7→8 / 11→12。
   // 2026-09-28 (パス 500): 28→32。最新の 1 件を比べてから書く 2 つの口 (`insertIfLatest` /

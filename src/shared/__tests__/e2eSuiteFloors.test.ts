@@ -109,9 +109,9 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     expect(code).not.toMatch(staleFails);
   });
 
-  it('★ 41 suite が全部載っている (名前は一意)', () => {
-    expect(rows.length).toBe(41);
-    expect(new Set(rows.map((r) => r.name)).size).toBe(41);
+  it('★ 42 suite が全部載っている (名前は一意)', () => {
+    expect(rows.length).toBe(42);
+    expect(new Set(rows.map((r) => r.name)).size).toBe(42);
     for (const r of rows) expect(r.fn, r.name).toMatch(/Suite$/);
   });
 
@@ -221,7 +221,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す projects suite +6 = 818
     // 同じ日: 3 年の資金計画をスマホ幅で通す fundPlan suite +6 = 824
     // 同じ日: くり返すタスクを終えて次の回へ進むのを見る・その行と知らせがスマホ幅に収まるのを見る projects suite +2 = 826
-    expect(sumMeasured).toBe(826);
+    // 同じ日: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す charts suite +6 = 832
+    expect(sumMeasured).toBe(832);
   });
 });
 
