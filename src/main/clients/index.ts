@@ -81,6 +81,7 @@ import { fetchGoogleAnalyticsSnapshot, ACTIONS as GOOGLEANALYTICS_ACTIONS } from
 import { fetchFoodSnapshot } from './food';
 import { fetchDailyChecksSnapshot } from './daily-checks';
 import { fetchProjectsSnapshot } from './projects';
+import { fetchFundPlanSnapshot } from './fund-plan';
 import { fetchProductCostSnapshot } from './product-cost';
 import { fetchResumeSnapshot } from './resume';
 // SCAFFOLD:ADD_FETCHER_IMPORT_ABOVE
@@ -173,6 +174,7 @@ export const LIVE_FETCHERS: Record<ServiceId, (ctx: FetchContext) => Promise<unk
   food: fetchFoodSnapshot,
   'daily-checks': fetchDailyChecksSnapshot,
   projects: fetchProjectsSnapshot,
+  'fund-plan': fetchFundPlanSnapshot,
   'product-cost': fetchProductCostSnapshot,
   resume: fetchResumeSnapshot,
   // SCAFFOLD:ADD_FETCHER_ENTRY_ABOVE
@@ -287,6 +289,8 @@ export const LOCAL_SERVICES: ReadonlySet<ServiceId> = new Set<ServiceId>([
   'daily-checks',
   // プロジェクト管理: 記録は renderer の record store。認証・通信なし。
   'projects',
+  // 3 年の資金計画: 計算は renderer の純関数、計画は renderer の record store。認証・通信なし。
+  'fund-plan',
   // 品の原価と仕入れ: 計算は renderer の純関数、記録は renderer の record store (食品の画面と同じ)。認証・通信なし。
   'product-cost',
   // 履歴書: 履歴書は renderer の record store。認証・通信なし。

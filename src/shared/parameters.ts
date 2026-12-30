@@ -132,6 +132,7 @@ import {
   type BusinessConsumptionParams,
 } from './taxConsumptionBusiness';
 import { THIRTY_PERCENT_RATE, TWENTY_PERCENT_RATE } from './taxConsumption';
+import { CORPORATE_INTERIM_LINE } from './fundPlanGuide';
 import { PENSION_DEDUCTION_MIN_OVER65, PENSION_DEDUCTION_MIN_UNDER65, type PensionDeductionParams } from './taxPublicPension';
 import { CASUAL_INCOME_SPECIAL_DEDUCTION } from './taxCasual';
 import { FURUSATO_ONE_STOP_MAX_MUNICIPALITIES, FURUSATO_SELF_PAY, type FurusatoParams } from './taxFurusato';
@@ -1059,6 +1060,11 @@ export function parameterDefinitions() {
   {
     id: 'consumptionSchedule.interimTier3', feature: '消費税 (申告・納付)', label: '年 3 回 (3 か月中間申告) の上限', unit: '円',
     defaultValue: INTERIM_TIER3, min: 0, max: 1_000_000_000_000, integer: true, kind: 'law', source: '消費税法 42 条 (4,800 万円以下・超は年 11 回)',
+  },
+  // --- 法人税の途中の納付 (3 年の資金計画) -----------------------------------
+  {
+    id: 'fundPlan.corporateInterimLine', feature: '3年の資金計画', label: '法人税の中間申告が要らない年額の上限', unit: '円',
+    defaultValue: CORPORATE_INTERIM_LINE, min: 0, max: 1_000_000_000_000, integer: true, kind: 'law', source: '法人税法 71 条 (6 か月分で 10 万円以下)',
   },
   // --- 配当所得 -----------------------------------------------------------
   {

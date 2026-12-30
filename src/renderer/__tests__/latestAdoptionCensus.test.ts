@@ -93,6 +93,7 @@ const ADOPTED: readonly { readonly constant: string; readonly collection: string
   { constant: 'CHOCO_SIDES_COLLECTION', collection: 'craft-chocolate-sides', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'CHOCO_INVESTMENTS_COLLECTION', collection: 'craft-chocolate-investments', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'CHOCO_PLAN_COLLECTION', collection: 'craft-chocolate-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
+  { constant: 'FUND_PLAN_COLLECTION', collection: 'fund-plan', definedIn: 'src/renderer/data/fundPlan.ts' },
 ];
 const ADOPTED_NAMES = new Set(ADOPTED.map((a) => a.constant));
 
@@ -196,6 +197,11 @@ const SITES: readonly Site[] = [
     file: 'src/renderer/components/CraftChocolatePanel.tsx', fn: 'CraftChocolatePanel', callee: F, arg: 'CHOCO_PLAN_COLLECTION',
     kind: 'adopts', constant: 'CHOCO_PLAN_COLLECTION',
     why: 'カカオ・クラフトチョコの試算の入力の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
+  },
+  {
+    file: 'src/renderer/pages/FundPlanPage.tsx', fn: 'FundPlanPage', callee: F, arg: 'FUND_PLAN_COLLECTION',
+    kind: 'adopts', constant: 'FUND_PLAN_COLLECTION',
+    why: '3 年の資金計画の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
   },
   {
     file: 'src/renderer/data/farmSetup.ts', fn: 'chocoInvestmentsFromRecords', callee: L, arg: null, kind: 'adopts',

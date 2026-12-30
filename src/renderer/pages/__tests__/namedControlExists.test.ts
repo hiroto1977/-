@@ -103,6 +103,7 @@ const LEDGER: readonly Row[] = [
       + '綴りは同じ `goalCoach.ts` の `planChips` が組み、同じ返事の下に AI コンシェルジュの候補ボタンとして並ぶ —— '
       + '予定を出す返事はどれも `planChips` を添えることと、押すと完了になることを `goalCoachButtons.test.ts` / `goalCoachOnScreen.test.ts` が見る。',
   },
+  { name: '計画をこの端末に保存する', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/FundPlanPage.tsx', why: '3 年の資金計画で、開いた後に別の画面で保存し直されていたときの断りが名指しする。押す所は同じ節の、断りのすぐ上に在る保存のボタン (2026-12-30)。' },
   { name: '直した内容を保存', kind: 'same-screen-control', renderedIn: 'src/renderer/components/ProjectDetail.tsx', why: 'プロジェクトとタスクを直している間に、別の画面で書き換えられたときの断りが名指しする。押す所は同じ欄の保存のボタン (プロジェクトの側も同じ綴り · 2026-12-30)。' },
   { name: 'タスクを足す', kind: 'same-screen-control', renderedIn: 'src/renderer/components/ProjectDetail.tsx', why: '直していたタスクが別の画面で消えていたときの断りと、タスクが無いときの案内が名指しする。同じ節のボタン (2026-12-30)。' },
   { name: 'プロジェクトを作る', kind: 'same-screen-control', renderedIn: 'src/renderer/pages/ProjectsPage.tsx', why: '直していたプロジェクトが別の画面で消えていたときの断りと、一覧が空のときの案内が名指しする。同じ画面の節のボタン (2026-12-30)。' },

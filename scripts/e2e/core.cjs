@@ -2113,6 +2113,43 @@ function describeOutbound(map) {
 }
 
 /**
+ * 3 年の資金計画 (2026-12-30)。スマホの幅で、例を入れる → 「もし」を選ぶ → 保存して開き直す → 紙を開く、を通す。
+ * 計算は単体が見ているので、ここは**実物の幅に収まること**と**開き直しても残ること**と**紙が 36 か月分在ること**を見る。
+ */
+async function fundPlanSuite(browser) {
+  console.log('--- 3 年の資金計画 (スマホ幅) ---');
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 } });
+  const page = await ctx.newPage();
+  const errs = [];
+  collectErrors(page, errs);
+  await page.goto(FILE, { waitUntil: 'domcontentloaded' });
+  await setupVault(page);
+  await gotoService(page, '#fund-plan', '[data-fund-example]');
+  await page.locator('[data-fund-example]').click();
+  const planned = await page.locator('[data-fund-lowest]').innerText();
+  ok(planned === '351万円', `fundPlan: 例を入れると、いちばん少ないときの現金が出る (実際 ${planned})`);
+  await page.getByLabel('売上は計画の何パーセントか').selectOption('80');
+  await page.getByLabel('開業の遅れ', { exact: true }).selectOption('6');
+  await page.waitForSelector('[data-fund-advice-row="short"]', { timeout: 15000 });
+  const warned = await page.locator('[data-fund-advice-row="short"]').innerText();
+  ok(warned.includes('現金が足りなくなります'), 'fundPlan: 売上が減り開業が遅れると、足りなくなる月を言う');
+  const wide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-plan] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(wide === 0, `fundPlan: 幅 360px で右へはみ出す部品が無い (実際 ${wide} 件)`);
+  await page.getByLabel('自己資金 (万円)').fill('650');
+  await page.locator('[data-fund-save]').click();
+  await page.waitForSelector('[data-fund-saved]', { timeout: 15000 });
+  await gotoService(page, '#home', '[data-next-actions], .home-hero');
+  await gotoService(page, '#fund-plan', '[data-fund-summary]');
+  const kept = await page.getByLabel('自己資金 (万円)').inputValue();
+  ok(kept === '650', `fundPlan: 開き直しても計画が残る (実際 ${kept})`);
+  await page.locator('[data-fund-sheet-open]').click();
+  const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
+  ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
+  ok(errs.length === 0, `fundPlan: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
+  await ctx.close();
+}
+
+/**
  * プロジェクト管理 (2026-12-30)。スマホの幅で、ひな形から作る → 状態を変える → 開き直しても残る → 報告書を開く、を通す。
  * 単体と jsdom は計算と保存を見ているので、ここは**実物の幅に収まること**と**開き直しても残ること**を見る。
  */
@@ -6871,6 +6908,8 @@ function installWaitMarginRecorder(browser) {
     ['tablet', tabletSuite, 2],
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 6],
+    // 2026-12-30: 3 年の資金計画をスマホ幅で通す
+    ['fundPlan', fundPlanSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5
     ['village', villageSuite, 22],

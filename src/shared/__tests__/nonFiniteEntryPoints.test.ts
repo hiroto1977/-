@@ -547,6 +547,8 @@ const COMPARISON_GUARD_EXEMPT: Readonly<Record<string, string>> = {
     'found は発話から拾ったページの ID の配列の長さだけが入る (呼び手は数字と用事のページの 2 か所)。非有限が届く道が無い',
   'src/renderer/components/ChatbotWidget.tsx::requestsClearedMessage':
     'removed / kept は clearExportedRequests が配列の長さの差として数えた整数だけが入る (呼び手は部品の中の 1 か所)。非有限が届く道が無い',
+  'src/renderer/data/fundPlan.ts::planMonthLabel':
+    't は computeFundPlan が 1〜36 で回した月の番号 (いちばん少ないときは開業の 0 も) と、画面の定数 1 / 最後の月だけが入る (呼び手 8 か所)。利用者が打つ数は届かない',
   'src/renderer/data/kpiActuals.ts::computeLaborMetrics': 'members が非有限なら null を返す (実測)。集計側は summarizeFundamentals が消毒済み',
   'src/renderer/data/managementReport.ts::buildManagementReport': 'breakEvenDeltaPct は呼び出し側で `number | null` に落ちており、文面は null の枝を持つ',
   'src/renderer/components/Stat.tsx::positiveIfKnown': '戻り値が boolean|undefined。Stat 自体が「—」に色を付けない (パス 91)',

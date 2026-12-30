@@ -81,6 +81,7 @@ import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 import { FoodPage } from './pages/FoodPage';
 import { DailyChecksPage } from './pages/DailyChecksPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { FundPlanPage } from './pages/FundPlanPage';
 import { ProductCostPage } from './pages/ProductCostPage';
 import { ResumePage } from './pages/ResumePage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
@@ -891,6 +892,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '計',
     description: 'いくつもの仕事を並べて管理する —— タスク・期限・担当・進み具合、日程の表、予算と使った額、困りごと、紙に刷る報告書 (どの事業でも使える・記録は端末の中だけ)',
     page: ProjectsPage,
+    category: 'tools',
+  },
+  {
+    id: 'fund-plan',
+    label: '3年の資金計画',
+    english: 'Three-Year Cash Plan',
+    icon: '現',
+    description: '年の売上・人件費・借入から、36 か月分の現金と足りなくなる月を出す —— 消費税と法人の税金の納める月、売上や開業がずれたときの比べ、紙に刷る計画書 (計画は端末の中だけ)',
+    page: FundPlanPage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE

@@ -219,6 +219,10 @@ const NO_LOCAL_READER: Readonly<Record<string, { readonly writers: readonly stri
     writers: ['parseAssignment'],
     why: '業務の割当の下書き (週の時間) を、そのまま書き手へ渡す (書き手は readEntryNumber で読み、空欄は断る)',
   },
+  'renderer/pages/FundPlanPage.tsx': {
+    writers: ['fundPlanOf'],
+    why: '3 年の資金計画の下書きを、そのまま書き手へ渡す (書き手は readNumberOr0 で読む。読めない欄・マイナスの欄が在れば、画面が計算も保存も止める)',
+  },
   'renderer/pages/ShopifyPage.tsx': {
     writers: ['orderToSalesEntry'],
     why: '注文の金額の下書きを、そのまま書き手へ渡す (書き手は readEntryNumber で読み、読めない・0 以下なら記録しない)',

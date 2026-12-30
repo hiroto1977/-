@@ -7,6 +7,7 @@
  * 3. 画面の値 (scale 後) と内部値の往復が既定値で崩れない。
  * 4. 取り出し口は台帳の id を関数の引数の形へ**正しい対応で**組む。
  */
+import { CORPORATE_INTERIM_LINE } from '../fundPlanGuide';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PARAMETER_VALUES,
@@ -426,6 +427,7 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'consumptionSchedule.interimTier1': INTERIM_TIER1,
   'consumptionSchedule.interimTier2': INTERIM_TIER2,
   'consumptionSchedule.interimTier3': INTERIM_TIER3,
+  'fundPlan.corporateInterimLine': CORPORATE_INTERIM_LINE,
   'dividend.withholdingIncomeRate': DIVIDEND_WITHHOLDING_INCOME_BASE_RATE,
   'emotion.recentWindow': RECENT_WINDOW,
   'emotion.trendHysteresis': TREND_HYSTERESIS,
@@ -468,7 +470,7 @@ describe('台帳の形', () => {
     expect(parameterFeatures()).toEqual([
       '水耕栽培', '給与', 'チーム', '不動産', '改善提案', '税', '所得税・住民税', '所得控除・税額控除', '不動産・登記・印紙の税', '譲渡所得',
       '法人税', '消費税 (事業者)', '年金・一時所得・ふるさと納税', '貿易', '社会保険', '国民健康保険', '国民年金', '傷病手当金', '財務',
-      '敷地計画 (建築基準法)', '水循環 (排水基準)', '財務診断', '消費税 (申告・納付)', '配当所得', '感情ログ',
+      '敷地計画 (建築基準法)', '水循環 (排水基準)', '財務診断', '消費税 (申告・納付)', '3年の資金計画', '配当所得', '感情ログ',
       '貯蓄・資産形成', '経営サマリー',
     ]);
   });
@@ -1189,6 +1191,7 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['consumptionSchedule.interimTier1', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['consumptionSchedule.interimTier2', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['consumptionSchedule.interimTier3', '円', 1, 0, 1_000_000_000_000, true, 'law'],
+      ['fundPlan.corporateInterimLine', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['dividend.withholdingIncomeRate', '%', 100, 0, 1, false, 'law'],
       ['emotion.recentWindow', '件', 1, 1, 365, true, 'assumption'],
       ['emotion.trendHysteresis', '点', 1, 0, 4, false, 'threshold'],

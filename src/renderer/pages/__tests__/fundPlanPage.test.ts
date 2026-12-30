@@ -1,0 +1,256 @@
+/** @vitest-environment jsdom */
+/**
+ * 3 年の資金計画の画面 (2026-12-30)。実物の画面を描き、実際に打って押して、保管層と画面の両方を見る。
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { FundPlanPage } from '../FundPlanPage';
+import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
+import { getRecordStore } from '../../data/store';
+import { FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, type FundPlan } from '../../data/fundPlan';
+import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
+import { FUND_PLAN_NOTES, FUND_PLAN_SCENARIOS } from '../../../shared/fundPlanGuide';
+import { resetRecordStore } from '../../__tests__/recordStoreHarness';
+import { settleUntil } from '../../__tests__/jsdomWait';
+
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeEach(async () => {
+  await resetRecordStore();
+  _resetCollectionSubscribersForTests();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await act(async () => root?.unmount());
+  root = null;
+  container.remove();
+});
+
+const q = (sel: string): HTMLElement | null => container.querySelector<HTMLElement>(sel);
+const all = (sel: string): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>(sel));
+const text = (sel: string): string => q(sel)?.textContent ?? '';
+
+async function mount(): Promise<void> {
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(FundPlanPage)));
+  await settleUntil(() => q('[data-fund-save]') !== null, '欄が開く');
+}
+
+async function click(sel: string): Promise<void> {
+  const el = q(sel);
+  if (el === null) throw new Error(`${sel} が無い`);
+  await act(async () => el.click());
+}
+
+async function set(label: string, value: string): Promise<void> {
+  const el = container.querySelector<HTMLInputElement | HTMLSelectElement>(`[aria-label="${label}"]`);
+  if (el === null) throw new Error(`欄「${label}」が無い`);
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+    el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+  });
+}
+
+const stored = async (): Promise<readonly FundPlan[]> => (await getRecordStore().list<FundPlan>(FUND_PLAN_COLLECTION)).map((r) => r.data);
+const seedPlan = (over: Partial<FundPlan> = {}) => getRecordStore().insert(FUND_PLAN_COLLECTION, { ...FUND_PLAN_EXAMPLE, ...over });
+const save = () => q('[data-fund-save]') as HTMLButtonElement;
+
+describe('入れて、見る', () => {
+  it('空なら数字を出さず、保存もできない。例を入れると、その場で現金が出る (保存はしない)', async () => {
+    await mount();
+    expect(q('[data-fund-waiting]')).not.toBeNull();
+    expect(q('[data-fund-summary]')).toBeNull();
+    expect(save().disabled).toBe(true);
+    await click('[data-fund-example]');
+    expect(q('[data-fund-example]')).toBeNull();
+    expect(all('[data-fund-year-end]').map((e) => e.textContent)).toEqual(['384万円', '477万円', '553万円']);
+    expect(text('[data-fund-lowest]')).toBe('351万円');
+    expect(q('[data-fund-ok]')).not.toBeNull();
+    expect(all('[data-fund-bar="ok"]')).toHaveLength(36);
+    expect(await stored()).toHaveLength(0);
+  });
+
+  it('欄は全部の鍵を 1 つずつ持ち、打つと数字が変わる', async () => {
+    await seedPlan();
+    await mount();
+    expect(all('[data-guard]')).toHaveLength(FUND_PLAN_NUMBER_KEYS.length);
+    await set('自己資金 (万円)', '1,500');
+    expect(text('[data-fund-lowest]')).toBe('1,351万円');
+    await set('1 か月目 (開業の月)', '2027-04');
+    expect(text('[data-fund-month="1"]')).toContain('2027/4');
+    expect(text('[data-fund-summary]')).toContain('いちばん少ないとき (2027/10)');
+  });
+
+  it('保存すると端末に残り、開き直しても同じ欄が開く', async () => {
+    await mount();
+    await click('[data-fund-example]');
+    await set('人件費 2年目', '610');
+    await set('2年目の消費税', 'exempt');
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    expect(await stored()).toEqual([{ ...FUND_PLAN_EXAMPLE, labor2: 610, tax2: 'exempt' }]);
+    await act(async () => root!.unmount());
+    await mount();
+    expect(q('[aria-label="人件費 2年目"]')).toHaveProperty('value', '610');
+    expect(q('[aria-label="2年目の消費税"]')).toHaveProperty('value', 'exempt');
+    // 打ち直すと「保存しました」は消える
+    await set('人件費 2年目', '620');
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    await set('人件費 2年目', '630');
+    expect(q('[data-fund-saved]')).toBeNull();
+  });
+
+  it('読めない数・マイナスは、保存も計算も止めて、欄の名前を言う', async () => {
+    await seedPlan();
+    await mount();
+    await set('人件費 1年目', '-5');
+    expect(save().disabled).toBe(true);
+    expect(text('[data-refused-fields]')).toContain('人件費 1年目');
+    expect(q('[data-fund-summary]')).toBeNull();
+    await set('人件費 1年目', '480万');
+    expect(save().disabled).toBe(true);
+    await set('人件費 1年目', '480');
+    expect(save().disabled).toBe(false);
+    expect(q('[data-fund-summary]')).not.toBeNull();
+  });
+
+  it('別の画面が先に保存していたら上書きせず、保存した内容を読み込める', async () => {
+    await seedPlan();
+    await mount();
+    await set('借入 (万円)', '900');
+    await act(async () => void (await seedPlan({ loan: 111 })));
+    await click('[data-fund-save]');
+    await settleUntil(() => container.textContent!.includes('資金計画の入力'), '断りの文');
+    expect(q('[data-fund-saved]')).toBeNull();
+    expect((await stored()).map((p) => p.loan).sort()).toEqual([111, 700]);
+    const load = all('button').find((b) => b.textContent!.includes('読み込む'))!;
+    await act(async () => load.click());
+    expect(q('[aria-label="借入 (万円)"]')).toHaveProperty('value', '111');
+  });
+
+  it('簡易課税を選んだ年が在るときだけ、業種を選べる', async () => {
+    await seedPlan();
+    await mount();
+    expect(q('[aria-label="簡易課税の業種"]')).toBeNull();
+    await set('3年目の消費税', 'simplified');
+    const before = text('[data-fund-year-row="vat"]');
+    await set('簡易課税の業種', '90');
+    expect(text('[data-fund-year-row="vat"]')).not.toBe(before);
+  });
+});
+
+describe('もし、こうなったら', () => {
+  it('選ぶと上の数字が変わり、計画の欄と比べる表は変わらない', async () => {
+    await seedPlan();
+    await mount();
+    const compare = text('[data-fund-compare]');
+    expect(all('[data-fund-compare-row]')).toHaveLength(FUND_PLAN_SCENARIOS.length);
+    expect(text('[data-fund-compare-row="plan"]')).toBe('計画どおり3517か月目553');
+    await set('売上は計画の何パーセントか', '80');
+    await set('売上の代金が入る月', '1');
+    await set('開業の遅れ', '3');
+    expect(text('[data-fund-lowest]')).toBe('△448万円');
+    expect(text('[data-fund-compare-row="mixed"]')).toContain('△44836か月目△448');
+    expect(all('[data-fund-bar="short"]')).toHaveLength(27);
+    expect(q('[data-fund-ok]')).toBeNull();
+    expect(text('[data-fund-advice-row="short"]')).toContain('10か月目に現金が足りなくなります');
+    // 困ることだけを赤くする (気をつける所の、悪い話でない行は赤くしない)
+    expect(q('[data-fund-advice-row="short"]')!.style.color).toBe('var(--danger)');
+    expect(q('[data-fund-lowest] span')!.style.color).toBe('var(--danger)');
+    // 売上の割合だけを戻しても、ほかの 2 つは選んだまま
+    await set('売上は計画の何パーセントか', '100');
+    expect(q('[aria-label="売上の代金が入る月"]')).toHaveProperty('value', '1');
+    expect(q('[aria-label="開業の遅れ"]')).toHaveProperty('value', '3');
+    expect(text('[data-fund-compare]')).toBe(compare);
+    expect(q('[aria-label="自己資金 (万円)"]')).toHaveProperty('value', '500');
+  });
+
+  it('月の表は 12 行ずつで、年を選んで切り替える', async () => {
+    await seedPlan();
+    await mount();
+    expect(all('[data-fund-month]').map((e) => e.dataset.fundMonth)).toEqual(Array.from({ length: 12 }, (_, i) => String(i + 1)));
+    const third = all('[aria-label="見る年"] button')[2]!;
+    await act(async () => third.click());
+    expect(third.getAttribute('aria-pressed')).toBe('true');
+    expect(all('[data-fund-month]').map((e) => e.dataset.fundMonth)[0]).toBe('25');
+    // 32 か月目: 入るお金・出ていく物・返済と利息と途中の消費税・月末
+    expect(all('[data-fund-month="32"] td').map((e) => e.textContent)).toEqual(['32か月目', '179', '△153', '△42', '466']);
+    // 出ていくお金は △ だけで、赤くしない (赤は困ることの印)
+    expect(all('[data-fund-month="32"] td span').map((e) => e.style.color)).toEqual(['', '', '', '']);
+  });
+});
+
+describe('紙と前提', () => {
+  it('紙には 36 か月の内訳と前提が載り、「もし」を選んでいればそれも書く。戻ると元の画面', async () => {
+    await seedPlan();
+    await mount();
+    await set('売上は計画の何パーセントか', '90');
+    await click('[data-fund-sheet-open]');
+    expect(all('[data-fund-sheet-months] tbody tr')).toHaveLength(36);
+    expect(text('.bank-sheet-sub')).toContain('売上 90%・入金 0 か月遅れ・開業 0 か月遅れ');
+    for (const n of FUND_PLAN_NOTES) expect(text('.bank-sheet')).toContain(n);
+    // 紙を見ている間、計画の欄は隠れる (紙と 2 枚重ねて刷らない)
+    expect(q('[data-fund-save]')!.closest('[hidden]')).not.toBeNull();
+    const first = all('[data-fund-sheet-months] tbody tr')[0]!;
+    expect([...first.querySelectorAll('td')].map((e) => e.textContent)).toHaveLength(12);
+    await click('[data-fund-sheet-close]');
+    expect(q('[data-fund-sheet]')).toBeNull();
+  });
+
+  it('紙の各行は、入る・出るを足すと増減になる', async () => {
+    await seedPlan({ growth: 'flat' });
+    await mount();
+    await click('[data-fund-sheet-open]');
+    for (const tr of all('[data-fund-sheet-months] tbody tr')) {
+      const v = [...tr.querySelectorAll('td')].slice(1).map((e) => Number(e.textContent!.replace('△', '-').replace(/,/g, '')));
+      const change = v.slice(1, 9).reduce((a, b) => a + b, 0);
+      expect(Math.abs(change - v[9]!)).toBeLessThanOrEqual(5); // 四捨五入のずれ
+    }
+  });
+
+  it('紙の「投資」は消費税の掛かる物と掛からない物の合計で、利息と消費税は出ていく向きで載る', async () => {
+    await seedPlan({ investUntaxed: 123, investTaxed: 400 });
+    await mount();
+    expect(all('[data-fund-year-row="vat"] td').map((e) => e.textContent).slice(1)).toEqual(['△4', '△65', '△85']);
+    await click('[data-fund-sheet-open]');
+    expect(all('.bank-meta td').map((e) => e.textContent)[2]).toBe('523');
+    const head = all('[data-fund-sheet-months] th').map((e) => e.textContent);
+    const row = [...all('[data-fund-sheet-months] tbody tr')[0]!.querySelectorAll('td')].map((e) => e.textContent!);
+    expect(row[head.indexOf('利息')]).toMatch(/^△[1-9]/);
+  });
+
+  it('棒の高さは 0 の線からの長さで、いちばん多い月がいちばん長い', async () => {
+    await seedPlan();
+    await mount();
+    await set('売上は計画の何パーセントか', '70');
+    const bars = all('[data-fund-bar]').map((e) => ({ y: Number(e.getAttribute('y')), h: Number(e.getAttribute('height')), short: e.dataset.fundBar === 'short' }));
+    const line = Number(container.querySelector('[data-fund-chart] line')!.getAttribute('y1'));
+    expect(bars.some((b) => b.short) && bars.some((b) => !b.short)).toBe(true);
+    for (const b of bars.filter((x) => x.h > 1)) expect(b.short ? b.y : b.y + b.h).toBeCloseTo(line, 6);
+  });
+
+  it('前提の文が画面にも出る', async () => {
+    await mount();
+    expect(all('[data-fund-notes] li').map((e) => e.textContent)).toEqual(FUND_PLAN_NOTES);
+  });
+
+  it('★ 法人税の途中の納付の境目は、設定の数値パラメータで動く', async () => {
+    await seedPlan({ salesReduced1: 3000 });
+    await mount();
+    const at20 = async () => {
+      await act(async () => all('[aria-label="見る年"] button')[1]!.click());
+      return text('[data-fund-month="20"]');
+    };
+    const before = await at20();
+    await act(async () => void (await getRecordStore().insert(PARAMETER_OVERRIDES_COLLECTION, { values: { 'fundPlan.corporateInterimLine': 100_000_000 } })));
+    await settleUntil(() => text('[data-fund-month="20"]') !== before, '20 か月目の税金が変わる');
+  });
+});
