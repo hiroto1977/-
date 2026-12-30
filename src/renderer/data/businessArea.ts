@@ -170,6 +170,7 @@ export const SERVICE_AREA: Readonly<Record<ServiceId, AreaPlacement>> = {
   vrio: at('management', '強みを分析して戦略を立てる。'),
   watch: at('management', '週ごとの変化を要約して報告する。'),
   projects: at('management', 'いくつものプロジェクトの日程・担当・お金・困りごとを管理する。'),
+  'fund-plan': at('management', '3 年分の月ごとの現金と、足りなくなる月を先に見る。'),
 
   // ── 共通基盤: データ基盤
   library: base('data', '書き出した書類と控えをまとめて保管する。'),

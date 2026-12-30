@@ -29,6 +29,7 @@ import { relationsHold } from './recordRelations';
 import { BATCH_STATE_LABELS } from '../../shared/hydroponicsControl';
 import { IMPROVEMENT_KINDS, LEVER_IDS } from './kpiImprovementStore';
 import { ISSUE_STATUSES, PROJECT_LEVELS, PROJECT_STATUSES, TASK_STATUSES } from './projects';
+import { FUND_PLAN_NUMBER_KEYS } from './fundPlan';
 
 type Rec = Record<string, unknown>;
 type Check = (v: unknown) => boolean;
@@ -204,6 +205,11 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   'daily-check-items': shape({ label: str }),
   'daily-check-logs': shape({ date: str, checks: arr, note: opt(str) }),
   // プロジェクト管理 (2026-12-30): 決めていない日は ''・入れていない数は null。つなぐのは id ではなく key。
+  /** 3 年の資金計画 (2026-12-30)。数の欄の鍵は `FUND_PLAN_NUMBER_KEYS` そのもの。選ぶ欄は、知らない値なら読む側が既定へ寄せる。 */
+  'fund-plan': shape({
+    ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.map((k) => [k, num])),
+    growth: str, costRate: str, deemed: str, tax1: str, tax2: str, tax3: str, start: str,
+  }),
   projects: shape({ key: str, name: str, goal: opt(str), owner: opt(str), start: opt(str), due: opt(str), status: oneOf(() => PROJECT_STATUSES), budget: opt(orNull(num)) }),
   'project-tasks': shape({
     key: str,

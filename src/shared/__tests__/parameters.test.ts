@@ -7,6 +7,7 @@
  * 3. 画面の値 (scale 後) と内部値の往復が既定値で崩れない。
  * 4. 取り出し口は台帳の id を関数の引数の形へ**正しい対応で**組む。
  */
+import { CORPORATE_INTERIM_LINE } from '../fundPlanGuide';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PARAMETER_VALUES,
@@ -426,6 +427,7 @@ const DEFAULT_SOURCE: Readonly<Record<ParameterId, number>> = {
   'consumptionSchedule.interimTier1': INTERIM_TIER1,
   'consumptionSchedule.interimTier2': INTERIM_TIER2,
   'consumptionSchedule.interimTier3': INTERIM_TIER3,
+  'fundPlan.corporateInterimLine': CORPORATE_INTERIM_LINE,
   'dividend.withholdingIncomeRate': DIVIDEND_WITHHOLDING_INCOME_BASE_RATE,
   'emotion.recentWindow': RECENT_WINDOW,
   'emotion.trendHysteresis': TREND_HYSTERESIS,
@@ -1189,6 +1191,7 @@ describe('台帳の表 (静的な値の固定)', () => {
       ['consumptionSchedule.interimTier1', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['consumptionSchedule.interimTier2', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['consumptionSchedule.interimTier3', '円', 1, 0, 1_000_000_000_000, true, 'law'],
+      ['fundPlan.corporateInterimLine', '円', 1, 0, 1_000_000_000_000, true, 'law'],
       ['dividend.withholdingIncomeRate', '%', 100, 0, 1, false, 'law'],
       ['emotion.recentWindow', '件', 1, 1, 365, true, 'assumption'],
       ['emotion.trendHysteresis', '点', 1, 0, 4, false, 'threshold'],

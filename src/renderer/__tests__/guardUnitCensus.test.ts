@@ -194,6 +194,8 @@ const DYNAMIC_LABELS: Readonly<Record<string, string>> = {
     '同じ表の「補助率」。公募要領の率をそのまま入れる欄で、単位は「%」(下書きも「N%」と書く)。',
   'src/renderer/components/FundingApplicationDraft.tsx :: NUMBER_FIELD_LABELS.capYen':
     '同じ表の「上限額」。円の額 (下書きは `yenText` で「N 円」と書く)。',
+  'src/renderer/pages/FundPlanPage.tsx :: label':
+    '3 年の資金計画の万円の欄 (`man(label)`)。名前は同じファイルの字面で渡し、種類は `manYen` (万円) の 1 つだけ。年ごとの欄は見出しの「年ごとの額 (万円)」が単位を言う。',
   'src/renderer/components/FundingApplicationDraft.tsx :: expenseAmountLabel(index)':
     '費目の行ごとの金額の欄。名前は `expenseAmountLabel(i)` (「費目 N の金額」) で、断りの文と同じ関数から組む。円の額。',
   "src/renderer/components/WelfareSchemeCard.tsx :: f.label.replace(/^┗ /, '')":

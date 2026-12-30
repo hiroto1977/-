@@ -109,9 +109,9 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     expect(code).not.toMatch(staleFails);
   });
 
-  it('★ 40 suite が全部載っている (名前は一意)', () => {
-    expect(rows.length).toBe(40);
-    expect(new Set(rows.map((r) => r.name)).size).toBe(40);
+  it('★ 41 suite が全部載っている (名前は一意)', () => {
+    expect(rows.length).toBe(41);
+    expect(new Set(rows.map((r) => r.name)).size).toBe(41);
     for (const r of rows) expect(r.fn, r.name).toMatch(/Suite$/);
   });
 
@@ -219,7 +219,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2026-12-17 (続き 2): テンプレートの画面の使い道の説明と、履歴書から履歴書ヘッダーへ入れるを押して kessanTax suite +2 = 809
     // 2026-12-18: 経営サマリーの消費税の概算で本則課税をくわしく計算する欄を開いて打ち、幅 360px に収まることを見て businessComparison +3。
     // 2026-12-30: プロジェクト管理をスマホ幅で通す projects suite +6 = 818
-    expect(sumMeasured).toBe(818);
+    // 同じ日: 3 年の資金計画をスマホ幅で通す fundPlan suite +6 = 824
+    expect(sumMeasured).toBe(824);
   });
 });
 
