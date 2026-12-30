@@ -60,7 +60,14 @@ const CELL: CSSProperties = { padding: '4px 4px', textAlign: 'right', fontVarian
 /** レーダーの 2 つの系列の色 (選んだ月・入れた月の平均)。 */
 const RADAR_COLORS = ['var(--accent-strong)', 'var(--text-muted)'] as const;
 
-const man = (label: string): NumSpec => ({ label: `${label}の実績 (万円)`, kind: 'manYen', allowEmpty: true, allowZero: true });
+const MAN: Pick<NumSpec, 'kind' | 'allowEmpty' | 'allowZero'> = { kind: 'manYen', allowEmpty: true, allowZero: true };
+const SPECS = refusingSpecs<CycleItem>('save', {
+  sales: { label: '売上の実績 (万円)', ...MAN },
+  cost: { label: '仕入れの実績 (万円)', ...MAN },
+  labor: { label: '人件費の実績 (万円)', ...MAN },
+  other: { label: '経費の実績 (万円)', ...MAN },
+  balance: { label: '月末の現金の実績 (万円)', ...MAN },
+});
 const SPECS = refusingSpecs<CycleItem>('save', {
   sales: man(CYCLE_ITEM_LABELS.sales),
   cost: man(CYCLE_ITEM_LABELS.cost),
