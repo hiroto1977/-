@@ -68,13 +68,6 @@ const SPECS = refusingSpecs<CycleItem>('save', {
   other: { label: '経費の実績 (万円)', ...MAN },
   balance: { label: '月末の現金の実績 (万円)', ...MAN },
 });
-const SPECS = refusingSpecs<CycleItem>('save', {
-  sales: man(CYCLE_ITEM_LABELS.sales),
-  cost: man(CYCLE_ITEM_LABELS.cost),
-  labor: man(CYCLE_ITEM_LABELS.labor),
-  other: man(CYCLE_ITEM_LABELS.other),
-  balance: man(CYCLE_ITEM_LABELS.balance),
-});
 
 const MODES = Object.keys(CYCLE_MODES) as CycleMode[];
 const STEP_MARK = { done: '✓', now: '▶', todo: '・' } as const;
