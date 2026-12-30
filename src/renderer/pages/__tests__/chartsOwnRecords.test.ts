@@ -6,13 +6,14 @@
  * 図が記録の数字を描くこと・入れなかった記録を言うことを見る。期待値は `ownLinkedSources` から作る。
  */
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { ChartsPage } from '../ChartsPage';
 import { CHART_DATASETS } from '../../data/chartFixtures';
 import { linkedSummary } from '../../data/linkedCharts';
 import { ownLinkedSources } from '../../data/linkedSources';
+import { LINKED_PERIOD_KEY } from '../../data/linkedPeriodStore';
 import { SALES_COLLECTION, type SalesEntry } from '../../data/sales';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../../data/kpiActuals';
 import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../../data/projects';
@@ -226,6 +227,67 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     expect(Array.from(time().options).map((o) => o.textContent)).toEqual(['98/10〜12月', '99/1〜3月']);
     expect(time().value).toBe('1');
     expect(text('[data-linked-summary]')).toContain('99/1〜3月: 合計 47 万円。');
+  });
+
+  it('★ 選んだまとめ方は端末に残り、開き直しても同じまとめ方で描く', async () => {
+    await seed(SALES, []);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    const by = (): HTMLSelectElement => q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement;
+    expect(localStorage.getItem(LINKED_PERIOD_KEY)).toBeNull();
+    await act(async () => {
+      by().value = 'quarter';
+      by().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(localStorage.getItem(LINKED_PERIOD_KEY)).toBe('quarter');
+    expect(q('[data-linked-period-note]')).toBeNull();
+    // 画面を閉じて開き直す。
+    await act(async () => root?.unmount());
+    _resetCollectionSubscribersForTests();
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '開き直した後の題材');
+    expect(by().value).toBe('quarter');
+    expect(options()[0]).toBe('自分の記録: 売り先ごとの売上 (四半期)');
+    expect(text('[data-linked-summary]')).toContain('99/1〜3月: 合計 47 万円。');
+  });
+
+  it('壊れた保存値は月ごとで開く。端末に残せなかったときは、選択は画面に残して理由を言う', async () => {
+    localStorage.setItem(LINKED_PERIOD_KEY, 'decade');
+    await seed(SALES, []);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    const by = (): HTMLSelectElement => q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement;
+    expect(by().value).toBe('month');
+    expect(q('[data-linked-period-note]')).toBeNull();
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await act(async () => {
+      by().value = 'year';
+      by().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    set.mockRestore();
+    expect(by().value).toBe('year');
+    expect(text('[data-linked-period-note]')).toContain('まとめ方の選択を、この端末に残せていません。');
+    // 次に残せたら、知らせは消える。
+    await act(async () => {
+      by().value = 'quarter';
+      by().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(q('[data-linked-period-note]')).toBeNull();
+    expect(localStorage.getItem(LINKED_PERIOD_KEY)).toBe('quarter');
+  });
+
+  it('保存領域が読めないときは、月ごとで開いて理由を言う', async () => {
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    await seed(SALES, []);
+    await mount();
+    get.mockRestore();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    expect((q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement).value).toBe('month');
+    expect(text('[data-linked-period-note]')).toContain('まとめ方の選択を、この端末に残せていません。');
   });
 
   it('題材の欄は、長い名前でも行の幅までに収まる形 (スマホで右へはみ出さない)', async () => {
