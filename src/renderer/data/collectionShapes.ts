@@ -28,6 +28,7 @@ import { isCalendarDate, isCalendarDateOrMonth } from '../../shared/isoDate';
 import { relationsHold } from './recordRelations';
 import { BATCH_STATE_LABELS } from '../../shared/hydroponicsControl';
 import { IMPROVEMENT_KINDS, LEVER_IDS } from './kpiImprovementStore';
+import { TASK_REPEATS } from '../../shared/projectGuide';
 import { ISSUE_STATUSES, PROJECT_LEVELS, PROJECT_STATUSES, TASK_STATUSES } from './projects';
 import { FUND_PLAN_NUMBER_KEYS } from './fundPlan';
 
@@ -204,12 +205,12 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   // 毎日の点検 (2026-12-16): 項目は名前だけ、記録はその日の項目の名前ごと持つ。
   'daily-check-items': shape({ label: str }),
   'daily-check-logs': shape({ date: str, checks: arr, note: opt(str) }),
-  // プロジェクト管理 (2026-12-30): 決めていない日は ''・入れていない数は null。つなぐのは id ではなく key。
   /** 3 年の資金計画 (2026-12-30)。数の欄の鍵は `FUND_PLAN_NUMBER_KEYS` そのもの。選ぶ欄は、知らない値なら読む側が既定へ寄せる。 */
   'fund-plan': shape({
     ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.map((k) => [k, num])),
     growth: str, costRate: str, deemed: str, tax1: str, tax2: str, tax3: str, start: str,
   }),
+  // プロジェクト管理 (2026-12-30): 決めていない日は ''・入れていない数は null。つなぐのは id ではなく key。
   projects: shape({ key: str, name: str, goal: opt(str), owner: opt(str), start: opt(str), due: opt(str), status: oneOf(() => PROJECT_STATUSES), budget: opt(orNull(num)) }),
   'project-tasks': shape({
     key: str,
@@ -226,6 +227,11 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     hours: opt(orNull(num)),
     doneOn: opt(str),
     note: opt(str),
+    repeat: opt(oneOf(() => TASK_REPEATS)),
+    repeatDay: opt(orNull(num)),
+    repeatStartDay: opt(orNull(num)),
+    rounds: opt(num),
+    rolledTo: opt(str),
   }),
   'project-costs': shape({ project: str, date: calendarDate, item: str, amount: num }),
   'project-issues': shape({ project: str, title: str, level: opt(oneOf(() => PROJECT_LEVELS)), status: oneOf(() => ISSUE_STATUSES), due: opt(str), action: opt(str) }),

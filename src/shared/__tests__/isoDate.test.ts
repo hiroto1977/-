@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addIsoDays, calendarDateMessage, isCalendarDate, isCalendarDateOrMonth, isCalendarMonth, isoDaysBetween, parseIsoDate } from '../isoDate';
+import { addIsoDays, addIsoMonths, calendarDateMessage, isCalendarDate, isCalendarDateOrMonth, isCalendarMonth, isoDaysBetween, parseIsoDate } from '../isoDate';
 
 /*
  * **日付の綴りと暦の判定は 1 か所 (`shared/isoDate.ts`)。** (2026-09-09 · パス 115)
@@ -93,6 +93,57 @@ describe('isCalendarDate / isCalendarMonth / isCalendarDateOrMonth', () => {
 //
 // 水耕栽培の運転管理が工程 (播種 → 定植 → 収穫 → 養液交換) を数えるために足した。
 // **暦を読む実装はこのファイルに 1 つだけ** (パス 115 の教訓)。
+
+describe('addIsoMonths', () => {
+  it('同じ日へ進む。その月に無い日は月の終わり', () => {
+    expect(addIsoMonths('2026-12-10', 1)).toBe('2027-01-10');
+    expect(addIsoMonths('2027-01-31', 1)).toBe('2027-02-28');
+    expect(addIsoMonths('2028-01-31', 1)).toBe('2028-02-29');
+    expect(addIsoMonths('2028-02-29', 12)).toBe('2029-02-28');
+    expect(addIsoMonths('0026-12-31', 1)).toBe('0027-01-31');
+  });
+
+  it('初めに決めた日を渡せば、短い月の後で戻る (渡さなければ戻らない)', () => {
+    expect(addIsoMonths('2027-02-28', 1)).toBe('2027-03-28');
+    expect(addIsoMonths('2027-02-28', 1, 31)).toBe('2027-03-31');
+    expect(addIsoMonths('2027-03-31', 1, 31)).toBe('2027-04-30');
+    expect(addIsoMonths('2029-02-28', 36, 29)).toBe('2032-02-29');
+    expect(addIsoMonths('2027-02-10', 0, 31)).toBe('2027-02-28');
+  });
+
+  it('年と月を足し算で、日を月の長さの表で求めた答えと一致する', () => {
+    const length = (y: number, m: number): number => (m === 2 ? ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0 ? 29 : 28) : [4, 6, 9, 11].includes(m) ? 30 : 31);
+    const two = (v: number): string => String(v).padStart(2, '0');
+    let seen = 0;
+    for (const y of [1999, 2000, 2027, 2028, 2100]) {
+      for (let m = 1; m <= 12; m += 1) {
+        for (const d of [1, 28, length(y, m)]) {
+          for (const n of [-13, -1, 0, 1, 3, 6, 12, 25]) {
+            for (const keep of [undefined, 30, 31]) {
+              const at = y * 12 + (m - 1) + n;
+              const [ny, nm] = [Math.floor(at / 12), (((at % 12) + 12) % 12) + 1];
+              const want = `${ny}-${two(nm)}-${two(Math.min(keep ?? d, length(ny, nm)))}`;
+              expect(addIsoMonths(`${y}-${two(m)}-${two(d)}`, n, keep), `${y}-${m}-${d} の ${n} か月後 (${keep})`).toBe(want);
+              seen += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(seen).toBe(5 * 12 * 3 * 8 * 3);
+  });
+
+  it('読めない日付・年月だけ・整数でない月は null', () => {
+    for (const v of ['', '2027-02-30', '2027-02', null, 5]) expect(addIsoMonths(v, 1), String(v)).toBeNull();
+    for (const n of [0.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(addIsoMonths('2027-01-01', n), String(n)).toBeNull();
+  });
+
+  it('渡す日は 1 以上の整数だけ (0 や半端な数で、日付を黙ってずらさない)。月より大きい日は月の終わり', () => {
+    for (const d of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) expect(addIsoMonths('2027-01-15', 1, d), String(d)).toBeNull();
+    expect(addIsoMonths('2027-01-15', 1, 1)).toBe('2027-02-01');
+    expect(addIsoMonths('2027-01-15', 1, 99)).toBe('2027-02-28');
+  });
+});
 
 describe('addIsoDays', () => {
   it('足す・引く・0', () => {

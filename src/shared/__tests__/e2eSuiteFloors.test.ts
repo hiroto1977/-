@@ -220,7 +220,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2026-12-18: 経営サマリーの消費税の概算で本則課税をくわしく計算する欄を開いて打ち、幅 360px に収まることを見て businessComparison +3。
     // 2026-12-30: プロジェクト管理をスマホ幅で通す projects suite +6 = 818
     // 同じ日: 3 年の資金計画をスマホ幅で通す fundPlan suite +6 = 824
-    expect(sumMeasured).toBe(824);
+    // 同じ日: くり返すタスクを終えて次の回へ進むのを見る・その行と知らせがスマホ幅に収まるのを見る projects suite +2 = 826
+    expect(sumMeasured).toBe(826);
   });
 });
 

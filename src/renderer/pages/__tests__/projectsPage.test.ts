@@ -205,7 +205,7 @@ describe('プロジェクト管理 —— タスク', () => {
     await settleUntil(() => q('[data-project-task-note]') !== null, 'つながりが戻る');
 
     await set('「試しに作る」の状態', 'done');
-    await settleUntil(() => text('[data-project-detail] [data-project-progress]').includes('進み具合 50%'), '進み具合');
+    await settleUntil(() => text('[data-project-detail] [data-project-progress]').includes('進み具合: 50%'), '進み具合');
     expect(q('[data-project-task-note]')).toBeNull();
     expect((await stored<ProjectTask>(PROJECT_TASKS_COLLECTION)).find((t) => t.key === key)).toMatchObject({ status: 'done', doneOn: TODAY });
     expect(text('[data-project-task="試しに作る"]')).not.toContain('期限を過ぎています');
@@ -260,6 +260,478 @@ describe('プロジェクト管理 —— タスク', () => {
     await getRecordStore().remove(id);
     await set('「試しに作る」の状態', 'done');
     await settleUntil(() => text('[data-project-error="task"]').includes('既に一覧にありません'), '断り');
+  });
+});
+
+describe('プロジェクト管理 —— くり返すタスク', () => {
+  const task = async (): Promise<ProjectTask> => (await stored<ProjectTask>(PROJECT_TASKS_COLLECTION))[0]!;
+  const row = '[data-project-task="請求書を出す"]';
+
+  it('期限が無ければ断る。入れれば足せて、完了にすると同じ行が次の回へ進み、元に戻せる', async () => {
+    await seedProject();
+    await mount();
+    await open('春の新商品');
+    expect(q('[data-project-repeat-help]')).toBeNull();
+    await set('タスクの名前', '請求書を出す');
+    const dueLabel = (): string => container.querySelector('[aria-label="タスクの期限"]')!.parentElement!.textContent ?? '';
+    expect(dueLabel()).toBe('期限 (任意)');
+    await set('タスクのくり返し', 'weekly');
+    expect(dueLabel()).toBe('期限 (くり返すときは要ります)');
+    expect(text('[data-project-repeat-help]')).toContain('期限が次の回へ進み');
+    await click('[data-project-task-save]');
+    await settleUntil(() => text('[data-project-error="task"]') !== '', '断り');
+    expect(text('[data-project-error="task"]')).toBe('くり返すタスクには期限を入れてください（次の回の期限を、そこから数えます）');
+    await set('タスクの期限', day(-1));
+    await click('[data-project-task-save]');
+    await waitForElement(() => q(row), '足した行');
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎週');
+    expect(text('[data-project-detail] [data-project-progress]')).toBe('進み具合: くり返すタスクだけなので、出しません');
+    expect(text('[data-project-bar]')).toContain('（毎週）');
+    const before = await task();
+
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(text('[data-undo-bar="project-rounds"] span')).toBe(`「請求書を出す」の ${day(-1)} の回を終えました。次は ${day(6)} です。`);
+    expect(await stored(PROJECT_TASKS_COLLECTION)).toEqual([{ ...before, due: day(6), doneOn: TODAY, rounds: 1, rolledTo: day(6) }]);
+    expect(text(`${row} [data-project-repeat]`)).toBe(`毎週・これまで 1 回（前の回は ${TODAY} に完了）`);
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="「請求書を出す」の状態"]')!.value).toBe('todo');
+
+    await click('[data-undo-bar="project-rounds"] button');
+    await settleUntil(() => q('[data-undo-bar="project-rounds"]') === null, '戻した');
+    expect(await task()).toEqual(before);
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎週');
+  });
+
+  it('作業中にしても、前の回を終えた日は残る', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: day(3), repeat: 'weekly', rounds: 2, doneOn: day(-4) });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await set('「請求書を出す」の状態', 'doing');
+    await settleUntilAsync(async () => (await task()).status === 'doing', '作業中');
+    expect(await task()).toMatchObject({ rounds: 2, doneOn: day(-4), due: day(3) });
+    // 終えた知らせは、次に何かした時に消える (古い知らせの「元に戻す」が、別の姿へ戻さないように)。
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    await set('「請求書を出す」の状態', 'waiting');
+    await settleUntilAsync(async () => (await task()).status === 'waiting', '待ち');
+    expect(q('[data-undo-bar="project-rounds"]')).toBeNull();
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    await set('タスクの名前', '別の仕事');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-project-task="別の仕事"]'), '足した行');
+    expect(q('[data-undo-bar="project-rounds"]')).toBeNull();
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    await click('[aria-label="「請求書を出す」を消す"]');
+    await waitForElement(() => q('[data-undo-bar="project-tasks"]'), '消した知らせ');
+    expect(q('[data-undo-bar="project-rounds"]')).toBeNull();
+  });
+
+  it('見ていた期限が別の画面で直されていたら、進めずに断る。戻すときも同じ', async () => {
+    await seedProject();
+    const id = await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'weekly' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    _resetCollectionSubscribersForTests();
+    await getRecordStore().update<ProjectTask>(id, { due: day(2) });
+    await set('「請求書を出す」の状態', 'done');
+    await settleUntil(() => text('[data-project-error="task"]').includes('完了にしようとしたタスク'), '断り');
+    expect(text('[data-project-error="task"]')).toContain('書き換えられ');
+    expect(await task()).toMatchObject({ due: day(2), rounds: 0, status: 'todo' });
+    // 一覧は今の中身を読み直しているので、もう一度選べば進む。
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(text('[data-project-error="task"]')).toBe('');
+    await getRecordStore().update<ProjectTask>(id, { note: '別の画面のメモ' });
+    await click('[data-undo-bar="project-rounds"] button');
+    await settleUntil(() => text('[data-project-error="task"]').includes('戻そうとしたタスク'), '戻す断り');
+    expect(text('[data-project-error="task"]')).toContain('書き換えられ');
+    expect(await task()).toMatchObject({ due: day(9), rounds: 1, note: '別の画面のメモ' });
+  });
+
+  it('終えようとした・戻そうとしたタスクが消えていたら、そう断る', async () => {
+    await seedProject();
+    const id = await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'weekly' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    _resetCollectionSubscribersForTests();
+    await getRecordStore().remove(id);
+    await click('[data-undo-bar="project-rounds"] button');
+    await settleUntil(() => text('[data-project-error="task"]').includes('戻そうとしたタスク'), '断り');
+    expect(text('[data-project-error="task"]')).toContain('既に一覧にありません');
+    expect(await stored(PROJECT_TASKS_COLLECTION)).toHaveLength(0);
+  });
+
+  it('完了を選んだ相手が消えていたら、足し直さずに断る', async () => {
+    await seedProject();
+    const id = await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'weekly' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    _resetCollectionSubscribersForTests();
+    await getRecordStore().remove(id);
+    await set('「請求書を出す」の状態', 'done');
+    await settleUntil(() => text('[data-project-error="task"]').includes('状態を変えようとしたタスク'), '断り');
+    expect(text('[data-project-error="task"]')).toContain('既に一覧にありません');
+    expect(await stored(PROJECT_TASKS_COLLECTION)).toHaveLength(0);
+  });
+
+  it('欄から「完了」で保存しても次の回へ進み、「元に戻す」で保存の前へ戻る (一緒に直した名前も戻る)', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', start: day(-2), due: TODAY, repeat: 'weekly' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    const before = await task();
+    await click('[aria-label="「請求書を出す」を直す"]');
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="タスクのくり返し"]')!.value).toBe('weekly');
+    await set('タスクの名前', '請求書を送る');
+    await set('タスクの状態', 'done');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(text('[data-undo-bar="project-rounds"] span')).toBe(`「請求書を送る」の ${TODAY} の回を終えました。次は ${day(7)} です。`);
+    expect(await task()).toMatchObject({ title: '請求書を送る', start: day(5), due: day(7), status: 'todo', rounds: 1, doneOn: TODAY, rolledTo: day(7) });
+    await click('[data-undo-bar="project-rounds"] button');
+    await settleUntil(() => q('[data-undo-bar="project-rounds"]') === null, '戻した');
+    expect(await task()).toEqual(before);
+
+    // もう一度、名前は変えずに終える (この後の確かめの元)。
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクの状態', 'done');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await stored(PROJECT_TASKS_COLLECTION)).toHaveLength(1);
+    expect(await task()).toMatchObject({ start: day(5), due: day(7), status: 'todo', rounds: 1, doneOn: TODAY });
+    // 直すだけの保存では進まず、回数と日も残る。くり返すのをやめれば消える。
+    await click('[aria-label="「請求書を出す」を直す"]');
+    expect(q('[data-undo-bar="project-rounds"]')).toBeNull();
+    await set('タスクのメモ', '月末まで');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '月末まで', '直した');
+    expect(await task()).toMatchObject({ due: day(7), rounds: 1, doneOn: TODAY });
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのくり返し', '');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).repeat === '', 'くり返さない');
+    expect(await task()).toMatchObject({ rounds: 0, doneOn: '', due: day(7) });
+    expect(q(`${row} [data-project-repeat]`)).toBeNull();
+  });
+
+  it('くり返すのをやめて「完了」で保存すると、完了した日は今日 (前の回を終えた日のままにしない)', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: day(3), repeat: 'weekly', rounds: 2, doneOn: day(-4) });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのくり返し', '');
+    await set('タスクの状態', 'done');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).status === 'done', '完了');
+    expect(await task()).toMatchObject({ repeat: '', rounds: 0, doneOn: TODAY, due: day(3) });
+    expect(q('[data-undo-bar="project-rounds"]')).toBeNull();
+  });
+
+  it('対照: 完了していたタスクを直しても、完了した日は変わらない', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: day(3), status: 'done', doneOn: day(-9) });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのメモ', '直した');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '直した', '直した');
+    expect(await task()).toMatchObject({ status: 'done', doneOn: day(-9) });
+  });
+
+  it('完了した日が読めない完了済みのタスクを直すと、今日を入れる (前からの動き)', async () => {
+    await seedProject();
+    const id = await seedTask({ title: '請求書を出す', due: day(3), status: 'done', doneOn: day(-9) });
+    await getRecordStore().update<ProjectTask>(id, { doneOn: 'いつか' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのメモ', '直した');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '直した', '直した');
+    expect(await task()).toMatchObject({ status: 'done', doneOn: TODAY });
+  });
+
+  it('終えた知らせは、見える所まで 1 度だけ動かす (ほかの操作では動かさない)', async () => {
+    const seen: [Element, unknown][] = [];
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value(this: Element, arg: unknown) { seen.push([this, arg]); } });
+    try {
+      await seedProject();
+      await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'weekly' });
+      await mount();
+      await open('春の新商品');
+      await waitForElement(() => q(row), '行');
+      seen.length = 0;
+      await set('「請求書を出す」の状態', 'done');
+      await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+      expect(seen).toHaveLength(1);
+      expect(seen[0]![0].contains(q('[data-undo-bar="project-rounds"]'))).toBe(true);
+      expect(seen[0]![1]).toEqual({ block: 'nearest' });
+      await set('タスクの名前', '打っている途中');
+      expect(seen).toHaveLength(1);
+      await click('[data-undo-bar="project-rounds"] button');
+      await settleUntil(() => q('[data-undo-bar="project-rounds"]') === null, '戻した');
+      expect(seen).toHaveLength(1);
+    } finally {
+      delete (Element.prototype as unknown as Record<string, unknown>).scrollIntoView;
+    }
+  });
+
+  it('初めから「完了」で足しても、次の回から始まる', async () => {
+    await seedProject();
+    await mount();
+    await open('春の新商品');
+    await set('タスクの名前', '請求書を出す');
+    await set('タスクの期限', TODAY);
+    await set('タスクのくり返し', 'daily');
+    await set('タスクの状態', 'done');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ due: day(1), status: 'todo', rounds: 1, doneOn: TODAY });
+    // 足したばかりの物には、戻す先が無い (要らなければ消す)。
+    expect(q('[data-undo-bar="project-rounds"] button')).toBeNull();
+  });
+
+  it('完了していたタスクをくり返すようにしても、完了した日は前の回の日として残る', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: day(-30), status: 'done', doneOn: day(-32) });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのくり返し', 'weekly');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ status: 'todo', rounds: 1, doneOn: day(-32), due: day(5) });
+    expect(text(`${row} [data-project-repeat]`)).toBe(`毎週・これまで 1 回（前の回は ${day(-32)} に完了）`);
+  });
+
+  it('欄を開いている間に同じ行の回を終えても、上書きで回数と前の回の日を古い値へ戻さない', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'weekly', rounds: 4, doneOn: day(-7), rolledTo: TODAY });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ due: day(7), rounds: 5, doneOn: TODAY });
+    // 1 度目は断る。欄で触っていない期限は、今の行 (次の回) へ合わせる —— 2 度目の上書きで、終えた回の期限へ戻さない。
+    await set('タスクのメモ', '月末まで');
+    await click('[data-project-task-save]');
+    await settleUntil(() => text('[data-project-error="task"]').includes('直していたタスク'), '断り');
+    expect(await task()).toMatchObject({ due: day(7), rounds: 5, note: '' });
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '月末まで', '上書き');
+    expect(await task()).toMatchObject({ due: day(7), rounds: 5, doneOn: TODAY, rolledTo: day(7) });
+  });
+
+  it('欄で期限・始める日を打ち直すと、隠れた「いつもの日」を持ち越さない', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', start: '2099-01-31', due: '2099-04-30', repeat: 'monthly', repeatDay: 30, repeatStartDay: 31 });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクの期限', '2099-02-28');
+    await set('タスクを始める日', '2099-02-28');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).due === '2099-02-28', '保存');
+    expect(await task()).toMatchObject({ start: '2099-02-28', due: '2099-02-28', repeatDay: 28, repeatStartDay: 28 });
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎月');
+    // 月の終わりを入れると、同じ月の終わりに置いた始める日も一緒に進む。
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await act(async () => container.querySelector<HTMLInputElement>('[aria-label="毎回、月の終わりを期限にする"]')!.click());
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).repeatDay === 31, '月の終わり');
+    expect(await task()).toMatchObject({ repeatDay: 31, repeatStartDay: 31 });
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ start: '2099-03-31', due: '2099-03-31' });
+  });
+
+  it('画面を開いたまま日をまたいでも、次の期限と完了した日は、押した日から数える', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: TODAY, repeat: 'daily' });
+    await getRecordStore().insert(PROJECT_TASKS_COLLECTION, parseProjectTask({ key: 't2', project: 'p1', title: '見積もりを出す', status: 'todo', level: 'normal' }, []));
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const [y, m, d] = day(3).split('-').map(Number) as [number, number, number];
+      vi.setSystemTime(new Date(y, m - 1, d, 12, 0, 0));
+      await set('「請求書を出す」の状態', 'done');
+      await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+      expect(text('[data-undo-bar="project-rounds"] span')).toBe(`「請求書を出す」の ${TODAY} の回を終えました。次は ${day(3)} です（過ぎた 2 回は飛ばしました）。`);
+      const all = async (): Promise<readonly ProjectTask[]> => stored<ProjectTask>(PROJECT_TASKS_COLLECTION);
+      expect((await all()).find((t) => t.key === 't1')).toMatchObject({ due: day(3), doneOn: day(3), rounds: 1 });
+      // くり返さないタスクの完了の日も同じ。欄からの保存も同じ。
+      await set('「見積もりを出す」の状態', 'done');
+      await settleUntilAsync(async () => (await all()).find((t) => t.key === 't2')?.status === 'done', '完了');
+      expect((await all()).find((t) => t.key === 't2')!.doneOn).toBe(day(3));
+      await set('タスクの名前', '納品する');
+      await set('タスクの状態', 'done');
+      await click('[data-project-task-save]');
+      await settleUntilAsync(async () => (await all()).length === 3, '足した');
+      expect((await all()).find((t) => t.title === '納品する')!.doneOn).toBe(day(3));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('日をまたいだ後の初めの操作が欄からの保存でも、押した日から数える', async () => {
+    await seedProject();
+    await mount();
+    await open('春の新商品');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const [y, m, d] = day(3).split('-').map(Number) as [number, number, number];
+      vi.setSystemTime(new Date(y, m - 1, d, 12, 0, 0));
+      await set('タスクの名前', '請求書を出す');
+      await set('タスクの期限', TODAY);
+      await set('タスクのくり返し', 'daily');
+      await set('タスクの状態', 'done');
+      await click('[data-project-task-save]');
+      await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+      expect(await task()).toMatchObject({ due: day(3), doneOn: day(3), rounds: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('月の終わりは、期限が 31 日の無い月の終わりの日のときに選べる。選ぶと、次は月の終わりへ進む', async () => {
+    await seedProject();
+    await mount();
+    await open('春の新商品');
+    const box = (): HTMLInputElement | null => container.querySelector<HTMLInputElement>('[aria-label="毎回、月の終わりを期限にする"]');
+    await set('タスクの名前', '請求書を出す');
+    await set('タスクの期限', '2099-04-30');
+    expect(box()).toBeNull();
+    await set('タスクのくり返し', 'weekly');
+    expect(box()).toBeNull();
+    await set('タスクのくり返し', 'monthly');
+    expect(box()!.checked).toBe(false);
+    await set('タスクの期限', '2099-04-29');
+    expect(box()).toBeNull();
+    await set('タスクの期限', '2099-05-31');
+    expect(box()).toBeNull();
+    await set('タスクの期限', '2099-04-30');
+    // 選ばずに足すと、毎月 30 日。
+    await click('[data-project-task-save]');
+    await waitForElement(() => q(row), '足した行');
+    expect(await task()).toMatchObject({ due: '2099-04-30', repeatDay: 30 });
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎月');
+    // 直して選ぶと、月の終わり。外すと、また 30 日。
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await act(async () => box()!.click());
+    expect(box()!.checked).toBe(true);
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).repeatDay === 31, '月の終わり');
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎月（月の終わり）');
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ due: '2099-05-31', repeatDay: 31 });
+    await click('[data-undo-bar="project-rounds"] button');
+    await settleUntilAsync(async () => (await task()).due === '2099-04-30', '戻した');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    expect(box()!.checked).toBe(true);
+    await act(async () => box()!.click());
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).repeatDay === 30, '30 日');
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎月');
+  });
+
+  it('前の回の日が読めない記録を直しても、今日の日付で埋めない', async () => {
+    await seedProject();
+    const id = await seedTask({ title: '請求書を出す', due: day(3), repeat: 'weekly', rounds: 2, doneOn: day(-4) });
+    await getRecordStore().update<ProjectTask>(id, { doneOn: 'いつか' });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎週・これまで 2 回');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのメモ', '直した');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '直した', '直した');
+    expect(await task()).toMatchObject({ rounds: 2, doneOn: '' });
+  });
+
+  it('月の終わりの「いつもの日」は、欄から直しても残る', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', due: '2027-02-28', repeat: 'monthly', repeatDay: 31 });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    expect(text(`${row} [data-project-repeat]`)).toBe('毎月（月の終わり）');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのメモ', '直した');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '直した', '直した');
+    expect((await task()).repeatDay).toBe(31);
+  });
+
+  it('始める日の「いつもの日」も、欄から直しても残り、次の回で戻る', async () => {
+    await seedProject();
+    await seedTask({ title: '請求書を出す', start: '2099-02-28', due: '2099-03-10', repeat: 'monthly', repeatStartDay: 31 });
+    await mount();
+    await open('春の新商品');
+    await waitForElement(() => q(row), '行');
+    await click('[aria-label="「請求書を出す」を直す"]');
+    await set('タスクのメモ', '直した');
+    await click('[data-project-task-save]');
+    await settleUntilAsync(async () => (await task()).note === '直した', '直した');
+    expect(await task()).toMatchObject({ repeatStartDay: 31, repeatDay: 10 });
+    await set('「請求書を出す」の状態', 'done');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    expect(await task()).toMatchObject({ start: '2099-03-31', due: '2099-04-10' });
+  });
+
+  it('決まった仕事のひな形は、始める日が無ければ今日から数えて、そう言う。報告書にもくり返しが出る', async () => {
+    const template = PROJECT_TEMPLATES.find((t) => t.tasks.some((x) => x.repeat !== undefined))!;
+    await mount();
+    await set('プロジェクトの名前', '店の毎月');
+    await set('タスクのひな形', template.key);
+    await click('[data-project-save]');
+    await settleUntil(() => all('[data-project-task]').length === template.tasks.length, 'ひな形のタスク');
+    expect(text('[data-project-notice]')).toContain('日付は今日から数えています。');
+    const made = await stored<ProjectTask>(PROJECT_TASKS_COLLECTION);
+    expect(made.map((t) => t.start).sort()[0]).toBe(TODAY);
+    expect(made.every((t) => t.repeat !== '')).toBe(true);
+    await click('[data-project-sheet-open]');
+    expect(all('[data-project-sheet-task]')[0]!.textContent).toContain('（毎週）');
+    expect(q('.bank-sheet')!.textContent).toContain('くり返すタスクだけなので、出しません');
+    // 始める日を決めた物と、くり返さないひな形では言わない。
+    await click('[data-project-sheet-close]');
+    await set('プロジェクトの名前', '店の毎月 2');
+    await set('プロジェクトを始める日', day(10));
+    await set('タスクのひな形', template.key);
+    await click('[data-project-save]');
+    await settleUntil(() => text('[data-project-notice]').includes('店の毎月 2'), '2 つ目');
+    expect(text('[data-project-notice]')).not.toContain('今日から');
+    const second = (await stored<Project>(PROJECTS_COLLECTION)).find((p) => p.name === '店の毎月 2')!;
+    const dated = (await stored<ProjectTask>(PROJECT_TASKS_COLLECTION)).filter((t) => t.project === second.key);
+    expect(dated.map((t) => t.start).sort()[0]).toBe(day(10));
+    await set('プロジェクトの名前', '店を開く');
+    await set('タスクのひな形', 'open-shop');
+    await click('[data-project-save]');
+    await settleUntil(() => text('[data-project-notice]').includes('店を開く'), '3 つ目');
+    expect(text('[data-project-notice]')).not.toContain('今日から');
+    expect((await stored<ProjectTask>(PROJECT_TASKS_COLLECTION)).filter((t) => t.start === '' && t.due === '')).toHaveLength(7);
   });
 });
 

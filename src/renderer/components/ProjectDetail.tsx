@@ -4,7 +4,7 @@
  * 計算と読み取りは `data/projects.ts` の純関数で、ここは入力と描画だけ。記録は端末の record store に在り、送信しない。
  * プロジェクトを開いている間だけ載るので、別のプロジェクトを開くと打ちかけの欄は空から始まる (呼ぶ側が `key` で分ける)。
  */
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Section } from './StatusBar';
 import { RowWindowMore } from './RowWindowMore';
 import { UndoBar } from './UndoBar';
@@ -17,6 +17,8 @@ import { uuid } from '../data/store';
 import { printDocument } from '../data/printDocument';
 import { displayField } from '../../shared/apiResponse';
 import { jpy } from '../../shared/formatters';
+import { localIsoDate } from '../../shared/localDate';
+import { TASK_REPEATS, type TaskRepeat } from '../../shared/projectGuide';
 import {
   ISSUE_STATUS_LABELS,
   MAX_PROJECT_NAME_CHARS,
@@ -30,20 +32,30 @@ import {
   PROJECT_TASKS_COLLECTION,
   TASK_GROUPINGS,
   TASK_GROUPING_LABELS,
+  TASK_REPEAT_LABELS,
   TASK_STATUSES,
   TASK_STATUS_LABELS,
   buildTimeline,
+  datesFromCurrent,
+  doneOnFor,
   dueState,
+  finishRound,
   groupTasks,
+  monthEndOffered,
   parseProjectCost,
   parseProjectIssue,
   parseProjectTask,
+  progressText,
   readProjectCost,
   readProjectIssue,
   readProjectTask,
+  repeatText,
+  roundText,
   summarizeProject,
   taskNotes,
   taskPercent,
+  usualDayAfterDue,
+  usualDaysAfterMonthEnd,
   workloads,
   type DueState,
   type Project,
@@ -104,7 +116,7 @@ export function ProgressLine({ summary }: { summary: ProjectSummary }) {
         <div style={{ width: `${summary.percent ?? 0}%`, height: '100%', background: 'var(--accent-strong)' }} />
       </div>
       <div style={SMALL} data-project-progress>
-        {summary.percent === null ? '進み具合: まだタスクがありません' : `進み具合 ${summary.percent}%（タスク ${summary.done} / ${summary.tasks} 件が完了）`}
+        進み具合: {progressText(summary)}
         {summary.schedulePercent === null ? '' : `・日程は ${summary.schedulePercent}% まで過ぎました`}
       </div>
     </div>
@@ -112,15 +124,18 @@ export function ProgressLine({ summary }: { summary: ProjectSummary }) {
 }
 
 const EMPTY_TASK = {
-  title: '', assignee: '', start: '', due: '', status: 'todo' as TaskStatus, progress: '', level: 'normal', milestone: false, after: '', hours: '', note: '', doneOn: '',
+  title: '', assignee: '', start: '', due: '', status: 'todo' as TaskStatus, progress: '', level: 'normal', milestone: false, after: '', hours: '', note: '',
+  // 「何日」は、欄の期限・始める日と組で持つ (日付を直せば、保存のときに合わせ直す)。
+  repeat: '' as TaskRepeat, repeatDay: null as number | null, repeatStartDay: null as number | null,
 };
 type TaskForm = typeof EMPTY_TASK;
 
 function taskToForm(t: ProjectTask): TaskForm {
   return {
-    title: t.title, assignee: t.assignee, start: t.start, due: t.due, status: t.status, level: t.level, milestone: t.milestone, after: t.after, note: t.note, doneOn: t.doneOn,
+    title: t.title, assignee: t.assignee, start: t.start, due: t.due, status: t.status, level: t.level, milestone: t.milestone, after: t.after, note: t.note,
     progress: t.progress === null ? '' : String(t.progress),
     hours: t.hours === null ? '' : String(t.hours),
+    repeat: t.repeat, repeatDay: t.repeatDay, repeatStartDay: t.repeatStartDay,
   };
 }
 
@@ -137,6 +152,15 @@ function reason(e: unknown): string {
   return e instanceof Error ? e.message : '入力エラー';
 }
 
+/**
+ * くり返すタスクを 1 回終えた知らせ。「元に戻す」は、その保存の前の姿へ戻す (欄で一緒に直した名前や日付も戻る)。
+ * 新しく足したタスクには出さない (戻す先が無い —— 要らなければ消す)。
+ */
+interface RoundNotice {
+  readonly line: string;
+  readonly undo?: { readonly id: string; readonly after: ProjectTask; readonly before: ProjectTask };
+}
+
 /** タスク。`people` は担当の候補 (名簿と、これまでに書いた担当)。 */
 function TaskSection({ project, today, people }: { project: Project; today: string; people: readonly string[] }) {
   const col = useCollection<ProjectTask>(PROJECT_TASKS_COLLECTION);
@@ -151,21 +175,41 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
   const [editing, setEditing] = useState<{ readonly id: string; readonly key: string; readonly base: ProjectTask } | null>(null);
   const [error, setError] = useState<string>();
   const [undo, setUndo] = useState<ProjectTask | null>(null);
+  const [round, setRound] = useState<RoundNotice | null>(null);
   const submit = useSubmitGuard();
   const formRef = useRef<HTMLDivElement>(null);
+  const roundRef = useRef<HTMLDivElement>(null);
+  // 終えた行は期限の順で下へ動く。何が起きたかの知らせが見える所まで動かす (見えていれば動かない)。
+  useEffect(() => {
+    if (round !== null) roundRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [round]);
 
   async function onSave() {
     setUndo(null);
+    setRound(null);
     // 件数の天井と「前のタスク」の輪は、購読の写しではなく保管層の今で決める。
     const now = await readRecordsNow<ProjectTask>(PROJECT_TASKS_COLLECTION);
     if (now === null) {
       setError(unreadableForJudgementNote('タスク', '前のタスクとのつながり'));
       return;
     }
+    // 欄に無い値 (終えた回数・前の回を終えた日・進めた先の期限) は、欄を開いた時の写しではなく、いま比べる行から読む ——
+    // 欄を開いている間にその行の回を終えていても、古い回数と日で上書きしない。
+    const base = editing === null ? null : readProjectTask(editing.base);
+    // 今日は、押した時に読む (画面を開いたまま日をまたいでも、次の期限を前の日から数えない)。
+    const day = localIsoDate();
     let parsed: ProjectTask;
     try {
       parsed = parseProjectTask(
-        { ...form, key: editing === null ? uuid() : editing.key, project: project.key, doneOn: form.doneOn === '' ? today : form.doneOn },
+        {
+          ...form,
+          key: editing === null ? uuid() : editing.key,
+          project: project.key,
+          // 完了にした日は、いま完了にしたなら今日。完了していたタスクを直すだけなら、その日を残す。
+          doneOn: form.status === 'done' && (base === null || base.status !== 'done' || base.doneOn === '') ? day : (base?.doneOn ?? ''),
+          rounds: base?.rounds ?? 0,
+          rolledTo: base?.rolledTo ?? '',
+        },
         now.map((r) => readProjectTask(r.data)).filter((t) => t.project === project.key),
       );
     } catch (e) {
@@ -173,10 +217,15 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
       return;
     }
     setError(undefined);
-    if (editing !== null) {
-      const r = await col.editIfUnchanged(editing.id, editing.base, parsed);
+    const next = parsed.status === 'done' ? finishRound(parsed, day) : null;
+    const entry = next?.task ?? parsed;
+    let back: RoundNotice['undo'];
+    if (editing !== null && base !== null) {
+      const r = await col.editIfUnchanged(editing.id, editing.base, entry);
       if (r.status === 'changed') {
         setEditing({ ...editing, base: r.current.data });
+        // 欄で触っていない日付は、今の行へ合わせる (終えたばかりの回の期限へ、上書きで戻さない)。
+        setForm(datesFromCurrent(form, base, readProjectTask(r.current.data)));
         setError(changedRecordNote('直していたタスク', '入力は残してあります。このまま上書きするなら、もう一度「直した内容を保存」を押してください。'));
         return;
       }
@@ -185,19 +234,43 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
         setError(vanishedRecordNote('直していたタスク', '入力は残してあります。新しいタスクとして入れるなら「タスクを足す」を押してください。'));
         return;
       }
+      back = { id: editing.id, after: r.record.data, before: base };
     } else {
-      await col.add(parsed);
+      await col.add(entry);
     }
+    if (next !== null) setRound({ line: `「${shownName(parsed.title)}」${roundText(parsed, next)}`, undo: back });
     setForm({ ...EMPTY_TASK, assignee: form.assignee });
   }
 
-  async function onStatus(id: string, status: TaskStatus) {
-    const ok = await col.edit(id, { status, doneOn: status === 'done' ? today : '' });
-    setError(ok ? undefined : vanishedRecordNote('状態を変えようとしたタスク', '一覧を確かめてください。'));
+  async function onStatus(id: string, base: ProjectTask, task: ProjectTask, status: TaskStatus) {
+    setRound(null);
+    // 今日は、選んだ時に読む (画面を開いたまま日をまたいでも、次の期限を前の日から数えない)。
+    const day = localIsoDate();
+    const next = status === 'done' ? finishRound(task, day) : null;
+    if (next === null) {
+      const ok = await col.edit(id, { status, doneOn: doneOnFor(task, status, day) });
+      setError(ok ? undefined : vanishedRecordNote('状態を変えようとしたタスク', '一覧を確かめてください。'));
+      return;
+    }
+    // 次の期限は、見えていた期限から数えた物。別の画面で直されていたら書かない。
+    const r = await col.editIfUnchanged(id, base, next.task);
+    if (r.status !== 'saved') {
+      setError(r.status === 'vanished' ? vanishedRecordNote('状態を変えようとしたタスク', '一覧を確かめてください。') : changedRecordNote('完了にしようとしたタスク', '一覧の今の期限を確かめて、もう一度選んでください。'));
+      return;
+    }
+    setError(undefined);
+    setRound({ line: `「${shownName(task.title)}」${roundText(task, next)}`, undo: { id, after: r.record.data, before: task } });
+  }
+
+  async function onUndoRound({ id, after, before }: NonNullable<RoundNotice['undo']>) {
+    const r = await col.editIfUnchanged(id, after, before);
+    setRound(null);
+    if (r.status !== 'saved') setError(r.status === 'vanished' ? vanishedRecordNote('戻そうとしたタスク', '一覧を確かめてください。') : changedRecordNote('戻そうとしたタスク', '一覧の今の内容を確かめてください。'));
   }
 
   async function onRemove(id: string, base: ProjectTask) {
     setError(undefined);
+    setRound(null);
     await col.remove(id);
     setUndo(base);
     if (editing?.id === id) {
@@ -224,8 +297,8 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
             <input style={INPUT} aria-label="担当" list="project-people" placeholder="例: Aさん" value={form.assignee} onChange={(e) => setForm({ ...form, assignee: e.target.value })} />
           </label>
           <label style={PROJECT_LABEL}>
-            期限 (任意)
-            <input style={INPUT} type="date" aria-label="タスクの期限" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value })} />
+            期限 {form.repeat === '' ? '(任意)' : '(くり返すときは要ります)'}
+            <input style={INPUT} type="date" aria-label="タスクの期限" value={form.due} onChange={(e) => setForm({ ...form, due: e.target.value, repeatDay: usualDayAfterDue(form.repeat, e.target.value, form.repeatDay) })} />
           </label>
         </div>
         <datalist id="project-people">
@@ -234,11 +307,21 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
           ))}
         </datalist>
         <details data-project-task-more open={editing !== null}>
-          <summary style={{ fontSize: 12, color: 'var(--text-mute)', minHeight: 24 }}>くわしく決める (始める日・優先度・前のタスク・進み具合など)</summary>
+          <summary style={{ fontSize: 12, color: 'var(--text-mute)', minHeight: 24 }}>くわしく決める (くり返し・始める日・優先度・前のタスク・進み具合など)</summary>
           <div style={PROJECT_FORM}>
             <label style={PROJECT_LABEL}>
+              くり返し
+              <select style={INPUT} aria-label="タスクのくり返し" value={form.repeat} onChange={(e) => setForm({ ...form, repeat: e.target.value as TaskRepeat })}>
+                {TASK_REPEATS.map((s) => (
+                  <option key={s} value={s}>
+                    {TASK_REPEAT_LABELS[s]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={PROJECT_LABEL}>
               始める日
-              <input style={INPUT} type="date" aria-label="タスクを始める日" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} />
+              <input style={INPUT} type="date" aria-label="タスクを始める日" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value, repeatStartDay: null })} />
             </label>
             <label style={PROJECT_LABEL}>
               状態
@@ -289,7 +372,18 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
               <input type="checkbox" checked={form.milestone} onChange={(e) => setForm({ ...form, milestone: e.target.checked })} />
               節目 (大事な日) にする
             </label>
+            {monthEndOffered(form.repeat, form.due) && (
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 24, fontSize: 13 }}>
+                <input type="checkbox" aria-label="毎回、月の終わりを期限にする" checked={form.repeatDay === 31} onChange={(e) => setForm({ ...form, ...usualDaysAfterMonthEnd(form, e.target.checked, editing === null ? null : readProjectTask(editing.base)) })} />
+                毎回、月の終わりを期限にする
+              </label>
+            )}
           </div>
+          {form.repeat !== '' && (
+            <p data-project-repeat-help style={PROJECT_NOTE}>
+              完了にすると、期限が次の回へ進み、状態は「未着手」へ戻ります。くり返しをやめるときは「くり返さない」にして保存します（その回はふつうのタスクとして残り、これまでの回数の記録は消えます）。
+            </p>
+          )}
         </details>
         <div style={{ ...LINE, margin: '8px 0' }}>
           <button type="button" className="primary" data-project-task-save disabled={submit.busy} onClick={() => fireReported(submit.run(onSave))}>
@@ -311,6 +405,11 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
         <Alert text={error} mark="task" />
       </div>
       {undo !== null && <UndoBar mark="project-tasks" line={shownName(readProjectTask(undo).title)} busy={submit.busy} onUndo={() => fireReported(submit.run(() => onUndo(undo)))} />}
+      {round !== null && (
+        <div ref={roundRef}>
+          <UndoBar mark="project-rounds" lead="" line={round.line} busy={submit.busy} onUndo={round.undo && (() => fireReported(submit.run(() => onUndoRound(round.undo!))))} />
+        </div>
+      )}
       <div role="group" aria-label="タスクの並べ方" style={{ ...LINE, margin: '8px 0' }}>
         {TASK_GROUPINGS.map((g) => (
           <button key={g} type="button" className={grouping === g ? 'soft' : 'ghost'} aria-pressed={grouping === g} data-project-grouping={g} onClick={() => setGrouping(g)}>
@@ -341,7 +440,7 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
                       disabled={submit.busy}
                       onChange={(e) => {
                         const next = e.target.value as TaskStatus;
-                        fireReported(submit.run(() => onStatus(id, next)));
+                        fireReported(submit.run(() => onStatus(id, base, t, next)));
                       }}
                     >
                       {TASK_STATUSES.map((s) => (
@@ -363,6 +462,7 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
                         setEditing({ id, key: t.key, base });
                         setError(undefined);
                         setUndo(null);
+                        setRound(null);
                         formRef.current?.scrollIntoView?.({ block: 'start' });
                       }}
                     >
@@ -374,6 +474,7 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
                   </div>
                   <div style={{ ...LINE, fontSize: 12, marginTop: 4 }}>
                     <DueText due={t.due} today={today} done={t.status === 'done'} />
+                    {t.repeat !== '' && <span data-project-repeat>{repeatText(t)}</span>}
                     {t.assignee !== '' && <span>担当: {person(t.assignee)}</span>}
                     {t.level !== 'normal' && <span>優先度: {PROJECT_LEVEL_LABELS[t.level]}</span>}
                     {(t.status === 'doing' || t.status === 'waiting') && <span>{taskPercent(t)}%</span>}
@@ -432,6 +533,7 @@ function TimelineSection({ tasks, today }: { tasks: readonly ProjectTask[]; toda
                   <span style={{ color: 'var(--text-mute)' }}>
                     {' '}
                     {t.start === '' || t.start === t.due ? t.due || t.start : `${t.start} 〜 ${t.due === '' ? '(期限なし)' : t.due}`}
+                    {t.repeat === '' ? '' : `（${TASK_REPEAT_LABELS[t.repeat]}）`}
                   </span>
                 </div>
                 <div aria-hidden="true" style={{ position: 'relative', height: 10, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
@@ -677,7 +779,7 @@ function ReportSheet({ project, summary, tasks, issues, today, onClose }: { proj
             </tr>
             <tr>
               <th>進み具合</th>
-              <td>{summary.percent === null ? '―（タスクがありません）' : `${summary.percent}%（${summary.done} / ${summary.tasks} 件が完了）`}</td>
+              <td>{progressText(summary)}</td>
               <th>お金</th>
               <td>
                 使った額 {jpy(summary.spent)} / 予算 {project.budget === null ? '―（入れていません）' : jpy(project.budget)}
@@ -702,6 +804,7 @@ function ReportSheet({ project, summary, tasks, issues, today, onClose }: { proj
                 <td>
                   {t.milestone ? '★ ' : ''}
                   {shownName(t.title)}
+                  {t.repeat === '' ? '' : `（${repeatText(t)}）`}
                 </td>
                 <td>{person(t.assignee) || '―'}</td>
                 <td>{t.due || '―'}</td>

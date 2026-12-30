@@ -23,20 +23,30 @@ import {
   TASK_STATUS_LABELS,
   TASK_STATUSES,
   afterLoops,
+  TASK_REPEAT_LABELS,
   buildTimeline,
+  doneOnFor,
   dueState,
+  finishRound,
   groupTasks,
   isLiveProject,
+  datesFromCurrent,
+  monthEndOffered,
+  usualDayAfterDue,
+  usualDaysAfterMonthEnd,
   orphanRows,
   projectDueAlert,
   parseProject,
   parseProjectCost,
   parseProjectIssue,
   parseProjectTask,
+  progressText,
   readProject,
   readProjectCost,
   readProjectIssue,
   readProjectTask,
+  repeatText,
+  roundText,
   sortTasks,
   summarizeProject,
   taskNotes,
@@ -47,9 +57,11 @@ import {
   type Project,
   type ProjectTask,
 } from '../projects';
-import { PROJECT_TEMPLATES } from '../../../shared/projectGuide';
-import { isoDaysBetween } from '../../../shared/isoDate';
+import { PROJECT_TEMPLATES, TASK_REPEATS, type TaskRepeat } from '../../../shared/projectGuide';
+import { addIsoDays, addIsoMonths, isoDaysBetween } from '../../../shared/isoDate';
 import { rereadModule } from '../../../shared/__tests__/rereadModule';
+import { COLLECTION_SHAPES } from '../collectionShapes';
+import { relationIssue } from '../recordRelations';
 
 const TODAY = '2026-12-30';
 const P = (over: Partial<Project> = {}): Project => ({ ...readProject({ key: 'p', name: '春の新商品', status: 'active' }), ...over });
@@ -79,6 +91,12 @@ describe('表と名前', () => {
     expect(m.TASK_GROUPINGS).toEqual(['due', 'status', 'assignee']);
     expect(m.TASK_GROUPING_LABELS).toEqual({ due: '期限の順', status: '状態ごと', assignee: '担当ごと' });
     expect(m.NO_ASSIGNEE).toBe('担当なし');
+    expect(m.TASK_REPEAT_LABELS).toEqual({ '': 'くり返さない', daily: '毎日', weekly: '毎週', biweekly: '2週ごと', monthly: '毎月', quarterly: '3か月ごと', halfyear: '半年ごと', yearly: '毎年' });
+    // 間の表 (直下の値) も、読み直した物で 1 通りずつ確かめる。
+    const next = (repeat: TaskRepeat): string | undefined => m.finishRound(T('a', { due: TODAY, repeat, repeatDay: 30 }), TODAY)?.task.due;
+    expect(TASK_REPEATS.map(next)).toEqual([undefined, '2026-12-31', '2027-01-06', '2027-01-13', '2027-01-30', '2027-03-30', '2027-06-30', '2027-12-30']);
+    expect(m.readProjectTask({ due: TODAY, repeat: 'weekly', rounds: 100_000 }).rounds).toBe(100_000);
+    expect(m.readProjectTask({ due: TODAY, repeat: 'weekly', rounds: 100_001 }).rounds).toBe(0);
     expect(m.sortTasks([{ task: T('a', { level: 'low' }) }, { task: T('b', { level: 'high' }) }, { task: T('c') }]).map((r) => r.task.key)).toEqual(['b', 'c', 'a']);
     expect(m.readProject({ name: 5, start: 'x', budget: '5' })).toEqual({ key: '', name: '', goal: '', owner: '', start: '', due: '', status: 'planning', budget: null });
   });
@@ -90,6 +108,7 @@ describe('表と名前', () => {
       [PROJECT_LEVELS, PROJECT_LEVEL_LABELS],
       [ISSUE_STATUSES, ISSUE_STATUS_LABELS],
       [TASK_GROUPINGS, TASK_GROUPING_LABELS],
+      [TASK_REPEATS, TASK_REPEAT_LABELS],
     ] as const) {
       expect(Object.keys(labels).sort()).toEqual([...keys].sort());
     }
@@ -143,14 +162,14 @@ describe('タスクを書く', () => {
 
   it('名前だけのタスク', () => {
     expect(parseProjectTask(base, [])).toEqual({
-      key: 't', project: 'p', title: '試しに作る', assignee: '', start: '', due: '', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '',
+      key: 't', project: 'p', title: '試しに作る', assignee: '', start: '', due: '', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '', repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '',
     });
   });
 
   it('全部の欄・完了した日は完了のときだけ持つ', () => {
     const full = { ...base, assignee: 'Aさん', start: '2026-12-30', due: '2027-01-02', status: 'done', progress: '100', level: 'high', milestone: true, after: 'x', hours: String(MAX_TASK_HOURS), doneOn: '2027-01-01', note: 'メモ' };
     const t = parseProjectTask(full, [T('x')]);
-    expect(t).toEqual({ key: 't', project: 'p', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-02', status: 'done', progress: 100, level: 'high', milestone: true, after: 'x', hours: MAX_TASK_HOURS, doneOn: '2027-01-01', note: 'メモ' });
+    expect(t).toEqual({ key: 't', project: 'p', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-02', status: 'done', progress: 100, level: 'high', milestone: true, after: 'x', hours: MAX_TASK_HOURS, doneOn: '2027-01-01', note: 'メモ', repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '' });
     expect(parseProjectTask({ ...full, status: 'doing' }, [T('x')]).doneOn).toBe('');
     expect(parseProjectTask({ ...base, milestone: 'yes' }, []).milestone).toBe(false);
   });
@@ -172,6 +191,8 @@ describe('タスクを書く', () => {
     [{ status: 'done', doneOn: 'x' }, '完了した日は YYYY-MM-DD 形式で入力してください'],
     [{ start: '2026-12-31', due: '2026-12-30' }, '期限が始める日より前になっています'],
     [{ after: 't' }, '前のタスクをたどると、このタスクへ戻ってしまいます（別のタスクを選んでください）'],
+    [{ repeat: 'x', due: '2027-01-01' }, 'くり返しを選んでください'],
+    [{ repeat: 'weekly' }, 'くり返すタスクには期限を入れてください（次の回の期限を、そこから数えます）'],
   ])('断る: %o', (over, message) => {
     expect(refusal(() => parseProjectTask({ ...base, ...over }, []))).toBe(message);
   });
@@ -224,7 +245,7 @@ describe('お金と困りごとを書く', () => {
 describe('保管した行を読む (読めない欄は「入れていない」・行は落とさない)', () => {
   it('壊れた行', () => {
     expect(readProjectTask({ progress: 101, hours: '3', milestone: 'x', due: '2026-02-31', status: 'x' })).toEqual({
-      key: '', project: '', title: '', assignee: '', start: '', due: '', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '',
+      key: '', project: '', title: '', assignee: '', start: '', due: '', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '', repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '',
     });
     expect(readProjectCost({ project: 'p', date: 5, item: '材料', amount: '500' })).toEqual({ project: 'p', date: '', item: '材料', amount: null });
     expect(readProjectCost({ amount: -1 }).amount).toBeNull();
@@ -281,12 +302,12 @@ describe('数える', () => {
     const costs = [readProjectCost({ amount: 700 }), readProjectCost({ amount: 500 }), readProjectCost({ amount: 'x' })];
     const issue = (over: object) => readProjectIssue({ project: 'p', title: 'x', level: 'normal', status: 'open', ...over });
     const s = summarizeProject(P({ start: '2026-12-21', due: '2027-01-09', budget: 1000 }), tasks, costs, [issue({ level: 'high' }), issue({}), issue({ level: 'high', status: 'closed' })], TODAY);
-    expect(s).toEqual({ tasks: 6, done: 1, percent: 25, schedulePercent: 50, daysLeft: 10, over: 1, soon: 2, spent: 1200, unreadableCosts: 1, budgetLeft: -200, openIssues: 2, highIssues: 1 });
+    expect(s).toEqual({ tasks: 6, done: 1, repeating: 0, percent: 25, schedulePercent: 50, daysLeft: 10, over: 1, soon: 2, spent: 1200, unreadableCosts: 1, budgetLeft: -200, openIssues: 2, highIssues: 1 });
   });
 
   it('材料が無ければ null (0% と混ぜない)', () => {
     const s = summarizeProject(P(), [], [], [], TODAY);
-    expect(s).toEqual({ tasks: 0, done: 0, percent: null, schedulePercent: null, daysLeft: null, over: 0, soon: 0, spent: 0, unreadableCosts: 0, budgetLeft: null, openIssues: 0, highIssues: 0 });
+    expect(s).toEqual({ tasks: 0, done: 0, repeating: 0, percent: null, schedulePercent: null, daysLeft: null, over: 0, soon: 0, spent: 0, unreadableCosts: 0, budgetLeft: null, openIssues: 0, highIssues: 0 });
     expect(summarizeProject(P({ start: TODAY }), [], [], [], TODAY).schedulePercent).toBeNull();
     expect(summarizeProject(P({ due: TODAY }), [], [], [], TODAY).schedulePercent).toBeNull();
   });
@@ -487,9 +508,16 @@ describe('ひな形', () => {
       ['k2', 'B', '2027-01-01', '2027-01-01', 'k1', true, 'p'],
       ['k3', 'C', '2027-01-01', '2027-01-03', '', false, 'p'],
     ]);
-    expect(made[2]).toEqual({ key: 'k3', project: 'p', title: 'C', assignee: '', start: '2027-01-01', due: '2027-01-03', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '' });
+    expect(made[2]).toEqual({ key: 'k3', project: 'p', title: 'C', assignee: '', start: '2027-01-01', due: '2027-01-03', status: 'todo', progress: null, level: 'normal', milestone: false, after: '', hours: null, doneOn: '', note: '', repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '' });
     // 書き手がそのまま受ける形。
     for (const t of made) expect(parseProjectTask(t, made)).toEqual(t);
+  });
+
+  it('くり返すひな形: 日付が付けばくり返し、付かなければくり返さない (次の回を数えられない)', () => {
+    const template = { key: 'x', label: 'x', tasks: [{ title: 'A', from: 0, days: 2, repeat: 'monthly' }, { title: 'B', from: 0, days: 1, repeat: 'weekly' }, { title: 'C', from: 0, days: 1 }] } as const;
+    const shape = (start: string) => tasksFromTemplate(template, 'p', start, () => 'k').map((t) => [t.due, t.repeat, t.repeatDay, t.repeatStartDay, t.rounds, t.rolledTo]);
+    expect(shape('2026-12-30')).toEqual([['2026-12-31', 'monthly', 31, 30, 0, ''], ['2026-12-30', 'weekly', null, null, 0, ''], ['2026-12-30', '', null, null, 0, '']]);
+    expect(shape('')).toEqual([['', '', null, null, 0, ''], ['', '', null, null, 0, ''], ['', '', null, null, 0, '']]);
   });
 
   it('始める日が無ければ日付を付けない', () => {
@@ -502,12 +530,330 @@ describe('ひな形', () => {
       let n = 0;
       const made = tasksFromTemplate(template, 'p', '2026-12-30', () => `k${(n += 1)}`);
       expect(made.length, template.label).toBeGreaterThanOrEqual(5);
-      expect(made.filter((t) => t.milestone), template.label).toHaveLength(1);
+      // 終わりの無い仕事のひな形には、節目の代わりにくり返しが付く。
+      const repeats = made.filter((t) => t.repeat !== '').length;
+      expect(made.filter((t) => t.milestone), template.label).toHaveLength(repeats === 0 ? 1 : 0);
+      expect([0, made.length], template.label).toContain(repeats);
       for (const t of made) {
         expect(parseProjectTask(t, made), t.title).toEqual(t);
         expect(taskNotes(t, P(), made).filter((x) => !x.startsWith('先に')), t.title).toEqual([]);
         expect(isoDaysBetween(t.start, t.due), t.title).toBeGreaterThanOrEqual(0);
       }
     }
+  });
+});
+
+describe('くり返すタスク', () => {
+  // 間は、書いた側の表を読まずにここで持つ (同じ表を読むと、表の誤りが見えない)。
+  const MONTHS: Readonly<Record<string, number>> = { monthly: 1, quarterly: 3, halfyear: 6, yearly: 12 };
+  const DAYS: Readonly<Record<string, number>> = { daily: 1, weekly: 7, biweekly: 14 };
+  const R = (repeat: TaskRepeat, due: string, over: Partial<ProjectTask> = {}): ProjectTask => T('r', { title: '請求書を出す', repeat, due, repeatDay: repeat in MONTHS ? Number(due.slice(8)) : null, ...over });
+  const write = { key: 'r', project: 'p', title: '請求書を出す', status: 'todo', level: 'normal', due: '2027-01-31' };
+
+  it.each<[TaskRepeat, string, string, number]>([
+    ['daily', TODAY, '2026-12-31', 0],
+    ['daily', '2026-12-27', TODAY, 2],
+    ['weekly', TODAY, '2027-01-06', 0],
+    // ちょうど 1 回遅れ: 今日の回は、まだできるので飛ばさない。
+    ['weekly', '2026-12-23', TODAY, 0],
+    ['weekly', '2026-12-22', '2027-01-05', 1],
+    // 早く終えても、次は今の期限から数える。
+    ['weekly', '2027-01-10', '2027-01-17', 0],
+    ['biweekly', '2026-12-01', '2027-01-12', 2],
+    ['monthly', '2026-12-31', '2027-01-31', 0],
+    ['monthly', '2027-01-31', '2027-02-28', 0],
+    ['monthly', '2026-10-31', '2026-12-31', 1],
+    ['monthly', '2026-10-15', '2027-01-15', 2],
+    ['quarterly', '2026-01-31', '2027-01-31', 3],
+    ['halfyear', '2026-06-30', TODAY, 0],
+    ['yearly', '2024-02-29', '2027-02-28', 2],
+  ])('%s %s を今日終えると、次は %s (飛ばす %i 回)', (repeat, due, next, skipped) => {
+    const round = finishRound(R(repeat, due), TODAY)!;
+    expect([round.task.due, round.skipped]).toEqual([next, skipped]);
+  });
+
+  it('1 回ずつ足して今日以後になるまで進めた答えと一致する', () => {
+    const step = (t: ProjectTask, k: number): string => {
+      const months = MONTHS[t.repeat];
+      return months === undefined ? addIsoDays(t.due, k * DAYS[t.repeat]!)! : addIsoMonths(t.due, k * months, t.repeatDay!)!;
+    };
+    let seen = 0;
+    for (const repeat of TASK_REPEATS.slice(1)) {
+      for (let back = -40; back <= 800; back += 7) {
+        const t = R(repeat, addIsoDays(TODAY, -back)!);
+        let k = 1;
+        while (step(t, k) < TODAY) k += 1;
+        const round = finishRound(t, TODAY)!;
+        expect([round.task.due, round.skipped], `${repeat} ${t.due}`).toEqual([step(t, k), k - 1]);
+        seen += 1;
+      }
+    }
+    expect(seen).toBe(7 * 121);
+  });
+
+  it('月の終わりは、短い月の後で元の日へ戻る', () => {
+    let t = R('monthly', '2027-01-31');
+    const dues: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      t = finishRound(t, t.due)!.task;
+      dues.push(t.due);
+    }
+    expect(dues).toEqual(['2027-02-28', '2027-03-31', '2027-04-30', '2027-05-31']);
+    expect(t.repeatDay).toBe(31);
+    // 決めた日が読めない記録は、今の期限の日で数える。
+    expect(finishRound(R('monthly', '2027-02-28', { repeatDay: null }), '2027-02-28')!.task.due).toBe('2027-03-28');
+  });
+
+  it('同じ行のまま次の回へ: 始める日は同じ日数だけ前・進み具合と状態は初めに戻り、終えた日と回数と進めた先が残る', () => {
+    const t = R('weekly', TODAY, { start: '2026-12-28', status: 'doing', progress: 60, assignee: 'Aさん', hours: 2, note: 'メモ', level: 'high', milestone: true, after: 'x', rounds: 4, doneOn: '2026-12-23', rolledTo: TODAY });
+    expect(finishRound(t, TODAY)).toEqual({ skipped: 0, task: { ...t, start: '2027-01-04', due: '2027-01-06', status: 'todo', progress: null, rounds: 5, doneOn: TODAY, rolledTo: '2027-01-06' } });
+    expect(finishRound(R('weekly', TODAY), TODAY)!.task.start).toBe('');
+    expect(finishRound(R('monthly', TODAY), TODAY)!.task.start).toBe('');
+  });
+
+  it('月で数えるくり返しは、始める日も同じ月数だけ進む (日数で保つと、短い月の後でずれる)', () => {
+    const run = (t: ProjectTask, n: number): string[] => {
+      const out: string[] = [];
+      let now = t;
+      for (let i = 0; i < n; i += 1) {
+        now = finishRound(now, now.due)!.task;
+        out.push(`${now.start}〜${now.due}`);
+      }
+      return out;
+    };
+    // 月の初めから終わりまで。
+    expect(run(R('monthly', '2026-12-31', { start: '2026-12-01', repeatStartDay: 1 }), 4)).toEqual(['2027-01-01〜2027-01-31', '2027-02-01〜2027-02-28', '2027-03-01〜2027-03-31', '2027-04-01〜2027-04-30']);
+    // 月をまたぐ (25 日から、次の月の 5 日まで)。
+    expect(run(R('monthly', '2027-01-05', { start: '2026-12-25', repeatStartDay: 25 }), 3)).toEqual(['2027-01-25〜2027-02-05', '2027-02-25〜2027-03-05', '2027-03-25〜2027-04-05']);
+    // 始める日の「いつもの日」も、短い月の後で戻る。決めた日が読めなければ、今の日で数える。
+    expect(run(R('monthly', '2027-02-10', { start: '2027-01-31', repeatStartDay: 31 }), 2)).toEqual(['2027-02-28〜2027-03-10', '2027-03-31〜2027-04-10']);
+    expect(run(R('monthly', '2027-03-10', { start: '2027-02-28', repeatStartDay: null }), 1)).toEqual(['2027-03-28〜2027-04-10']);
+    // 飛ばした回の分も、同じ月数だけ進める。
+    expect(finishRound(R('quarterly', '2026-01-31', { start: '2026-01-01' }), TODAY)!.task).toMatchObject({ start: '2027-01-01', due: '2027-01-31' });
+    // 期限より後にはしない (期限は 30 日・始める日は月の終わり、と決めた組)。
+    expect(run(R('monthly', '2027-04-30', { start: '2027-04-30', repeatDay: 30, repeatStartDay: 31 }), 1)).toEqual(['2027-05-30〜2027-05-30']);
+    expect(run(R('monthly', '2027-04-30', { start: '2027-04-30', repeatDay: 31, repeatStartDay: 31 }), 1)).toEqual(['2027-05-31〜2027-05-31']);
+  });
+
+  it('完了していたタスクをくり返すようにしたときは、その完了の日を前の回の日として残す', () => {
+    const done = R('monthly', '2026-11-30', { status: 'done', doneOn: '2026-11-28' });
+    expect(finishRound(done, TODAY)!.task).toMatchObject({ doneOn: '2026-11-28', status: 'todo', rounds: 1, due: TODAY });
+    // 完了の日が読めなければ今日。終わっていなかった回 (前の回の日を持っている) を終えたなら、今日。
+    expect(finishRound({ ...done, doneOn: '' }, TODAY)!.task.doneOn).toBe(TODAY);
+    expect(finishRound({ ...done, status: 'doing' }, TODAY)!.task.doneOn).toBe(TODAY);
+  });
+
+  it('くり返さないタスク・次の日付を作れないタスクは進めない', () => {
+    expect(finishRound(T('a', { due: TODAY }), TODAY)).toBeNull();
+    expect(finishRound(R('weekly', '9999-12-30'), TODAY)).toBeNull();
+    expect(finishRound(R('monthly', '9999-12-30'), TODAY)).toBeNull();
+    expect(finishRound(R('weekly', ''), TODAY)).toBeNull();
+  });
+
+  it('書く: 月で数える物だけ「何日」を持ち、期限を直すと変わる (短い月へ寄せた期限のあいだは残す)', () => {
+    const day = (over: object) => parseProjectTask({ ...write, repeat: 'monthly', ...over }, []).repeatDay;
+    expect(day({})).toBe(31);
+    expect(day({ repeat: 'weekly', repeatDay: 31 })).toBeNull();
+    expect(day({ due: '2027-02-28', repeatDay: 31 })).toBe(31);
+    expect(day({ due: '2027-02-28' })).toBe(28);
+    expect(day({ due: '2027-02-27', repeatDay: 31 })).toBe(27);
+    expect(day({ due: '2027-03-05', repeatDay: 31 })).toBe(5);
+    expect(parseProjectTask({ ...write, repeatDay: 31 }, []).repeatDay).toBeNull();
+    // 毎年は同じ月へ戻るので、残すのはうるう年の 2 月 29 日だけ。
+    expect(day({ repeat: 'yearly', due: '2027-02-28', repeatDay: 31 })).toBe(28);
+    expect(day({ repeat: 'yearly', due: '2027-02-28', repeatDay: 29 })).toBe(29);
+    expect(day({ repeat: 'yearly', due: '2027-04-30', repeatDay: 31 })).toBe(30);
+    expect(day({ repeat: 'quarterly', due: '2027-04-30', repeatDay: 31 })).toBe(31);
+  });
+
+  it('書く: 始める日の「何日」も同じ決まりで持つ', () => {
+    const day = (over: object) => parseProjectTask({ ...write, repeat: 'monthly', ...over }, []).repeatStartDay;
+    expect(day({})).toBeNull();
+    expect(day({ start: '2027-01-30' })).toBe(30);
+    expect(day({ start: '2027-01-30', repeat: 'weekly' })).toBeNull();
+    expect(day({ start: '2026-02-28', repeatStartDay: 31 })).toBe(31);
+    expect(day({ start: '2026-02-27', repeatStartDay: 31 })).toBe(27);
+    expect(parseProjectTask({ ...write, start: '2027-01-30' }, []).repeatStartDay).toBeNull();
+  });
+
+  it('書く: 期限の無いくり返しは断る (名前の断りが先)。保管層の形と関係は通す —— 古い版が期限を消した行を、復元が落とさない', () => {
+    expect(refusal(() => parseProjectTask({ ...write, due: '', repeat: 'monthly' }, []))).toBe('くり返すタスクには期限を入れてください（次の回の期限を、そこから数えます）');
+    expect(refusal(() => parseProjectTask({ ...write, title: '', due: '', repeat: 'monthly' }, []))).toBe('タスクの名前が未入力です');
+    expect(parseProjectTask({ ...write, due: '', repeat: '' }, []).repeat).toBe('');
+    const row = { ...parseProjectTask({ ...write, repeat: 'monthly' }, []), due: '' };
+    expect(COLLECTION_SHAPES[PROJECT_TASKS_COLLECTION]!(row)).toBe(true);
+    expect(relationIssue(PROJECT_TASKS_COLLECTION, row)).toBeNull();
+    expect(readProjectTask(row)).toMatchObject({ repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '' });
+  });
+
+  it('保管層の形: くり返しの欄は無くてもよく (前からの行)、在るなら型を見る', () => {
+    const shape = COLLECTION_SHAPES[PROJECT_TASKS_COLLECTION]!;
+    const full = finishRound(parseProjectTask({ ...write, start: '2027-01-01', repeat: 'monthly' }, []), TODAY)!.task;
+    expect(shape(full)).toBe(true);
+    const old: Record<string, unknown> = { ...full };
+    for (const k of ['repeat', 'repeatDay', 'repeatStartDay', 'rounds', 'rolledTo']) delete old[k];
+    expect(shape(old)).toBe(true);
+    expect(shape({ ...full, repeatDay: null, repeatStartDay: null })).toBe(true);
+    for (const bad of [{ repeat: 'hourly' }, { repeat: 5 }, { repeatDay: '31' }, { repeatStartDay: '1' }, { rounds: '3' }, { rounds: null }, { rolledTo: 5 }]) {
+      expect(shape({ ...full, ...bad }), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('月の終わりを選べるのは、月で数えるくり返し (毎年を除く) で、期限が 31 日の無い月の終わりの日', () => {
+    const offered = (repeat: TaskRepeat, due: string): boolean => monthEndOffered(repeat, due);
+    expect(['2027-04-30', '2027-02-28', '2028-02-29'].map((d) => offered('monthly', d))).toEqual([true, true, true]);
+    // うるう年の 2 月 28 日・31 日 (もう月の終わり)・月の途中・読めない日付。
+    expect(['2028-02-28', '2027-01-31', '2027-04-29', '', 'x'].map((d) => offered('monthly', d))).toEqual([false, false, false, false, false]);
+    expect(TASK_REPEATS.map((r) => offered(r, '2027-04-30'))).toEqual([false, false, false, false, true, true, true, false]);
+  });
+
+  it('欄の期限を打ち直すと「いつもの日」を捨てる。月の終わりは、新しい期限でも選べるあいだだけ残る', () => {
+    expect(usualDayAfterDue('monthly', '2027-02-28', 30)).toBeNull();
+    expect(usualDayAfterDue('monthly', '2027-02-28', 31)).toBe(31);
+    expect(usualDayAfterDue('monthly', '2027-02-27', 31)).toBeNull();
+    expect(usualDayAfterDue('weekly', '2027-02-28', 31)).toBeNull();
+    expect(usualDayAfterDue('monthly', '2027-02-28', null)).toBeNull();
+    // 捨てた後は、打った日付の日から数える (30 日のタスクを 2 月 28 日へ直すと、次は 3 月 28 日)。
+    const moved = parseProjectTask({ ...write, due: '2027-02-28', repeat: 'monthly', repeatDay: usualDayAfterDue('monthly', '2027-02-28', 30) }, []);
+    expect(finishRound(moved, '2027-02-01')!.task.due).toBe('2027-03-28');
+    // 対照: 捨てなければ 30 日が残り、次は 3 月 30 日になる。
+    const kept = parseProjectTask({ ...write, due: '2027-02-28', repeat: 'monthly', repeatDay: 30 }, []);
+    expect(finishRound(kept, '2027-02-01')!.task.due).toBe('2027-03-30');
+  });
+
+  it('月の終わりを入れると、月の終わりに置いた始める日も一緒に進む。外すと、開いた時の「何日」へ戻る', () => {
+    const form = { repeat: 'monthly' as TaskRepeat, start: '2027-02-28', due: '2027-02-28', repeatDay: 28, repeatStartDay: 28 };
+    expect(usualDaysAfterMonthEnd(form, true, null)).toEqual({ repeatDay: 31, repeatStartDay: 31 });
+    // 始める日が月の終わりでなければ、始める日の「何日」はそのまま。31 日そのものは、もう月の終わり。
+    expect(usualDaysAfterMonthEnd({ ...form, start: '2027-02-20', repeatStartDay: 20 }, true, null)).toEqual({ repeatDay: 31, repeatStartDay: 20 });
+    expect(usualDaysAfterMonthEnd({ ...form, start: '', repeatStartDay: null }, true, null)).toEqual({ repeatDay: 31, repeatStartDay: null });
+    expect(usualDaysAfterMonthEnd({ ...form, start: '2027-01-31', repeatStartDay: null }, true, null).repeatStartDay).toBe(31);
+    // 同じ日に置いた 1 日のタスクは、次の回も 1 日のまま。
+    const both = parseProjectTask({ ...write, ...form, ...usualDaysAfterMonthEnd(form, true, null) }, []);
+    expect(finishRound(both, '2027-02-01')!.task).toMatchObject({ start: '2027-03-31', due: '2027-03-31' });
+    // 外す: 新しいタスクは空へ。
+    expect(usualDaysAfterMonthEnd({ ...form, repeatDay: 31, repeatStartDay: 31 }, false, null)).toEqual({ repeatDay: null, repeatStartDay: null });
+    // 外す: 「いつもは 30 日」の行は、入れて外しても 30 日のまま。
+    const base = parseProjectTask({ ...write, start: '2027-02-28', due: '2027-02-28', repeat: 'monthly', repeatDay: 30, repeatStartDay: 29 }, []);
+    const ticked = { ...form, ...usualDaysAfterMonthEnd(form, true, base) };
+    expect(usualDaysAfterMonthEnd(ticked, false, base)).toEqual({ repeatDay: 30, repeatStartDay: 29 });
+    // 外す: 日付を打ち直していたら、その側は空へ (打った日付の日から数える)。
+    expect(usualDaysAfterMonthEnd({ ...ticked, due: '2027-04-30' }, false, base)).toEqual({ repeatDay: null, repeatStartDay: 29 });
+    expect(usualDaysAfterMonthEnd({ ...ticked, start: '2027-02-27' }, false, base)).toEqual({ repeatDay: 30, repeatStartDay: null });
+    // 外す: 行も月の終わりだったなら、期限は空へ。始める日は、一緒に月の終わりだったなら空へ、別の日ならそのまま。
+    const end = { ...base, repeatDay: 31, repeatStartDay: 31 };
+    expect(usualDaysAfterMonthEnd(ticked, false, end)).toEqual({ repeatDay: null, repeatStartDay: null });
+    expect(usualDaysAfterMonthEnd(ticked, false, { ...end, repeatStartDay: 29 })).toEqual({ repeatDay: null, repeatStartDay: 29 });
+  });
+
+  it('上書きの前に、欄で触っていない日付は今の行へ合わせる。打ち直していたら欄のまま', () => {
+    const opened = parseProjectTask({ ...write, start: '2027-01-05', due: '2027-01-10', repeat: 'monthly' }, []);
+    const current = finishRound(opened, '2027-01-10')!.task;
+    const form = { repeat: opened.repeat, start: opened.start, due: opened.due, repeatDay: opened.repeatDay, repeatStartDay: opened.repeatStartDay, note: '月末まで' };
+    expect(datesFromCurrent(form, opened, current)).toEqual({ ...form, start: '2027-02-05', due: '2027-02-10', repeatDay: 10, repeatStartDay: 5 });
+    const due = { ...form, due: '2027-01-20', repeatDay: null };
+    expect(datesFromCurrent(due, opened, current)).toBe(due);
+    const start = { ...form, start: '2027-01-06', repeatStartDay: null };
+    expect(datesFromCurrent(start, opened, current)).toBe(start);
+  });
+
+  it('書く: 「何日」は 1〜31 の整数だけを残す (32 以上を月の終わりとして残さない)', () => {
+    const at = (repeatDay: unknown, repeatStartDay: unknown) => parseProjectTask({ ...write, start: '2027-04-30', due: '2027-04-30', repeat: 'monthly', repeatDay, repeatStartDay }, []);
+    expect(at(31, 31)).toMatchObject({ repeatDay: 31, repeatStartDay: 31 });
+    for (const bad of [32, 40, 0, 30.5, '31']) expect(at(bad, bad), String(bad)).toMatchObject({ repeatDay: 30, repeatStartDay: 30 });
+  });
+
+  it('書く: 終えた回数と日は、くり返すあいだだけ残る', () => {
+    const past = { ...write, rounds: 3, doneOn: '2026-12-31' };
+    expect(parseProjectTask({ ...past, repeat: 'monthly' }, [])).toMatchObject({ rounds: 3, doneOn: '2026-12-31', status: 'todo' });
+    expect(parseProjectTask(past, [])).toMatchObject({ repeat: '', rounds: 0, doneOn: '' });
+    expect(parseProjectTask({ ...past, repeat: 'monthly', rounds: 0 }, []).doneOn).toBe('');
+    expect(parseProjectTask({ ...past, repeat: 'monthly', rounds: '3' }, []).rounds).toBe(0);
+    expect([2.5, -1, 100_000, 100_001].map((rounds) => parseProjectTask({ ...past, repeat: 'monthly', rounds }, []).rounds)).toEqual([0, 0, 100_000, 0]);
+    // 進めた先の期限も、1 回でも終えたくり返すタスクだけが持つ。
+    const rolled = { ...past, rolledTo: '2027-01-31' };
+    expect(parseProjectTask({ ...rolled, repeat: 'monthly' }, []).rolledTo).toBe('2027-01-31');
+    expect([parseProjectTask(rolled, []).rolledTo, parseProjectTask({ ...rolled, repeat: 'monthly', rounds: 0 }, []).rolledTo, parseProjectTask({ ...rolled, repeat: 'monthly', rolledTo: 'x' }, []).rolledTo]).toEqual(['', '', '']);
+  });
+
+  it('読む: 期限の読めない行はくり返さない・知らない綴りと範囲の外は既定', () => {
+    const stored = parseProjectTask({ ...write, repeat: 'monthly', rounds: 2, doneOn: '2026-12-31' }, []);
+    expect(readProjectTask(stored)).toEqual(stored);
+    expect(readProjectTask({ ...stored, due: 'x' })).toMatchObject({ due: '', repeat: '' });
+    expect(readProjectTask({ ...stored, repeat: 'hourly', repeatDay: 32, rounds: -1 })).toMatchObject({ repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '' });
+    expect(readProjectTask({ ...stored, repeatDay: 31 }).repeatDay).toBe(31);
+    // 「何日」は書く側と同じ決まりで読む: 期限 (2/28) を寄せた先に持つ日だけを残し、ほか (0・半端・範囲の外・数でない物) は期限の日。
+    const short = { ...stored, due: '2027-02-28', start: '2027-02-28' };
+    const days = [0, 1, 1.5, 28, 29, 30, 31, 31.5, 32, '5'];
+    expect(days.map((repeatDay) => readProjectTask({ ...short, repeatDay }).repeatDay)).toEqual([28, 28, 28, 28, 29, 30, 31, 28, 28, 28]);
+    expect(days.map((repeatStartDay) => readProjectTask({ ...short, repeatStartDay }).repeatStartDay)).toEqual([28, 28, 28, 28, 29, 30, 31, 28, 28, 28]);
+    // 古い版の画面が期限だけを直した行 (「何日」が期限と合わない) も、期限の日で数える。
+    expect(finishRound(readProjectTask({ ...stored, due: '2027-02-20', repeatDay: 31 }), '2027-02-20')!.task.due).toBe('2027-03-20');
+    expect(readProjectTask({ ...stored, start: '', repeatStartDay: 31 }).repeatStartDay).toBeNull();
+    // 回数と進めた先は、くり返すタスクだけが持つ。
+    expect([0, 2.5, 3].map((rounds) => readProjectTask({ ...stored, rounds }).rounds)).toEqual([0, 0, 3]);
+    expect(readProjectTask({ ...stored, repeat: '' })).toMatchObject({ rounds: 0, rolledTo: '' });
+    const rolled = { ...stored, rolledTo: '2027-01-31' };
+    expect([readProjectTask(rolled).rolledTo, readProjectTask({ ...rolled, rounds: 0 }).rolledTo, readProjectTask({ ...rolled, rolledTo: '2027-02-30' }).rolledTo]).toEqual(['2027-01-31', '', '']);
+  });
+
+  it('ほかの状態にしても、前の回を終えた日は残る', () => {
+    const t = R('weekly', TODAY, { rounds: 1, doneOn: '2026-12-23' });
+    expect([doneOnFor(t, 'doing', TODAY), doneOnFor(t, 'done', TODAY), doneOnFor({ ...t, rounds: 0 }, 'doing', TODAY)]).toEqual(['2026-12-23', TODAY, '']);
+  });
+
+  it('言い方', () => {
+    const t = R('monthly', '2026-10-31');
+    expect(roundText(t, finishRound(t, TODAY)!)).toBe('の 2026-10-31 の回を終えました。次は 2026-12-31 です（過ぎた 1 回は飛ばしました）。');
+    const w = R('weekly', TODAY);
+    expect(roundText(w, finishRound(w, TODAY)!)).toBe('の 2026-12-30 の回を終えました。次は 2027-01-06 です。');
+    expect(repeatText(w)).toBe('毎週');
+    // 月の終わり (31 日) はいつも言う。ほかの日は、短い月へ寄せていて今の期限の日と違うときだけ言う。
+    expect(repeatText(t)).toBe('毎月（月の終わり）');
+    expect(repeatText({ ...t, due: '2027-02-28', rounds: 4, doneOn: '2027-01-31' })).toBe('毎月（月の終わり）・これまで 4 回（前の回は 2027-01-31 に完了）');
+    expect(repeatText(R('quarterly', '2027-04-30', { repeatDay: 31 }))).toBe('3か月ごと（月の終わり）');
+    expect(repeatText(R('monthly', '2027-02-28', { repeatDay: 30 }))).toBe('毎月（いつもは 30 日）');
+    expect(repeatText(R('monthly', '2027-03-30'))).toBe('毎月');
+    expect(repeatText({ ...R('monthly', '2027-03-30'), repeatDay: null })).toBe('毎月');
+    // 毎年は同じ月へ戻る。言うのは、うるう年の 2 月 29 日を寄せているときだけ。
+    expect(repeatText(R('yearly', '2027-02-28', { repeatDay: 29 }))).toBe('毎年（うるう年は 29 日）');
+    expect(repeatText(R('yearly', '2026-12-31'))).toBe('毎年');
+    expect(repeatText({ ...w, rounds: 1 })).toBe('毎週・これまで 1 回');
+  });
+
+  it('進み具合には数えず、期限の来た数には数える', () => {
+    const tasks = [T('a', { status: 'done' }), T('b'), R('weekly', '2026-12-29'), R('monthly', TODAY)];
+    const s = summarizeProject(P(), tasks, [], [], TODAY);
+    expect(s).toMatchObject({ tasks: 2, done: 1, repeating: 2, percent: 50, over: 1, soon: 1 });
+    expect(progressText(s)).toBe('50%（1 / 2 件が完了・くり返す 2 件は数えていません）');
+    expect(progressText({ ...s, repeating: 0 })).toBe('50%（1 / 2 件が完了）');
+    expect(progressText(summarizeProject(P(), tasks.slice(2), [], [], TODAY))).toBe('くり返すタスクだけなので、出しません');
+    expect(progressText(summarizeProject(P(), [], [], [], TODAY))).toBe('まだタスクがありません');
+  });
+
+  it('くり返す前のタスクは、この回の分を終えていれば待たない', () => {
+    const p = P();
+    const before = R('weekly', '2027-01-04', { title: '集計する', rounds: 1, rolledTo: '2027-01-04' });
+    const wait = ['先に「集計する」を終える'];
+    const notes = (due: string, b: ProjectTask = before) => taskNotes(T('b', { after: 'r', due }), p, [b]);
+    // 前のタスクを進めた先の期限が、このタスクの期限より後 = この回の分は済んでいる。
+    expect(notes('2027-01-01')).toEqual([]);
+    expect(notes('2027-01-08')).toEqual(wait);
+    expect(notes('2027-01-04')).toEqual(wait);
+    // 期限の無いタスクは、1 回でも終えていれば待たない。
+    expect(notes('')).toEqual([]);
+    expect(notes('2027-01-01', { ...before, rounds: 0, rolledTo: '' })).toEqual(wait);
+    expect(notes('', { ...before, rounds: 0, rolledTo: '' })).toEqual(wait);
+    // 手で期限を後ろへ直しただけの回は、終えていない (進めた先は変わらない)。
+    const postponed = { ...before, due: '2027-01-07' };
+    expect(notes('2027-01-05', postponed)).toEqual(wait);
+    expect(notes('2027-01-03', postponed)).toEqual([]);
+    // 手で前へ直したときは、その期限の回が残っている。
+    const pulled = { ...before, due: '2026-12-31' };
+    expect(notes('2027-01-02', pulled)).toEqual(wait);
+    expect(notes('2026-12-31', pulled)).toEqual(wait);
+    expect(notes('2026-12-30', pulled)).toEqual([]);
+    // 待つときは、日付の食い違いも今までどおり言う。
+    expect(taskNotes(T('b', { after: 'r', start: '2027-01-05', due: '2027-01-05' }), p, [postponed])).toEqual([...wait, '前のタスクの期限より後に始める日を置いてください']);
   });
 });

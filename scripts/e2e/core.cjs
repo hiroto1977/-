@@ -2182,9 +2182,38 @@ async function projectsSuite(browser) {
   const kept = await page.locator('[data-project-row="教室を開く"]').innerText();
   ok(kept.includes('1 / 7 件が完了'), 'projects: 開き直しても記録が残る');
   await page.getByLabel('「教室を開く」を開く', { exact: true }).click();
+  // くり返すタスク: 終えると同じ行の期限が次の回へ進む (期限を過去に置くので、今日までの回は飛ばす)。
+  await page.getByLabel('タスクの名前').fill('請求書を出す');
+  await page.getByLabel('タスクの期限').fill('2026-01-31');
+  await page.locator('[data-project-task-more] summary').click();
+  await page.getByLabel('タスクのくり返し').selectOption('monthly');
+  await page.locator('[data-project-task-save]').click();
+  await page.waitForSelector('[data-project-task="請求書を出す"]', { timeout: 15000 });
+  const first = await page.locator('[data-project-task="請求書を出す"]').innerText();
+  // 次の期限は、検査の側で数える: 今日より前でない、いちばん近い月の終わり (アプリの計算を借りない)。
+  const next = await page.evaluate(() => {
+    const d = new Date();
+    const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    const two = (n) => String(n).padStart(2, '0');
+    const iso = `${end.getFullYear()}-${two(end.getMonth() + 1)}-${two(end.getDate())}`;
+    return iso < '2026-02-28' ? '2026-02-28' : iso;
+  });
+  await page.getByLabel('「請求書を出す」の状態').selectOption('done');
+  await page.waitForSelector('[data-undo-bar="project-rounds"]', { timeout: 15000 });
+  const told = await page.locator('[data-undo-bar="project-rounds"]').innerText();
+  const again = await page.locator('[data-project-task="請求書を出す"]').innerText();
+  ok(
+    first.includes('2026-01-31 まで') && told.includes(`次は ${next} です`) && told.includes('元に戻す') && again.includes(`${next} まで`) && again.includes('毎月（月の終わり）') && again.includes('これまで 1 回'),
+    `projects: くり返すタスクを終えると、期限が次の月の終わり (${next}) へ進み、知らせに戻すボタンが出る (実際 ${told.replace(/\s+/g, ' ').slice(0, 70)} / ${again.replace(/\s+/g, ' ').slice(0, 70)})`,
+  );
+  const wideAfter = await page.evaluate(() => {
+    const detail = document.querySelector('[data-project-detail]');
+    return [...detail.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length;
+  });
+  ok(wideAfter === 0, `projects: 終えた知らせとくり返すタスクの行も、幅 360px で右へはみ出さない (実際 ${wideAfter} 件)`);
   await page.locator('[data-project-sheet-open]').click();
   const rows = await page.locator('[data-project-sheet-task]').count();
-  ok(rows === 7, `projects: 報告書にタスクが 7 行並ぶ (実際 ${rows} 行)`);
+  ok(rows === 8, `projects: 報告書にタスクが 8 行並ぶ (実際 ${rows} 行)`);
   ok(errs.length === 0, `projects: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
   await ctx.close();
 }
@@ -6907,7 +6936,7 @@ function installWaitMarginRecorder(browser) {
     ['opened', openedSuite, 145],
     ['tablet', tabletSuite, 2],
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
-    ['projects', projectsSuite, 6],
+    ['projects', projectsSuite, 8],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
     ['fundPlan', fundPlanSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

@@ -148,10 +148,10 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     nullable: ['budget'],
   },
   'project-tasks': {
-    good: { key: 't1', project: 'p1', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-10', status: 'doing', progress: 50, level: 'high', milestone: false, after: '', hours: 3, doneOn: '', note: '' },
+    good: { key: 't1', project: 'p1', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-10', status: 'doing', progress: 50, level: 'high', milestone: false, after: '', hours: 3, doneOn: '', note: '', repeat: '', repeatDay: null, repeatStartDay: null, rounds: 0, rolledTo: '' },
     required: ['key', 'project', 'title', 'status'],
-    optional: ['assignee', 'start', 'due', 'progress', 'level', 'milestone', 'after', 'hours', 'doneOn', 'note'],
-    nullable: ['progress', 'hours'],
+    optional: ['assignee', 'start', 'due', 'progress', 'level', 'milestone', 'after', 'hours', 'doneOn', 'note', 'repeat', 'repeatDay', 'repeatStartDay', 'rounds', 'rolledTo'],
+    nullable: ['progress', 'hours', 'repeatDay', 'repeatStartDay'],
   },
   'project-costs': {
     good: { project: 'p1', date: '2026-12-30', item: '材料', amount: 5000 },

@@ -150,8 +150,10 @@ export function ProjectsPage() {
     } else {
       await projectsCol.add(parsed);
       const template = PROJECT_TEMPLATES.find((t) => t.key === form.template);
-      if (template !== undefined) await tasksCol.addMany(tasksFromTemplate(template, parsed.key, parsed.start, uuid));
-      setNotice(`「${parsed.name}」を作りました。${template === undefined ? '下でタスクを足せます。' : `「${template.label}」のタスク ${template.tasks.length} 件を足しました。要らない物は消し、日付は直してください。`}`);
+      // くり返すタスクは日付からくり返すので、始める日を決めていなければ今日から数える。
+      const fromToday = parsed.start === '' && template?.tasks.some((t) => t.repeat !== undefined) === true;
+      if (template !== undefined) await tasksCol.addMany(tasksFromTemplate(template, parsed.key, fromToday ? today : parsed.start, uuid));
+      setNotice(`「${parsed.name}」を作りました。${template === undefined ? '下でタスクを足せます。' : `「${template.label}」のタスク ${template.tasks.length} 件を足しました。${fromToday ? '日付は今日から数えています。' : ''}要らない物は消し、日付は直してください。`}`);
       setOpenKey(parsed.key);
     }
     setForm(EMPTY);
@@ -345,7 +347,7 @@ export function ProjectsPage() {
               </label>
             )}
           </div>
-          {editing === null && <p style={PROJECT_NOTE}>ひな形を選ぶと、タスクの例が入ります。始める日を決めておくと日付も付きます（日数は例です）。何が要るかは仕事によって違うので、足した後に直してください。</p>}
+          {editing === null && <p style={PROJECT_NOTE}>ひな形を選ぶと、タスクの例が入ります。始める日を決めておくと日付も付きます（日数は例です）。くり返すタスクのひな形は、始める日を決めなければ今日から数えます。何が要るかは仕事によって違うので、足した後に直してください。</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             <button type="button" className="primary" data-project-save disabled={submit.busy} onClick={() => fireReported(submit.run(onSave))}>
               {editing === null ? 'プロジェクトを作る' : '直した内容を保存'}
