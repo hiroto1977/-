@@ -19,6 +19,7 @@ import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../data/projects'
 import { FUND_PLAN_COLLECTION } from '../data/fundPlan';
 import { latestRecord } from '../data/latestRecord';
 import { LINKED_PERIODS, LINKED_PERIOD_WORDS, ownLinkedSources, type LinkedPeriod } from '../data/linkedSources';
+import { loadLinkedPeriod, sanitizeLinkedPeriod, saveLinkedPeriod } from '../data/linkedPeriodStore';
 import { checkDataset, runSelfCheck } from '../data/chartSelfCheck';
 import { useOpenOnAttention } from '../components/useOpenOnAttention';
 import { takeNavigationIntent } from '../navigate';
@@ -60,7 +61,17 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   // 自分の記録 (売上集計・KPI 実績・プロジェクトの使ったお金・保存した資金計画) から作れる表は、見本より先に並べる。選ぶ前は、並びの最初の題材を描く ——
   // 記録が届いたら、自分の記録が最初に出る (届く前の見本を選んだことにしない)。
   // 自分の記録の時点のまとめ方 (月・四半期・年)。題材の印 (id) はまとめ方で変わらないので、替えても同じ題材のまま描き直す。
-  const [period, setPeriod] = useState<LinkedPeriod>('month');
+  // 選んだまとめ方は端末に残す (2026-12-30 · `linkedPeriodStore.ts`) —— 開き直しても、前に選んだまとめ方で描く。
+  const [loadedPeriod] = useState(loadLinkedPeriod);
+  const [period, setPeriod] = useState<LinkedPeriod>(loadedPeriod.period);
+  // 読めなかった理由・書けなかった理由 (どちらも無ければ `null`)。選択そのものは画面に残る。
+  const [periodNote, setPeriodNote] = useState<string | null>(loadedPeriod.note);
+  const choosePeriod = (raw: string): void => {
+    const next = sanitizeLinkedPeriod(raw);
+    setPeriod(next);
+    const saved = saveLinkedPeriod(next);
+    setPeriodNote(saved.ok ? null : saved.message);
+  };
   const { records: salesRecords } = useCollection<SalesEntry>(SALES_COLLECTION);
   const { records: kpiRecords } = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
   const { records: projectRecords } = useCollection<Record<string, unknown>>(PROJECTS_COLLECTION);
@@ -136,7 +147,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
             {ownSource !== null && ownSource.by !== null && (
               <label>
                 <span style={{ marginRight: 6, fontSize: 12 }}>まとめ方</span>
-                <select value={period} onChange={(e) => setPeriod(LINKED_PERIODS.find((p) => p === e.target.value) ?? 'month')} aria-label="時点のまとめ方">
+                <select value={period} onChange={(e) => choosePeriod(e.target.value)} aria-label="時点のまとめ方">
                   {LINKED_PERIODS.map((p) => (
                     <option key={p} value={p}>
                       {LINKED_PERIOD_WORDS[p].choice}
@@ -158,6 +169,11 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               縦軸を 0 起点にする
             </label>
           </div>
+          {periodNote !== null && (
+            <p role="status" data-linked-period-note style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+              まとめ方の選択を、この端末に残せていません。{periodNote}
+            </p>
+          )}
           <p style={{ fontSize: 12, color: 'var(--text-mute, #888)', marginTop: 8 }}>
             {dataset.description}
           </p>

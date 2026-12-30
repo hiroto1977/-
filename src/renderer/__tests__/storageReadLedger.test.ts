@@ -108,6 +108,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.dailyCheckRest.v1'],
     why: '入口 (readLocalJson) を通す。読めなければ「休みなし」として描き、毎日の点検の画面がその理由を言う (2026-12-18)。壊れた保存値は sanitizeDailyCheckRest が 0〜6 の整数以外を落とす。',
   },
+  'src/renderer/data/linkedPeriodStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.charts.period.v1'],
+    why: '入口 (readLocalString) を通す。読めなければ「月ごと」で描き、「可視化」の画面がその理由を言う (2026-12-30)。壊れた保存値は sanitizeLinkedPeriod が月ごとへ倒す —— 画面から選び直せる。',
+  },
   'src/renderer/data/consumptionInputs.ts': {
     policy: 'three-state',
     keys: ['servicehub.consumptionInputs.v1'],
