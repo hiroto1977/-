@@ -80,6 +80,7 @@ import { ClaimsPage } from './pages/ClaimsPage';
 import { GoogleAnalyticsPage } from './pages/GoogleAnalyticsPage';
 import { FoodPage } from './pages/FoodPage';
 import { DailyChecksPage } from './pages/DailyChecksPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { ProductCostPage } from './pages/ProductCostPage';
 import { ResumePage } from './pages/ResumePage';
 // SCAFFOLD:ADD_PAGE_IMPORT_ABOVE
@@ -881,6 +882,15 @@ export const SERVICES: ServiceDefinition[] = [
     icon: '履',
     description: '自分の履歴書を書いて紙に刷る —— 厚生労働省の様式例の欄 (氏名・学歴・職歴・免許・資格・志望の動機・本人希望)、満年齢の計算、応募先ごとの控え',
     page: ResumePage,
+    category: 'tools',
+  },
+  {
+    id: 'projects',
+    label: 'プロジェクト管理',
+    english: 'Project Management',
+    icon: '計',
+    description: 'いくつもの仕事を並べて管理する —— タスク・期限・担当・進み具合、日程の表、予算と使った額、困りごと、紙に刷る報告書 (どの事業でも使える・記録は端末の中だけ)',
+    page: ProjectsPage,
     category: 'tools',
   },
   // SCAFFOLD:ADD_SERVICE_ENTRY_ABOVE

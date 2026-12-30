@@ -123,6 +123,8 @@ const LEDGER: Readonly<Record<string, { readonly sites: number; readonly source:
   'src/renderer/pages/WatchPage.tsx': { sites: 2, source: 'ownThrow', note: '`parseWatchItem` (shared/watchAssistant.ts) と `parseWatchWeek` (data/watchWeekly.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/pages/A8netPage.tsx': { sites: 1, source: 'ownThrow', note: '`parseA8netReward` (data/a8netRewards.ts) の定数の断りだけを捕まえる (try は書き手 1 つを包む)' },
   'src/renderer/pages/ResumePage.tsx': { sites: 1, source: 'ownThrow', note: '`parseResume` (data/resume.ts) の定数の断りだけを捕まえる (try は書き手 1 つを包む。文に入る利用者の文字は、足した欄の名前 30 文字までと欄の呼び名)' },
+  'src/renderer/pages/ProjectsPage.tsx': { sites: 1, source: 'ownThrow', note: '`parseProject` (data/projects.ts) の断りだけを捕まえる (try は書き手 1 つを包む。文に入る利用者の文字は、天井 60 文字を通ったプロジェクトの名前だけ)' },
+  'src/renderer/components/ProjectDetail.tsx': { sites: 1, source: 'ownThrow', note: '`parseProjectTask` / `parseProjectCost` / `parseProjectIssue` (data/projects.ts) の定数の断りだけを捕まえる (3 つの try が同じ `reason` を通る)' },
   'src/renderer/pages/DailyChecksPage.tsx': { sites: 2, source: 'ownThrow', note: '`parseCheckItem` / `parseCheckLog` (data/dailyChecks.ts) の定数の断りだけを捕まえる (try は書き手 1 つを包む。文に入る利用者の文字は、天井 40 文字を通った項目の名前だけ)' },
   'src/renderer/pages/FoodPage.tsx': { sites: 4, source: 'ownThrow', note: '`parseFoodRecipe` / `parseFoodPurchase` / `parseHygieneLog` / `parseFoodPermit` (data/foodBusiness.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },
   'src/renderer/components/VendingBusinessPanel.tsx': { sites: 2, source: 'ownThrow', note: '`parseVendingMachine` / `parseUnmannedStore` (data/vendingBusiness.ts) の定数の断りだけを捕まえる (try は書き手 1 つずつを包む)' },

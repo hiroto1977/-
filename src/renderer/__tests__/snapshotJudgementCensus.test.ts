@@ -175,6 +175,30 @@ const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-
     why: '実績・予算・貸借対照表の「×」は行の id で消す (写しで判定しない)。行の中身は「元に戻す」のための控えに取るだけで、戻すのは利用者が消す直前に見ていた中身そのものである。実績と予算は、戻すときに保管層を読み直して同じ期・事業が在れば戻さない (追加と同じ判定)。',
   },
   {
+    file: 'src/renderer/components/ProjectDetail.tsx',
+    handler: '<onChange>→fireReported',
+    kind: 'apply-shown',
+    why: 'タスクの状態の選ぶ欄は、利用者が見ている行の id へ、選んだ状態だけを書く (写しから「在るか無いか」を判定しない)。相手が消えていれば書けなかったと断る。件数の天井と前のタスクの輪は `onSave` が保管層を読み直して決める (2026-12-30)。',
+  },
+  {
+    file: 'src/renderer/components/ProjectDetail.tsx',
+    handler: '<onClick>→fireReported',
+    kind: 'apply-shown',
+    why: 'タスク・使った額・困りごとの「×」と「解決にする」は、見ている行の id に効く。行の中身は「元に戻す」の控えに取るだけで、判定には使わない (2026-12-30)。',
+  },
+  {
+    file: 'src/renderer/pages/ProjectsPage.tsx',
+    handler: '<onClick>→fireReported',
+    kind: 'apply-shown',
+    why: 'プロジェクトの「×」は見ている行を渡すだけで、一緒に消えるタスクほかの件数と中身は `onRemove` が保管層を読み直して決める (2026-12-30)。',
+  },
+  {
+    file: 'src/renderer/pages/ProjectsPage.tsx',
+    handler: '<onClick>→openProject',
+    kind: 'show',
+    why: '押した行のプロジェクトの印を渡して、下に中身を開くだけ。保管層へは書かない (2026-12-30)。',
+  },
+  {
     file: 'src/renderer/pages/DailyChecksPage.tsx',
     handler: 'onRecord',
     kind: 'apply-shown',

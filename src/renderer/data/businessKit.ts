@@ -68,6 +68,7 @@ export interface KitTool {
 export const KIT_TOOLS: readonly KitTool[] = [
   // ── 始める ──
   { key: 'plan', stage: 'start', label: '事業計画書を作る', screen: 'docstudio', doc: 'jigyo-keikaku', for: 'all' },
+  { key: 'projects', stage: 'start', label: 'プロジェクトの日程と担当を管理する', screen: 'projects', for: 'all' },
   { key: 'food-permits', stage: 'start', label: '営業許可・届出の期限を残す', screen: 'food', view: 'permits', for: ['food'] },
   { key: 'food-purpose', stage: 'start', label: '定款の事業目的の文例を見る', screen: 'food', view: 'purpose', for: ['food'] },
   { key: 'gyomu', stage: 'start', label: '業務委託契約書を作る', screen: 'docstudio', doc: 'gyomu', for: ['service'] },

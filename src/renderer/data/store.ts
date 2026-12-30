@@ -257,7 +257,8 @@ function monotonicNow(): number {
   return _lastTs;
 }
 
-function uuid(): string {
+/** 端末の中で重ならない印を 1 つ作る (記録の id・記録どうしをつなぐ印)。 */
+export function uuid(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   // フォールバック (randomUUID の無い古い WebView)。version/variant のビットは
   // 走査中に立てる — 添字で取り出すと `noUncheckedIndexedAccess` のために

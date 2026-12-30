@@ -45,7 +45,7 @@ const okBatch = {
 };
 
 describe('RECORD_RELATIONS の台帳', () => {
-  it('関係を持つ collection は 6 つ・関係は 15 件 (2026-09-14 実測・パス 224)', () => {
+  it('関係を持つ collection は 8 つ・関係は 17 件 (2026-09-14 実測・パス 224 / 2026-12-30 プロジェクト管理の 2 件)', () => {
     expect(Object.keys(RECORD_RELATIONS).sort()).toEqual([
       'balance-sheet',
       'highlight-settings',
@@ -53,8 +53,10 @@ describe('RECORD_RELATIONS の台帳', () => {
       'hydroponics-control',
       'kpi-actuals',
       'kpi-budgets',
+      'project-tasks',
+      'projects',
     ]);
-    expect(Object.values(RECORD_RELATIONS).flat().length).toBe(15);
+    expect(Object.values(RECORD_RELATIONS).flat().length).toBe(17);
   });
 
   it('KPI の実績と予算は同じ配列を指す (写しではない)', () => {

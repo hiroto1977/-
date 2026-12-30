@@ -28,6 +28,7 @@ import { isCalendarDate, isCalendarDateOrMonth } from '../../shared/isoDate';
 import { relationsHold } from './recordRelations';
 import { BATCH_STATE_LABELS } from '../../shared/hydroponicsControl';
 import { IMPROVEMENT_KINDS, LEVER_IDS } from './kpiImprovementStore';
+import { ISSUE_STATUSES, PROJECT_LEVELS, PROJECT_STATUSES, TASK_STATUSES } from './projects';
 
 type Rec = Record<string, unknown>;
 type Check = (v: unknown) => boolean;
@@ -202,6 +203,26 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   // 毎日の点検 (2026-12-16): 項目は名前だけ、記録はその日の項目の名前ごと持つ。
   'daily-check-items': shape({ label: str }),
   'daily-check-logs': shape({ date: str, checks: arr, note: opt(str) }),
+  // プロジェクト管理 (2026-12-30): 決めていない日は ''・入れていない数は null。つなぐのは id ではなく key。
+  projects: shape({ key: str, name: str, goal: opt(str), owner: opt(str), start: opt(str), due: opt(str), status: oneOf(() => PROJECT_STATUSES), budget: opt(orNull(num)) }),
+  'project-tasks': shape({
+    key: str,
+    project: str,
+    title: str,
+    assignee: opt(str),
+    start: opt(str),
+    due: opt(str),
+    status: oneOf(() => TASK_STATUSES),
+    progress: opt(orNull(num)),
+    level: opt(oneOf(() => PROJECT_LEVELS)),
+    milestone: opt(bool),
+    after: opt(str),
+    hours: opt(orNull(num)),
+    doneOn: opt(str),
+    note: opt(str),
+  }),
+  'project-costs': shape({ project: str, date: calendarDate, item: str, amount: num }),
+  'project-issues': shape({ project: str, title: str, level: opt(oneOf(() => PROJECT_LEVELS)), status: oneOf(() => ISSUE_STATUSES), due: opt(str), action: opt(str) }),
   // 履歴書 (2026-12-17): 氏名と 3 つの表だけを必須にし、他の欄は文字としてだけ見る。長さと日付の綴りは
   // 読み手 (`resumeFromStored`) が欄ごとに直す —— 形で落とすと、1 欄が読めないだけで履歴書 1 通を復元で失う。
   resumes: shape({
@@ -480,6 +501,18 @@ export const SENSITIVE_BY_CONTENT: Readonly<Record<string, { readonly fields: re
     fields: ['text', 'savedAt'],
     why: 'パーソナルエージェントに「覚えて」と話しかけた利用者自身のこと (予定の癖・取引先の事情・家族のこと)。'
       + '欄の名前に手がかりは無いが、中身は本人について本人が語った事実そのもので、持ち出すときに数える。',
+  },
+  projects: {
+    fields: ['name', 'goal', 'owner'],
+    why: 'プロジェクトの名前・目的・責任者。まだ外に出していない商品や取引の名前と、人の名前がそのまま入りうる。',
+  },
+  'project-tasks': {
+    fields: ['title', 'assignee', 'note'],
+    why: '誰がいつまでに何をするかの記録。担当の欄には人の名前が入りうるので、割当の記録と同じく持ち出すときに数える。',
+  },
+  'project-issues': {
+    fields: ['title', 'action'],
+    why: 'プロジェクトの困りごと・心配ごとの記録。取引先や担当者の事情がそのまま書かれうるので、持ち出すときに数える。',
   },
   'work-assignments': {
     fields: ['member', 'title', 'hoursPerWeek', 'note'],

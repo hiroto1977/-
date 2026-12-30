@@ -83,6 +83,12 @@ function onOrAfter(later: string, earlier: string, message: string): RecordRelat
   };
 }
 
+/** `onOrAfter` と同じだが、決めていない日を `''` で持つ記録のための形 (`''` は「まだ決めていない」)。 */
+function onOrAfterWhenSet(later: string, earlier: string, message: string): RecordRelation {
+  const base = onOrAfter(later, earlier, message);
+  return { message, holds: (r) => r[later] === '' || base.holds(r) };
+}
+
 /** 下限 ≦ 上限。どちらかが数でなければ関係は成り立つ (型の検査が先に落とす)。 */
 function lowAtMostHigh(low: string, high: string, label: string): RecordRelation {
   return {
@@ -181,6 +187,8 @@ export const RECORD_RELATIONS: Readonly<Record<string, readonly RecordRelation[]
     onOrAfter('harvestedDate', 'sowDate', '収穫日が播種日より前になっています'),
     onOrAfter('harvestedDate', 'transplantedDate', '収穫日が定植日より前になっています'),
   ],
+  projects: [onOrAfterWhenSet('due', 'start', '終える日が始める日より前になっています')],
+  'project-tasks': [onOrAfterWhenSet('due', 'start', '期限が始める日より前になっています')],
   'hydroponics-control': [
     lowAtMostHigh('waterTempLowC', 'waterTempHighC', '養液温度'),
     lowAtMostHigh('airTempLowC', 'airTempHighC', '室温'),

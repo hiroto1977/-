@@ -54,6 +54,7 @@ import { claimCaseFromTriage } from '../claimCases';
 import { agentMemoryRecord } from '../agentMemory';
 import { parseFoodPermit, parseFoodPurchase, parseFoodRecipe, parseHygieneLog } from '../foodBusiness';
 import { parseCheckItem, parseCheckLog } from '../dailyChecks';
+import { parseProject, parseProjectCost, parseProjectIssue, parseProjectTask } from '../projects';
 import { parseResume } from '../resume';
 import { triageClaim } from '../../../shared/claimShield';
 
@@ -258,6 +259,20 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
     roundTrips('food-permits', parseFoodPermit({ name: '食品衛生責任者' }), 'bare');
     roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', unit: 'g', cost: '2,500', supplier: '米穀店', note: '新米' }), 'full');
     roundTrips('food-purchases', parseFoodPurchase({ date: '2026-12-15', item: '米', qty: '5000', cost: '2500' }), 'bare');
+  });
+
+  it('projects / project-tasks / project-costs / project-issues: 実物の書き手の出力', () => {
+    roundTrips('projects', parseProject({ key: 'p1', name: '春の新商品', goal: '知ってもらう', owner: 'Aさん', start: '2026-12-30', due: '2027-03-01', status: 'active', budget: '300000' }, []), 'full');
+    roundTrips('projects', parseProject({ key: 'p1', name: '春の新商品', status: 'planning' }, []), 'bare');
+    roundTrips(
+      'project-tasks',
+      parseProjectTask({ key: 't1', project: 'p1', title: '試しに作る', assignee: 'Aさん', start: '2026-12-30', due: '2027-01-10', status: 'done', progress: '50', level: 'high', milestone: true, after: 't0', hours: '3', doneOn: '2027-01-09', note: '2 回目' }, []),
+      'full',
+    );
+    roundTrips('project-tasks', parseProjectTask({ key: 't1', project: 'p1', title: '試しに作る', status: 'todo', level: 'normal' }, []), 'bare');
+    roundTrips('project-costs', parseProjectCost({ project: 'p1', date: '2026-12-30', item: '材料', amount: '0' }), 'full');
+    roundTrips('project-issues', parseProjectIssue({ project: 'p1', title: '届く日が決まらない', level: 'high', status: 'open', due: '2027-01-05', action: '別の店にも聞く' }), 'full');
+    roundTrips('project-issues', parseProjectIssue({ project: 'p1', title: '届く日が決まらない', level: 'low', status: 'closed' }), 'bare');
   });
 
   it('daily-check-items / daily-check-logs: 実物の書き手の出力', () => {

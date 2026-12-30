@@ -198,6 +198,11 @@ const DRAFT_LEDGER: Readonly<Record<string, DraftRow>> = Object.freeze({
     writer: 'parseA8netReward',
     why: '「＋ 成果を記録」を押したときに読み、0 以上の整数でなければ断る (保存しない・空欄は 0 円にしない)',
   },
+  'projects|プロジェクトの予算': {
+    file: 'renderer/pages/ProjectsPage.tsx',
+    writer: 'parseProject',
+    why: '「プロジェクトを作る」を押したときに読み、0 以上の数でなければ断る (保存しない・空欄は「予算を入れていない」で 0 円にしない)',
+  },
   'food|売値': {
     file: 'renderer/pages/FoodPage.tsx',
     writer: 'parseFoodRecipe',
