@@ -10,6 +10,7 @@ import { BarChartView, LineChartView, PieChartView, RadarChartView } from '../Ch
 import { LinkedCharts } from '../LinkedCharts';
 import { seriesColor } from '../../data/chartFixtures';
 import { barChart } from '../../data/charts';
+import { readableInk } from '../../../shared/readableInk';
 
 const tags = (html: string, name: string): string[] => [...html.matchAll(new RegExp(`<${name}\\b[^>]*>`, 'g'))].map((m) => m[0]);
 const attr = (tag: string, name: string): string | null => new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
@@ -96,6 +97,11 @@ describe('連携のための印 (折れ線・円・レーダー)', () => {
     expect(html).toContain(`background:${seriesColor(1)}`);
     expect(html).toContain(`background:${seriesColor(2)}`);
     expect(html).not.toContain(`background:${seriesColor(0)}`);
+    // 割合の字の色も、その切れの色から選ぶ (黒い切れには白い字・白い切れには黒い字)。
+    const mono = renderToStaticMarkup(createElement(PieChartView, { slices, colorFor: (l: string) => (l === 'b' ? '#000000' : '#ffffff') }));
+    const inks = tags(mono, 'text').map((t) => attr(t, 'fill'));
+    expect(inks).toEqual([readableInk('#000000'), readableInk('#ffffff')]);
+    expect(inks[0]).not.toBe(inks[1]);
     // 対照: 決め方を渡さなければ、残った切れの並びの順 (1 番目・2 番目の色)。
     const plain = renderToStaticMarkup(createElement(PieChartView, { slices }));
     expect(tags(plain, 'path').map((p) => [attr(p, 'fill'), attr(p, 'stroke-width')])).toEqual([[seriesColor(0), '1'], [seriesColor(1), '1']]);
@@ -126,6 +132,12 @@ describe('LinkedCharts —— 表の端', () => {
     expect(tags(html, 'button').filter((b) => b.includes('data-linked-step')).map((b) => b.includes('disabled'))).toEqual([true, true]);
     expect(html).toContain('この表には、描ける項目か時点がありません。');
     expect(html).not.toContain('<svg');
+  });
+
+  it('円の色は項目の並びの順 (0 の項目が切れにならなくても、残りの色はずれない)', () => {
+    const html = renderToStaticMarkup(createElement(LinkedCharts, { table: { rows: ['a', 'b', 'c'], cols: ['x'], values: [[0], [2], [3]] }, unit: '件', label: '表' }));
+    const pie = html.slice(html.indexOf('data-linked-chart="pie"'), html.indexOf('data-linked-chart="radar"'));
+    expect(tags(pie, 'path').map((p) => attr(p, 'fill'))).toEqual([seriesColor(1), seriesColor(2)]);
   });
 
   it('レーダーの 2 つの系列は、項目の色を使わない (項目の色と取り違えない)', () => {
