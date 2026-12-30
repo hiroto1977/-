@@ -227,9 +227,10 @@ export const WATCH_VIEWS: readonly (ScreenView & { readonly key: WatchViewKey })
  * 可視化の画面の 3 つの面 (2026-12-14 · スマホの幅で約 2.0 枚あった)。
  * 折れ線 / 円 / レーダー。既定は折れ線。題材の選び方と自己検査は面の外に置く (どの図にも効く)。
  */
-export type ChartsViewKey = 'line' | 'pie' | 'radar';
+export type ChartsViewKey = 'linked' | 'line' | 'pie' | 'radar';
 
 export const CHARTS_VIEWS: readonly (ScreenView & { readonly key: ChartsViewKey })[] = Object.freeze([
+  { key: 'linked', label: '連携', keywords: ['棒グラフ', '4 つの図', '時点', '項目'] },
   { key: 'line', label: '折れ線', keywords: ['推移', '縦軸', '0 起点'] },
   { key: 'pie', label: '円', keywords: ['内訳', 'ドーナツ'] },
   { key: 'radar', label: 'レーダー', keywords: ['評価', '軸'] },

@@ -451,3 +451,113 @@ export function radarChart(
 
   return { axes, series: geo, rings, cx, cy, radius, min, max };
 }
+
+/* ------------------------------------------------------------------ *
+ * 棒グラフ
+ * ------------------------------------------------------------------ */
+
+export interface BarInput {
+  readonly label: string;
+  /** 値。読めない項目は null (棒を描かない)。 */
+  readonly value: number | null;
+}
+
+export interface BarGeometry {
+  readonly label: string;
+  readonly value: number;
+  /** 入力の中での位置 (色を項目に合わせるため)。 */
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface BarSlotGeometry {
+  readonly label: string;
+  readonly index: number;
+  /** 項目の置き場の中心 (横軸のラベルを置く x)。 */
+  readonly center: number;
+  /** その項目に棒があるか (値が読めたか)。 */
+  readonly drawn: boolean;
+}
+
+export interface BarChartGeometry {
+  readonly bars: readonly BarGeometry[];
+  readonly slots: readonly BarSlotGeometry[];
+  readonly min: number;
+  readonly max: number;
+  /** 値 0 の y 座標 (棒はここから伸びる)。 */
+  readonly zeroY: number;
+  readonly yTicks: readonly AxisTick[];
+}
+
+export interface BarChartOptions {
+  readonly width?: number;
+  readonly height?: number;
+  readonly pad?: number;
+  /** 縦軸の目盛りラベルのために左に空ける幅 (px)。既定 0。 */
+  readonly gutter?: number;
+  /** 横軸のラベルのために下に空ける高さ (px)。既定 14。 */
+  readonly footer?: number;
+  readonly yTickCount?: number;
+}
+
+/**
+ * 項目ごとの値を、棒の座標へ変換する。
+ *
+ * **縦軸は必ず 0 を含む** —— 棒は長さで比べる図なので、0 から始めないと差が大きく見える。
+ * 負の値は 0 の線から下へ伸びる。読めない値 (null・NaN・±Infinity) の項目は、置き場だけ残して棒を描かない
+ * (0 の棒にすると「0 だった」と読める)。読める値が 1 つも無ければ、棒も目盛りも空。
+ */
+export function barChart(items: readonly BarInput[], options: BarChartOptions = {}): BarChartGeometry {
+  const width = options.width ?? 320;
+  const height = options.height ?? 200;
+  // 余白は 25% まで (上下の余白 + 下のラベル 30%・左右の余白 + 左の溝 40% を足しても、描く場所が残る ——
+  // 残らないと軸が反転して、大きい値ほど下に伸びる)。
+  const pad = Math.min(options.pad ?? 8, height * 0.25, width * 0.25);
+  const footer = Math.min(Math.max(0, options.footer ?? 14), height * 0.3);
+  const gutter = Math.min(Math.max(0, options.gutter ?? 0), width * 0.4);
+  const tickCount = Math.max(2, options.yTickCount ?? 4);
+  const left = pad + gutter;
+  const bottom = height - pad - footer;
+
+  const read = items.map((it, index) => ({ ...it, index })).filter((it): it is BarInput & { value: number; index: number } => it.value !== null && Number.isFinite(it.value));
+  const slotWidth = items.length === 0 ? 0 : (width - pad - left) / items.length;
+  const slots: BarSlotGeometry[] = items.map((it, index) => ({
+    label: it.label,
+    index,
+    center: r1(left + slotWidth * (index + 0.5)),
+    drawn: read.some((x) => x.index === index),
+  }));
+  if (read.length === 0) {
+    return { bars: [], slots, min: 0, max: 0, zeroY: r1(bottom), yTicks: [] };
+  }
+
+  const min = Math.min(0, ...read.map((x) => x.value));
+  let max = Math.max(0, ...read.map((x) => x.value));
+  // 全部 0。上に幅を持たせる (0 除算を避ける)。
+  if (min === max) max = 1;
+  const yOf = (v: number): number => bottom - ((v - min) / (max - min)) * (bottom - pad);
+  const zero = yOf(0);
+
+  const bars: BarGeometry[] = read.map((it) => {
+    const y = yOf(it.value);
+    return {
+      label: it.label,
+      value: it.value,
+      index: it.index,
+      x: r1(left + slotWidth * (it.index + 0.2)),
+      y: r1(Math.min(y, zero)),
+      width: r1(slotWidth * 0.6),
+      height: r1(Math.abs(y - zero)),
+    };
+  });
+
+  const yTicks: AxisTick[] = [];
+  for (let i = 0; i < tickCount; i += 1) {
+    const v = min + ((max - min) * i) / (tickCount - 1);
+    yTicks.push({ value: v, pos: r1(yOf(v)), label: formatTick(v) });
+  }
+  return { bars, slots, min, max, zeroY: r1(zero), yTicks };
+}

@@ -16,7 +16,7 @@ export const SCREEN_SECTIONS: Readonly<Partial<Record<ServiceId, readonly string
   "business": ["全社合算","詳細ビュー","ダッシュボードエクスポート","業務操作 横断の重要指標 (KPI) — 投資 × 士業"],
   "calendar": ["カレンダー (Calendars)","今後の予定 (Upcoming Events)"],
   "canva": ["最近のデザイン (Recent Designs)","ブランドキット (Brand Kits)"],
-  "charts": ["データセット","折れ線グラフ","円グラフ","レーダーチャート","自己検査"],
+  "charts": ["データセット","連携する 4 つの図","折れ線グラフ","円グラフ","レーダーチャート","自己検査"],
   "claims": ["① 届いた文を貼り付ける","② 整理した結果","③ 下書き (送る前に必ず書き換えて確かめる)","④ 送る前の確認 (約束になる言葉が無いか)"],
   "cloudflare": ["ゾーン (Zones)"],
   "coconala": ["出品・受注"],
