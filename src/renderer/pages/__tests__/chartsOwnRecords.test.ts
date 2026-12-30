@@ -15,6 +15,8 @@ import { linkedSummary } from '../../data/linkedCharts';
 import { ownLinkedSources } from '../../data/linkedSources';
 import { SALES_COLLECTION, type SalesEntry } from '../../data/sales';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../../data/kpiActuals';
+import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../../data/projects';
+import { FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE } from '../../data/fundPlan';
 import { getRecordStore } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { _resetNavigationIntentForTests } from '../../navigate';
@@ -75,7 +77,7 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     await waitForElement(() => q('[data-linked-own-hint]'), '見本だという文');
     expect(options()).toEqual(CHART_DATASETS.map((d) => d.label));
     expect(text('[data-linked-own-hint]')).toBe(
-      'いま描いているのは見本の数字です。「売上集計」か「経営指標・損益分岐点」の画面に記録を入れると、題材に「自分の記録」が出て、自分の数字で同じ図を描けます。',
+      'いま描いているのは見本の数字です。「売上集計」「経営指標・損益分岐点」「プロジェクト管理」に記録を入れるか、「3年の資金計画」を保存すると、題材に自分の数字が出て、自分の数字で同じ図を描けます。',
     );
     expect(q('[data-linked-own-note]')).toBeNull();
   });
@@ -83,7 +85,7 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
   it('★ 記録があれば「自分の記録」が見本より先に並び、選ぶ前から最初の 1 つ (売り先ごとの売上) を描く', async () => {
     await seed(SALES, KPI);
     await mount();
-    const own = ownLinkedSources(SALES, KPI);
+    const own = ownLinkedSources({ sales: SALES, actuals: KPI, projects: [], projectCosts: [], fundPlan: null });
     expect(own.map((s) => s.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs']);
     await settleUntil(() => options().length === CHART_DATASETS.length + 3, '自分の記録の題材');
     expect(options()).toEqual([...own.map((s) => s.label), ...CHART_DATASETS.map((d) => d.label)]);
@@ -136,5 +138,39 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
     expect(options()[0]).toBe('自分の記録: 売り先ごとの売上 (月次)');
     expect(picker().value).toBe('own-sales-channels');
+  });
+
+  it('★ プロジェクトの「使ったお金」も題材になる。見つからないプロジェクトの行は、図の下で言う', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, { key: 'p1', name: '新店の開業' });
+    await getRecordStore().insert(PROJECTS_COLLECTION, { key: 'p2', name: 'サイトの作り直し' });
+    for (const c of [
+      { project: 'p1', date: '2099-02-10', item: '内装', amount: 800_000 },
+      { project: 'p2', date: '2099-03-01', item: '制作', amount: 300_000 },
+      { project: 'p1', date: '2099-03-15', item: '什器', amount: 200_000 },
+      { project: 'gone', date: '2099-03-20', item: '?', amount: 990_000 },
+    ]) await getRecordStore().insert(PROJECT_COSTS_COLLECTION, c);
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の記録の題材');
+    expect(options()[0]).toBe('自分の記録: プロジェクトごとの使ったお金 (月次)');
+    expect(picker().value).toBe('own-project-costs');
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', '新店の開業', 'サイトの作り直し']);
+    expect(text('[data-linked-summary]')).toContain('3月: 合計 50 万円。いちばん大きいのは「サイトの作り直し」の 30 万円');
+    expect(text('[data-linked-own-note]')).toBe('読めない記録 1 件は入れていません。');
+    expect(q('[data-linked-own-hint]')).toBeNull();
+  });
+
+  it('★ 保存した資金計画も題材になる。2 件あれば、いちばん新しい保存を描く', async () => {
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, { ...FUND_PLAN_EXAMPLE, labor3: 111 });
+    await new Promise((r) => setTimeout(r, 5));
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, { ...FUND_PLAN_EXAMPLE, salesReduced3: 1100, salesStandard3: 0, costPct: 35, labor3: 360, other3: 200, repay3: 100, interest3: 0 });
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 1, '自分の計画の題材');
+    expect(options()[0]).toBe('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)');
+    expect(picker().value).toBe('own-fund-plan');
+    expect(Array.from((q('select[aria-label="時点"]') as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['1年目', '2年目', '3年目']);
+    expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', '仕入れ', '人件費', 'そのほかの経費', '借入の返済と利息']);
+    expect(text('[data-linked-summary]')).toContain('3年目: 合計 1,045 万円。いちばん大きいのは「仕入れ」の 385 万円');
+    expect(q('[data-linked-own-note]')).toBeNull();
+    expect(q('[data-linked-own-hint]')).toBeNull();
   });
 });

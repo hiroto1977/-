@@ -8,6 +8,10 @@
 
 import { CHANNEL_LABEL, SALES_CHANNELS, readableSalesRows, type SalesEntry } from './sales';
 import { kpiUnitText, readableKpiRows, type KpiActual } from './kpiActuals';
+import { MAX_PROJECT_NAME_CHARS, readProject, readProjectCost } from './projects';
+import { YEARS, fundPlanForm, fundPlanOf, type FundPlan } from './fundPlan';
+import { displayField } from '../../shared/apiResponse';
+import { nonNeg } from '../../shared/num';
 import type { LinkedTable } from './linkedCharts';
 
 /** 図に並べる月の数の上限 (いちばん新しい月から数える)。横軸に読める字で並ぶ数。 */
@@ -150,7 +154,92 @@ export function kpiCostSource(actuals: readonly KpiActual[]): LinkedSource | nul
   };
 }
 
+/** 名前の無いプロジェクトの呼び方。 */
+export const UNNAMED_PROJECT_LABEL = '名前の無いプロジェクト';
+
+type Row = Readonly<Record<string, unknown>>;
+
+/**
+ * プロジェクト管理の「使ったお金」→ プロジェクト × 月 の額。使った額の大きい順に 6 件まで。
+ * 日付か金額が読めない行・プロジェクトが見つからない行は入れない (数は返す)。記録の無い月は 0。
+ */
+export function projectCostSource(projects: readonly Row[], costs: readonly Row[]): LinkedSource | null {
+  const names = new Map(projects.map(readProject).map((p) => [p.key, p.name]));
+  const read = costs.map(readProjectCost);
+  const ok = read.flatMap((c) => (c.date !== '' && c.amount !== null && names.has(c.project) ? [{ project: c.project, month: c.date.slice(0, 7), amount: c.amount }] : []));
+  const span = monthSpan(ok.map((c) => c.month));
+  if (span.months.length === 0) return null;
+  const inSpan = ok.filter((c) => span.months.includes(c.month));
+  const total = new Map<string, number>();
+  for (const c of inSpan) total.set(c.project, (total.get(c.project) ?? 0) + c.amount);
+  // 使った額の大きい順。同じ額なら印の順 (先に印で並べておく)。
+  const keys = [...total.keys()].sort().sort((a, b) => (total.get(b) as number) - (total.get(a) as number));
+  const kept = keys.slice(0, LINKED_UNITS_MAX);
+  const more = keys.length - kept.length;
+  // 同じ名前のプロジェクトは、2 つ目から番号を付けて見分ける。
+  const seen = new Map<string, number>();
+  const labels = kept.map((k) => {
+    const name = displayField(names.get(k), MAX_PROJECT_NAME_CHARS) || UNNAMED_PROJECT_LABEL;
+    const n = (seen.get(name) ?? 0) + 1;
+    seen.set(name, n);
+    return n === 1 ? name : `${name} (${n})`;
+  });
+  return {
+    id: 'own-project-costs',
+    label: '自分の記録: プロジェクトごとの使ったお金 (月次)',
+    description: '「プロジェクト管理」に入れた「使ったお金」を、プロジェクトと月で合計した表。記録の無い月は 0。',
+    unit: LINKED_MONEY_UNIT,
+    table: {
+      rows: labels,
+      cols: monthLabels(span.months),
+      values: kept.map((k) => span.months.map((m) => toMan(inSpan.filter((c) => c.project === k && c.month === m).reduce((a, c) => a + c.amount, 0)))),
+    },
+    dropped: read.length - ok.length,
+    note: cutNote(span.cut) + (more > 0 ? `使った額の大きい ${LINKED_UNITS_MAX} 件を描いています（ほかの ${more} 件は入れていません）。` : ''),
+  };
+}
+
+/**
+ * 資金計画の年ごとの、お金の出ていく先 (計画に入れた額そのまま・万円・税込み)。仕入れだけは、売上 × 原価率で数える。
+ * 売上は並べない —— 入るお金と出るお金を同じ表に置くと、合計と円グラフが意味の無い数になる。
+ */
+const PLAN_ROWS: readonly { readonly label: string; readonly of: (p: FundPlan, y: (typeof YEARS)[number]) => number }[] = [
+  { label: '仕入れ', of: (p, y) => ((nonNeg(p[`salesReduced${y}`]) + nonNeg(p[`salesStandard${y}`])) * nonNeg(p.costPct)) / 100 },
+  { label: '人件費', of: (p, y) => nonNeg(p[`labor${y}`]) },
+  { label: 'そのほかの経費', of: (p, y) => nonNeg(p[`other${y}`]) },
+  { label: '借入の返済と利息', of: (p, y) => nonNeg(p[`repay${y}`]) + nonNeg(p[`interest${y}`]) },
+];
+
+/**
+ * 保存した 3 年の資金計画 → お金の出ていく先 × 年 (計画に入れた額・税込み)。税金と月ごとの現金は、資金計画の画面が数える
+ * (ここで数え直さない)。保存が無い・どの額も 0 なら null。
+ */
+export function fundPlanSource(saved: Row | null): LinkedSource | null {
+  // 壊れた保存値は、資金計画の画面と同じ読み方で 0 へ寄せる (保存が無ければ、どの額も 0 —— 下で null になる)。
+  const plan = fundPlanOf(fundPlanForm(saved as FundPlan | null));
+  const values = PLAN_ROWS.map((r) => YEARS.map((y) => Math.round(r.of(plan, y) * 10) / 10));
+  if (values.every((row) => row.every((v) => v === 0))) return null;
+  return {
+    id: 'own-fund-plan',
+    label: '自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)',
+    description: '「3年の資金計画」に保存した計画の、年ごとのお金の出ていく先 (計画に入れた額・税込み)。仕入れは売上 × 原価率。税金と設備の投資は入れていません。',
+    unit: LINKED_MONEY_UNIT,
+    table: { rows: PLAN_ROWS.map((r) => r.label), cols: YEARS.map((y) => `${y}年目`), values },
+    dropped: 0,
+    note: '',
+  };
+}
+
+export interface OwnRecords {
+  readonly sales: readonly SalesEntry[];
+  readonly actuals: readonly KpiActual[];
+  readonly projects: readonly Row[];
+  readonly projectCosts: readonly Row[];
+  /** 保存した資金計画 (いちばん新しい 1 件)。無ければ null。 */
+  readonly fundPlan: Row | null;
+}
+
 /** 自分の記録から作れる表の全部 (作れた物だけ・この順)。 */
-export function ownLinkedSources(sales: readonly SalesEntry[], actuals: readonly KpiActual[]): readonly LinkedSource[] {
-  return [salesChannelSource(sales), kpiUnitSource(actuals), kpiCostSource(actuals)].filter((s): s is LinkedSource => s !== null);
+export function ownLinkedSources(own: OwnRecords): readonly LinkedSource[] {
+  return [salesChannelSource(own.sales), kpiUnitSource(own.actuals), kpiCostSource(own.actuals), projectCostSource(own.projects, own.projectCosts), fundPlanSource(own.fundPlan)].filter((s): s is LinkedSource => s !== null);
 }
