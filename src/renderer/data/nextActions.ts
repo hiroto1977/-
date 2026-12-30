@@ -18,6 +18,8 @@ import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
 import type { DailyCheckGap } from './dailyChecks';
+import { MAX_PROJECT_NAME_CHARS, type ProjectDueAlert } from './projects';
+import { displayField } from '../../shared/apiResponse';
 import { permitDaysText, type FoodPermitAlert } from './foodBusiness';
 import { deadlineDaysText, type DeadlineAlert, type DeadlineLevel } from './deadlineCalendar';
 import { hydroponicsCapacityGap, hydroponicsCapacityText, type HydroponicsCapacity } from './goalPlan';
@@ -145,6 +147,8 @@ export interface NextActionInputs {
   readonly foodPermit: FoodPermitAlert | null;
   /** 毎日の点検の、今日ぶんの記録がまだの様子 (`dailyChecks.ts` の `dailyCheckGap`。知らせる物が無ければ `null`)。 */
   readonly dailyCheck: DailyCheckGap | null;
+  /** プロジェクトの、期限を過ぎた・今日が期限のタスク (`projects.ts` の `projectDueAlert`。無ければ `null`)。 */
+  readonly projectDue: ProjectDueAlert | null;
 }
 
 export interface NextActions {
@@ -161,7 +165,7 @@ export const MAX_NEXT_ACTIONS = 5;
 export const NEXT_ACTIONS_EMPTY_NOTE = '今すぐやることは見つかりませんでした。';
 
 export const NEXT_ACTIONS_SCOPE_NOTE =
-  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録) だけを見て並べています。ここに出ない用事までは分かりません。';
+  'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録・プロジェクトのタスクの期限) だけを見て並べています。ここに出ない用事までは分かりません。';
 
 const isOpen = (r: Readonly<Record<string, unknown>>): boolean => r.status !== 'closed';
 
@@ -437,12 +441,28 @@ function dailyCheckToday(i: NextActionInputs): NextAction | null {
   };
 }
 
+/** プロジェクトのタスクの期限 (過ぎた・今日)。続けないプロジェクトの止め方も言う —— 言わないと、いつまでも出続ける。 */
+function projectsDue(i: NextActionInputs): NextAction | null {
+  const p = i.projectDue;
+  if (p === null) return null;
+  const parts = [p.over === 0 ? '' : `期限を過ぎたタスク ${p.over} 件`, p.today === 0 ? '' : `今日が期限のタスク ${p.today} 件`].filter((x) => x !== '');
+  const name = (v: string): string => displayField(v, MAX_PROJECT_NAME_CHARS) || '(名前が読めません)';
+  return {
+    id: 'projects-due',
+    level: 'now',
+    title: `プロジェクトに、${parts.join('・')}があります`,
+    why: `いちばん早い物は「${name(p.task)}」（${name(p.project)}）です。終わっていれば状態を「完了」に、延ばすなら期限を直します。続けないプロジェクトは、状態を「止めている」にするとここに出ません。`,
+    target: 'projects',
+  };
+}
+
 /** 規則 (上が先)。順位はこの並びで決まる。 */
 const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimHarassment,
   securityCritical,
   deadlineUrgent,
   foodPermitNow,
+  projectsDue,
   goalMissing,
   goalBehind,
   goalPlanShort,

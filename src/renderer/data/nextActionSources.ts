@@ -37,6 +37,7 @@ import { MEMBERS_COLLECTION, type Member } from './members';
 import { mentorRoster } from './mentorRoster';
 import { nextActions, type NextActions } from './nextActions';
 import { improvementWait, openConsultations, salesRecordGap, weeklyNumbersGap } from './openLoops';
+import { projectDueAlert, PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION, readProject, readProjectTask, type Project, type ProjectTask } from './projects';
 import { overridesFromRecords, PARAMETER_OVERRIDES_COLLECTION, type ParameterOverrideRecord } from './parameterOverrides';
 import { readRecordsNow } from './readCollectionNow';
 import { SALES_COLLECTION, type SalesEntry } from './sales';
@@ -59,6 +60,8 @@ export interface NextActionRecords {
   readonly foodPermits: readonly StoredRecord<FoodPermit>[];
   readonly checkItems: readonly StoredRecord<CheckItem>[];
   readonly checkLogs: readonly StoredRecord<CheckLog>[];
+  readonly projects: readonly StoredRecord<Project>[];
+  readonly projectTasks: readonly StoredRecord<ProjectTask>[];
 }
 
 /** 集めた記録から「今やること」を組む。 */
@@ -92,6 +95,7 @@ export function nextActionsFrom(
     foodPermit: foodPermitAlert(records.foodPermits.map((r) => r.data), today),
     // 定休日は端末の小さな設定 (同期で読める)。その曜日は「今日の点検がまだ」を出さない。
     dailyCheck: dailyCheckGap(records.checkItems.map((r) => r.data), records.checkLogs.map((r) => r.data), today, loadDailyCheckRest().rest.closedWeekdays),
+    projectDue: projectDueAlert(records.projects.map((r) => readProject(r.data)), records.projectTasks.map((r) => readProjectTask(r.data)), today),
   });
 }
 
@@ -100,7 +104,7 @@ export function nextActionsFrom(
  * 読めなかった記録を「0 件」として組むと、在る用事を「見つかりませんでした」と言ってしまう。
  */
 export async function readNextActionsNow(today: string): Promise<NextActions | null> {
-  const [sales, kpi, balanceSheets, claims, thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, parameters] =
+  const [sales, kpi, balanceSheets, claims, thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks, parameters] =
     await Promise.all([
       readRecordsNow<SalesEntry>(SALES_COLLECTION),
       readRecordsNow<KpiActual>(KPI_ACTUALS_COLLECTION),
@@ -117,18 +121,20 @@ export async function readNextActionsNow(today: string): Promise<NextActions | n
       readRecordsNow<FoodPermit>(FOOD_PERMITS_COLLECTION),
       readRecordsNow<CheckItem>(DAILY_CHECK_ITEMS_COLLECTION),
       readRecordsNow<CheckLog>(DAILY_CHECK_LOGS_COLLECTION),
+      readRecordsNow<Project>(PROJECTS_COLLECTION),
+      readRecordsNow<ProjectTask>(PROJECT_TASKS_COLLECTION),
       readRecordsNow<ParameterOverrideRecord>(PARAMETER_OVERRIDES_COLLECTION),
     ]);
   if (
     sales === null || kpi === null || balanceSheets === null || claims === null || thresholds === null || consultations === null ||
     improvement === null || weekly === null || members === null || assignments === null || hydroSetup === null || hydroCrops === null ||
-    foodPermits === null || checkItems === null || checkLogs === null || parameters === null
+    foodPermits === null || checkItems === null || checkLogs === null || projects === null || projectTasks === null || parameters === null
   ) {
     return null;
   }
   return nextActionsFrom(
     monthCloseFrom({ sales, kpi, balanceSheets, claims }, today),
-    { thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs },
+    { thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks },
     resolveParameters(overridesFromRecords(parameters)),
     today,
   );

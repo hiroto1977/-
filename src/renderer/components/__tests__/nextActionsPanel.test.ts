@@ -5,6 +5,7 @@
  * 今日の日付は引数で渡す (壁時計に依らない)。保管層へ入れた記録が一覧に届くのを条件で待つ。
  */
 import 'fake-indexeddb/auto';
+import { parseProject, parseProjectTask, PROJECT_TASKS_COLLECTION, PROJECTS_COLLECTION } from '../../data/projects';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -490,6 +491,42 @@ describe('★ 売上の記録の止まり —— 売上集計の記録から、�
     await getRecordStore().insert(SALES_COLLECTION, sale('2026-12-05'));
     await mount('2026-12-09');
     expect(shown()).toEqual(['security-critical', 'backup', 'month-close', 'goal-before']);
+  });
+});
+
+describe('★ プロジェクト —— 期限の来たタスクを出す', () => {
+  const project = (over: object) => parseProject({ key: 'p', name: '春の催し', status: 'active', ...over }, []);
+  const task = parseProjectTask({ key: 't', project: 'p', title: '会場を予約する', status: 'todo', level: 'normal', due: '2026-12-08' }, []);
+
+  it('動いているプロジェクトの過ぎたタスクを「急ぎ」で出し、押すとプロジェクト管理へ移る', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, project({}));
+    await getRecordStore().insert(PROJECT_TASKS_COLLECTION, task);
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'projects-due', 'backup', 'goal-before']);
+    expect(item('projects-due').textContent).toContain('期限を過ぎたタスク 1 件');
+    expect(item('projects-due').textContent).toContain('「会場を予約する」（春の催し）');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => item('projects-due').querySelector<HTMLButtonElement>('button')!.click());
+    off();
+    expect(seen).toEqual(['projects']);
+  });
+
+  it('止めているプロジェクトなら出さない', async () => {
+    await getRecordStore().insert(PROJECTS_COLLECTION, project({ status: 'paused' }));
+    await getRecordStore().insert(PROJECT_TASKS_COLLECTION, task);
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+  });
+
+  it('開いたままタスクを足すと出て、プロジェクトを止めると消える', async () => {
+    const row = await getRecordStore().insert(PROJECTS_COLLECTION, project({}));
+    await mount('2026-12-09');
+    expect(shown()).not.toContain('projects-due');
+    await act(async () => void (await getRecordStore().insert(PROJECT_TASKS_COLLECTION, task)));
+    await settleUntil(() => shown().includes('projects-due'), '足したタスクの用事');
+    await act(async () => void (await getRecordStore().update(row.id, { status: 'paused' })));
+    await settleUntil(() => !shown().includes('projects-due'), '止めた後は用事が無い');
   });
 });
 
