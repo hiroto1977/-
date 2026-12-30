@@ -100,6 +100,9 @@ export interface LineChartViewProps {
   readonly emphasis?: number | null;
 }
 
+/** 折れ線の図の下に足す、横軸の名前の行の高さ。 */
+export const LINE_X_LABEL_ROW = 12;
+
 export function LineChartView({
   series,
   options,
@@ -115,6 +118,9 @@ export function LineChartView({
   const geo = lineChart(series, { ...options, gutter });
   if (geo.series.length === 0) return <EmptyChart reason="データがありません（描ける値がありません）" />;
   const mark = geo.xTicks.find((t) => t.value === markIndex);
+  // 横軸の名前は、図の下に 1 行ぶん足して書く。図の中の最下段に書くと、縦軸のいちばん下の目盛りの字と
+  // 同じ行になって重なる (2026-12-30 · 369px の実物で「29.9 万円」と「98/4〜6月」が重なっていた)。
+  const labelRow = geo.xTicks.length > 0 ? LINE_X_LABEL_ROW : 0;
 
   return (
     <figure style={{ margin: 0 }}>
@@ -122,9 +128,10 @@ export function LineChartView({
         <figcaption style={{ fontSize: 12, marginBottom: 4 }}>{title}</figcaption>
       )}
       <svg
-        viewBox={`0 0 ${width} ${height}`}
+        viewBox={`0 0 ${width} ${height + labelRow}`}
         width="100%"
-        height={height}
+        height={height + labelRow}
+        data-line-chart
         role="img"
         aria-label={`${title ?? '折れ線グラフ'}（${geo.series.length} 系列）`}
         style={{ overflow: 'visible' }}
@@ -157,7 +164,7 @@ export function LineChartView({
           />
         )}
         {mark !== undefined && (
-          <line data-chart-mark x1={mark.pos} y1={0} x2={mark.pos} y2={height - 10} stroke={EMPHASIS_STROKE} strokeWidth={1} strokeDasharray="2 2" />
+          <line data-chart-mark x1={mark.pos} y1={0} x2={mark.pos} y2={height} stroke={EMPHASIS_STROKE} strokeWidth={1} strokeDasharray="2 2" />
         )}
         {geo.series.map((s, i) => (
           <g key={s.label} data-chart-series={s.label} data-chart-emphasis={emphasis === i ? 'true' : undefined}>
@@ -178,8 +185,9 @@ export function LineChartView({
         {geo.xTicks.map((t) => (
           <text
             key={`x${t.value}`}
+            data-chart-x-label
             x={t.pos}
-            y={height - 1}
+            y={height + labelRow - 2}
             fontSize={9}
             textAnchor="middle"
             fill="var(--text-mute, #888)"

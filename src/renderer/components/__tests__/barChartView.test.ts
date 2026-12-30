@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { BarChartView, LineChartView, PieChartView, RadarChartView } from '../Charts';
+import { BarChartView, LINE_X_LABEL_ROW, LineChartView, PieChartView, RadarChartView } from '../Charts';
 import { LinkedCharts } from '../LinkedCharts';
 import { seriesColor } from '../../data/chartFixtures';
 import { barChart } from '../../data/charts';
@@ -74,7 +74,7 @@ describe('連携のための印 (折れ線・円・レーダー)', () => {
     const mark = tags(html, 'line').find((l) => l.includes('data-chart-mark'))!;
     const tick = tags(html, 'text').find((t) => attr(t, 'text-anchor') === 'middle' && attr(t, 'x') === attr(mark, 'x1'));
     expect(tick).toBeDefined();
-    expect([attr(mark, 'x1'), attr(mark, 'x2'), attr(mark, 'y1'), attr(mark, 'y2'), attr(mark, 'stroke')]).toEqual([attr(mark, 'x1'), attr(mark, 'x1'), '0', '190', 'var(--text)']);
+    expect([attr(mark, 'x1'), attr(mark, 'x2'), attr(mark, 'y1'), attr(mark, 'y2'), attr(mark, 'stroke')]).toEqual([attr(mark, 'x1'), attr(mark, 'x1'), '0', '200', 'var(--text)']);
     expect(tags(html, 'polyline').map((p) => attr(p, 'stroke-width'))).toEqual(['1.2', '3.2']);
     expect(tags(html, 'g').filter((g) => g.includes('data-chart-series')).map((g) => [attr(g, 'data-chart-series'), attr(g, 'data-chart-emphasis')])).toEqual([['a', null], ['b', 'true']]);
     expect(tags(html, 'circle').map((c) => attr(c, 'r'))).toEqual(['2.2', '2.2', '2.2', '3.2', '3.2', '3.2']);
@@ -145,5 +145,32 @@ describe('LinkedCharts —— 表の端', () => {
     const radar = html.slice(html.indexOf('data-linked-chart="radar"'));
     expect(tags(radar, 'polygon').filter((p) => attr(p, 'fill') !== 'none').map((p) => attr(p, 'fill'))).toEqual(['var(--accent-strong)', 'var(--text-muted)']);
     expect(radar).toContain('いちばん大きい時点を 100 とした大きさです');
+  });
+});
+
+describe('折れ線 —— 横軸の名前の行', () => {
+  const series = [{ label: 'a', values: [1, 2, 3] }];
+
+  it('★ 横軸の名前は、図の下に足した行に書く (縦軸のいちばん下の目盛りの字と同じ行にしない)', () => {
+    const html = renderToStaticMarkup(createElement(LineChartView, { series, options: { width: 320, height: 200, xLabels: ['x', 'y', 'z'] }, markIndex: 2 }));
+    const svg = tags(html, 'svg')[0]!;
+    expect(LINE_X_LABEL_ROW).toBe(12);
+    expect([attr(svg, 'viewBox'), attr(svg, 'height')]).toEqual(['0 0 320 212', '212']);
+    const labels = tags(html, 'text').filter((t) => t.includes('data-chart-x-label'));
+    expect(labels.map((t) => attr(t, 'y'))).toEqual(['210', '210', '210']);
+    // 縦軸の目盛りの字は、どれも図の高さ (200) の中に在る —— 名前の行 (210) とは重ならない。
+    const ticks = tags(html, 'text').filter((t) => attr(t, 'text-anchor') === 'end');
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const t of ticks) expect(Number(attr(t, 'y'))).toBeLessThanOrEqual(200);
+    // 選んだ時点の縦の線は、図の下端まで (名前の行へは入らない)。
+    const mark = tags(html, 'line').find((l) => l.includes('data-chart-mark'))!;
+    expect([attr(mark, 'y1'), attr(mark, 'y2')]).toEqual(['0', '200']);
+  });
+
+  it('横軸の名前が無い図には、行を足さない (高さは今までどおり)', () => {
+    const html = renderToStaticMarkup(createElement(LineChartView, { series, options: { width: 320, height: 200 } }));
+    const svg = tags(html, 'svg')[0]!;
+    expect([attr(svg, 'viewBox'), attr(svg, 'height')]).toEqual(['0 0 320 200', '200']);
+    expect(html).not.toContain('data-chart-x-label');
   });
 });
