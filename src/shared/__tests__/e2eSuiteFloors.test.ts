@@ -222,7 +222,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: 3 年の資金計画をスマホ幅で通す fundPlan suite +6 = 824
     // 同じ日: くり返すタスクを終えて次の回へ進むのを見る・その行と知らせがスマホ幅に収まるのを見る projects suite +2 = 826
     // 同じ日: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す charts suite +6 = 832
-    expect(sumMeasured).toBe(832);
+    // 同じ日: ホームの「今やること」に出るプロジェクトの知らせ (期限・困りごと・予算) をスマホ幅で見る projects suite +5 = 837
+    expect(sumMeasured).toBe(837);
   });
 });
 
