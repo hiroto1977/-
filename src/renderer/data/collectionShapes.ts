@@ -210,6 +210,8 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.map((k) => [k, num])),
     growth: str, costRate: str, deemed: str, tax1: str, tax2: str, tax3: str, start: str,
   }),
+  /** 計画と実績の輪 (2026-12-30)。月ごとの中身は、読む側 (`fundCycleForm`) が 1 欄ずつ確かめる。 */
+  'fund-plan-cycle': shape({ months: arr }),
   // プロジェクト管理 (2026-12-30): 決めていない日は ''・入れていない数は null。つなぐのは id ではなく key。
   projects: shape({ key: str, name: str, goal: opt(str), owner: opt(str), start: opt(str), due: opt(str), status: oneOf(() => PROJECT_STATUSES), budget: opt(orNull(num)) }),
   'project-tasks': shape({

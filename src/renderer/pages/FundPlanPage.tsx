@@ -10,6 +10,7 @@ import { GuardedNumber } from '../components/GuardedNumber';
 import { RefusedFieldsNote } from '../components/RefusedFieldsNote';
 import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLatestNote';
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
+import { FundCyclePanel } from '../components/FundCyclePanel';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -123,6 +124,8 @@ export function FundPlanPage() {
   const current = useMemo(() => fundPlanOf(form), [form]);
   const rates = useMemo(() => ratesOf(values), [values]);
   const result = useMemo(() => computeFundPlan(current, rates, scenario), [current, rates, scenario]);
+  // 輪が比べる相手は、いつも計画どおりの数字 (「もし」を選んでも変わらない)。
+  const asPlanned = useMemo(() => computeFundPlan(current, rates), [current, rates]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
   const ready = plan.ready && !blank && refused.length === 0;
@@ -268,6 +271,10 @@ export function FundPlanPage() {
                   ))}
                 </ul>
               )}
+            </Section>
+
+            <Section title="計画と実績の輪 (PDCA / OODA)">
+              <FundCyclePanel plan={current} result={asPlanned} today={localIsoDate()} />
             </Section>
 
             <Section title="もし、こうなったら">

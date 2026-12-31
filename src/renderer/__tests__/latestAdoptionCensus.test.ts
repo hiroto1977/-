@@ -94,6 +94,7 @@ const ADOPTED: readonly { readonly constant: string; readonly collection: string
   { constant: 'CHOCO_INVESTMENTS_COLLECTION', collection: 'craft-chocolate-investments', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'CHOCO_PLAN_COLLECTION', collection: 'craft-chocolate-plan', definedIn: 'src/renderer/data/farmSetup.ts' },
   { constant: 'FUND_PLAN_COLLECTION', collection: 'fund-plan', definedIn: 'src/renderer/data/fundPlan.ts' },
+  { constant: 'FUND_CYCLE_COLLECTION', collection: 'fund-plan-cycle', definedIn: 'src/renderer/data/fundCycle.ts' },
 ];
 const ADOPTED_NAMES = new Set(ADOPTED.map((a) => a.constant));
 
@@ -202,6 +203,11 @@ const SITES: readonly Site[] = [
     file: 'src/renderer/pages/FundPlanPage.tsx', fn: 'FundPlanPage', callee: F, arg: 'FUND_PLAN_COLLECTION',
     kind: 'adopts', constant: 'FUND_PLAN_COLLECTION',
     why: '3 年の資金計画の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
+  },
+  {
+    file: 'src/renderer/components/FundCyclePanel.tsx', fn: 'FundCyclePanel', callee: F, arg: 'FUND_CYCLE_COLLECTION',
+    kind: 'adopts', constant: 'FUND_CYCLE_COLLECTION',
+    why: '計画と実績の輪の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
   },
   {
     file: 'src/renderer/pages/ChartsPage.tsx', fn: 'ChartsPage', callee: L, arg: null, kind: 'adopts', constant: 'FUND_PLAN_COLLECTION',

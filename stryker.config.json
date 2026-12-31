@@ -162,6 +162,7 @@
     "src/renderer/data/dailyChecks.ts",
     "src/renderer/data/projects.ts",
     "src/renderer/data/fundPlan.ts",
+    "src/renderer/data/fundCycle.ts",
     "src/renderer/data/financeMap.ts",
     "src/renderer/data/resume.ts",
     "src/renderer/data/templateGuide.ts",

@@ -141,6 +141,11 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
     required: ['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation', 'costPct', 'corpTaxPct', 'salesReduced1', 'salesReduced2', 'salesReduced3', 'salesStandard1', 'salesStandard2', 'salesStandard3', 'labor1', 'labor2', 'labor3', 'other1', 'other2', 'other3', 'interest1', 'interest2', 'interest3', 'repay1', 'repay2', 'repay3', 'growth', 'costRate', 'deemed', 'tax1', 'tax2', 'tax3', 'start'],
     optional: [],
   },
+  'fund-plan-cycle': {
+    good: { months: [{ t: 1, sales: 90, cost: 30, labor: 40, other: 25, balance: 380, cause: '雨の日が多かった', action: '持ち帰りを試す', done: true }] },
+    required: ['months'],
+    optional: [],
+  },
   projects: {
     good: { key: 'p1', name: '春の新商品', goal: '知ってもらう', owner: 'Aさん', start: '2026-12-30', due: '2027-03-01', status: 'active', budget: 300000 },
     required: ['key', 'name', 'status'],
