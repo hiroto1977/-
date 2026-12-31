@@ -374,7 +374,8 @@ describe('ゴールコーチ — コンシェルジュの中で', () => {
     await say(el, `#${first.id} 完了`);
     await waitForText(() => localStorage.getItem(COACH_STATE_KEY) ?? '', '"done":true');
     const before = saved().answers.due;
-    await say(el, '期限を変える: 1年後');
+    // 日付で言う (「1年後」だと、今日が 12 月 31 日の年は、聞き取りの期限 2027-12-31 と同じ日になって変わらない)。
+    await say(el, '期限を変える: 2029-06-30');
     await waitForText(() => el.textContent ?? '', '逆算し直しました');
     const after = saved();
     expect(after.answers.due).not.toBe(before);
