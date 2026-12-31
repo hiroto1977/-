@@ -304,7 +304,7 @@ describe('3 年後の目標までの進み具合', () => {
     await set('売上の実績 (万円)', '64.72');
     expect(lines()[0]).toContain('売上は計画の 80%');
     expect(lines()[1]).toMatch(/^目標の 300 万円に [0-9,]+ 万円足りません。$/);
-    expect(lines()[2]).toMatch(/^この調子から目標に届くには、売上をさらに \d+% 増やすか、人件費と経費をさらに \d+% 減らすことが要ります。/);
+    expect(lines()[2]).toMatch(/^この調子から目標に届くには、売上をさらに \d+% 増やすか、人件費と経費をさらに \d+% 減らすか、売上を \d+% 増やして人件費と経費も \d+% 減らすことが要ります。/);
     expect(q('[data-goal-track-chart] [data-line-chart]')).toBeNull();
   });
   it('利益の目標: いまの調子では足りないとき、届く道ごとに、数字を計画の欄へ入れるボタンを出す', async () => {
@@ -318,10 +318,11 @@ describe('3 年後の目標までの進み具合', () => {
     // 届く見込みのときも、出さない。
     expect(buttons()).toEqual([]);
     await set('売上の実績 (万円)', '64.72');
-    expect(buttons()).toEqual(['sales', 'costs']);
+    expect(buttons()).toEqual(['sales', 'costs', 'both']);
     expect(all('[data-goal-track-apply-route]').map((e) => [e.textContent, e.getAttribute('aria-label')])).toEqual([
       ['売上を増やす道を欄に入れる', 'いまの調子から「売上を増やす」道の数字を計画の欄に入れる'],
       ['人件費と経費を減らす道を欄に入れる', 'いまの調子から「人件費と経費を減らす」道の数字を計画の欄に入れる'],
+      ['売上を増やし、費用も減らす道を欄に入れる', 'いまの調子から「売上を増やし、費用も減らす」道の数字を計画の欄に入れる'],
     ]);
     expect(text('[data-goal-track-apply]')).toContain('保存するまで、計画は変わりません。');
     await click('[data-goal-track-apply-route="costs"]');

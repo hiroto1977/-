@@ -2,10 +2,11 @@
  * 3 年後の目標から逆算する (2026-12-31 · 利用者の依頼「3年後の目標を先に決めて、それを実現する為の逆算的資金計画を作る仕組みに」)。
  *
  * 目標 (3 年目の終わりの現金か、3 年目の利益) を先に決め、いまの計画の形 (売上の年ごとの比・原価率・税の選び方) を保ったまま、
- * 目標に届く計画を 3 つの道で逆に求める:
+ * 目標に届く計画を 4 つの道で逆に求める:
  *
  * - 売上を増やす (6 つの売上の欄を同じ倍率で)
  * - 人件費と経費を減らす (同じ割合で)
+ * - 売上を増やし、費用も減らす (売上を増やす割合と、人件費と経費を減らす割合を、同じにして)
  * - 始めるときの資金を足す (現金の目標のときだけ —— 資金を足しても利益は変わらない)
  *
  * 求め方は、資金計画の計算 (`computeFundPlan`) をくり返し呼ぶ二分探索。税金・消費税・入金の月も、いつもの計算と同じに数える。
@@ -16,11 +17,12 @@ import { nonNeg } from '../../shared/num';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
 import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult } from './fundPlan';
 
-export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'funds'] as const;
+export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'both', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
 export const GOAL_ROUTE_LABELS: Readonly<Record<GoalRouteKey, string>> = {
   sales: '売上を増やす',
   costs: '人件費と経費を減らす',
+  both: '売上を増やし、費用も減らす',
   funds: '始めるときの資金を足す',
 };
 
@@ -33,6 +35,10 @@ const HALVINGS: readonly number[] = new Array<number>(30).fill(0);
 
 const SALES_KEYS: readonly FundPlanNumberKey[] = YEARS.flatMap((y): FundPlanNumberKey[] => [`salesReduced${y}`, `salesStandard${y}`]);
 const COST_KEYS: readonly FundPlanNumberKey[] = YEARS.flatMap((y): FundPlanNumberKey[] => [`labor${y}`, `other${y}`]);
+
+const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+/** 決まった欄の合計 (マイナス・読めない数は 0)。 */
+const sum = (plan: FundPlan, keys: readonly FundPlanNumberKey[]): number => total(keys.map((k) => nonNeg(plan[k])));
 
 /** 目標と比べる数 (万円)。 */
 export function goalMetric(r: FundPlanResult, kind: string): number {
@@ -50,6 +56,8 @@ const ROUTE_PLANS: Readonly<Record<GoalRouteKey, { readonly hi: number; make(p: 
   sales: { hi: MAX_SALES_FACTOR - 1, make: (p, x) => withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))) },
   // x = 減らす割合 (0〜1)。届く側へ丸める (切り捨て)。
   costs: { hi: 1, make: (p, x) => withKeys(p, COST_KEYS, (v) => Math.floor(v * (1 - x))) },
+  // x = 売上を増やす割合 = 人件費と経費を減らす割合 (0〜1)。どちらも届く側へ丸める。
+  both: { hi: 1, make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor(v * (1 - x))) },
   // x = 足す額 (万円)。
   funds: { hi: MAX_ADDED_FUNDS, make: (p, x) => withKeys(p, ['own'], (v) => v + Math.ceil(x)) },
 };
@@ -90,7 +98,9 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates): GoalAnswer | null 
   };
   const current = measure(p).reached;
   const met = current >= goal;
-  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => k !== 'funds' || kind !== 'profit');
+  // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
+  const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
+  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k !== 'funds' || kind !== 'profit') && (k !== 'both' || mixable));
   const routes = keys.map((key): GoalRoute => {
     const { hi, make } = ROUTE_PLANS[key];
     const top = make(p, hi);
@@ -108,29 +118,30 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates): GoalAnswer | null 
   return { kind, goal, current, met, routes };
 }
 
-const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
   YEARS.map((y) => total(keys(y).map((k) => nonNeg(p[k]))));
 const three = (xs: readonly number[]): string => xs.map((v) => manText(v)).join('・');
 const pct = (now: number, before: number): string => `${Math.round((now / before - 1) * 100)}%`;
 
-/** 道を文で言う。1 行目は何をどれだけ動かすか・2 行目は届く数・3 行目は途中で足りなくなる月 (在れば)。 */
+/** 道を文で言う。初めに何をどれだけ動かすか (混ぜる道は 2 行)・次に届く数・最後に途中で足りなくなる月 (在れば)。 */
 export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAnswer): readonly string[] {
   const { plan, result } = route;
   const label = (t: number): string => planMonthLabel(base.start, t, true);
   const what = answer.kind === 'profit' ? '3年目の利益' : '3年目の終わりの現金';
   const lines: string[] = [];
-  if (route.key === 'sales') {
+  if (route.key === 'sales' || route.key === 'both') {
     const [before, after] = [yearly(base, (y) => [`salesReduced${y}`, `salesStandard${y}`]), yearly(plan, (y) => [`salesReduced${y}`, `salesStandard${y}`])];
     lines.push(
       total(before) === 0
         ? '売上の欄がどれも 0 なので、倍率では求められません。先に、おおよその売上を入れてください。'
         : `売上を ${pct(total(after), total(before))} 増やします。年ごとに ${three(after)} 万円 (月の平均 ${three(after.map((v) => v / 12))} 万円) です。`,
     );
-  } else if (route.key === 'costs') {
+  }
+  if (route.key === 'costs' || route.key === 'both') {
     const [before, after] = [yearly(base, (y) => [`labor${y}`, `other${y}`]), yearly(plan, (y) => [`labor${y}`, `other${y}`])];
     lines.push(`人件費と経費を、年ごとに ${three(before)} 万円から ${three(after)} 万円へ減らします。`);
-  } else {
+  }
+  if (route.key === 'funds') {
     lines.push(`自己資金を ${manText(nonNeg(plan.own) - nonNeg(base.own))} 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。`);
   }
   lines.push(
@@ -239,14 +250,13 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
   if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
   else {
     lines.push(`目標の ${manText(goal)} 万円に ${manText(short)} 万円足りません。`);
-    const sum = (plan: FundPlan, keys: readonly FundPlanNumberKey[]): number => total(keys.map((k) => nonNeg(plan[k])));
+    // 届く道は、動かす前の額が必ず 0 より大きい (0 の物を動かしても、届かない目標には届かない。混ぜる道は、両方が 0 より大きいときだけ出る)。
+    const moved = (r: GoalRoute, keys: readonly FundPlanNumberKey[]): string => `${Math.round(Math.abs(sum(r.plan, keys) / sum(paced, keys) - 1) * 100)}%`;
     const ways = answer.routes.flatMap((r) => {
-      const keys = r.key === 'sales' ? SALES_KEYS : COST_KEYS;
-      const [before, after] = [sum(paced, keys), sum(r.plan, keys)];
-      // 届く道は、動かす前の額が必ず 0 より大きい (0 の物を動かしても、届かない目標には届かない)。
       if (!r.reachable) return [];
-      const moved = `${Math.round(Math.abs(after / before - 1) * 100)}%`;
-      return [r.key === 'sales' ? `売上をさらに ${moved} 増やす` : `人件費と経費をさらに ${moved} 減らす`];
+      if (r.key === 'sales') return [`売上をさらに ${moved(r, SALES_KEYS)} 増やす`];
+      if (r.key === 'costs') return [`人件費と経費をさらに ${moved(r, COST_KEYS)} 減らす`];
+      return [`売上を ${moved(r, SALES_KEYS)} 増やして人件費と経費も ${moved(r, COST_KEYS)} 減らす`];
     });
     lines.push(
       ways.length === 0
