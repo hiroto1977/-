@@ -84,6 +84,12 @@ vi.mock('../store', () => {
       boom('remove');
       h.rows = h.rows.filter((r) => r.id !== id);
     },
+    async removeUnlessLatest(collection: string, id: string) {
+      boom('removeUnlessLatest');
+      if (!h.rows.some((r) => r.collection === collection && r.id === id)) return 'gone';
+      h.rows = h.rows.filter((r) => r.id !== id);
+      return 'removed';
+    },
   };
   return { getRecordStore: () => store };
 });
@@ -232,6 +238,19 @@ describe('書き込みが断られたとき', () => {
     await t.run(() => t.ref.current.add({ name: 'a' }));
     h.failOn.add('remove');
     const thrown = await t.run(() => t.ref.current.remove('r1'));
+    expect(thrown).toBeInstanceOf(Error);
+    const f = currentDeviceStoreFailure();
+    expect(f?.op).toBe('delete');
+    expect(f?.message).toContain('一覧はそのままです');
+    t.unmount();
+  });
+
+  it('★ removeUnlessLatest: 最新でなければ消す削除も delete (2026-12-31)', async () => {
+    const t = setup('members');
+    await t.mount();
+    await t.run(() => t.ref.current.add({ name: 'a' }));
+    h.failOn.add('removeUnlessLatest');
+    const thrown = await t.run(() => t.ref.current.removeUnlessLatest('r1'));
     expect(thrown).toBeInstanceOf(Error);
     const f = currentDeviceStoreFailure();
     expect(f?.op).toBe('delete');

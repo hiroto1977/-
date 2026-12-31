@@ -85,7 +85,7 @@ export const ANSWER_SOURCES: readonly AnswerSource[] = [
     hook: 'useCollection',
     definedIn: `${ROOT}/data/useCollection.ts`,
     resultType: 'UseCollection',
-    methods: ['addIfLatest', 'applyToLatest', 'edit', 'editIfUnchanged', 'replaceLatest'],
+    methods: ['addIfLatest', 'applyToLatest', 'edit', 'editIfUnchanged', 'removeUnlessLatest', 'replaceLatest'],
   },
   {
     hook: 'useLatestForm',
@@ -258,7 +258,7 @@ export type EditUse = 'read' | 'discarded' | 'not-awaited' | 'passed-as-value' |
  * 数える書き込みの口 (パス 499 で `editIfUnchanged`、パス 500 で `addIfLatest` / `applyToLatest` /
  * `useLatestForm` の `save` が加わった。2026-12-31 に、前の保存を消す `removeEarlier` —— 消したか・断ったかを答える)。
  */
-export type EditMethod = 'edit' | 'editIfUnchanged' | 'addIfLatest' | 'applyToLatest' | 'replaceLatest' | 'save' | 'removeEarlier';
+export type EditMethod = 'edit' | 'editIfUnchanged' | 'addIfLatest' | 'applyToLatest' | 'replaceLatest' | 'save' | 'removeEarlier' | 'removeUnlessLatest';
 
 /**
  * `edit` の patch の形 (パス 499)。`fields` = 欄を名指しするオブジェクトリテラル (spread なし)、

@@ -1030,7 +1030,9 @@ const KNOWN_SUPPRESSIONS = [
   // 2026-09-28 (パス 500): 28→32。最新の 1 件を比べてから書く 2 つの口 (`insertIfLatest` /
   // `replaceLatestIfUnchanged`) が、比べてから書くまでを 1 つの readwrite 取引の中で行うために
   // 取引と索引の cursor を自分で開く (各 2 か所)。保管層そのものの実装なので、ここが唯一の置き場である。
-  '保管領域 (IndexedDB) の内部を直接触っている :: src/renderer/data/store.ts :: 32',
+  // 2026-12-31: 32→34。「最新でなければ消す」(`removeUnlessLatest`) が、最新かを確かめてから消すまでを
+  // 1 つの readwrite 取引の中で行うために、取引と索引の cursor を自分で開く (2 か所)。同じく保管層そのものの実装である。
+  '保管領域 (IndexedDB) の内部を直接触っている :: src/renderer/data/store.ts :: 34',
   // 2026-11-10 (MG-063): fsa.ts を Mamori へ移した。IndexedDB を触る 8 か所は判断を持たない host の口 (fsaHost.ts) へ移り、
   // 生成物の fsa.ts には 1 つも残らない (どの DB のどの鍵かは fsa.mamori が決めて引数で渡す)。
   '保管領域 (IndexedDB) の内部を直接触っている :: src/renderer/fs/fsaHost.ts :: 8',

@@ -111,6 +111,18 @@ const LEDGER: readonly Row[] = [
     },
   },
   {
+    name: 'removeUnlessLatest',
+    kind: 'notifies',
+    why: '最新でない行を 1 件消す (最新を採用する記録の、前の保存 · 2026-12-31)。消したときは一覧が変わるので知らせる。'
+      + '消さなかったとき (`latest` / `gone`) は何も動かないので知らせない —— そちらは store の検査が留める。',
+    run: async (s) => {
+      const older = await s.insert('sales-entries', { ...ROW });
+      await s.insert('sales-entries', { ...ROW, amount: 2000 });
+      resetCount();
+      return s.removeUnlessLatest('sales-entries', older.id);
+    },
+  },
+  {
     name: 'clearCollection',
     kind: 'notifies',
     why: 'その collection が空になる。',

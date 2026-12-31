@@ -262,7 +262,7 @@ const SITES: readonly Site[] = [
   },
   {
     file: 'src/renderer/data/useLatestForm.ts', fn: 'removeEarlier', callee: L, arg: null, kind: 'mechanism',
-    why: '前の保存を消す前に、保管層の今の最新を読み、選んだ行が最新なら消さない (2026-12-31)。写しではなく読み直した行から選ぶ。',
+    why: '前の保存を消す前に、保管層の今の最新を読み、選んだ行が最新なら消さない (2026-12-31)。写しではなく読み直した行から選ぶ (訊く前の門。消すときは、保管層がもう 1 度、同じ取引の中で最新かを見る)。',
   },
   {
     file: 'src/renderer/data/nextActionSources.ts', fn: 'nextActionsFrom', callee: L, arg: null, kind: 'adopts',
@@ -303,7 +303,7 @@ const SITES: readonly Site[] = [
 
 // ── ② 採用する collection への書き込み ──────────────────────────────────────
 
-const ALLOWED = new Set(['records', 'loading', 'reload', 'addIfLatest', 'applyToLatest', 'replaceLatest', 'remove']);
+const ALLOWED = new Set(['records', 'loading', 'reload', 'addIfLatest', 'applyToLatest', 'replaceLatest', 'removeUnlessLatest']);
 
 interface WriteUse {
   readonly file: string;
@@ -464,16 +464,20 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     expect([...new Set(uses.map(key))].sort(), JSON.stringify(uses, null, 1)).toEqual([...new Set(PLAIN_WRITE_LEDGER.map(key))].sort());
   });
 
-  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かず、消すのは removeEarlier の remove だけ (最新でないと確かめた行)', () => {
+  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かず、消すのは removeEarlier の removeUnlessLatest だけ (素の remove では消さない)', () => {
     const text = stripComments(src(`${ROOT}/data/useLatestForm.ts`));
     const used = [...text.matchAll(/\bcol\.(\w+)/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThanOrEqual(3);
-    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'remove', 'reload'].includes(m))).toEqual([]);
-    // remove は 1 か所だけで、その前に「最新なら消さない」の門が在る (同じ関数の中で、門 → 訊く → 消す の順)。
-    expect([...text.matchAll(/\bcol\.remove\(/g)]).toHaveLength(1);
+    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'removeUnlessLatest', 'reload'].includes(m))).toEqual([]);
+    // 消す口は 1 か所だけで、「最新でなければ消す」の口 (保管層の 1 つの取引)。素の remove は使わない —— 確かめてから消すまでの間に、
+    // 選んだ行が最新になっていると、それを消してしまう (2026-12-31 に、素の remove から替えた)。
+    expect([...text.matchAll(/\bcol\.removeUnlessLatest\(/g)]).toHaveLength(1);
+    expect([...text.matchAll(/\bcol\.remove\(/g)]).toHaveLength(0);
+    // 針が当たる標本 (素の remove を書けば、上の 0 件が鳴る)。
+    expect([...'await col.remove(id);'.matchAll(/\bcol\.remove\(/g)]).toHaveLength(1);
     const body = text.slice(text.indexOf('async removeEarlier('));
     // 門: 読み直した行の最新が選んだ id なら 'latest' と決め、断って返す (`return refused`) —— その後に訊き、その後に消す。
-    const [gate, refusal, asked, removed] = [body.indexOf("latestRecord(rows)?.id === id ? 'latest'"), body.indexOf('return refused'), body.indexOf('ask()'), body.indexOf('col.remove(')];
+    const [gate, refusal, asked, removed] = [body.indexOf("latestRecord(rows)?.id === id ? 'latest'"), body.indexOf('return refused'), body.indexOf('ask()'), body.indexOf('col.removeUnlessLatest(')];
     expect(gate).toBeGreaterThan(0);
     expect(refusal).toBeGreaterThan(gate);
     expect(asked).toBeGreaterThan(refusal);

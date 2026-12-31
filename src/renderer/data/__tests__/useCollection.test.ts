@@ -180,6 +180,32 @@ describe('useCollection', () => {
     h.unmount();
   });
 
+  it('★ removeUnlessLatest: 最新でない行だけを消し、答え (removed / latest / gone) を返して、一覧を読み直す', async () => {
+    const h = setup('sales');
+    await h.mount();
+    const store = getRecordStore();
+    const older = await store.insert('sales', { name: '前' });
+    const newer = await store.insert('sales', { name: '今' });
+    const other = await store.insert('col-other', { name: '別の collection' });
+    const ask = async (id: string): Promise<string> => {
+      let answer = '';
+      await h.run(async () => {
+        answer = await h.ref.current.removeUnlessLatest(id);
+      });
+      return answer;
+    };
+    // 最新は消さない。別の collection の行は、この collection には無い。
+    expect(await ask(newer.id)).toBe('latest');
+    expect(await ask(other.id)).toBe('gone');
+    expect((await store.list('sales')).map((r) => r.id).sort()).toEqual([older.id, newer.id].sort());
+    expect(await store.list('col-other')).toHaveLength(1);
+    // 前の行は消える。一覧は、答えの後に保管層の今と合っている。
+    expect(await ask(older.id)).toBe('removed');
+    expect(h.ref.current.records.map((r) => r.id)).toEqual([newer.id]);
+    expect(await ask(older.id)).toBe('gone');
+    h.unmount();
+  });
+
   it('scopes records to their own collection', async () => {
     const a = setup('col-a');
     await a.mount();
@@ -245,6 +271,25 @@ describe('useCollection', () => {
     expect(status).toBe('saved');
     // 依存配列が空だと、最初の描画の reload (left に束ねたまま) で読み直し、一覧が left の行になる。
     expect(h.ref.current.records.map((x) => x.data.name)).toEqual(['R2']);
+    h.unmount();
+  });
+
+  it('removeUnlessLatest も差し替え後の collection で確かめて、読み直す (callback deps)', async () => {
+    const h = setup('left');
+    await h.mount();
+    await h.run(() => h.ref.current.add({ name: 'L' }));
+    await h.rerender('right');
+    const store = getRecordStore();
+    const older = await store.insert('right', { name: 'R前' });
+    await store.insert('right', { name: 'R今' });
+    let answer = '';
+    await h.run(async () => {
+      answer = await h.ref.current.removeUnlessLatest(older.id);
+    });
+    // 依存配列が空だと、最初の描画の collection (left) で確かめるので、right の行は「もう無い」になり、消えない。
+    expect(answer).toBe('removed');
+    expect(h.ref.current.records.map((x) => x.data.name)).toEqual(['R今']);
+    expect((await store.list('left')).map((x) => x.data.name)).toEqual(['L']);
     h.unmount();
   });
 

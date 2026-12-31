@@ -92,6 +92,15 @@ export type LatestInsert<T extends Record<string, unknown>> =
   | { readonly status: 'saved'; readonly record: StoredRecord<T> }
   | { readonly status: 'changed'; readonly current: StoredRecord<T> | null };
 
+/**
+ * `removeUnlessLatest` の答え (2026-12-31):
+ *
+ *  - `removed` … その行は最新ではなかったので消した。
+ *  - `latest`  … その行が、いまの最新だった。何も消していない (消すと、採用される行が黙って 1 つ前へ戻る)。
+ *  - `gone`    … その collection に、その行がもう無い。何も消していない。
+ */
+export type RemoveUnlessLatest = 'removed' | 'latest' | 'gone';
+
 export interface RecordStore {
   /** Insert a new record into `collection`; returns the stored record. */
   insert<T extends Record<string, unknown>>(collection: string, data: T): Promise<StoredRecord<T>>;
@@ -143,6 +152,12 @@ export interface RecordStore {
   /** All records in a collection, newest-first. */
   list<T extends Record<string, unknown>>(collection: string): Promise<readonly StoredRecord<T>[]>;
   remove(id: string): Promise<void>;
+  /**
+   * `collection` の行 `id` を、**いまの最新でなければ**消す (2026-12-31)。最新を選ぶ規則は `latestRecord` と同じ。
+   * 「最新か」を読むのと消すのを **1 つの読み書きの取引**の中で行うので、別のタブの削除も間に挟まらない
+   * (読んでから消す形だと、その間に新しい行が全部消えて、最新になった行を消しうる)。
+   */
+  removeUnlessLatest(collection: string, id: string): Promise<RemoveUnlessLatest>;
   /** Delete every record in a collection; returns how many were removed. */
   clearCollection(collection: string): Promise<number>;
   count(collection: string): Promise<number>;
@@ -790,6 +805,64 @@ class IndexedDBRecordStore implements RecordStore {
     // 書き込みがどの画面にも届かない —— 実測は向こうの docblock に在る。
     notifyRecordStoreChanged();
 
+  }
+
+  /**
+   * 最新を採用する記録の、**前の保存**を 1 件消す (2026-12-31 · 資金計画の「前に保存した計画を消す」)。
+   *
+   * 画面は、消す前に保管層を読み直して「選んだ行が最新なら消さない」と確かめるが、確かめてから消すまでの間
+   * (確かめの窓を開いている間も) に、別の画面で新しい行が消されると、選んだ行が最新になっている。
+   * 素の `remove` はそれを消し、採用される計画が黙って 1 つ前へ戻る。ここは、最新を読むのと消すのを
+   * 1 つの取引で行う。その行の id の鎖の中で走らせる (`remove` / `update` と同じ)。
+   *
+   * 最新は `insertIfLatest` と同じ規則で選ぶ (createdAt が最大・同点は索引で先の行 = `latestRecord(list(…))` と同じ行)。
+   * 行は `collection` の索引の中で探す —— 別の collection の同じ id は、`gone` と答えて消さない。
+   */
+  async removeUnlessLatest(collection: string, id: string): Promise<RemoveUnlessLatest> {
+    if (!isSafeCollection(collection)) throw new Error('collection が不正です');
+    return this.serialize(id, async (): Promise<RemoveUnlessLatest> => {
+      const answer = await withDb(async (db) => {
+        const tx = db.transaction(STORE, 'readwrite');
+        const objects = tx.objectStore(STORE);
+        const done = txDone(tx);
+        // 初期値は置かない (行が 1 件でも在れば、必ず下で入る —— 選んだ行が在る = 行が在る)。
+        let latestId: string | undefined;
+        let latestAt = Number.NEGATIVE_INFINITY;
+        let found = false;
+        let out: RemoveUnlessLatest | undefined;
+        const req = objects.index(COLLECTION_INDEX).openCursor(IDBKeyRange.only(collection));
+        // cursor の失敗は取引を中断させ、`txDone` が reject する (onerror を別に置かない)。
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (cur !== null) {
+            const row = cur.value as StoredRecord;
+            // 同点は先の行 —— `insertIfLatest` と同じ。
+            if (row.createdAt > latestAt) {
+              latestAt = row.createdAt;
+              latestId = row.id;
+            }
+            found = found || row.id === id;
+            cur.continue();
+            return;
+          }
+          if (!found) {
+            out = 'gone';
+            return; // 何も書かない —— 取引は読みだけで閉じる
+          }
+          if (latestId === id) {
+            out = 'latest';
+            return; // 何も書かない
+          }
+          objects.delete(id);
+          out = 'removed';
+        };
+        await done;
+        return out as RemoveUnlessLatest;
+      });
+      // 消せたら知らせる (`collectionChange.ts`)。消さなかった答えでは知らせない (中身が動いていない)。
+      if (answer === 'removed') notifyRecordStoreChanged();
+      return answer;
+    });
   }
 
   async clearCollection(collection: string): Promise<number> {
