@@ -362,6 +362,43 @@ describe('3年後の目標から逆算する', () => {
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
   });
 
+  it('★ 混ぜる道で、人件費と経費を減らす割合を決めると、その分を減らしたうえで売上を増やす数字に変わり、欄へ入れられる', async () => {
+    await seedPlan();
+    await mount();
+    await set('3年後の目標の額 (万円)', '1000');
+    const cut = (): HTMLSelectElement => q('[data-goal-mix-cut]') as HTMLSelectElement;
+    // 欄は混ぜる道のカードにだけ在る。初めは「売上を増やす割合と同じ」。
+    expect(all('[data-goal-mix-cut]')).toHaveLength(1);
+    expect(q('[data-goal-route="both"] [data-goal-mix-cut]')).not.toBeNull();
+    expect(cut().value).toBe('');
+    expect(Array.from(cut().options).map((o) => `${o.value}:${o.textContent}`)).toEqual([
+      ':売上を増やす割合と同じ', '5:5% と決める', '10:10% と決める', '15:15% と決める', '20:20% と決める', '30:30% と決める', '40:40% と決める', '50:50% と決める',
+    ]);
+    expect(text('[data-goal-route="both"]')).toContain('売上を 9% 増やします。');
+    const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
+    const before = others();
+
+    await set('混ぜる道で、人件費と経費を減らす割合', '5');
+    expect(cut().value).toBe('5');
+    expect(text('[data-goal-route="both"]')).toContain('売上を 12% 増やします。');
+    expect(text('[data-goal-route="both"]')).toContain('人件費と経費を、5% 減らすと決めて、年ごとに 780・930・1,080 万円から 741・883・1,026 万円へ減らします。');
+    expect(others()).toEqual(before);
+
+    // 減らすだけで届く割合なら、売上は変えないと言う。
+    await set('混ぜる道で、人件費と経費を減らす割合', '20');
+    expect(text('[data-goal-route="both"]')).toContain('人件費と経費を決めた割合で減らすだけで届くので、売上は変えません。');
+
+    // 「同じ」へ戻せる。
+    await set('混ぜる道で、人件費と経費を減らす割合', '');
+    expect(text('[data-goal-route="both"]')).toContain('売上を 9% 増やします。');
+
+    // 決めた割合の数字を、欄へ入れる。
+    await set('混ぜる道で、人件費と経費を減らす割合', '5');
+    await click('[data-goal-apply="both"]');
+    expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['671', '1118', '456', '342']);
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,001 万円です。目標の 1,000 万円に届いています。');
+  });
+
   it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {
     await seedPlan();
     await mount();
