@@ -387,11 +387,12 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
     lines.push(`${need}${closed ? '目標に届いたかを数えます。' : `いまの調子が続いたときの ${year}年目の利益を言います。`}`);
     return { lines, series: [], labels: [], bars: head };
   }
-  const { said, paced, answer, short } = f;
+  const { paced, answer, short } = f;
+  const said = f.said.join('・');
   lines.push(
     closed
-      ? `${year}年目の終わりまでに実績を入れた月の調子 (${said.join('・')}) を、計画のどの月にも置いて数えると、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円です (実績そのものの利益ではなく、調子を置いた計算です)。`
-      : `実績を入れた月の調子 (${said.join('・')}) が ${year} 年目まで続くと、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
+      ? `${year}年目の終わりまでに実績を入れた月の調子 (${said}) を、計画のどの月にも置いて数えると、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円です (実績そのものの利益ではなく、調子を置いた計算です)。`
+      : `実績を入れた月の調子 (${said}) が ${year} 年目まで続くと、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
   );
   if (closed) lines.push(short <= 0 ? `目標の ${manText(goal)} 万円に届いた計算です。` : `目標の ${manText(goal)} 万円に ${manText(short)} 万円足りない計算です。`);
   else if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
