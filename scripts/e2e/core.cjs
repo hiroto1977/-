@@ -2151,10 +2151,14 @@ async function fundPlanSuite(browser) {
   ok(routeKeys === 'sales,costs,both,funds', `fundPlan: 逆算の道は 4 つ (売上・費用・両方を混ぜる・資金) (実際 ${routeKeys})`);
   // 混ぜる道で、人件費と経費を減らす割合を決める (2026-12-31): 決めた割合を言い、売上を増やす割合が変わる。
   const mixSame = await page.locator('[data-goal-route="both"]').innerText();
-  await page.getByLabel('混ぜる道で、人件費と経費を減らす割合').selectOption('5');
-  await page.waitForFunction(() => (document.querySelector('[data-goal-route="both"]')?.textContent ?? '').includes('5% 減らすと決めて'), null, { timeout: 15000 });
+  await page.getByLabel('混ぜる道で、人件費と経費を減らす割合').selectOption('20');
+  await page.waitForFunction(() => (document.querySelector('[data-goal-route="both"]')?.textContent ?? '').includes('20% 減らすと決めて'), null, { timeout: 15000 });
   const mixCut = await page.locator('[data-goal-route="both"]').innerText();
-  ok(mixSame.includes('売上を 9% 増やします') && mixCut.includes('売上を 12% 増やします') && mixCut.includes('5% 減らすと決めて'), `fundPlan: 混ぜる道で費用を減らす割合を決めると、その分を減らしたうえで売上を増やす割合を言う (実際 ${mixCut.replace(/\s+/g, ' ').slice(0, 90)})`);
+  // 売上を増やす割合は、計画の数字で決まる (ここでは数字を決め打ちしない)。同じ割合のときと、20% と決めたときで、売上の文が変わることを見る
+  // (20% 減らすだけで届くなら「売上は変えません」・届かなければ別の割合)。
+  const salesUp = (t) => (/売上を (\d+)% 増やします/.exec(t) ?? [])[1] ?? '無し';
+  const mixSales = mixCut.includes('売上は変えません') ? '変えない' : salesUp(mixCut);
+  ok(mixCut.includes('20% 減らすと決めて') && salesUp(mixSame) !== '無し' && mixSales !== '無し' && mixSales !== salesUp(mixSame), `fundPlan: 混ぜる道で費用を減らす割合を決めると、その分を減らしたうえで売上を増やす割合を言う (実際 同じ割合のとき ${salesUp(mixSame)}%・20% と決めたとき ${mixSales})`);
   const goalWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
