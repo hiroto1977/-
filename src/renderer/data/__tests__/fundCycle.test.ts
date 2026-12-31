@@ -28,6 +28,7 @@ import {
   cycleViews,
   fundCycleForm,
   fundCycleOf,
+  actualAfter,
   goalTrack,
   planMonthIndex,
   type CycleMonth,
@@ -497,6 +498,19 @@ describe('cycleViews —— 4 つの図の入力', () => {
   });
 });
 
+describe('actualAfter —— 決まった月より後に、実績が在るか', () => {
+  it('その月より後の月に、5 つの項目のどれかが入っていれば true (その月までの実績・理由だけの月は数えない)', () => {
+    expect(actualAfter(months(), 12)).toBe(false);
+    expect(actualAfter(months(month(12, { sales: 1, balance: 1 })), 12)).toBe(false);
+    for (const k of CYCLE_ITEMS) expect(actualAfter(months(month(13, { [k]: 0 })), 12)).toBe(true);
+    expect(actualAfter(months(month(36, { balance: 5 })), 12)).toBe(true);
+    expect(actualAfter(months(month(13, { cause: '理由', action: 'やる事', done: true })), 12)).toBe(false);
+    expect(actualAfter(months(month(13, { sales: 1 })), 13)).toBe(false);
+    expect(actualAfter(months(month(13, { sales: 1 })), 0)).toBe(true);
+    expect(actualAfter(months(month(36, { sales: 1 })), 36)).toBe(false);
+  });
+});
+
 describe('goalTrack —— 目標までの進み具合', () => {
   // 計画の月末の現金: 1 か月目 500・3 か月目 480・36 か月目 150。
   const plan = (goal: number, goalKind = 'cash', start = '2027-04', goalYear = '3') => ({ goal, goalKind, start, goalYear });
@@ -605,6 +619,14 @@ describe('goalTrack —— 目標までの進み具合', () => {
       '25か月目の月末の現金は 100 万円です (目標は 300 万円)。',
       '2年目の終わり (24か月目) の現金の実績は 310 万円で、目標に届きました。',
     ]);
+    // 後の月に、月末の現金のほかの実績だけが在るときも、過ぎたと読む (見通しでは言わない)。
+    expect(y1(months(month(11, { balance: 400 }), month(13, { sales: 100 })))).toEqual([
+      '2028年2月の月末の現金は 400 万円です (目標は 400 万円)。',
+      '1年目の終わり (2028年3月) は過ぎましたが、その月の月末の現金の実績が入っていません。入れると、目標に届いたかを言います。',
+    ]);
+    expect(y1(months(month(12, { balance: 380 }), month(20, { other: 0 })))[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に 20 万円届きませんでした。');
+    // 理由と次にやる事だけを書いた月は、実績ではない (過ぎたとは読まない)。
+    expect(y1(months(month(11, { balance: 400 }), month(13, { cause: '理由', action: 'やる事', done: true })))[1]).toBe('計画との差がそのまま続くと、1年目の終わりは 390 万円で、目標に 10 万円足りません。');
     // 図は、過ぎた後も描く (折れ線だけ・棒は無い)。
     const passed = goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, both)!;
     expect([passed.series.length, passed.labels.length, passed.bars]).toEqual([3, 36, []]);

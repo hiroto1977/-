@@ -2158,7 +2158,10 @@ async function fundPlanSuite(browser) {
   await headlineHas('3年目の終わりの現金は');
   await page.waitForSelector('[data-goal-route="funds"]', { timeout: 15000 });
   const goalY3 = await page.locator('[data-goal-headline]').innerText();
-  ok(goalY1.includes('いまの計画では、1年目の終わりの現金は') && goalY3.includes('いまの計画では、3年目の終わりの現金は') && goalY1 !== goalY3, `fundPlan: 目標にする年を選ぶと、その年の数字で言う (実際 1年目「${goalY1}」・3年目「${goalY3}」)`);
+  // 年の終わりの現金の額を読む: 1 年目と 3 年目で額が違い、3 年目へ戻すと、選ぶ前の見出しと同じ字に戻る
+  // (字が出るのを待つだけでは、額が年に付いていかない壊れ方を見逃す)。
+  const cashOf = (t, y) => (new RegExp(`${y}年目の終わりの現金は (△?[\\d,]+) 万円です`).exec(t) ?? [])[1] ?? '無し';
+  ok(cashOf(goalY1, 1) !== '無し' && cashOf(goalY3, 3) !== '無し' && cashOf(goalY1, 1) !== cashOf(goalY3, 3) && goalY3 === goalGap, `fundPlan: 目標にする年を選ぶと、その年の数字で言う (実際 1年目 ${cashOf(goalY1, 1)} 万円・3年目 ${cashOf(goalY3, 3)} 万円・戻した見出しが選ぶ前と${goalY3 === goalGap ? '同じ' : '違う'})`);
   // 混ぜる道で、人件費と経費を減らす割合を決める (2026-12-31): 決めた割合を言い、売上を増やす割合が変わる。
   const mixSame = await page.locator('[data-goal-route="both"]').innerText();
   await page.getByLabel('混ぜる道の割合の決め方').selectOption('20');

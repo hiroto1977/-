@@ -344,14 +344,14 @@ export function FundCyclePanel({
           )}
           {track.series.length > 0 && (
             <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
-              <LineChartView series={track.series} unit="万円" title="月末の現金の計画・実績と、目標の線（3 年ぶん）" options={{ width: 320, height: 200, xLabels: track.labels }} />
+              <LineChartView series={track.series} unit="万円" title={`月末の現金の計画・実績（3 年ぶん）と、目標の線（${goalYear}年目の終わりまで）`} options={{ width: 320, height: 200, xLabels: track.labels }} />
               <p style={{ ...NOTE, margin: '4px 0 0' }}>実績は、月末の現金を入れた月だけ点を打ちます。見通しは、いちばん新しい実績と計画の差が、そのまま続くと置いた数です。</p>
             </div>
           )}
           {track.bars.length > 0 && (
             <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
               <BarChartView items={track.bars} unit="万円" title={`${goalYear}年目の利益（税金を引いた後）の目標・計画・いまの調子`} options={{ width: 320, height: 200 }} />
-              <p style={{ ...NOTE, margin: '4px 0 0' }}>「いまの調子」は、実績を入れた月の 実績 ÷ 計画 が {goalYear} 年目まで続くと置いて、税金まで数え直した見込みです。実績を入れると出ます。</p>
+              <p style={{ ...NOTE, margin: '4px 0 0' }}>「いまの調子」は、{goalYear} 年目の終わりまでに実績を入れた月の 実績 ÷ 計画 が、{goalYear} 年目まで続くと置いて、税金まで数え直した数です。実績を入れると出ます。</p>
             </div>
           )}
         </div>

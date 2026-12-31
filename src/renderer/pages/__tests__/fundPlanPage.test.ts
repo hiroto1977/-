@@ -489,6 +489,23 @@ describe('3年後の目標から逆算する', () => {
     await mount();
     expect((container.querySelector('[aria-label="目標にする年"]') as HTMLSelectElement).value).toBe('2');
     expect(text('[data-goal-headline]')).toContain('2年目の終わりの現金は 477 万円です。');
+    // 年の終わりの現金に入っている未納の税金を、見出しの下で言う (年を変えると、その年の分に変わる。戻る方が多い 1 年目は言わない)。
+    expect(text('[data-goal-tax-note]')).toBe('いまの計画の、2年目の終わりの現金には、まだ納めていない税金 65 万円が入っています。引いた後は 412 万円です。');
+    await set('目標にする年', '3');
+    expect(text('[data-goal-tax-note]')).toBe('いまの計画の、3年目の終わりの現金には、まだ納めていない税金 53 万円が入っています。引いた後は 501 万円です。');
+    await set('目標にする年', '1');
+    expect(q('[data-goal-tax-note]')).toBeNull();
+    await set('目標にする年', '2');
+    await set('目標にする数字', 'profit');
+    expect(q('[data-goal-tax-note]')).toBeNull();
+  });
+
+  it('前の版の記録 (目標にする年が無い) は、3 年目として開く', async () => {
+    const { goalYear: _year, ...old } = { ...FUND_PLAN_EXAMPLE, goal: 800 };
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, old);
+    await mount();
+    expect((container.querySelector('[aria-label="目標にする年"]') as HTMLSelectElement).value).toBe('3');
+    expect(text('[data-goal-headline]')).toContain('3年目の終わりの現金は 553 万円です。');
   });
 
   it('保存した目標は、開き直しても残る。読めない額の間は保存できない', async () => {

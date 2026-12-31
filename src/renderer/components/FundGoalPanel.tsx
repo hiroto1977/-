@@ -1,11 +1,11 @@
 /**
- * 3 年後の目標から逆算した道を並べる面 (2026-12-31)。
+ * 目標 (目標の年の終わりの現金か、その年の利益) から逆算した道を並べる面 (2026-12-31)。
  *
  * 何をどれだけ動かせば届くかは `data/fundGoal.ts` の純関数が求める (ここは並べて、選んだ道を欄へ入れる口を出すだけ)。
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
  */
 import type { CSSProperties, ReactElement } from 'react';
-import { GOAL_ROUTE_LABELS, MIX_CUTS, MIX_UPS, goalHeadline, goalRouteLines, mixUpValue, mixValue, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
+import { GOAL_ROUTE_LABELS, MIX_CUTS, MIX_UPS, goalHeadline, goalRouteLines, goalTaxNote, mixUpValue, mixValue, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
 import type { FundPlan } from '../data/fundPlan';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
@@ -24,9 +24,11 @@ export function FundGoalPanel({
   /** 混ぜる道の割合の決め方を変える (選択欄の値をそのまま渡す。読むのは `solveGoal`)。 */
   onMix: (value: string) => void;
 }): ReactElement {
+  const taxNote = goalTaxNote(answer);
   return (
     <div data-fund-goal>
       <p role="status" data-goal-headline style={{ fontSize: 13, margin: '0 0 8px' }}>{goalHeadline(answer)}</p>
+      {taxNote !== null && <p data-goal-tax-note style={NOTE}>{taxNote}</p>}
       {!answer.met && (
         <>
           <p style={NOTE}>

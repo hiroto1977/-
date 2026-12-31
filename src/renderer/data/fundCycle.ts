@@ -288,6 +288,11 @@ export function cycleSummary(
   return lines;
 }
 
+/** 決まった月より後に、実績 (5 つの項目のどれか) が 1 つでも入っているか —— 入っていれば、その月は過ぎている。 */
+export function actualAfter(months: readonly (CycleMonth | null)[], t: number): boolean {
+  return months.slice(t).some((m) => m !== null && CYCLE_ITEMS.some((k) => m[k] !== null));
+}
+
 export const CYCLE_GOAL_LABEL = '目標';
 /** 目標の図の横軸に、名前を書く間隔 (月)。36 か月ぶんを全部書くと、字が重なる。 */
 const GOAL_LABEL_EVERY = 6;
@@ -305,7 +310,8 @@ export interface GoalTrack {
 /**
  * 現金の目標 (目標の年の終わりの現金) に、実績がどこまで来ているか。目標を決めていなければ (0 以下) null。
  * 見通しは、現金の見通し (`cycleOutlook`) と同じ置き方 (実績と計画の差が、そのまま続く)。
- * 目標の年の終わりを過ぎた後は、その月の月末の現金の実績で、届いたかを言う (実績が無ければ、入れるよう言う)。
+ * 目標の年の終わりを過ぎた後 (その後の月に、どれかの実績が入っている) は、その月の月末の現金の実績で、届いたかを言う
+ * (実績が無ければ、入れるよう言う)。今日の日付では判定しない (実績を入れた月だけで言う)。
  * 目標の線は、目標の年の終わりまで引く。
  * 利益の目標は `fundGoal.ts` の `profitTrack` が受け持つ (税金まで数え直すので、資金計画の計算を呼ぶ)。
  */
@@ -331,7 +337,7 @@ export function goalTrack(
   const at = (result.months[o.t - 1] as FundPlanMonth).balance + o.shift;
   const lines = [`${planMonthLabel(plan.start, o.t, true)}の月末の現金は ${manText(at)} 万円です (目標は ${goal})。`];
   const said = (short: number, missed: string, met: string): string => (short > 0 ? `目標に ${manText(short)} 万円${missed}` : met);
-  if (o.t > last.t) {
+  if (o.t > last.t || actualAfter(months, endT)) {
     // 目標の年の終わりを過ぎた: その月の実績で言う (見通しでは言わない)。
     const ended = months[last.t - 1]?.balance ?? null;
     const when = `${year}年目の終わり (${planMonthLabel(plan.start, last.t, true)})`;
