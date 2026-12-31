@@ -6,6 +6,7 @@ import {
   CYCLE_ACTUAL_LABEL,
   CYCLE_AVERAGE_LABEL,
   CYCLE_DONE_LABEL,
+  CYCLE_GOAL_LABEL,
   CYCLE_ITEMS,
   CYCLE_ITEM_LABELS,
   CYCLE_MODES,
@@ -27,6 +28,7 @@ import {
   cycleViews,
   fundCycleForm,
   fundCycleOf,
+  goalTrack,
   planMonthIndex,
   type CycleMonth,
   type CycleRowForm,
@@ -492,5 +494,60 @@ describe('cycleViews —— 4 つの図の入力', () => {
     expect(v.bars).toEqual([]);
     expect(v.line.map((s) => s.values)).toEqual([[], []]);
     expect(v.radar[0]).toEqual({ label: '', values: [0, 0, 0, 0, 0] });
+  });
+});
+
+describe('goalTrack —— 3 年後の目標までの進み具合', () => {
+  // 計画の月末の現金: 1 か月目 500・3 か月目 480・36 か月目 150。
+  const plan = (goal: number, goalKind = 'cash', start = '2027-04') => ({ goal, goalKind, start });
+
+  it('目標を決めていなければ null', () => {
+    expect(goalTrack(plan(0), RESULT, months())).toBeNull();
+    expect(goalTrack(plan(-5), RESULT, months())).toBeNull();
+    expect(goalTrack(plan(Number.NaN), RESULT, months())).toBeNull();
+  });
+
+  it('現金の目標: 実績が無ければ入れるよう言い、計画と目標の線だけを描く', () => {
+    const t = goalTrack(plan(200), RESULT, months(month(3, { sales: 90 })))!;
+    expect(t.lines).toEqual(['月末の現金の実績を入れると、目標の 200 万円までの進み具合を言います。']);
+    expect(t.series.map((s) => s.label)).toEqual(['計画', '実績', CYCLE_GOAL_LABEL]);
+    expect(CYCLE_GOAL_LABEL).toBe('目標');
+    expect(t.series.map((s) => s.values.length)).toEqual([36, 36, 36]);
+    expect([t.series[0]!.values[0], t.series[0]!.values[35]]).toEqual([500, 150]);
+    expect(t.series[1]!.values.every((v) => Number.isNaN(v))).toBe(true);
+    expect(t.series[2]!.values.every((v) => v === 200)).toBe(true);
+    expect(t.bars).toEqual([]);
+  });
+
+  it('横軸の名前は 6 か月ごと (ほかは空)', () => {
+    const labels = goalTrack(plan(200), RESULT, months())!.labels;
+    expect(labels).toHaveLength(36);
+    expect(labels.flatMap((l, i) => (l === '' ? [] : [[i, l]]))).toEqual([[0, '2027/4'], [6, '2027/10'], [12, '2028/4'], [18, '2028/10'], [24, '2029/4'], [30, '2029/10']]);
+    expect(goalTrack(plan(200, 'cash', ''), RESULT, months())!.labels[6]).toBe('7か月目');
+  });
+
+  it('実績が在れば、いちばん新しい月の現金と、差が続いたときの 3 年目の終わりを言う', () => {
+    // 3 か月目: 計画 480・実績 500 (差 +20) → 3 年目の終わりは 150 + 20 = 170。
+    const ms = months(month(1, { balance: 300 }), month(3, { balance: 500 }));
+    const t = goalTrack(plan(200), RESULT, ms)!;
+    expect(t.lines).toEqual([
+      '2027年6月の月末の現金は 500 万円です (目標は 200 万円)。',
+      '計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に 30 万円足りません。',
+    ]);
+    expect([t.series[1]!.values[0], t.series[1]!.values[2], Number.isNaN(t.series[1]!.values[1])]).toEqual([300, 500, true]);
+    expect(t.bars).toEqual([]);
+    expect(goalTrack(plan(170), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に届きます。');
+    expect(goalTrack(plan(160), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に届きます。');
+    // 丸めて 0 万円の差は「届く」・1 万円からは「足りない」。
+    expect(goalTrack(plan(170.4), RESULT, ms)!.lines[1]).toContain('目標に届きます。');
+    expect(goalTrack(plan(170.6), RESULT, ms)!.lines[1]).toContain('目標に 1 万円足りません。');
+    expect(goalTrack(plan(200, 'cash', ''), RESULT, ms)!.lines[0]).toBe('3か月目の月末の現金は 500 万円です (目標は 200 万円)。');
+  });
+
+  it('36 か月目の実績が在れば、届いたかどうかを言う', () => {
+    const at = (balance: number) => goalTrack(plan(200), RESULT, months(month(36, { balance })))!.lines;
+    expect(at(100)).toEqual(['2030年3月の月末の現金は 100 万円です (目標は 200 万円)。', '3年目の終わりの現金なので、目標に 100 万円届きませんでした。']);
+    expect(at(200)).toEqual(['2030年3月の月末の現金は 200 万円です (目標は 200 万円)。', '3年目の終わりの現金なので、目標に届きました。']);
+    expect(at(250)[1]).toBe('3年目の終わりの現金なので、目標に届きました。');
   });
 });

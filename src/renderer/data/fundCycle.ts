@@ -14,7 +14,7 @@ import { isFiniteNumber } from '../../shared/num';
 import { clampToCeiling } from '../../shared/inputCeiling';
 import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
 import { readNumberOrNull } from './inputGuards';
-import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlanMonth, type FundPlanResult } from './fundPlan';
+import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
 
 export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
 
@@ -286,6 +286,52 @@ export function cycleSummary(
     lines.push(head + tail);
   }
   return lines;
+}
+
+export const CYCLE_GOAL_LABEL = '目標';
+/** 目標の図の横軸に、名前を書く間隔 (月)。36 か月ぶんを全部書くと、字が重なる。 */
+const GOAL_LABEL_EVERY = 6;
+
+/** 3 年後の目標までの進み具合 (文と、図の入力)。 */
+export interface GoalTrack {
+  readonly lines: readonly string[];
+  /** 折れ線 (現金の目標): 月末の現金の計画・実績と、目標の線。利益の目標では空。 */
+  readonly series: readonly LineSeries[];
+  readonly labels: readonly string[];
+  /** 棒 (利益の目標 —— `fundGoal.ts` の `profitTrack`): 3 年目の利益の目標・計画・いまの調子。現金の目標では空。 */
+  readonly bars: readonly BarInput[];
+}
+
+/**
+ * 現金の目標 (3 年目の終わりの現金) に、実績がどこまで来ているか。目標を決めていなければ (0 以下) null。
+ * 見通しは、現金の見通し (`cycleOutlook`) と同じ置き方 (実績と計画の差が、そのまま続く)。
+ * 利益の目標は `fundGoal.ts` の `profitTrack` が受け持つ (税金まで数え直すので、資金計画の計算を呼ぶ)。
+ */
+export function goalTrack(
+  plan: Pick<FundPlan, 'goal' | 'start'>,
+  result: FundPlanResult,
+  months: readonly (CycleMonth | null)[],
+): GoalTrack | null {
+  if (!(plan.goal > 0)) return null;
+  const goal = `${manText(plan.goal)} 万円`;
+  const series: LineSeries[] = [
+    { label: CYCLE_PLAN_LABEL, values: result.months.map((m) => m.balance) },
+    { label: CYCLE_ACTUAL_LABEL, values: result.months.map((m) => months[m.t - 1]?.balance ?? Number.NaN) },
+    { label: CYCLE_GOAL_LABEL, values: result.months.map(() => plan.goal) },
+  ];
+  const labels = result.months.map((m, i) => (i % GOAL_LABEL_EVERY === 0 ? planMonthLabel(plan.start, m.t) : ''));
+  const o = cycleOutlook(result, months);
+  if (o === null) return { lines: [`月末の現金の実績を入れると、目標の ${goal}までの進み具合を言います。`], series, labels, bars: [] };
+  const last = result.months[result.months.length - 1] as FundPlanMonth;
+  const at = (result.months[o.t - 1] as FundPlanMonth).balance + o.shift;
+  const short = Math.round(plan.goal - (last.balance + o.shift));
+  const lines = [`${planMonthLabel(plan.start, o.t, true)}の月末の現金は ${manText(at)} 万円です (目標は ${goal})。`];
+  if (o.t === last.t) lines.push(short > 0 ? `3年目の終わりの現金なので、目標に ${manText(short)} 万円届きませんでした。` : '3年目の終わりの現金なので、目標に届きました。');
+  else {
+    const end = `計画との差がそのまま続くと、3年目の終わりは ${manText(last.balance + o.shift)} 万円で、`;
+    lines.push(end + (short > 0 ? `目標に ${manText(short)} 万円足りません。` : '目標に届きます。'));
+  }
+  return { lines, series, labels, bars: [] };
 }
 
 /** レーダーの目盛りの上端 (計画どおりが 100)。 */

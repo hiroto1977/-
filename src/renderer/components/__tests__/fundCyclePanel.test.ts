@@ -9,7 +9,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { FundCyclePanel } from '../FundCyclePanel';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
-import { FUND_PLAN_EXAMPLE, type FundPlan, type FundPlanMonth, type FundPlanResult } from '../../data/fundPlan';
+import { FUND_PLAN_EXAMPLE, computeFundPlan, type FundPlan, type FundPlanMonth, type FundPlanRates, type FundPlanResult } from '../../data/fundPlan';
+import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
 import { FUND_CYCLE_COLLECTION, MAX_CYCLE_NOTE_CHARS, type CycleMonth, type FundCycle } from '../../data/fundCycle';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { settleUntil } from '../../__tests__/jsdomWait';
@@ -38,6 +39,9 @@ const RESULT = {
   })),
 } as unknown as FundPlanResult;
 const planOf = (start = ''): FundPlan => ({ ...FUND_PLAN_EXAMPLE, start });
+const RATES: FundPlanRates = {
+  standard: 0.1, reduced: 0.08, schedule: DEFAULT_SCHEDULE_PARAMS, corporateInterimLine: 200_000, exemptionLine: 10_000_000, simplifiedLine: 50_000_000,
+};
 
 const q = (sel: string): HTMLElement | null => container.querySelector<HTMLElement>(sel);
 const all = (sel: string): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>(sel));
@@ -48,9 +52,9 @@ const field = (label: string): HTMLInputElement | HTMLSelectElement => {
   return el;
 };
 
-async function mount(start = '', today = '2027-08-10'): Promise<void> {
+async function mount(start = '', today = '2027-08-10', over: Partial<FundPlan> = {}, result: FundPlanResult = RESULT): Promise<void> {
   root = createRoot(container);
-  await act(async () => root!.render(createElement(FundCyclePanel, { plan: planOf(start), result: RESULT, today })));
+  await act(async () => root!.render(createElement(FundCyclePanel, { plan: { ...planOf(start), ...over }, rates: RATES, result, today })));
   await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
 }
 
@@ -251,5 +255,52 @@ describe('断る', () => {
     await set('次にやる事', 'い'.repeat(MAX_CYCLE_NOTE_CHARS + 10));
     expect((field('計画との差の理由') as HTMLInputElement).value).toBe('あ'.repeat(MAX_CYCLE_NOTE_CHARS));
     expect((field('次にやる事') as HTMLInputElement).value).toBe('い'.repeat(MAX_CYCLE_NOTE_CHARS));
+  });
+});
+
+describe('3 年後の目標までの進み具合', () => {
+  const lines = (): string[] => all('[data-goal-track-line]').map((e) => e.textContent ?? '');
+
+  it('目標を決めていなければ出さない', async () => {
+    await mount();
+    expect(q('[data-goal-track]')).toBeNull();
+  });
+
+  it('現金の目標: 月末の現金の実績を打つと、文と図がその場で変わる', async () => {
+    await mount('2027-04', '2027-08-10', { goalKind: 'cash', goal: 200 });
+    expect(lines()).toEqual(['月末の現金の実績を入れると、目標の 200 万円までの進み具合を言います。']);
+    const dots = (): number[] => all('[data-goal-track-chart] [data-chart-series]').map((e) => e.querySelectorAll('circle').length);
+    expect(all('[data-goal-track-chart] [data-chart-series]').map((e) => e.dataset.chartSeries)).toEqual(['計画', '実績', '目標']);
+    expect(dots()).toEqual([36, 0, 36]);
+    // 開いた月は 4 か月目 (計画 470)。実績 500 → 差 +30 → 3 年目の終わりは 150 + 30 = 180。
+    await set('月末の現金の実績 (万円)', '500');
+    expect(lines()).toEqual([
+      '2027年7月の月末の現金は 500 万円です (目標は 200 万円)。',
+      '計画との差がそのまま続くと、3年目の終わりは 180 万円で、目標に 20 万円足りません。',
+    ]);
+    expect(dots()).toEqual([36, 1, 36]);
+    expect(q('[data-goal-track-chart] [data-chart-bar]')).toBeNull();
+    expect(all('[data-goal-track-chart] [data-chart-x-label]').map((e) => e.textContent).filter((l) => l !== '')).toEqual(['2027/4', '2027/10', '2028/4', '2028/10', '2029/4', '2029/10']);
+  });
+
+  it('利益の目標: 売上の実績を打つと、いまの調子の見込みと、あとどれだけ動かすかが、その場で変わる', async () => {
+    const over = { goalKind: 'profit', goal: 300 };
+    const real = computeFundPlan({ ...planOf(), ...over }, RATES);
+    await mount('', '2027-08-10', over, real);
+    expect(lines()).toEqual(['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。']);
+    const bars = (): (string | undefined)[] => all('[data-goal-track-chart] [data-chart-bar]').map((e) => e.dataset.chartBar);
+    expect(bars()).toEqual(['目標', '計画']);
+    // 1 か月目の売上の計画は 80.9 万円。実績 121.35 万円 (1.5 倍) → 目標に届く見込み。
+    await set('売上の実績 (万円)', '121.35');
+    expect(lines()).toEqual([
+      '実績を入れた月の調子 (売上は計画の 150%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は 789 万円の見込みです。',
+      '目標の 300 万円に届く見込みです。',
+    ]);
+    expect(bars()).toEqual(['目標', '計画', 'いまの調子']);
+    await set('売上の実績 (万円)', '64.72');
+    expect(lines()[0]).toContain('売上は計画の 80%');
+    expect(lines()[1]).toMatch(/^目標の 300 万円に [0-9,]+ 万円足りません。$/);
+    expect(lines()[2]).toMatch(/^この調子から目標に届くには、売上をさらに \d+% 増やすか、人件費と経費をさらに \d+% 減らすことが要ります。/);
+    expect(q('[data-goal-track-chart] [data-line-chart]')).toBeNull();
   });
 });

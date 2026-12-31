@@ -300,7 +300,7 @@ export function FundPlanPage() {
             </Section>
 
             <Section title="計画と実績の輪 (PDCA / OODA)">
-              <FundCyclePanel plan={current} result={asPlanned} today={localIsoDate()} />
+              <FundCyclePanel plan={current} rates={rates} result={asPlanned} today={localIsoDate()} />
             </Section>
 
             <Section title="もし、こうなったら">
