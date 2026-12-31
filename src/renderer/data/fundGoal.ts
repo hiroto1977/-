@@ -266,7 +266,10 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
  */
 export function goalTaxNote(answer: GoalAnswer): string | null {
   if (answer.kind === 'profit' || Math.round(answer.unpaid) <= 0) return null;
-  return `いまの計画の、${answer.year}年目の終わりの現金には、まだ納めていない税金 ${manText(answer.unpaid)} 万円が入っています。引いた後は ${manText(answer.current - answer.unpaid)} 万円です。`;
+  // 見出しの現金・税金・引いた後を、それぞれ万円に丸めて言うので、引き算が 1 万円合わないことがある。そのときは断る。
+  const off = Math.round(answer.current) - Math.round(answer.unpaid) !== Math.round(answer.current - answer.unpaid);
+  const rounded = off ? ' (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)' : '';
+  return `いまの計画の、${answer.year}年目の終わりの現金には、まだ納めていない税金 ${manText(answer.unpaid)} 万円が入っています。引いた後は ${manText(answer.current - answer.unpaid)} 万円です${rounded}。`;
 }
 
 /** 目標といまの計画の差を、1 行で言う。 */
@@ -345,11 +348,20 @@ function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, month
 }
 
 /**
+ * 目標の年を、終わったものとして言うか: 目標の年の最後の月か、その後の月に、実績 (月末の現金も含む) が入っている。
+ * 今日の日付では判定しない (実績を入れた月だけで言う)。現金の目標 (`goalTrack`) が、年の最後の月の実績を「届いた・届かなかった」と言うのと同じ読み方。
+ */
+function goalYearClosed(p: Pick<FundPlan, 'goalYear'>, months: readonly (CycleMonth | null)[]): boolean {
+  return actualAfter(months, goalYearOf(p) * 12 - 1);
+}
+
+/**
  * 利益の目標 (目標の年の、税金を引いた後の利益) に、実績がどこまで来ているか。目標を決めていなければ null。
  * 実績を入れた月の調子 (実績 ÷ 計画) が、計画のどの月にも続くと置いて、いつもの資金計画の計算で目標の年の利益を数え直す。
  * 足りなければ、その調子の計画から、もう一度逆算する (あとどれだけ動かせば届くか)。原因と打ち手はアプリが決めない。
- * 調子は、目標の年の終わりまでの月の実績だけで比べる。目標の年が過ぎた後 (その後の月に実績が入っている) は、
- * 「見込み」とは言わず、数え直した数として言い、動かし方は言わない (過ぎた年は、もう動かせない)。
+ * 調子は、目標の年の終わりまでの月の実績だけで比べる (1 か月目から。目標の年の月だけではない)。
+ * 目標の年が終わった後 (`goalYearClosed`) は、「見込み」とは言わず、数え直した数として言い、動かし方は言わない (終わった年は、もう動かせない)。
+ * 調子を出せないとき (実績が無い・入れた実績の月の計画がどれも 0) は、どちらなのかを言う。
  */
 export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
   const goal = nonNeg(p.goal);
@@ -359,21 +371,28 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
     { label: CYCLE_GOAL_LABEL, value: goal },
     { label: CYCLE_PLAN_LABEL, value: goalMetric(result, 'profit', year) },
   ];
-  const past = actualAfter(months, year * 12);
+  const closed = goalYearClosed(p, months);
+  const lines = closed ? [`${year}年目は、終わったものとして数えます (${year}年目の最後の月か、その後の月に、実績が入っています)。`] : [];
   const f = atPace(p, rates, result, months);
   if (f === null) {
-    const ask = past
-      ? `${year}年目は過ぎましたが、その年の実績 (売上・仕入れ・人件費・経費) が入っていません。入れると、目標に届いたかを言います。`
-      : `実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの ${year}年目の利益を言います。`;
-    return { lines: [ask], series: [], labels: [], bars: head };
+    // 調子を出せない: 目標の年の終わりまでに実績 (4 つの項目) が無いか、入れた実績の月の計画がどれも 0。
+    const entered = months.slice(0, year * 12).some((m) => m !== null && PACE_ITEMS.some((k) => m[k] !== null));
+    const items = '実績 (売上・仕入れ・人件費・経費)';
+    const need = entered
+      ? `${year}年目の終わりまでに入れた${items} は、どれも、その月の計画が 0 の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 0 より大きい項目の実績を入れると、`
+      : closed
+        ? `${year}年目の終わりまでの月に、${items} を入れると、`
+        : `${items} を入れると、`;
+    lines.push(`${need}${closed ? '目標に届いたかを数えます。' : `いまの調子が続いたときの ${year}年目の利益を言います。`}`);
+    return { lines, series: [], labels: [], bars: head };
   }
   const { said, paced, answer, short } = f;
-  const lines = [
-    past
-      ? `${year}年目は過ぎています。その年の実績を入れた月の調子 (${said.join('・')}) を、${year}年目のどの月にも置いて数えると、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円です (実績を入れていない月は、同じ調子と置いた数です)。`
+  lines.push(
+    closed
+      ? `${year}年目の終わりまでに実績を入れた月の調子 (${said.join('・')}) を、計画のどの月にも置いて数えると、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円です (実績そのものの利益ではなく、調子を置いた計算です)。`
       : `実績を入れた月の調子 (${said.join('・')}) が ${year} 年目まで続くと、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
-  ];
-  if (past) lines.push(short <= 0 ? `目標の ${manText(goal)} 万円に届いた計算です。` : `目標の ${manText(goal)} 万円に ${manText(short)} 万円足りない計算です。`);
+  );
+  if (closed) lines.push(short <= 0 ? `目標の ${manText(goal)} 万円に届いた計算です。` : `目標の ${manText(goal)} 万円に ${manText(short)} 万円足りない計算です。`);
   else if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
   else {
     lines.push(`目標の ${manText(goal)} 万円に ${manText(short)} 万円足りません。`);
@@ -410,12 +429,12 @@ function enterable(p: FundPlan): FundPlan {
 /**
  * 利益の目標に、いまの調子では足りないとき、届く道を計画の欄へ入れられる形で返す (届く道だけ)。
  * いまの調子に置き直した計画を欄に入れられる数へ丸めてから、もう一度逆算する (欄に入れた計画が、目標に届くように)。
- * 現金の目標・目標なし・実績なし・届く見込みのとき・目標の年が過ぎた後は空。どの道を入れるかは利用者が決める。
+ * 現金の目標・目標なし・実績なし・届く見込みのとき・目標の年が終わった後 (`goalYearClosed`) は空。どの道を入れるかは利用者が決める。
  */
 export function paceApplies(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): readonly PaceApply[] {
   if (p.goalKind !== 'profit' || nonNeg(p.goal) === 0) return [];
   const f = atPace(p, rates, result, months);
-  if (f === null || f.short <= 0 || actualAfter(months, goalYearOf(p) * 12)) return [];
+  if (f === null || f.short <= 0 || goalYearClosed(p, months)) return [];
   const answer = solveGoal({ ...enterable(f.paced), goalKind: 'profit' }, rates) as GoalAnswer;
   return answer.routes.flatMap((r) => (r.reachable ? [{ key: r.key, label: GOAL_ROUTE_LABELS[r.key], plan: r.plan }] : []));
 }

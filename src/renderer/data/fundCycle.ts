@@ -337,7 +337,8 @@ export function goalTrack(
   const at = (result.months[o.t - 1] as FundPlanMonth).balance + o.shift;
   const lines = [`${planMonthLabel(plan.start, o.t, true)}の月末の現金は ${manText(at)} 万円です (目標は ${goal})。`];
   const said = (short: number, missed: string, met: string): string => (short > 0 ? `目標に ${manText(short)} 万円${missed}` : met);
-  if (o.t > last.t || actualAfter(months, endT)) {
+  // 月末の現金の実績が、目標の年の終わりより後の月に在るときも、ここに入る (その月も「後の月の実績」)。
+  if (actualAfter(months, endT)) {
     // 目標の年の終わりを過ぎた: その月の実績で言う (見通しでは言わない)。
     const ended = months[last.t - 1]?.balance ?? null;
     const when = `${year}年目の終わり (${planMonthLabel(plan.start, last.t, true)})`;
