@@ -209,6 +209,8 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
   'fund-plan': shape({
     ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.map((k) => [k, num])),
     growth: str, costRate: str, deemed: str, tax1: str, tax2: str, tax3: str, start: str,
+    // 3 年後の目標 (2026-12-31)。前の版の記録には無い。
+    goalKind: opt(str), goal: opt(num),
   }),
   /** 計画と実績の輪 (2026-12-30)。月ごとの中身は、読む側 (`fundCycleForm`) が 1 欄ずつ確かめる。 */
   'fund-plan-cycle': shape({ months: arr }),

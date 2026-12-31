@@ -231,7 +231,21 @@ describe('入力欄と保存', () => {
     const f = fundPlanForm(null);
     for (const k of FUND_PLAN_NUMBER_KEYS) expect(f[k]).toBe('');
     expect([f.growth, f.costRate, f.deemed, f.tax1, f.tax2, f.tax3, f.start]).toEqual(['up', 'reduced', '60', 'standard', 'standard', 'standard', '']);
-    expect(Object.keys(f)).toHaveLength(25 + 7);
+    // 3 年後の目標 (種類と額) の 2 つを足した。
+    expect([f.goalKind, f.goal]).toEqual(['cash', '']);
+    expect(Object.keys(f)).toHaveLength(25 + 7 + 2);
+  });
+
+  it('3 年後の目標: 額は 0 より大きいときだけ欄に出し、読めない額・マイナスは 0 として保存する', () => {
+    expect(fundPlanForm(planOf({ goal: 800, goalKind: 'profit' }))).toMatchObject({ goal: '800', goalKind: 'profit' });
+    expect(fundPlanForm(planOf({ goal: 0.5 })).goal).toBe('0.5');
+    for (const goal of [0, -3, Number.NaN, undefined, '800', null]) expect(fundPlanForm({ ...planOf(), goal } as unknown as FundPlan).goal).toBe('');
+    // 前の版の記録 (目標の欄が無い) も開ける。
+    const { goal: _goal, goalKind: _kind, ...old } = planOf();
+    expect(fundPlanForm(old as unknown as FundPlan)).toMatchObject({ goal: '', goalKind: 'cash' });
+    const of = (goal: string, goalKind = 'cash') => fundPlanOf({ ...fundPlanForm(null), goal, goalKind });
+    expect([of('1,200').goal, of('').goal, of('abc').goal, of('-5').goal]).toEqual([1200, 0, 0, 0]);
+    expect([of('1', 'profit').goalKind, of('1', 'x').goalKind]).toEqual(['profit', 'cash']);
   });
 
   it('保存 → 欄 → 保存で変わらない', () => {
@@ -373,7 +387,9 @@ describe('モジュールの直下の値', () => {
       tax1: FUND_PLAN_CHOICES.tax3,
       tax2: FUND_PLAN_CHOICES.tax3,
       tax3: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
+      goalKind: { cash: '3年目の終わりの現金', profit: '3年目の利益 (税金を引いた後)' },
     });
+    expect([m.FUND_PLAN_EXAMPLE.goalKind, m.FUND_PLAN_EXAMPLE.goal]).toEqual(['cash', 0]);
     expect(m.fundPlanForm(null)).toEqual(fundPlanForm(null));
     expect(m.fundPlanOf(m.fundPlanForm(m.FUND_PLAN_EXAMPLE))).toEqual(FUND_PLAN_EXAMPLE);
     expect(m.computeFundPlan(m.FUND_PLAN_EXAMPLE, RATES)).toEqual(run());

@@ -11,6 +11,8 @@ import { RefusedFieldsNote } from '../components/RefusedFieldsNote';
 import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLatestNote';
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
+import { FundGoalPanel } from '../components/FundGoalPanel';
+import { solveGoal, type GoalRoute } from '../data/fundGoal';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -83,6 +85,11 @@ const SPECS = refusingSpecs<FundPlanNumberKey>('save', {
   ...yearSpecs,
 });
 
+/** 3 年後の目標の額 (計画の数の欄とは別に持つ —— 計算には入らず、逆算の相手になる)。 */
+const GOAL_SPECS = refusingSpecs<'goal'>('save', {
+  goal: { label: '3年後の目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
+});
+
 /** 数値パラメータ → 税の前提。 */
 function ratesOf(v: ParameterValues): FundPlanRates {
   return {
@@ -118,14 +125,16 @@ export function FundPlanPage() {
   const [sheet, setSheet] = useState(false);
 
   const form = plan.form;
-  const refused = refusedFields(SPECS, form);
-  const labels = refusalLabels(SPECS, refused, FUND_PLAN_NUMBER_KEYS);
+  const goalRefused = refusedFields(GOAL_SPECS, form);
+  const refused = [...refusedFields(SPECS, form), ...goalRefused];
+  const labels = [...refusalLabels(GOAL_SPECS, goalRefused, ['goal']), ...refusalLabels(SPECS, refusedFields(SPECS, form), FUND_PLAN_NUMBER_KEYS)];
   const blank = FUND_PLAN_NUMBER_KEYS.every((k) => form[k].trim() === '');
   const current = useMemo(() => fundPlanOf(form), [form]);
   const rates = useMemo(() => ratesOf(values), [values]);
   const result = useMemo(() => computeFundPlan(current, rates, scenario), [current, rates, scenario]);
   // 輪が比べる相手は、いつも計画どおりの数字 (「もし」を選んでも変わらない)。
   const asPlanned = useMemo(() => computeFundPlan(current, rates), [current, rates]);
+  const answer = useMemo(() => solveGoal(current, rates), [current, rates]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
   const ready = plan.ready && !blank && refused.length === 0;
@@ -134,6 +143,12 @@ export function FundPlanPage() {
 
   const change = (key: keyof FundPlanForm, v: string): void => {
     plan.update((f) => ({ ...f, [key]: v }));
+    setSaved(false);
+  };
+
+  /** 逆算した道の数字を、計画の欄へ入れる (変わった欄だけ。保存はしない)。 */
+  const applyRoute = (route: GoalRoute): void => {
+    plan.update((f) => ({ ...f, ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.filter((k) => route.plan[k] !== current[k]).map((k) => [k, String(route.plan[k])])) }));
     setSaved(false);
   };
 
@@ -159,7 +174,13 @@ export function FundPlanPage() {
                   小さな食品の店の例です。後から自分の数字に直せます。
                 </p>
               )}
-              <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>始めるときのお金</h4>
+              <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>3年後の目標 (先に決める)</h4>
+              <div style={ROW} data-fund-goal-input>
+                <Choice name="goalKind" label="目標にする数字" form={form} onChange={change} />
+                <GuardedNumber spec={GOAL_SPECS.goal} value={form.goal} width={170} onChange={(v) => change('goal', v)} />
+              </div>
+              <p style={{ ...NOTE, marginTop: 4 }}>目標を入れると、下の欄の計画から、目標に届く数字を逆に求めます。空欄のままでも計画は作れます。</p>
+              <h4 style={{ fontSize: 13, margin: '14px 0 4px' }}>始めるときのお金</h4>
               <div style={ROW}>
                 {(['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation'] as const).map((k) => (
                   <GuardedNumber key={k} spec={SPECS[k]} value={form[k]} width={150} onChange={(v) => change(k, v)} />
@@ -228,6 +249,11 @@ export function FundPlanPage() {
           </Section>
         ) : (
           <>
+            {answer !== null && (
+              <Section title="目標から逆算する">
+                <FundGoalPanel answer={answer} base={current} onApply={applyRoute} />
+              </Section>
+            )}
             <Section title="現金はどうなるか">
               <p style={NOTE}>「もし」を選ぶと、下の数字が全部変わります (計画の数字は変わりません)。</p>
               <div style={ROW}>

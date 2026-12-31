@@ -2142,6 +2142,16 @@ async function fundPlanSuite(browser) {
   await gotoService(page, '#fund-plan', '[data-fund-summary]');
   const kept = await page.getByLabel('自己資金 (万円)').inputValue();
   ok(kept === '650', `fundPlan: 開き直しても計画が残る (実際 ${kept})`);
+  // 3 年後の目標から逆算する (2026-12-31): 目標を入れると道が出て、選んだ道を欄に入れると届く。
+  await page.getByLabel('3年後の目標の額 (万円)').fill('1000');
+  await page.waitForSelector('[data-goal-route="funds"]', { timeout: 15000 });
+  const goalGap = await page.locator('[data-goal-headline]').innerText();
+  ok(goalGap.includes('目標の 1,000 万円まで、あと'), `fundPlan: 目標を入れると、いまの計画との差を言う (実際 ${goalGap})`);
+  const goalWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
+  await page.locator('[data-goal-apply="funds"]').click();
+  const goalMet = await page.locator('[data-goal-headline]').innerText();
+  ok(goalMet.includes('目標の 1,000 万円に届いています'), `fundPlan: 道を欄に入れると、目標に届く (実際 ${goalMet})`);
   // 計画と実績の輪 (PDCA / OODA · 2026-12-30): 実績・理由・やる事・やった印を入れて保存すると、次の月の輪へ進む。
   await page.waitForSelector('[data-cycle-save]', { timeout: 15000 });
   await page.getByLabel('売上の実績 (万円)').fill('80');
@@ -7082,7 +7092,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 11],
+    ['fundPlan', fundPlanSuite, 14],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

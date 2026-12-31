@@ -81,7 +81,8 @@ describe('入れて、見る', () => {
     await seedPlan();
     await mount();
     // 輪の面の実績の欄 (5 つ) は、計画の欄に数えない。
-    expect(all('[data-guard]').filter((e) => e.closest('[data-fund-cycle]') === null)).toHaveLength(FUND_PLAN_NUMBER_KEYS.length);
+    // 目標の額の欄 (1 つ) も、計画の欄に数えない。
+    expect(all('[data-guard]').filter((e) => e.closest('[data-fund-cycle], [data-fund-goal-input]') === null)).toHaveLength(FUND_PLAN_NUMBER_KEYS.length);
     await set('自己資金 (万円)', '1,500');
     expect(text('[data-fund-lowest]')).toBe('1,351万円');
     await set('1 か月目 (開業の月)', '2027-04');
@@ -291,5 +292,66 @@ describe('計画と実績の輪 (PDCA / OODA)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('3年後の目標から逆算する', () => {
+  const field = (label: string): HTMLInputElement => container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+
+  it('目標を入れていなければ、逆算の節は出ない。入れると、いまの計画との差と 3 つの道が出る', async () => {
+    await seedPlan();
+    await mount();
+    expect(q('[data-fund-goal]')).toBeNull();
+    await set('3年後の目標の額 (万円)', '1000');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 1,000 万円まで、あと 447 万円です。');
+    expect(all('[data-goal-route]').map((e) => `${e.dataset.goalRoute}:${e.dataset.goalReachable}`)).toEqual(['sales:yes', 'costs:yes', 'funds:yes']);
+    expect(text('[data-goal-route="funds"]')).toContain('自己資金を 447 万円足します');
+  });
+
+  it('★ 道を選んで欄に入れると、計画の欄と下の数字が変わり、目標に届く (保存はまだ)', async () => {
+    await seedPlan();
+    await mount();
+    await set('3年後の目標の額 (万円)', '1000');
+    await click('[data-goal-apply="funds"]');
+    expect(field('自己資金 (万円)').value).toBe('947');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
+    expect(q('[data-goal-route]')).toBeNull();
+    expect(all('[data-fund-year-end]')[2]!.textContent).toBe('1,000万円');
+    expect((await stored())[0]!.own).toBe(500);
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    expect((await stored())[0]).toMatchObject({ own: 947, goal: 1000, goalKind: 'cash' });
+  });
+
+  it('売上の道を入れると、売上の 6 つの欄だけが変わる', async () => {
+    await seedPlan();
+    await mount();
+    await set('3年後の目標の額 (万円)', '1000');
+    await click('[data-goal-apply="sales"]');
+    expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value]).toEqual(['697', '1162', '480']);
+  });
+
+  it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {
+    await seedPlan();
+    await mount();
+    await set('3年後の目標の額 (万円)', '300');
+    await set('目標にする数字', 'profit');
+    expect(text('[data-goal-headline]')).toContain('3年目の利益は 89 万円です。');
+    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs']);
+    await set('目標にする数字', 'cash');
+    await set('3年後の目標の額 (万円)', '90000');
+    expect(q('[data-goal-route="sales"]')!.dataset.goalReachable).toBe('no');
+    expect(q('[data-goal-apply="sales"]')).toBeNull();
+    expect(q('[data-goal-apply="funds"]')).not.toBeNull();
+  });
+
+  it('保存した目標は、開き直しても残る。読めない額の間は保存できない', async () => {
+    await seedPlan({ goal: 800, goalKind: 'profit' });
+    await mount();
+    expect(field('3年後の目標の額 (万円)').value).toBe('800');
+    expect((container.querySelector('[aria-label="目標にする数字"]') as HTMLSelectElement).value).toBe('profit');
+    await set('3年後の目標の額 (万円)', 'abc');
+    expect(save().disabled).toBe(true);
+    expect(text('[data-refused-fields]')).toContain('3年後の目標の額 (万円)');
   });
 });
