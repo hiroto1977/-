@@ -16,6 +16,7 @@
  */
 
 import { nonNeg } from '../../shared/num';
+import { guardNumber, readNumberOrNull, refusingSpecs } from './inputGuards';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, actualAfter, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
 import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, roundingGap, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
 
@@ -94,10 +95,16 @@ export function sanitizeMixCut(raw: unknown): MixCut | null {
   return MIX_CUTS.find((c) => c === raw || String(c) === raw) ?? null;
 }
 
+/**
+ * 決めた割合 (%) を、100 分の 1 % の整数にする。割合は小数 2 桁まで (`typedMix` が断る) なので、ここで端数は出ない。
+ * 小数のまま掛けると、ちょうどの数が 1 万円ずれる (例: 1,375 万円を 10.4% 減らすと、1,232 のはずが 1,231.99… になって 1,231)。
+ */
+const hundredths = (pct: number): number => Math.round(pct * 100);
+
 /** 混ぜる道 (費用を減らす割合を決めたとき): x = 売上を増やす割合。費用は決めた割合で減らす (整数で数えて、切り捨て)。 */
-const mixWithCut = (cut: MixCut): RoutePlan => ({
+const mixWithCut = (cut: number): RoutePlan => ({
   hi: MAX_SALES_FACTOR - 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor((v * (100 - cut)) / 100)),
+  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor((v * (10_000 - hundredths(cut))) / 10_000)),
 });
 
 /** 混ぜる道で、売上を増やす割合を自分で決めるときの選択肢 (%)。 */
@@ -105,7 +112,7 @@ export const MIX_UPS = [5, 10, 20, 30, 50, 100] as const;
 export type MixUp = (typeof MIX_UPS)[number];
 
 /** 売上を増やす割合を決めたときの、選択欄の値 (費用を減らす割合の値は数字だけなので、頭に up を付けて分ける)。 */
-export const mixUpValue = (up: MixUp): string => `up${up}`;
+export const mixUpValue = (up: number): string => `up${up}`;
 
 /** 選択欄の値を、決めた売上の割合に戻す。知らない値は null。 */
 export function sanitizeMixUp(raw: unknown): MixUp | null {
@@ -113,10 +120,55 @@ export function sanitizeMixUp(raw: unknown): MixUp | null {
 }
 
 /** 混ぜる道 (売上を増やす割合を決めたとき): x = 人件費と経費を減らす割合 (0〜1)。売上は決めた割合で増やす (整数で数えて、切り上げ)。 */
-const mixWithUp = (up: MixUp): RoutePlan => ({
+const mixWithUp = (up: number): RoutePlan => ({
   hi: 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil((v * (100 + up)) / 100)), COST_KEYS, (v) => Math.floor(v * (1 - x))),
+  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil((v * (10_000 + hundredths(up))) / 10_000)), COST_KEYS, (v) => Math.floor(v * (1 - x))),
 });
+
+/** 混ぜる道の割合を自分で打つときの側。cut = 人件費と経費を減らす割合・up = 売上を増やす割合。 */
+export const MIX_SIDES = ['cut', 'up'] as const;
+export type MixSide = (typeof MIX_SIDES)[number];
+
+/** 自分で打てる割合の上限 (%)。減らす側は 99 (100 は、人件費と経費が 0 になる)・増やす側は、売上の道の天井 (20 倍 = 1,900% 増) と同じ。 */
+export const MAX_TYPED_CUT = 99;
+export const MAX_TYPED_UP = (MAX_SALES_FACTOR - 1) * 100;
+
+/** 自分で打つ欄の宣言 (1% 以上・小数は 2 桁まで)。読めない・範囲の外・小数が 3 桁以上の間は、混ぜる道の数字を出さない (`mixHeld`)。 */
+export const MIX_TYPED_SPECS = refusingSpecs<MixSide>('judgement', {
+  cut: { label: '人件費と経費を減らす割合 (%)', kind: 'percent', min: 1, max: MAX_TYPED_CUT },
+  // 増やす側は 100% を超えてよいので、桁を尋ねる線を上限に合わせる (既定は 100% で尋ねる)。
+  up: { label: '売上を増やす割合 (%)', kind: 'percent', min: 1, max: MAX_TYPED_UP, sane: MAX_TYPED_UP },
+});
+
+/** 自分で打つときの値: 側と、打った字をそのまま運ぶ (`cut:12.5` / `up:35`)。字が空の形 (`cut:`) が、選択欄の値。 */
+export const mixTypedValue = (side: MixSide, text: string): string => `${side}:${text}`;
+
+/** 自分で打った割合。`pct` は、読めて範囲の中で、小数が 2 桁までのときだけ数 (それ以外は null —— 混ぜる道の数字は出さない)。 */
+export interface MixTyped {
+  readonly side: MixSide;
+  /** 打った字 (欄にそのまま戻す)。 */
+  readonly text: string;
+  readonly pct: number | null;
+  /** 読めて範囲の中だが、小数が 3 桁以上 (丸めて数えず、断る —— 欄の関門は何も言わないので、面がこの理由を言う)。 */
+  readonly tooFine: boolean;
+}
+
+/** 値が「自分で打つ」の形なら、側・字・読めた割合を返す。そうでなければ null (選択肢から選んだ値・同じ割合)。 */
+export function typedMix(raw: unknown): MixTyped | null {
+  if (typeof raw !== 'string') return null;
+  const side = MIX_SIDES.find((s) => raw.startsWith(mixTypedValue(s, '')));
+  if (side === undefined) return null;
+  const text = raw.slice(mixTypedValue(side, '').length);
+  // 関門が何も言わないときだけ読む (空欄・読めない字・1% 未満・上限の外は、関門が言う)。
+  const read = guardNumber(text, MIX_TYPED_SPECS[side]) === null ? readNumberOrNull(text) : null;
+  const tooFine = read !== null && hundredths(read) / 100 !== read;
+  return { side, text, pct: tooFine ? null : read, tooFine };
+}
+
+/** 自分で打つ割合が決まっていない間に、混ぜる道のカードに出す文 (数字を出さない理由)。 */
+export function mixHeldNote(typed: MixTyped): string {
+  return typed.tooFine ? '小数は 2 桁までで打ってください。直すまで、この道の数字は出しません。' : '割合を決めるまで、この道の数字は出しません。';
+}
 
 export interface GoalRoute {
   readonly key: GoalRouteKey;
@@ -142,14 +194,22 @@ export interface GoalAnswer {
   readonly met: boolean;
   /** 届いていないときの、道ごとの逆算 (届いていれば空)。 */
   readonly routes: readonly GoalRoute[];
-  /** 混ぜる道で、人件費と経費を減らす割合を決めたときの割合 (%)。売上と同じ割合なら null。 */
-  readonly mixCut: MixCut | null;
-  /** 混ぜる道で、売上を増やす割合を決めたときの割合 (%)。決めていなければ null。 */
-  readonly mixUp: MixUp | null;
+  /** 混ぜる道で、人件費と経費を減らす割合を決めたときの割合 (%・選択肢か、自分で打った数)。売上と同じ割合なら null。 */
+  readonly mixCut: number | null;
+  /** 混ぜる道で、売上を増やす割合を決めたときの割合 (%・選択肢か、自分で打った数)。決めていなければ null。 */
+  readonly mixUp: number | null;
+  /** 混ぜる道の割合を自分で打っているときの、側と字 (選択肢から選んだとき・同じ割合のときは null)。 */
+  readonly mixTyped: MixTyped | null;
 }
 
-/** 混ぜる道の選択欄の、いまの値 (同じ割合なら空)。 */
+/** 自分で打つ割合が、まだ決まっていないか (空欄・読めない・範囲の外・小数が 3 桁以上)。決まるまで、混ぜる道の数字は出さない。 */
+export function mixHeld(answer: GoalAnswer): boolean {
+  return answer.mixTyped !== null && answer.mixTyped.pct === null;
+}
+
+/** 混ぜる道の選択欄の、いまの値 (同じ割合なら空・自分で打つときは、字の無い形)。 */
 export function mixValue(answer: GoalAnswer): string {
+  if (answer.mixTyped !== null) return mixTypedValue(answer.mixTyped.side, '');
   if (answer.mixCut !== null) return String(answer.mixCut);
   return answer.mixUp !== null ? mixUpValue(answer.mixUp) : '';
 }
@@ -176,8 +236,10 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
   const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
   const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k !== 'funds' || kind !== 'profit') && (k !== 'both' || mixable));
-  const cut = sanitizeMixCut(mix);
-  const up = sanitizeMixUp(mix);
+  // 自分で打った割合が決まっていない間は、同じ割合の道を数えておく (面は、その数字を出さない —— `mixHeld`)。
+  const typed = typedMix(mix);
+  const cut = typed === null ? sanitizeMixCut(mix) : typed.side === 'cut' ? typed.pct : null;
+  const up = typed === null ? sanitizeMixUp(mix) : typed.side === 'up' ? typed.pct : null;
   const mixed = cut !== null ? mixWithCut(cut) : up !== null ? mixWithUp(up) : ROUTE_PLANS.both;
   const routes = keys.map((key): GoalRoute => {
     const { hi, make } = key === 'both' ? mixed : ROUTE_PLANS[key];
@@ -197,7 +259,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
     const plan = make(p, up);
     return { key, reachable: true, plan, ...measure(plan) };
   });
-  return { kind, year, goal, current, unpaid, met, routes, mixCut: cut, mixUp: up };
+  return { kind, year, goal, current, unpaid, met, routes, mixCut: cut, mixUp: up, mixTyped: typed };
 }
 
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>

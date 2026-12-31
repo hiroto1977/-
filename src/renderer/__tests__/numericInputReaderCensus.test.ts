@@ -227,6 +227,10 @@ const NO_LOCAL_READER: Readonly<Record<string, { readonly writers: readonly stri
     writers: ['fundCycleOf'],
     why: '計画と実績の輪の下書き (月ごとの実績) を、そのまま書き手へ渡す (書き手は readNumberOrNull で読む。読めない欄・マイナスの欄が在れば、画面が保存も月の移動も止める)',
   },
+  'renderer/components/FundGoalPanel.tsx': {
+    writers: ['mixTypedValue'],
+    why: '逆算の混ぜる道の、自分で打つ割合の下書きを、値に包んで親へ渡すだけ (読むのは solveGoal の typedMix —— 関門が何も言わないときだけ readNumberOrNull で読み、決まるまで混ぜる道の数字は出さない · 2026-12-31)',
+  },
   'renderer/pages/ShopifyPage.tsx': {
     writers: ['orderToSalesEntry'],
     why: '注文の金額の下書きを、そのまま書き手へ渡す (書き手は readEntryNumber で読み、読めない・0 以下なら記録しない)',

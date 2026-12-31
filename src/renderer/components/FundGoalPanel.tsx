@@ -3,9 +3,29 @@
  *
  * 何をどれだけ動かせば届くかは `data/fundGoal.ts` の純関数が求める (ここは並べて、選んだ道を欄へ入れる口を出すだけ)。
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
+ *
+ * 混ぜる道の割合は、選択肢から選ぶか、自分で打つ (2026-12-31)。打った字は `mixTypedValue` で値に包んで親へ渡し、
+ * 読むのは `solveGoal` (`typedMix`)。割合が決まるまで (空欄・読めない・範囲の外・小数が 3 桁以上)、混ぜる道の数字と、欄に入れる口は出さない
+ * (届くかの印 `data-goal-reachable` も、その間は `held` —— 裏で数えた別の道の答えを名乗らない)。
  */
 import type { CSSProperties, ReactElement } from 'react';
-import { GOAL_ROUTE_LABELS, MIX_CUTS, MIX_UPS, goalHeadline, goalRouteLines, goalTaxNote, mixUpValue, mixValue, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
+import {
+  GOAL_ROUTE_LABELS,
+  MIX_CUTS,
+  MIX_TYPED_SPECS,
+  MIX_UPS,
+  goalHeadline,
+  goalRouteLines,
+  goalTaxNote,
+  mixHeld,
+  mixHeldNote,
+  mixTypedValue,
+  mixUpValue,
+  mixValue,
+  type GoalAnswer,
+  type GoalRoute,
+} from '../data/fundGoal';
+import { GuardedNumber } from './GuardedNumber';
 import type { FundPlan } from '../data/fundPlan';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
@@ -25,6 +45,9 @@ export function FundGoalPanel({
   onMix: (value: string) => void;
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
+  const typed = answer.mixTyped;
+  // 止めるのは、混ぜる道のカードだけ。
+  const heldRoute = (route: GoalRoute): boolean => route.key === 'both' && mixHeld(answer);
   return (
     <div data-fund-goal>
       <p role="status" data-goal-headline style={{ fontSize: 13, margin: '0 0 8px' }}>{goalHeadline(answer)}</p>
@@ -37,7 +60,7 @@ export function FundGoalPanel({
           </p>
           <div style={GRID}>
             {answer.routes.map((route) => (
-              <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={route.reachable ? 'yes' : 'no'}>
+              <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={heldRoute(route) ? 'held' : route.reachable ? 'yes' : 'no'}>
                 <h4 style={{ fontSize: 13, margin: '0 0 6px' }}>{GOAL_ROUTE_LABELS[route.key]}</h4>
                 {route.key === 'both' && (
                   <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
@@ -56,13 +79,30 @@ export function FundGoalPanel({
                       {MIX_UPS.map((u) => (
                         <option key={mixUpValue(u)} value={mixUpValue(u)}>売上を {u}% 増やすと決める</option>
                       ))}
+                      <option value={mixTypedValue('cut', '')}>費用を減らす割合を、自分で打つ</option>
+                      <option value={mixTypedValue('up', '')}>売上を増やす割合を、自分で打つ</option>
                     </select>
                   </label>
                 )}
-                {goalRouteLines(route, base, answer).map((line) => (
-                  <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
-                ))}
-                {route.reachable && (
+                {route.key === 'both' && typed !== null && (
+                  <div data-goal-mix-typed={typed.side} style={{ margin: '0 0 6px' }}>
+                    <GuardedNumber
+                      spec={MIX_TYPED_SPECS[typed.side]}
+                      value={typed.text}
+                      onChange={(v) => onMix(mixTypedValue(typed.side, v))}
+                      width={200}
+                      placeholder="例: 12"
+                    />
+                  </div>
+                )}
+                {typed !== null && heldRoute(route) ? (
+                  <p role="status" data-goal-mix-held style={NOTE}>{mixHeldNote(typed)}</p>
+                ) : (
+                  goalRouteLines(route, base, answer).map((line) => (
+                    <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
+                  ))
+                )}
+                {route.reachable && !heldRoute(route) && (
                   <button type="button" data-goal-apply={route.key} aria-label={`「${GOAL_ROUTE_LABELS[route.key]}」の数字を計画の欄に入れる`} onClick={() => onApply(route)}>
                     この数字を計画の欄に入れる
                   </button>

@@ -25,10 +25,18 @@ import {
   goalTaxNote,
   goalWhat,
   unpaidAtYearEnd,
+  MAX_TYPED_CUT,
+  MAX_TYPED_UP,
   MIX_CUTS,
+  MIX_SIDES,
+  MIX_TYPED_SPECS,
   MIX_UPS,
+  mixHeld,
+  mixHeldNote,
+  mixTypedValue,
   mixUpValue,
   mixValue,
+  typedMix,
   sanitizeMixCut,
   sanitizeMixUp,
   solveGoal,
@@ -217,6 +225,131 @@ describe('solveGoal —— 逆算', () => {
     for (const raw of [null, undefined, '', 5, '5', 10, 'up', 'up7', 'UP10', ' up10', 'up10 ', 'up05', 'up1000', ['up10'], {}, true]) expect(sanitizeMixUp(raw)).toBeNull();
     // 費用の割合の読み手は、up の付いた値を読まない (2 つの決め方は、同時に立たない)。
     for (const u of MIX_UPS) expect(sanitizeMixCut(mixUpValue(u))).toBeNull();
+  });
+
+  it('自分で打つ割合: 側・上限・欄の宣言・値の形', () => {
+    expect(MIX_SIDES).toEqual(['cut', 'up']);
+    expect([MAX_TYPED_CUT, MAX_TYPED_UP]).toEqual([99, 1900]);
+    expect(MIX_TYPED_SPECS).toEqual({
+      cut: { label: '人件費と経費を減らす割合 (%)', kind: 'percent', min: 1, max: 99, refusedBy: 'judgement' },
+      up: { label: '売上を増やす割合 (%)', kind: 'percent', min: 1, max: 1900, sane: 1900, refusedBy: 'judgement' },
+    });
+    expect([mixTypedValue('cut', ''), mixTypedValue('up', ''), mixTypedValue('cut', '12.5'), mixTypedValue('up', 'abc')]).toEqual(['cut:', 'up:', 'cut:12.5', 'up:abc']);
+  });
+
+  it('★ typedMix: 自分で打つ形の値だけを読む。割合は、読めて範囲の中のときだけ数 (空欄・読めない字・1% 未満・上限の外は null)', () => {
+    // 自分で打つ形でない値 (選択肢の値・同じ割合・字でない値) は null。
+    for (const raw of [null, undefined, '', 5, '5', 'up5', 'cut', 'up', 'CUT:5', ' cut:5', ['cut:5'], {}, true]) expect(typedMix(raw)).toBeNull();
+    const of = (raw: string): unknown[] => {
+      const t = typedMix(raw);
+      return [t?.side, t?.text, t?.pct];
+    };
+    // 減らす側: 1〜99 (小数・全角・% 付き・前後の空白も読む)。
+    expect(of('cut:')).toEqual(['cut', '', null]);
+    expect(of('cut:5')).toEqual(['cut', '5', 5]);
+    expect(of('cut:12.5')).toEqual(['cut', '12.5', 12.5]);
+    expect(of('cut:１２')).toEqual(['cut', '１２', 12]);
+    expect(of('cut:5%')).toEqual(['cut', '5%', 5]);
+    expect(of('cut: 5 ')).toEqual(['cut', ' 5 ', 5]);
+    expect([of('cut:1')[2], of('cut:99')[2]]).toEqual([1, 99]);
+    for (const bad of ['0', '0.5', '99.5', '100', '-5', 'abc', '1e1', '12,5', 'cut:5']) expect(of(`cut:${bad}`)).toEqual(['cut', bad, null]);
+    // 増やす側: 1〜1,900 (100 を超えてよい)。
+    expect(of('up:')).toEqual(['up', '', null]);
+    expect(of('up:7.5')).toEqual(['up', '7.5', 7.5]);
+    expect([of('up:1')[2], of('up:150')[2], of('up:1900')[2]]).toEqual([1, 150, 1900]);
+    for (const bad of ['0', '0.5', '1901', '-5', 'abc', 'cut:5']) expect(of(`up:${bad}`)).toEqual(['up', bad, null]);
+  });
+
+  it('★ typedMix: 小数は 2 桁まで。3 桁以上は、丸めて数えずに断る (tooFine) —— 面が、その理由を言う', () => {
+    const fine = (raw: string): unknown[] => [typedMix(raw)?.pct, typedMix(raw)?.tooFine];
+    // 2 桁までは読む (10.4 のように、2 進で割り切れない数も)。
+    for (const [raw, pct] of [['cut:10.4', 10.4], ['cut:12.5', 12.5], ['cut:33.33', 33.33], ['cut:98.99', 98.99], ['cut:5', 5], ['up:1.4', 1.4], ['up:1899.99', 1899.99]] as const) {
+      expect([raw, ...fine(raw)]).toEqual([raw, pct, false]);
+    }
+    // 3 桁以上は断る。
+    for (const raw of ['cut:33.333', 'cut:12.345', 'cut:1.001', 'up:7.125', 'up:33.333333333333333333']) expect([raw, ...fine(raw)]).toEqual([raw, null, true]);
+    // 空欄・読めない字・範囲の外は、関門が言う (小数の桁の話ではない)。
+    for (const raw of ['cut:', 'cut:abc', 'cut:0.07e', 'cut:0.001', 'cut:99.001', 'up:', 'up:1900.001']) expect([raw, ...fine(raw)]).toEqual([raw, null, false]);
+    // 出さない理由の文は、どちらで止めているかで変わる。
+    const note = (raw: string): string => mixHeldNote(typedMix(raw) as NonNullable<ReturnType<typeof typedMix>>);
+    expect([note('cut:'), note('up:abc'), note('cut:100')]).toEqual(Array(3).fill('割合を決めるまで、この道の数字は出しません。'));
+    expect([note('cut:33.333'), note('up:7.125')]).toEqual(Array(2).fill('小数は 2 桁までで打ってください。直すまで、この道の数字は出しません。'));
+    // 3 桁以上の間は、止める (同じ割合の道を数えておくだけ)。
+    const a = solveGoal(planOf({ goal: 1000 }), RATES, 'cut:33.333') as GoalAnswer;
+    expect([a.mixCut, a.mixUp, mixHeld(a), a.mixTyped]).toEqual([null, null, true, { side: 'cut', text: '33.333', pct: null, tooFine: true }]);
+    expect(route(a, 'both')).toEqual(route(solved({ goal: 1000 }), 'both'));
+  });
+
+  it('★ 小数の割合でも、欄に入れる数は 1 万円ずれない (整数で数える)', () => {
+    const both = (over: Partial<FundPlan>, mix: string): FundPlan => route(solveGoal(planOf(over), RATES, mix) as GoalAnswer, 'both').plan;
+    // 1,375 万円を 10.4% 減らすと、ちょうど 1,232 万円 (小数のまま掛けると 1,231.99… になって、切り捨てで 1,231)。
+    expect((1375 * (100 - 10.4)) / 100).toBeLessThan(1232);
+    expect(both({ goal: 1000, labor1: 1375, other2: 1375 }, 'cut:10.4')).toMatchObject({ labor1: 1232, other2: 1232 });
+    // 20,500 万円を 1.4% 増やすと、ちょうど 20,787 万円 (小数のまま掛けると 20,787.00…01 になって、切り上げで 20,788)。
+    expect((20_500 * (100 + 1.4)) / 100).toBeGreaterThan(20_787);
+    expect(both({ goal: 90_000, salesReduced1: 20_500, salesStandard3: 20_500 }, 'up:1.4')).toMatchObject({ salesReduced1: 20_787, salesStandard3: 20_787 });
+    // 割り切れないときは、届く側へ丸める (費用は切り捨て・売上は切り上げ)。
+    expect(both({ goal: 1000, labor1: 1001 }, 'cut:10.4').labor1).toBe(896);
+    expect(both({ goal: 90_000, salesReduced1: 1001 }, 'up:1.4').salesReduced1).toBe(1016);
+  });
+
+  it('★ 混ぜる道: 自分で打った割合で数える (選択肢に無い割合・小数・100% を超える売上)', () => {
+    const of = (over: Partial<FundPlan>, mix: unknown): GoalAnswer => solveGoal(planOf(over), RATES, mix) as GoalAnswer;
+    const nums = (r: GoalRoute): number[][] => [
+      [r.plan.salesReduced1, r.plan.salesReduced2, r.plan.salesReduced3, r.plan.salesStandard1, r.plan.salesStandard2, r.plan.salesStandard3],
+      [r.plan.labor1, r.plan.labor2, r.plan.labor3, r.plan.other1, r.plan.other2, r.plan.other3],
+    ];
+    // 選択肢と同じ数を打てば、選択肢と同じ答え (決め方だけが「自分で打つ」)。
+    const five = of({ goal: 1000 }, 'cut:5');
+    expect([five.mixCut, five.mixUp, five.mixTyped]).toEqual([5, null, { side: 'cut', text: '5', pct: 5, tooFine: false }]);
+    expect(route(five, 'both')).toEqual(route(of({ goal: 1000 }, 5), 'both'));
+    const upFive = of({ goal: 1000 }, 'up:5');
+    expect([upFive.mixCut, upFive.mixUp, upFive.mixTyped]).toEqual([null, 5, { side: 'up', text: '5', pct: 5, tooFine: false }]);
+    expect(route(upFive, 'both')).toEqual(route(of({ goal: 1000 }, 'up5'), 'both'));
+    // 選択肢から選んだとき・同じ割合のときは、打った字を持たない。
+    expect([of({ goal: 1000 }, 5).mixTyped, of({ goal: 1000 }, 'up5').mixTyped, of({ goal: 1000 }, '').mixTyped, solved({ goal: 1000 }).mixTyped]).toEqual([null, null, null, null]);
+    // 選択肢に無い割合: 費用を 7% 減らす → 売上は 10% 増で届く。小数 12.5% → 売上は 5% 増。
+    const seven = of({ goal: 1000 }, 'cut:7');
+    expect(nums(route(seven, 'both'))).toEqual([[660, 989, 1209, 660, 880, 1099], [446, 558, 669, 279, 306, 334]]);
+    const frac = of({ goal: 1000 }, 'cut:12.5');
+    expect(frac.mixCut).toBe(12.5);
+    expect(nums(route(frac, 'both'))).toEqual([[631, 946, 1157, 631, 841, 1052], [420, 525, 630, 262, 288, 315]]);
+    expect(route(frac, 'both').result).toEqual(computeFundPlan(route(frac, 'both').plan, RATES));
+    expect(goalRouteLines(route(frac, 'both'), planOf({ goal: 1000 }), frac)).toEqual([
+      '売上を 5% 増やします。年ごとに 1,262・1,787・2,209 万円 (月の平均 105・149・184 万円) です。',
+      '人件費と経費を、12.5% 減らすと決めて、年ごとに 780・930・1,080 万円から 682・813・945 万円へ減らします。',
+      '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+    ]);
+    // 売上を 7.5% 増やす → 費用は 10% 減で届く。
+    const upFrac = of({ goal: 1000 }, 'up:7.5');
+    expect(nums(route(upFrac, 'both'))).toEqual([[645, 968, 1183, 645, 860, 1075], [433, 541, 649, 270, 297, 324]]);
+    expect(goalRouteLines(route(upFrac, 'both'), planOf({ goal: 1000 }), upFrac).slice(0, 2)).toEqual([
+      '売上を、7.5% 増やすと決めて、年ごとに 1,290・1,828・2,258 万円 (月の平均 108・152・188 万円) にします。',
+      '人件費と経費を 10% 減らします。年ごとに 780・930・1,080 万円から 703・838・973 万円へ減らします。',
+    ]);
+    // 売上を 150% 増やす (選択肢は 100% まで): 増やすだけで届く。
+    const big = of({ goal: 3000 }, 'up:150');
+    expect([big.mixUp, nums(route(big, 'both'))]).toEqual([150, [[1500, 2250, 2750, 1500, 2000, 2500], [480, 600, 720, 300, 330, 360]]]);
+    // 端: 費用を 99% 減らす・売上を 1,900% 増やす (売上の道の天井と同じ 20 倍)。
+    expect(nums(route(of({ goal: 700, goalKind: 'profit' }, 'cut:99'), 'both'))).toEqual([[600, 900, 1100, 600, 800, 1000], [4, 6, 7, 3, 3, 3]]);
+    const top = route(of({ goal: 90_000 }, 'up:1900'), 'both');
+    expect([top.reachable, nums(top)]).toEqual([false, [[12_000, 18_000, 22_000, 12_000, 16_000, 20_000], [0, 0, 0, 0, 0, 0]]]);
+    // 混ぜる道のほかの道は、打った割合で変わらない。
+    for (const key of ['sales', 'costs', 'funds']) expect(route(frac, key)).toEqual(route(solved({ goal: 1000 }), key));
+  });
+
+  it('★ 自分で打つ割合が決まるまで (空欄・読めない・範囲の外) は、割合を持たない (mixHeld)。選択欄の値は、字の無い形', () => {
+    const of = (mix: unknown): GoalAnswer => solveGoal(planOf({ goal: 1000 }), RATES, mix) as GoalAnswer;
+    for (const raw of ['cut:', 'cut:abc', 'cut:0', 'cut:100', 'up:', 'up:1901']) {
+      const a = of(raw);
+      expect([raw, a.mixCut, a.mixUp, a.mixTyped?.pct, mixHeld(a)]).toEqual([raw, null, null, null, true]);
+      // 数えておくのは、同じ割合の道 (面は、その数字を出さない)。
+      expect(route(a, 'both')).toEqual(route(solved({ goal: 1000 }), 'both'));
+    }
+    // 割合が決まっていれば・選択肢から選んだとき・同じ割合のときは、止めない。
+    for (const raw of ['cut:5', 'up:150', 5, 'up5', '', null]) expect([raw, mixHeld(of(raw))]).toEqual([raw, false]);
+    // 選択欄の値: 打った字に依らず、側だけを言う。
+    expect(['cut:', 'cut:12.5', 'cut:abc', 'up:', 'up:150', 'up:x'].map((raw) => mixValue(of(raw)))).toEqual(['cut:', 'cut:', 'cut:', 'up:', 'up:', 'up:']);
   });
 
   it('mixValue: 選択欄のいまの値 (同じ割合は空・費用の割合は数字・売上の割合は up 付き)', () => {
