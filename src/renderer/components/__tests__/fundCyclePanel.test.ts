@@ -12,6 +12,7 @@ import { getRecordStore } from '../../data/store';
 import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, computeFundPlan, type FundPlan, type FundPlanMonth, type FundPlanRates, type FundPlanResult } from '../../data/fundPlan';
 import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
 import { FUND_CYCLE_COLLECTION, MAX_CYCLE_NOTE_CHARS, type CycleMonth, type FundCycle } from '../../data/fundCycle';
+import { CYCLE_MODE_KEY } from '../../data/fundCycleModeStore';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
 import { settleUntil } from '../../__tests__/jsdomWait';
 
@@ -221,6 +222,60 @@ describe('呼び方を変える', () => {
     expect(steps()).toEqual(['done:観察 (済み)', 'done:状況判断 (済み)', 'done:意思決定 (済み)', 'now:行動 (いまここ)']);
     expect(text('[data-cycle-summary]')).toContain('OODA の「行動」の段です。');
     expect(text('[data-cycle-chart="pie"]')).toContain('OODA');
+  });
+
+  it('★ 選んだ呼び方は端末に残り、開き直しても同じ呼び方で見る', async () => {
+    await seed({ t: 1, sales: 90, cause: '理由', action: 'やる事' });
+    await mount();
+    expect(localStorage.getItem(CYCLE_MODE_KEY)).toBeNull();
+    expect(q('[data-cycle-mode-note]')).toBeNull();
+    await click('[data-cycle-mode="ooda"]');
+    expect(localStorage.getItem(CYCLE_MODE_KEY)).toBe('ooda');
+    expect(q('[data-cycle-mode-note]')).toBeNull();
+
+    await act(async () => root!.unmount());
+    await mount();
+    expect(q('[data-cycle-mode="ooda"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('[data-cycle-mode="pdca"]')!.getAttribute('aria-pressed')).toBe('false');
+    expect(steps()).toEqual(['done:観察 (済み)', 'done:状況判断 (済み)', 'done:意思決定 (済み)', 'now:行動 (いまここ)']);
+
+    await click('[data-cycle-mode="pdca"]');
+    expect(localStorage.getItem(CYCLE_MODE_KEY)).toBe('pdca');
+    expect(steps()[0]).toBe('done:計画 (済み)');
+  });
+
+  it('壊れた保存値は PDCA で開く (選び直せる)', async () => {
+    localStorage.setItem(CYCLE_MODE_KEY, 'kaizen');
+    await mount();
+    expect(q('[data-cycle-mode="pdca"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(q('[data-cycle-mode-note]')).toBeNull();
+  });
+
+  it('端末に書けないときは、呼び方は変わり、残せていないことを言う。書けるようになれば消える', async () => {
+    await mount();
+    const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await click('[data-cycle-mode="ooda"]');
+    expect(q('[data-cycle-mode="ooda"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(text('[data-cycle-mode-note]')).toContain('呼び方の選択を、この端末に残せていません。');
+    expect(q('[data-cycle-mode-note]')!.getAttribute('role')).toBe('status');
+    expect(text('[data-cycle-mode-note]').length).toBeGreaterThan('呼び方の選択を、この端末に残せていません。'.length);
+    write.mockRestore();
+    await click('[data-cycle-mode="pdca"]');
+    expect(q('[data-cycle-mode-note]')).toBeNull();
+    expect(localStorage.getItem(CYCLE_MODE_KEY)).toBe('pdca');
+  });
+
+  it('端末の保存領域が読めないときは、PDCA で開き、理由を言う', async () => {
+    localStorage.setItem(CYCLE_MODE_KEY, 'ooda');
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    await mount();
+    read.mockRestore();
+    expect(q('[data-cycle-mode="pdca"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(text('[data-cycle-mode-note]')).toContain('呼び方の選択を、この端末に残せていません。');
   });
 });
 

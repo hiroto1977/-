@@ -113,6 +113,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.charts.period.v1'],
     why: '入口 (readLocalString) を通す。読めなければ「月ごと」で描き、「可視化」の画面がその理由を言う (2026-12-30)。壊れた保存値は sanitizeLinkedPeriod が月ごとへ倒す —— 画面から選び直せる。',
   },
+  'src/renderer/data/fundCycleModeStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.fundCycle.mode.v1'],
+    why: '入口 (readLocalString) を通す。読めなければ PDCA で描き、資金計画の輪の面がその理由を言う (2026-12-31)。壊れた保存値は sanitizeCycleMode が PDCA へ倒す —— 面から選び直せる。',
+  },
   'src/renderer/data/consumptionInputs.ts': {
     policy: 'three-state',
     keys: ['servicehub.consumptionInputs.v1'],

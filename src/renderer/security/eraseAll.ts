@@ -81,6 +81,7 @@ export const ERASE_LOCAL_STORAGE_KEYS: readonly string[] = [
   'servicehub.consumptionInputs.v1',
   'servicehub.dailyCheckRest.v1',
   'servicehub.charts.period.v1',
+  'servicehub.fundCycle.mode.v1',
   'servicehub.businessKit.v1',
   'teamradar.state',
   'servicehub.talent.state.v1',
