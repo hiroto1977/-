@@ -274,6 +274,25 @@ describe('useCollection', () => {
     h.unmount();
   });
 
+  it('removeUnlessLatest も差し替え後の collection で確かめて、読み直す (callback deps)', async () => {
+    const h = setup('left');
+    await h.mount();
+    await h.run(() => h.ref.current.add({ name: 'L' }));
+    await h.rerender('right');
+    const store = getRecordStore();
+    const older = await store.insert('right', { name: 'R前' });
+    await store.insert('right', { name: 'R今' });
+    let answer = '';
+    await h.run(async () => {
+      answer = await h.ref.current.removeUnlessLatest(older.id);
+    });
+    // 依存配列が空だと、最初の描画の collection (left) で確かめるので、right の行は「もう無い」になり、消えない。
+    expect(answer).toBe('removed');
+    expect(h.ref.current.records.map((x) => x.data.name)).toEqual(['R今']);
+    expect((await store.list('left')).map((x) => x.data.name)).toEqual(['L']);
+    h.unmount();
+  });
+
   it('auto-loads on mount without a manual reload (mount effect body)', async () => {
     // 事前に store へ直接投入し、effect の自動 reload だけで反映されることを確認する。
     // effect 本体を {} に潰す変異だと loading が落ちず records も空のまま → 撃墜。

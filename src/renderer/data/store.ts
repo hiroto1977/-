@@ -825,7 +825,8 @@ class IndexedDBRecordStore implements RecordStore {
         const tx = db.transaction(STORE, 'readwrite');
         const objects = tx.objectStore(STORE);
         const done = txDone(tx);
-        let latestId = '';
+        // 初期値は置かない (行が 1 件でも在れば、必ず下で入る —— 選んだ行が在る = 行が在る)。
+        let latestId: string | undefined;
         let latestAt = Number.NEGATIVE_INFINITY;
         let found = false;
         let out: RemoveUnlessLatest | undefined;

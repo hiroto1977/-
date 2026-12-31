@@ -11,7 +11,7 @@
   確認の後の削除をこの 1 つで行う (素の `remove` は呼ばない)。訊く前の確かめは残している (最新・もう無い行では、訊かずに断る)。
 - 答えが変わる入力: 確認の窓を開いている間に、選んだ行が最新になっていた・消されていたときだけ (「消しました」→「いま使っている計画なので消しません」「もうありません」)。それ以外は変わらない。
 - 「最新」の決め方は、画面の採用 (`latestRecord`) と同じ (作った時刻が最も新しい行・同じ時刻なら index の順で先の行)。
-- 検査: `storeRemoveUnlessLatest.test.ts` (新規 10 件)・`useLatestForm.test.ts` (+2 件)・`useCollection.test.ts` (+1 件)・`useCollectionFailure.test.ts` (+1 件)。
+- 検査: `storeRemoveUnlessLatest.test.ts` (新規 10 件)・`useLatestForm.test.ts` (+2 件)・`useCollection.test.ts` (+2 件)・`useCollectionFailure.test.ts` (+1 件)。
   台帳: `editResultCensus` / `latestAdoptionCensus` (採用する collection から消す口は `removeUnlessLatest` だけ) / `storeWriteRejectionCensus` / `storeChangeNotification`。
   実機の検査は足していない (863 件のまま —— 画面の文と操作は変わらない)。
 - まだやっていないこと: 別々の行を同時に消す 2 つの画面は、今までどおりどちらも消える (どちらも、その時点で最新ではない)。
