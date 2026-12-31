@@ -397,3 +397,120 @@ describe('useLatestForm —— 欄とは別の書き込み (applyToLatest)', () 
     expect(ok, '別の画面の保存 (人件費 71) を古い欄で覆った').toBe(false);
   });
 });
+
+describe('useLatestForm —— 最新より前の保存を 1 件消す (removeEarlier · 2026-12-31)', () => {
+  /** 3 回保存した状態で開く (古い順に 5・6・7)。返すのは、古い順の id。 */
+  async function threeSaves(): Promise<readonly string[]> {
+    const store = getRecordStore();
+    const ids: string[] = [];
+    for (const n of [5, 6, 7]) ids.push((await store.insert(C, { declineWarnStreak: n, laborShareWarnPct: 70 })).id);
+    await mount();
+    await settleUntil(() => ref.current.ready && ref.current.records.length === 3, '保管層が答える');
+    return ids;
+  }
+  const streaks = async (): Promise<number[]> => (await getRecordStore().list<Saved>(C)).map((r) => r.data.declineWarnStreak).sort();
+  async function remove(id: string, ask: () => boolean): Promise<string> {
+    let answer = '';
+    await act(async () => {
+      answer = await ref.current.removeEarlier(id, ask);
+    });
+    return answer;
+  }
+
+  it('★ 前の保存を消す: その行だけが消え、最新・欄・欄の元は変わらない', async () => {
+    const [oldest, middle] = await threeSaves();
+    const [base, form] = [ref.current.base, ref.current.form];
+    const ask = vi.fn(() => true);
+    expect(await remove(middle!, ask)).toBe('removed');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await streaks()).toEqual([5, 7]);
+    await settleUntil(() => ref.current.records.length === 2, '消した行が写しから消える');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(7);
+    expect(ref.current.base).toBe(base);
+    expect(ref.current.form).toBe(form);
+    expect([ref.current.dirty, ref.current.changed]).toEqual([false, false]);
+    // いちばん古い行も消せる。
+    expect(await remove(oldest!, () => true)).toBe('removed');
+    expect(await streaks()).toEqual([7]);
+  });
+
+  it('★ 最新の行は消さない (訊きもしない)', async () => {
+    const ids = await threeSaves();
+    const ask = vi.fn(() => true);
+    expect(await remove(ids[2]!, ask)).toBe('latest');
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([5, 6, 7]);
+  });
+
+  it('★ 「最新か」は、写しではなく保管層の今で決める (別の画面で新しい行が消えて、選んだ行が最新になっていた)', async () => {
+    const ids = await threeSaves();
+    // 写しを止めてから、別の画面が最新 (7) を消す: 写しの上では、6 はまだ「前の保存」。
+    const store = getRecordStore();
+    const original = store.list.bind(store);
+    const stale = await original<Saved>(C);
+    vi.spyOn(store, 'list').mockImplementationOnce((async () => stale) as typeof store.list);
+    await act(async () => {
+      await store.remove(ids[2]!);
+    });
+    expect(ref.current.records).toHaveLength(3);
+    const ask = vi.fn(() => true);
+    expect(await remove(ids[1]!, ask)).toBe('latest');
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([5, 6]);
+    // 断ったら、写しを読み直す (選ぶ欄が、保管層の今に合う)。
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(6);
+  });
+
+  it('★ もう無い行で断ったときも、写しを読み直す (写しが古いままでも、消えた行が残らない)', async () => {
+    const ids = await threeSaves();
+    const store = getRecordStore();
+    const stale = await store.list<Saved>(C);
+    vi.spyOn(store, 'list').mockImplementationOnce((async () => stale) as typeof store.list);
+    await act(async () => {
+      await store.remove(ids[0]!);
+    });
+    expect(ref.current.records).toHaveLength(3);
+    expect(await remove(ids[0]!, () => true)).toBe('gone');
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+    expect(ref.current.records.map((r) => r.id)).not.toContain(ids[0]);
+  });
+
+  it('訊かれて、やめたら消さない', async () => {
+    const ids = await threeSaves();
+    const ask = vi.fn(() => false);
+    expect(await remove(ids[0]!, ask)).toBe('declined');
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(await streaks()).toEqual([5, 6, 7]);
+  });
+
+  it('もう無い行 (別の画面で消された・知らない id) は gone で、訊かない。空の保管層でも gone', async () => {
+    const ids = await threeSaves();
+    await act(async () => {
+      await getRecordStore().remove(ids[0]!);
+    });
+    const ask = vi.fn(() => true);
+    expect(await remove(ids[0]!, ask)).toBe('gone');
+    expect(await remove('no-such-id', ask)).toBe('gone');
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([6, 7]);
+    await act(async () => {
+      await getRecordStore().remove(ids[1]!);
+      await getRecordStore().remove(ids[2]!);
+    });
+    expect(await remove(ids[1]!, ask)).toBe('gone');
+  });
+
+  it('★ 保管層を読めなければ、消さない (どれが最新か確かめられない)', async () => {
+    const ids = await threeSaves();
+    const store = getRecordStore();
+    const removeSpy = vi.spyOn(store, 'remove');
+    vi.spyOn(store, 'list').mockRejectedValueOnce(new Error('読めない'));
+    const ask = vi.fn(() => true);
+    expect(await remove(ids[0]!, ask)).toBe('unreadable');
+    expect(ask).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    vi.restoreAllMocks();
+    expect(await streaks()).toEqual([5, 6, 7]);
+  });
+});

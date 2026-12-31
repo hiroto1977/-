@@ -261,6 +261,10 @@ const SITES: readonly Site[] = [
     why: '欄の元になる最新。collection は呼び手が渡す (呼び口は下の `useLatestForm` の行が数える)。',
   },
   {
+    file: 'src/renderer/data/useLatestForm.ts', fn: 'removeEarlier', callee: L, arg: null, kind: 'mechanism',
+    why: '前の保存を消す前に、保管層の今の最新を読み、選んだ行が最新なら消さない (2026-12-31)。写しではなく読み直した行から選ぶ。',
+  },
+  {
     file: 'src/renderer/data/nextActionSources.ts', fn: 'nextActionsFrom', callee: L, arg: null, kind: 'adopts',
     constant: 'HIGHLIGHT_SETTINGS_COLLECTION',
     why: '「今やること」の組み立て (ホームと AI コンシェルジュ) が、連続下落を知らせ始める期数を経営サマリーと同じ保存値から読む (読みだけ —— 欄は持たない)。',
@@ -460,11 +464,20 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     expect([...new Set(uses.map(key))].sort(), JSON.stringify(uses, null, 1)).toEqual([...new Set(PLAIN_WRITE_LEDGER.map(key))].sort());
   });
 
-  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かない', () => {
+  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かず、消すのは removeEarlier の remove だけ (最新でないと確かめた行)', () => {
     const text = stripComments(src(`${ROOT}/data/useLatestForm.ts`));
     const used = [...text.matchAll(/\bcol\.(\w+)/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThanOrEqual(3);
-    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest'].includes(m))).toEqual([]);
+    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'remove', 'reload'].includes(m))).toEqual([]);
+    // remove は 1 か所だけで、その前に「最新なら消さない」の門が在る (同じ関数の中で、門 → 訊く → 消す の順)。
+    expect([...text.matchAll(/\bcol\.remove\(/g)]).toHaveLength(1);
+    const body = text.slice(text.indexOf('async removeEarlier('));
+    // 門: 読み直した行の最新が選んだ id なら 'latest' と決め、断って返す (`return refused`) —— その後に訊き、その後に消す。
+    const [gate, refusal, asked, removed] = [body.indexOf("latestRecord(rows)?.id === id ? 'latest'"), body.indexOf('return refused'), body.indexOf('ask()'), body.indexOf('col.remove(')];
+    expect(gate).toBeGreaterThan(0);
+    expect(refusal).toBeGreaterThan(gate);
+    expect(asked).toBeGreaterThan(refusal);
+    expect(removed).toBeGreaterThan(asked);
   });
 
   it('★ 状態の初期値に写しを置く所は台帳と一致する (両方向)', () => {

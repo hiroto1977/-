@@ -2254,6 +2254,23 @@ async function fundPlanSuite(browser) {
   ok(startChange.includes('決めていない') && outcomeCount === 6, `fundPlan: 前に保存した計画との差に、変えた欄と結果の数字が並ぶ (実際 ${startChange.replace(/\s+/g, ' ')} / 結果 ${outcomeCount} 行)`);
   const historyWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-history], [data-fund-history] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(historyWide === 0, `fundPlan: 前に保存した計画との差が幅 360px で右へはみ出さない (実際 ${historyWide} 件)`);
+  // 前の保存を 1 件消す (2026-12-31): 確かめの窓に「はい」と答えると、選ぶ欄が 1 件減り、消したことを言う。いまの計画の欄は変わらない。
+  const picksBefore = await page.locator('[data-fund-history-pick] option').count();
+  const ownBefore = await page.getByLabel('自己資金 (万円)').inputValue();
+  let asked = '';
+  page.once('dialog', (d) => {
+    asked = d.message();
+    void d.accept();
+  });
+  await page.locator('[data-fund-history-remove]').click();
+  await page.waitForSelector('[data-fund-history-removed]', { timeout: 15000 });
+  const removedNote = await page.locator('[data-fund-history-removed]').innerText();
+  await page.waitForFunction((n) => document.querySelectorAll('[data-fund-history-pick] option').length === n - 1, picksBefore, { timeout: 15000 });
+  const ownAfter = await page.getByLabel('自己資金 (万円)').inputValue();
+  ok(
+    asked.includes('元に戻せません') && removedNote.includes('に保存した計画を消しました') && ownAfter === ownBefore,
+    `fundPlan: 前の保存を 1 件消すと、確かめてから消え、選ぶ欄が 1 件減る。欄の数字は変わらない (実際 確かめ「${asked.slice(0, 40)}」/ ${removedNote.slice(0, 40)} / 選ぶ欄 ${picksBefore} → ${picksBefore - 1} / 自己資金 ${ownBefore} → ${ownAfter})`,
+  );
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7172,7 +7189,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 30],
+    ['fundPlan', fundPlanSuite, 31],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

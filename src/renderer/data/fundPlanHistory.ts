@@ -7,6 +7,8 @@
  */
 import { parseTimestamp } from '../../shared/isoDate';
 import { localIsoDate } from '../../shared/localDate';
+import { unreadableForJudgementNote } from './readCollectionNow';
+import type { EarlierRemoval } from './useLatestForm';
 import {
   FUND_PLAN_CHOICES,
   FUND_PLAN_NUMBER_KEYS,
@@ -67,6 +69,27 @@ export function savedAtText(at: number): string {
   const d = parseTimestamp(at);
   if (d === null) return '時刻不明';
   return `${localIsoDate(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** 前の保存を消す前に、確かめる文。消した保存は戻せない (足し直すと、それが「いま保存されている計画」になる)。 */
+export function removeEarlierConfirm(at: number): string {
+  return `${savedAtText(at)} に保存した計画を消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？`;
+}
+
+/** 前の保存を消そうとした後に言う文 (やめたときは何も言わない)。どの保存の話かを、時刻で言う (選ぶ欄は、この後に別の保存へ移りうる)。 */
+export function removeEarlierNote(result: EarlierRemoval, at: number): string | null {
+  switch (result) {
+    case 'removed':
+      return `${savedAtText(at)} に保存した計画を消しました。いま保存されている計画は変わっていません。`;
+    case 'latest':
+      return `消していません。${savedAtText(at)} に保存した計画は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。`;
+    case 'gone':
+      return `消していません。${savedAtText(at)} に保存した計画は、別の画面で既に消されていました。`;
+    case 'unreadable':
+      return unreadableForJudgementNote('保存した計画', 'どれが、いま保存されている計画か');
+    case 'declined':
+      return null;
+  }
 }
 
 export type PlanFieldKey = FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal';

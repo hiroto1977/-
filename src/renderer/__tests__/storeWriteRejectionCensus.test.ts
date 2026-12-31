@@ -126,7 +126,7 @@ const WRITE_SOURCES: readonly WriteSource[] = [
     hook: 'useLatestForm',
     definedIn: 'src/renderer/data/useLatestForm.ts',
     resultType: 'LatestForm',
-    methods: ['applyToLatest', 'save'],
+    methods: ['applyToLatest', 'removeEarlier', 'save'],
   },
   {
     // 水耕栽培の品目の一覧 (2026-11-19)。増減する欄が 2 画面に出るので、読み書きを hook に寄せた。
@@ -157,6 +157,9 @@ const WRAPPER_SITES: Readonly<Record<string, string>> = {
     'WRITE_SOURCES の useCropList の行が、それを呼ぶ所 (品目を増やす・減らす欄 `CropListEditor`) を辿る。',
   'src/renderer/data/useLatestForm.ts :: col.applyToLatest(change)':
     'useLatestForm の applyToLatest が書く (書式を選んだ瞬間の保存 · パス 500)。拒否の返り方は save と同じ。',
+  'src/renderer/data/useLatestForm.ts :: col.remove(id)':
+    'useLatestForm の removeEarlier が、最新より前の保存を 1 件消す (2026-12-31)。拒否は removeEarlier の約束へそのまま返るので、' +
+    'WRITE_SOURCES の useLatestForm の行が、それを呼ぶ所 (資金計画の「前に保存した計画との差」) を辿る。',
 };
 
 /**
