@@ -331,6 +331,27 @@ describe('3年後の目標から逆算する', () => {
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value]).toEqual(['697', '1162', '480']);
   });
 
+  it('★ 輪の「いまの調子」から逆算した道を欄に入れると、計画の欄が変わり、計画は目標に届く (保存はまだ)', async () => {
+    await seedPlan({ goalKind: 'profit', goal: 300 });
+    await mount();
+    await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
+    // 1 か月目の計画は 売上 80.9・仕入れ 28.3・人件費 40・経費 25。売上 8 割・仕入れ 9.2 割・人件費 1.1 倍・経費 0.95 倍の実績を入れる。
+    await set('売上の実績 (万円)', '64.72');
+    await set('仕入れの実績 (万円)', '26.05');
+    await set('人件費の実績 (万円)', '44');
+    await set('経費の実績 (万円)', '23.75');
+    expect(q('[data-goal-track-applied]')).toBeNull();
+    await click('[data-goal-track-apply-route="sales"]');
+    expect(['軽減の売上 1年目', '標準の売上 3年目', '人件費 2年目', '経費 2年目', '原価率 (仕入れ ÷ 売上・%)'].map((l) => field(l).value)).toEqual(['846', '1410', '660', '314', '40.25']);
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の利益は 300 万円です。目標の 300 万円に届いています。');
+    expect(text('[data-goal-track-applied]')).toContain('上の計画の欄に入れました。');
+    // 保存するまで、端末の計画は変わらない。
+    expect((await stored())[0]).toMatchObject({ salesReduced1: 600, costPct: 35 });
+    // 欄の数字をその後に変えたら、入れたとは言わない。
+    await set('自己資金 (万円)', '501');
+    expect(q('[data-goal-track-applied]')).toBeNull();
+  });
+
   it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {
     await seedPlan();
     await mount();

@@ -12,7 +12,7 @@ import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLates
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
-import { solveGoal, type GoalRoute } from '../data/fundGoal';
+import { solveGoal } from '../data/fundGoal';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -146,9 +146,9 @@ export function FundPlanPage() {
     setSaved(false);
   };
 
-  /** 逆算した道の数字を、計画の欄へ入れる (変わった欄だけ。保存はしない)。 */
-  const applyRoute = (route: GoalRoute): void => {
-    plan.update((f) => ({ ...f, ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.filter((k) => route.plan[k] !== current[k]).map((k) => [k, String(route.plan[k])])) }));
+  /** 逆算した計画の数字を、計画の欄へ入れる (変わった欄だけ。保存はしない)。 */
+  const applyPlan = (target: FundPlan): void => {
+    plan.update((f) => ({ ...f, ...Object.fromEntries(FUND_PLAN_NUMBER_KEYS.filter((k) => target[k] !== current[k]).map((k) => [k, String(target[k])])) }));
     setSaved(false);
   };
 
@@ -251,7 +251,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={applyRoute} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} />
               </Section>
             )}
             <Section title="現金はどうなるか">
@@ -300,7 +300,7 @@ export function FundPlanPage() {
             </Section>
 
             <Section title="計画と実績の輪 (PDCA / OODA)">
-              <FundCyclePanel plan={current} rates={rates} result={asPlanned} today={localIsoDate()} />
+              <FundCyclePanel plan={current} rates={rates} result={asPlanned} today={localIsoDate()} onApply={applyPlan} />
             </Section>
 
             <Section title="もし、こうなったら">

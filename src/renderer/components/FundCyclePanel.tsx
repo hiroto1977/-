@@ -15,7 +15,7 @@ import { useLatestForm } from '../data/useLatestForm';
 import { fireReported } from '../data/deviceStoreFailure';
 import { refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
 import { clampToCeiling } from '../../shared/inputCeiling';
-import { goalProgress } from '../data/fundGoal';
+import { goalProgress, paceApplies, sameNumbers } from '../data/fundGoal';
 import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlan, type FundPlanRates, type FundPlanResult } from '../data/fundPlan';
 import {
   CYCLE_ITEMS,
@@ -74,12 +74,27 @@ const MODES = Object.keys(CYCLE_MODES) as CycleMode[];
 const STEP_MARK = { done: '✓', now: '▶', todo: '・' } as const;
 const STEP_WORD = { done: '済み', now: 'いまここ', todo: 'これから' } as const;
 
-export function FundCyclePanel({ plan, rates, result, today }: { plan: FundPlan; rates: FundPlanRates; result: FundPlanResult; today: string }): ReactElement {
+export function FundCyclePanel({
+  plan,
+  rates,
+  result,
+  today,
+  onApply,
+}: {
+  plan: FundPlan;
+  rates: FundPlanRates;
+  result: FundPlanResult;
+  today: string;
+  /** 見込みから逆算した道の数字を、計画の欄へ入れる (保存はしない)。 */
+  onApply: (target: FundPlan) => void;
+}): ReactElement {
   const cycle = useLatestForm<FundCycle, FundCycleForm>(FUND_CYCLE_COLLECTION, fundCycleForm);
   const submit = useSubmitGuard();
   const [mode, setMode] = useState<CycleMode>('pdca');
   const [picked, setPicked] = useState<number | null>(null);
   const [saved, setSaved] = useState(false);
+  // 欄へ入れた計画 (その数字が欄に在る間だけ、入れたことを言う)。
+  const [applied, setApplied] = useState<FundPlan | null>(null);
 
   const months = useMemo(() => cycleMonths(cycle.form), [cycle.form]);
   // いま回している月は、保存してある記録から決める (打っている途中で、見ている月が次へ動かないように)。
@@ -95,6 +110,7 @@ export function FundCyclePanel({ plan, rates, result, today }: { plan: FundPlan;
   const summary = cycleSummary(result, months, t, mode, plan.start);
   // 利益の目標は、資金計画の計算をくり返し呼ぶ (逆算)。打つたびに数え直さないよう、入力が変わったときだけ。
   const track = useMemo(() => goalProgress(plan, rates, result, months), [plan, rates, result, months]);
+  const applies = useMemo(() => paceApplies(plan, rates, result, months), [plan, rates, result, months]);
   const progress = cycleProgress(months[t - 1] ?? null, mode);
   const name = planMonthLabel(plan.start, t, true);
   const { steps } = CYCLE_MODES[mode];
@@ -282,6 +298,34 @@ export function FundCyclePanel({ plan, rates, result, today }: { plan: FundPlan;
           <div role="status">
             {track.lines.map((line) => <p key={line} data-goal-track-line style={{ fontSize: 13, margin: '0 0 4px' }}>{line}</p>)}
           </div>
+          {applies.length > 0 && (
+            <div data-goal-track-apply style={{ margin: '4px 0 8px' }}>
+              <div style={ROW}>
+                {applies.map((a) => (
+                  <button
+                    key={a.key}
+                    type="button"
+                    data-goal-track-apply-route={a.key}
+                    aria-label={`いまの調子から「${a.label}」道の数字を計画の欄に入れる`}
+                    onClick={() => {
+                      onApply(a.plan);
+                      setApplied(a.plan);
+                    }}
+                  >
+                    {a.label}道を欄に入れる
+                  </button>
+                ))}
+              </div>
+              <p style={NOTE}>
+                押すと、いまの調子に合わせた数字 (売上・原価率・人件費・経費) に、選んだ道の分を足した計画が、上の計画の欄に入ります。保存するまで、計画は変わりません。
+              </p>
+            </div>
+          )}
+          {applied !== null && sameNumbers(plan, applied) && (
+            <p role="status" data-goal-track-applied style={{ fontSize: 13, margin: '0 0 8px' }}>
+              上の計画の欄に入れました。数字を確かめて、計画を保存すると、次の輪からこの計画と比べます。
+            </p>
+          )}
           {track.series.length > 0 && (
             <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
               <LineChartView series={track.series} unit="万円" title="月末の現金の計画・実績と、目標の線（3 年ぶん）" options={{ width: 320, height: 200, xLabels: track.labels }} />

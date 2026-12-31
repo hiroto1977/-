@@ -14,7 +14,7 @@
 
 import { nonNeg } from '../../shared/num';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
-import { YEARS, computeFundPlan, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult } from './fundPlan';
+import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult } from './fundPlan';
 
 export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
@@ -195,6 +195,27 @@ function withRaw(p: FundPlan, keys: readonly FundPlanNumberKey[], by: number): P
 
 const pacePct = (ratio: number): string => `${Math.round(ratio * 100)}%`;
 
+interface PaceForecast {
+  /** 調子を言う句 (実績の在る項目だけ)。 */
+  readonly said: readonly string[];
+  /** いまの調子に置き直した計画 (丸めていない)。 */
+  readonly paced: FundPlan;
+  /** その計画での 3 年目の利益と、届く道。 */
+  readonly answer: GoalAnswer;
+  /** 目標に足りない額 (万円に丸めた数。0 以下なら届く見込み)。 */
+  readonly short: number;
+}
+
+/** いまの調子が 3 年目まで続いたときの見込み。実績がどの項目にも無ければ null。目標 (0 より大きい) は呼ぶ側が確かめる。 */
+function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): PaceForecast | null {
+  const pace = cyclePace(result, months);
+  const said = PACE_ITEMS.flatMap((k) => (pace[k] === null ? [] : [`${PACE_ITEM_LABELS[k]}は計画の ${pacePct(pace[k])}`]));
+  if (said.length === 0) return null;
+  const paced = planAtPace(p, pace);
+  const answer = solveGoal({ ...paced, goalKind: 'profit' }, rates) as GoalAnswer;
+  return { said, paced, answer, short: Math.round(nonNeg(p.goal) - answer.current) };
+}
+
 /**
  * 利益の目標 (3 年目の、税金を引いた後の利益) に、実績がどこまで来ているか。目標を決めていなければ null。
  * 実績を入れた月の調子 (実績 ÷ 計画) が 3 年目まで続くと置いて、いつもの資金計画の計算で 3 年目の利益を数え直す。
@@ -207,17 +228,14 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
     { label: CYCLE_GOAL_LABEL, value: goal },
     { label: CYCLE_PLAN_LABEL, value: goalMetric(result, 'profit') },
   ];
-  const pace = cyclePace(result, months);
-  const said = PACE_ITEMS.flatMap((k) => (pace[k] === null ? [] : [`${PACE_ITEM_LABELS[k]}は計画の ${pacePct(pace[k])}`]));
-  if (said.length === 0) {
+  const f = atPace(p, rates, result, months);
+  if (f === null) {
     return { lines: ['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。'], series: [], labels: [], bars: head };
   }
-  const paced = planAtPace(p, pace);
-  const answer = solveGoal({ ...paced, goalKind: 'profit' }, rates) as GoalAnswer;
+  const { said, paced, answer, short } = f;
   const lines = [
     `実績を入れた月の調子 (${said.join('・')}) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
   ];
-  const short = Math.round(goal - answer.current);
   if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
   else {
     lines.push(`目標の ${manText(goal)} 万円に ${manText(short)} 万円足りません。`);
@@ -237,6 +255,37 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
     );
   }
   return { lines, series: [], labels: [], bars: [...head, { label: PACE_LABEL, value: answer.current }] };
+}
+
+/** 見込みから逆算した道を、計画の欄へ入れられる形にした物。 */
+export interface PaceApply {
+  readonly key: GoalRouteKey;
+  readonly label: string;
+  /** 欄に入れる計画 (金額は万円の整数・原価率は小数 2 桁まで)。 */
+  readonly plan: FundPlan;
+}
+
+/** いまの調子の計画を、欄に入れられる数へ丸める (金額は万円の整数・原価率は小数 2 桁)。 */
+function enterable(p: FundPlan): FundPlan {
+  return { ...withKeys(p, [...SALES_KEYS, ...COST_KEYS], (v) => Math.round(v)), costPct: Math.round(nonNeg(p.costPct) * 100) / 100 };
+}
+
+/**
+ * 利益の目標に、いまの調子では足りないとき、届く道を計画の欄へ入れられる形で返す (届く道だけ)。
+ * いまの調子に置き直した計画を欄に入れられる数へ丸めてから、もう一度逆算する (欄に入れた計画が、目標に届くように)。
+ * 現金の目標・目標なし・実績なし・届く見込みのときは空。どの道を入れるかは利用者が決める。
+ */
+export function paceApplies(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): readonly PaceApply[] {
+  if (p.goalKind !== 'profit' || nonNeg(p.goal) === 0) return [];
+  const f = atPace(p, rates, result, months);
+  if (f === null || f.short <= 0) return [];
+  const answer = solveGoal({ ...enterable(f.paced), goalKind: 'profit' }, rates) as GoalAnswer;
+  return answer.routes.flatMap((r) => (r.reachable ? [{ key: r.key, label: GOAL_ROUTE_LABELS[r.key], plan: r.plan }] : []));
+}
+
+/** 計画の数の欄が、どれも同じか (欄へ入れた数字が、いまも欄に在るかを見る)。 */
+export function sameNumbers(a: FundPlan, b: FundPlan): boolean {
+  return FUND_PLAN_NUMBER_KEYS.every((k) => a[k] === b[k]);
 }
 
 /** 3 年後の目標までの進み具合 (目標の種類で、比べ方を分ける)。目標を決めていなければ null。 */

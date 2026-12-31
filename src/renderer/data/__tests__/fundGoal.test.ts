@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
-import { FUND_PLAN_EXAMPLE, computeFundPlan, type FundPlan, type FundPlanRates } from '../fundPlan';
+import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, computeFundPlan, type FundPlan, type FundPlanRates } from '../fundPlan';
 import type { CycleMonth } from '../fundCycle';
 import {
   GOAL_ROUTE_KEYS,
@@ -15,8 +15,10 @@ import {
   PACE_LABEL,
   cyclePace,
   goalProgress,
+  paceApplies,
   planAtPace,
   profitTrack,
+  sameNumbers,
   goalHeadline,
   goalMetric,
   goalRouteLines,
@@ -321,6 +323,69 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(profitTrack(P, RATES, R, months(month(1, { labor: m1.labor * 3 })))!.lines[2]).toBe(
       'この調子から目標に届くには、売上をさらに 140% 増やすか、人件費と経費をさらに 70% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
     );
+  });
+
+  /** 計画の数の欄のうち、元の計画から変わった欄だけ。 */
+  const moved = (plan: FundPlan, base: FundPlan = P): Record<string, number> => Object.fromEntries(FUND_PLAN_NUMBER_KEYS.filter((k) => plan[k] !== base[k]).map((k) => [k, plan[k]]));
+  const profit3 = (plan: FundPlan): number => computeFundPlan(plan, RATES).years[2]!.afterTax;
+
+  it('paceApplies: 計画どおりの実績なら、いまの計画から逆算した道と同じ数字を、欄に入れられる形で返す', () => {
+    const applies = paceApplies(P, RATES, R, AS_PLANNED);
+    expect(applies.map((a) => [a.key, a.label])).toEqual([['sales', '売上を増やす'], ['costs', '人件費と経費を減らす']]);
+    expect(applies.map((a) => a.plan)).toEqual(solved({ goalKind: 'profit', goal: 300 }).routes.map((r) => r.plan));
+    expect(applies.map((a) => moved(a.plan))).toEqual([
+      { salesReduced1: 750, salesReduced2: 1125, salesReduced3: 1375, salesStandard1: 750, salesStandard2: 1000, salesStandard3: 1250 },
+      { labor1: 337, labor2: 422, labor3: 506, other1: 211, other2: 232, other3: 253 },
+    ]);
+    for (const a of applies) expect(profit3(a.plan)).toBeGreaterThanOrEqual(300);
+  });
+
+  it('paceApplies: いまの調子に置き直した数字を、万円の整数 (原価率は小数 2 桁) に丸めてから逆算する', () => {
+    // 売上 8 割・仕入れ 9 割・人件費 1.1 倍・経費 0.95 倍。原価率は 35 × 0.9 ÷ 0.8 = 39.375 → 39.38。経費の 2 年目は 330 × 0.95 = 313.5 → 314。
+    const applies = paceApplies(P, RATES, R, months(month(1, { sales: m1.sales * 0.8, cost: m1.cost * 0.9, labor: m1.labor * 1.1, other: m1.other * 0.95 })));
+    expect(applies.map((a) => moved(a.plan))).toEqual([
+      {
+        costPct: 39.38,
+        salesReduced1: 833, salesReduced2: 1250, salesReduced3: 1528, salesStandard1: 833, salesStandard2: 1111, salesStandard3: 1389,
+        labor1: 528, labor2: 660, labor3: 792, other1: 285, other2: 314, other3: 342,
+      },
+      {
+        costPct: 39.38,
+        salesReduced1: 480, salesReduced2: 720, salesReduced3: 880, salesStandard1: 480, salesStandard2: 640, salesStandard3: 800,
+        labor1: 200, labor2: 250, labor3: 301, other1: 108, other2: 119, other3: 129,
+      },
+    ]);
+    // 欄に入れた計画は、目標に届く。
+    for (const a of applies) expect(profit3(a.plan)).toBeGreaterThanOrEqual(300);
+    // 目標の種類と額・始める月は、そのまま。
+    expect(applies.map((a) => [a.plan.goalKind, a.plan.goal, a.plan.start])).toEqual([['profit', 300, P.start], ['profit', 300, P.start]]);
+  });
+
+  it('paceApplies: 届く道だけを返す', () => {
+    const only = (goal: number): string[] => paceApplies(planOf({ goalKind: 'profit', goal }), RATES, R, months(month(1, { sales: m1.sales }))).map((a) => a.key);
+    expect(only(2000)).toEqual(['sales']);
+    expect(only(100_000)).toEqual([]);
+  });
+
+  it('paceApplies: 現金の目標・目標なし・実績なし・届く見込みのときは空', () => {
+    expect(paceApplies(planOf({ goalKind: 'cash', goal: 300 }), RATES, R, AS_PLANNED)).toEqual([]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 0 }), RATES, R, AS_PLANNED)).toEqual([]);
+    expect(paceApplies(P, RATES, R, months())).toEqual([]);
+    const fast = months(month(1, { sales: m1.sales * 1.5 }));
+    expect(paceApplies(P, RATES, R, fast)).toEqual([]);
+    // 丸めて 0 万円の差 (見込み 789.0…・目標 789.4) は「届く見込み」なので空。1 万円足りなければ出す。
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, fast)).toEqual([]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs']);
+    // 計画どおりの実績 (見込み 88.78…) で目標 89: 丸めて 0 万円の差なので「届く見込み」。逆算すれば道は出るが、出さない。
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)!.lines[1]).toBe('目標の 89 万円に届く見込みです。');
+    expect(solved({ goalKind: 'profit', goal: 89 }).routes.length).toBeGreaterThan(0);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)).toEqual([]);
+  });
+
+  it('sameNumbers: 計画の数の欄がどれも同じときだけ true (目標・始める月・選びは見ない)', () => {
+    expect(sameNumbers(P, { ...P })).toBe(true);
+    expect(sameNumbers(P, { ...P, goal: 999, goalKind: 'cash', start: '2030-01', growth: 'flat' } as FundPlan)).toBe(true);
+    for (const k of FUND_PLAN_NUMBER_KEYS) expect(sameNumbers(P, { ...P, [k]: P[k] + 1 }), k).toBe(false);
   });
 
   it('goalProgress: 目標の種類で、比べ方を分ける', () => {
