@@ -126,7 +126,7 @@ const WRITE_SOURCES: readonly WriteSource[] = [
     hook: 'useLatestForm',
     definedIn: 'src/renderer/data/useLatestForm.ts',
     resultType: 'LatestForm',
-    methods: ['applyToLatest', 'removeEarlier', 'save'],
+    methods: ['applyToLatest', 'removeAllEarlier', 'removeEarlier', 'save'],
   },
   {
     // 水耕栽培の品目の一覧 (2026-11-19)。増減する欄が 2 画面に出るので、読み書きを hook に寄せた。
@@ -160,6 +160,9 @@ const WRAPPER_SITES: Readonly<Record<string, string>> = {
   'src/renderer/data/useLatestForm.ts :: col.removeUnlessLatest(id)':
     'useLatestForm の removeEarlier が、最新より前の保存を 1 件消す (2026-12-31 · 最新でなければ消す口)。拒否は removeEarlier の約束へそのまま返るので、' +
     'WRITE_SOURCES の useLatestForm の行が、それを呼ぶ所 (資金計画の「前に保存した計画との差」) を辿る。',
+  'src/renderer/data/useLatestForm.ts :: col.removeUnlessLatest(r.id)':
+    'useLatestForm の removeAllEarlier が、最新より前の保存を 1 件ずつ全部消す (2026-12-31 · 同じ「最新でなければ消す」の口)。拒否は removeAllEarlier の約束へ' +
+    'そのまま返るので、WRITE_SOURCES の useLatestForm の行が、それを呼ぶ所 (資金計画の「前の保存を全部消す」) を辿る。',
 };
 
 /**

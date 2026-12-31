@@ -10,6 +10,8 @@ import {
   hiddenEarlierCount,
   outcomeRows,
   planChanges,
+  removeAllEarlierConfirm,
+  removeAllEarlierNote,
   removeEarlierConfirm,
   removeEarlierNote,
   savedAtText,
@@ -110,6 +112,25 @@ describe('前の保存を消すときの文', () => {
       '保存した計画を読めなかったため、処理を中止しました（どれが、いま保存されている計画かを確かめられません）。画面を開き直してから、もう一度お試しください。',
     );
     expect(removeEarlierNote('declined', AT)).toBeNull();
+  });
+});
+
+describe('前の保存を全部消すときの文', () => {
+  it('消す前に確かめる文: 件数・元に戻せないこと・いまの計画と欄は変わらないことを言う', () => {
+    expect(removeAllEarlierConfirm(3)).toBe('前に保存した計画を、3 件すべて消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？');
+  });
+
+  it('消そうとした後の文: 消した件数を言い、消さなかった分が在ればそれも言う。やめたときは何も言わない', () => {
+    expect(removeAllEarlierNote({ status: 'removed', removed: 3, asked: 3 })).toBe('前に保存した計画を 3 件消しました。いま保存されている計画は変わっていません。');
+    expect(removeAllEarlierNote({ status: 'removed', removed: 2, asked: 3 })).toBe(
+      '前に保存した計画を 2 件消しました (1 件は、別の画面で既に消されていたか、いま保存されている計画になっていたので、消していません)。いま保存されている計画は変わっていません。',
+    );
+    expect(removeAllEarlierNote({ status: 'removed', removed: 0, asked: 2 })).toBe(
+      '前に保存した計画を 0 件消しました (2 件は、別の画面で既に消されていたか、いま保存されている計画になっていたので、消していません)。いま保存されている計画は変わっていません。',
+    );
+    expect(removeAllEarlierNote({ status: 'none' })).toBe('消していません。前に保存した計画は、もうありません。');
+    expect(removeAllEarlierNote({ status: 'unreadable' })).toBe(removeEarlierNote('unreadable', 0));
+    expect(removeAllEarlierNote({ status: 'declined' })).toBeNull();
   });
 });
 

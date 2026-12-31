@@ -51,6 +51,16 @@ import { useCollection, type LatestApply } from './useCollection';
  */
 export type EarlierRemoval = 'removed' | 'declined' | 'latest' | 'gone' | 'unreadable';
 
+/**
+ * `removeAllEarlier` の答え (2026-12-31)。
+ * `removed` = 訊いてから消した (訊いた `asked` 件のうち、消したのは `removed` 件。足りない分は、訊いている間に
+ * 別の画面で消されたか、最新になった行) / `none` = 最新より前の保存が無かった / `declined` = 訊かれて、やめた /
+ * `unreadable` = 保管層を読めなかった (どれが最新か確かめられないので、消さない)。
+ */
+export type EarlierSweep =
+  | { readonly status: 'removed'; readonly removed: number; readonly asked: number }
+  | { readonly status: 'none' | 'declined' | 'unreadable' };
+
 export interface LatestForm<T extends Record<string, unknown>, F> {
   /** 保存されている最新 (無ければ `null`)。表示にもこれを使う。 */
   readonly latest: StoredRecord<T> | null;
@@ -92,6 +102,13 @@ export interface LatestForm<T extends Record<string, unknown>, F> {
    * 最後の「最新か」と削除は、保管層の 1 つの取引 (`store.removeUnlessLatest`)。
    */
   removeEarlier(id: string, ask: () => boolean): Promise<EarlierRemoval>;
+  /**
+   * 最新より前の保存を、全部消す (2026-12-31)。**最新は消さない**。
+   * 消す件数は、写し (`records`) ではなく保管層の今で数え、その件数を `ask` に渡して確かめる (無ければ、訊かずに `none`)。
+   * 消すのは 1 件ずつ、`removeEarlier` と同じ「最新でなければ消す」の口 —— 訊いている間に最新が入れ替わっても、
+   * その時の最新は消さない。欄も、欄の元も触らない。
+   */
+  removeAllEarlier(ask: (count: number) => boolean): Promise<EarlierSweep>;
 }
 
 interface State<T, F> {
@@ -180,6 +197,24 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
       // 別の画面で新しい保存が消えて、選んだ行が最新になっていても、消さずにそう答える。写しは口が読み直す。
       const answered = await col.removeUnlessLatest(id);
       return answered;
+    },
+    async removeAllEarlier(ask) {
+      const rows = await readRecordsNow<T>(collection);
+      if (rows === null) return { status: 'unreadable' };
+      const latestId = latestRecord(rows)?.id;
+      const earlier = rows.filter((r) => r.id !== latestId);
+      if (earlier.length === 0) {
+        // 消す物が無いのに押せたのは、写しが保管層とずれているとき。読み直して、面を今に合わせる。
+        await col.reload();
+        return { status: 'none' };
+      }
+      if (!ask(earlier.length)) return { status: 'declined' };
+      let removed = 0;
+      for (const r of earlier) {
+        const answered = await col.removeUnlessLatest(r.id);
+        if (answered === 'removed') removed += 1;
+      }
+      return { status: 'removed', removed, asked: earlier.length };
     },
   };
 }

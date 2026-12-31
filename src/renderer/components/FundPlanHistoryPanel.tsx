@@ -88,6 +88,7 @@ export function FundPlanHistoryPanel({
   removedNote,
   busy,
   onRemove,
+  onRemoveAll,
 }: {
   /** 保存した計画 (新しい順)。 */
   saved: readonly SavedPlan[];
@@ -104,6 +105,8 @@ export function FundPlanHistoryPanel({
   busy: boolean;
   /** 前の保存を 1 件消す (確かめるのは画面)。 */
   onRemove: (saved: SavedPlan) => void;
+  /** 前の保存を全部消す (件数を数えて確かめるのは画面)。 */
+  onRemoveAll: () => void;
 }): ReactElement {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<string | null>(null);
@@ -171,7 +174,7 @@ export function FundPlanHistoryPanel({
         </p>
       )}
       <p style={{ ...NOTE, margin: '12px 0 6px' }}>
-        比べる相手に選んだ前の保存は、1 件ずつ消せます (消すと元に戻せません)。いま保存されている計画は、ここからは消せません。
+        比べる相手に選んだ前の保存は、1 件ずつ消せます (消すと元に戻せません)。前の保存が 2 件以上あるときは、全部まとめても消せます。いま保存されている計画は、ここからは消せません。
       </p>
       <button
         type="button"
@@ -183,6 +186,14 @@ export function FundPlanHistoryPanel({
       >
         この前の保存を消す
       </button>
+      {saved.length > 2 && (
+        <>
+          {' '}
+          <button type="button" className="ghost" data-fund-history-remove-all aria-label="前に保存した計画を全部消す" disabled={busy} onClick={onRemoveAll}>
+            前の保存を全部消す ({saved.length - 1} 件)
+          </button>
+        </>
+      )}
       {removed}
     </div>
   );

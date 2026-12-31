@@ -550,3 +550,111 @@ describe('useLatestForm —— 最新より前の保存を 1 件消す (removeEa
     expect(await streaks()).toEqual([5, 6, 7]);
   });
 });
+
+
+describe('useLatestForm —— 最新より前の保存を全部消す (removeAllEarlier · 2026-12-31)', () => {
+  async function saves(ns: readonly number[]): Promise<readonly string[]> {
+    const store = getRecordStore();
+    const ids: string[] = [];
+    for (const n of ns) ids.push((await store.insert(C, { declineWarnStreak: n, laborShareWarnPct: 70 })).id);
+    await mount();
+    await settleUntil(() => ref.current.ready && ref.current.records.length === ns.length, '保管層が答える');
+    return ids;
+  }
+  const streaks = async (): Promise<number[]> => (await getRecordStore().list<Saved>(C)).map((r) => r.data.declineWarnStreak).sort();
+  async function sweep(ask: (count: number) => boolean): Promise<unknown> {
+    let answer: unknown = null;
+    await act(async () => {
+      answer = await ref.current.removeAllEarlier(ask);
+    });
+    return answer;
+  }
+
+  it('★ 前の保存を全部消す: 件数を言って訊き、最新だけが残る。欄・欄の元は変わらない', async () => {
+    await saves([5, 6, 7, 8]);
+    const [base, form] = [ref.current.base, ref.current.form];
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask)).toEqual({ status: 'removed', removed: 3, asked: 3 });
+    expect(ask.mock.calls).toEqual([[3]]);
+    expect(await streaks()).toEqual([8]);
+    await settleUntil(() => ref.current.records.length === 1, '消した行が写しから消える');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(8);
+    expect(ref.current.base).toBe(base);
+    expect(ref.current.form).toBe(form);
+    expect([ref.current.dirty, ref.current.changed]).toEqual([false, false]);
+  });
+
+  it('訊かれて、やめたら 1 件も消さない', async () => {
+    await saves([5, 6, 7]);
+    const ask = vi.fn((_count: number) => false);
+    expect(await sweep(ask)).toEqual({ status: 'declined' });
+    expect(ask.mock.calls).toEqual([[2]]);
+    expect(await streaks()).toEqual([5, 6, 7]);
+  });
+
+  it('★ 件数は、写しではなく保管層の今で数える。前の保存がもう無ければ、訊かずにそう答えて、写しを読み直す', async () => {
+    const ids = await saves([5, 6, 7]);
+    const store = getRecordStore();
+    const stale = await store.list<Saved>(C);
+    // 写しを止めてから、別の画面が前の保存を 1 件消す: 写しの上では 2 件だが、訊く件数は 1。
+    vi.spyOn(store, 'list').mockImplementationOnce((async () => stale) as typeof store.list);
+    await act(async () => {
+      await store.remove(ids[0]!);
+    });
+    expect(ref.current.records).toHaveLength(3);
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask)).toEqual({ status: 'removed', removed: 1, asked: 1 });
+    expect(ask.mock.calls).toEqual([[1]]);
+    expect(await streaks()).toEqual([7]);
+    // 前の保存が無くなった後: 写しが古いままでも、訊かずに「無い」と答えて、写しを今に合わせる。
+    const old = await store.insert(C, { declineWarnStreak: 1, laborShareWarnPct: 70 });
+    await settleUntil(() => ref.current.records.length === 2, '足した行が届く');
+    const stale2 = await store.list<Saved>(C);
+    vi.spyOn(store, 'list').mockImplementationOnce((async () => stale2) as typeof store.list);
+    await act(async () => {
+      await store.remove(ref.current.records.find((r) => r.id !== old.id)!.id);
+    });
+    expect(ref.current.records).toHaveLength(2);
+    const ask2 = vi.fn((_count: number) => true);
+    expect(await sweep(ask2)).toEqual({ status: 'none' });
+    expect(ask2).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([1]);
+    await settleUntil(() => ref.current.records.length === 1, '写しが今に合う');
+  });
+
+  it('★ 訊いている間に、別の画面が最新を消したら、その時の最新は消さない (消した件数と、消さなかった件数を答える)', async () => {
+    const ids = await saves([5, 6, 7]);
+    const store = getRecordStore();
+    let elsewhere: Promise<void> = Promise.resolve();
+    const ask = vi.fn((_count: number) => {
+      elsewhere = store.remove(ids[2]!);
+      return true;
+    });
+    // 訊いた 2 件 (5・6) のうち、5 は消える。6 は、7 が消えて最新になったので消さない。
+    expect(await sweep(ask)).toEqual({ status: 'removed', removed: 1, asked: 2 });
+    await act(async () => {
+      await elsewhere;
+    });
+    expect(await streaks()).toEqual([6]);
+    await settleUntil(() => ref.current.records.length === 1, '写しが今に合う');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(6);
+  });
+
+  it('保管層を読めなければ、訊かずに断って、1 件も消さない', async () => {
+    await saves([5, 6]);
+    const store = getRecordStore();
+    vi.spyOn(store, 'list').mockRejectedValueOnce(new Error('読めない'));
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask)).toEqual({ status: 'unreadable' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([5, 6]);
+  });
+
+  it('保存が 1 件だけ・0 件なら、訊かずに「無い」と答える', async () => {
+    await saves([5]);
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask)).toEqual({ status: 'none' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([5]);
+  });
+});
