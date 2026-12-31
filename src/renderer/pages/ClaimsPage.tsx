@@ -15,9 +15,10 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { readRecordsNow, unreadableForJudgementNote, vanishedRecordNote } from '../data/readCollectionNow';
 import { localIsoDate } from '../../shared/localDate';
@@ -62,6 +63,9 @@ import {
   type ClaimCase,
   type ClaimRetentionDays,
 } from '../data/claimCases';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const receivedOfRow = (r: { readonly data: { readonly receivedAt?: unknown } }): unknown => r.data.receivedAt;
 
 const INPUT: CSSProperties = {
   fontSize: 13,
@@ -133,7 +137,7 @@ export function ClaimsPage() {
   const submit = useSubmitGuard();
 
   const { records, add, edit, remove } = useCollection<ClaimCase>(CLAIM_CASES_COLLECTION);
-  const rowWindow = useRowWindow(records);
+  const rowWindow = useYearWindow(records, receivedOfRow);
   const counts = useMemo(() => claimCaseCounts(records.map((r) => r.data)), [records]);
   const today = localIsoDate();
   const breakNote = claimBreakNote(harassmentOn(today, records.map((r) => r.data)));
@@ -366,6 +370,7 @@ export function ClaimsPage() {
           <p data-claim-cases-empty style={MUTED}>まだ記録はありません。</p>
         ) : (
           <>
+            <YearPick label="苦情の記録" {...rowWindow.picker} />
             {rowWindow.visible.map((r) => {
               const v = viewClaimCase(r.data);
               return (

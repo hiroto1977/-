@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import { SNAPSHOT } from '../data/snapshot';
 import { Section, StatusBar } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { useServiceData } from '../hooks/useServiceData';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { vanishedRecordNote } from '../data/readCollectionNow';
 import { displayField } from '../../shared/apiResponse';
@@ -26,6 +27,9 @@ import {
   type A8netRewardEntry,
   type A8netRewardStatus,
 } from '../data/a8netRewards';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const monthOfRow = (r: { readonly data: { readonly month?: unknown } }): unknown => r.data.month;
 
 /**
  * A8.net —— 成果を自分で記録し、確定・未確定の合計を見る (2026-11-19)。
@@ -72,7 +76,7 @@ function Tile({ label, value, sub, name }: { label: string; value: string; sub: 
 export function A8netPage() {
   const { source, status, errorMessage, errorKind, refresh, isConfigured } = useServiceData('a8net', SNAPSHOT.a8net);
   const { records, add, edit, remove } = useCollection<A8netRewardEntry>(A8NET_REWARDS_COLLECTION);
-  const rowWindow = useRowWindow(records);
+  const rowWindow = useYearWindow(records, monthOfRow);
   const summary = useMemo(() => summarizeA8netRewards(records.map((r) => r.data)), [records]);
   const unreadableNote = unreadableA8netRewardsNote(summary.unreadable);
   const [form, setForm] = useState(() => ({ ...EMPTY_FORM, month: isoMonthOf(localIsoDate()) ?? '' }));
@@ -240,6 +244,7 @@ export function A8netPage() {
           )}
 
           <Section title="成果の一覧" count={records.length}>
+            <YearPick label="成果" {...rowWindow.picker} />
             {rowWindow.visible.map((r) => {
               // 一覧は保管層の行をそのまま並べる (読めない行も出すから × で消せる)。
               // だから値は画面の側で型から読む —— 物を素で置くと React が画面ごと落とす。

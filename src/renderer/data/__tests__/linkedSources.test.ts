@@ -72,7 +72,7 @@ describe('売上集計 → 売り先 × 月', () => {
     expect(s.table.cols).toHaveLength(12);
     // 12 か月より前にしか記録の無い売り先は、並べない。
     expect(s.table.rows).toEqual(['Amazon']);
-    expect(s.note).toBe('いちばん新しい 12 か月を描いています（それより前の 3 か月は入れていません）。');
+    expect(s.note).toBe('12 か月ずつ描いています（この範囲より前に 3 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。');
     expect(salesChannelSource([])).toBeNull();
     expect(salesChannelSource([sale('bad', 'base', 1)])).toBeNull();
   });
@@ -119,7 +119,7 @@ describe('KPI 実績 → 事業 × 月の売上高', () => {
   it('月と事業の両方を入れきれないときは、断りを 2 つとも言う', () => {
     const many = Array.from({ length: 7 }, (_, i) => actual('2027-03', `事業${i}`, 10_000));
     const s = kpiUnitSource([...many, actual('2026-01', '事業0', 10_000)])!;
-    expect(s.note).toBe('いちばん新しい 12 か月を描いています（それより前の 3 か月は入れていません）。売上高の大きい 6 事業を描いています（ほかの 1 事業は入れていません）。');
+    expect(s.note).toBe('12 か月ずつ描いています（この範囲より前に 3 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。売上高の大きい 6 事業を描いています（ほかの 1 事業は入れていません）。');
   });
 });
 
@@ -145,7 +145,7 @@ describe('KPI 実績 → 費用 × 月', () => {
     expect(s.table.cols).toHaveLength(12);
     expect(s.table.values[0]![11]).toBe(1);
     expect((s.table.values[0] as (number | null)[]).filter((v) => v !== null)).toEqual([1]);
-    expect(s.note).toBe('いちばん新しい 12 か月を描いています（それより前の 3 か月は入れていません）。');
+    expect(s.note).toBe('12 か月ずつ描いています（この範囲より前に 3 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。');
     expect(kpiCostSource([])).toBeNull();
   });
 });
@@ -190,7 +190,7 @@ describe('プロジェクトの使ったお金 → プロジェクト × 月', (
     expect(s.table.cols).toHaveLength(LINKED_MONTHS_MAX);
     // 並べる月より前の記録は、順位にも額にも入れない (k0 は 1 万円のまま)。
     expect(s.table.values[1]![LINKED_MONTHS_MAX - 1]).toBe(1);
-    expect(s.note).toBe('いちばん新しい 12 か月を描いています（それより前の 3 か月は入れていません）。使った額の大きい 6 件を描いています（ほかの 2 件は入れていません）。');
+    expect(s.note).toBe('12 か月ずつ描いています（この範囲より前に 3 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。使った額の大きい 6 件を描いています（ほかの 2 件は入れていません）。');
   });
 
   it('名前の無いプロジェクトは呼び方を付け、同じ名前は 2 つ目から番号で見分ける', () => {
@@ -204,6 +204,8 @@ describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
   it('計画に入れた額をそのまま並べる (売上は並べない)。仕入れは売上 × 原価率。借入は返済と利息の合計', () => {
     const s = fundPlanSource({ ...FUND_PLAN_EXAMPLE, salesReduced1: 600, salesStandard1: 33, costPct: 35, labor1: 240, other1: 120, repay1: 5, interest1: 7 })!;
     expect(s.id).toBe('own-fund-plan');
+    // 年で決まっている題材は、期間を動かせない。
+    expect([s.older, s.newer, s.back, s.range]).toEqual([0, 0, 0, '']);
     expect(s.label).toBe('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)');
     expect(s.description).toBe('「3年の資金計画」に保存した計画の、年ごとのお金の出ていく先 (計画に入れた額・税込み)。仕入れは売上 × 原価率。税金と設備の投資は入れていません。');
     expect(s.unit).toBe('万円');
@@ -253,17 +255,51 @@ describe('時点のまとめ方 (月・四半期・年)', () => {
   });
 
   it('四半期の並び: 間も抜かず、年をまたぐ。同じ四半期の月は 1 つにまとまる', () => {
-    expect(periodSpan(['2026-08', '2026-09', '2027-05'], 'quarter')).toEqual({ periods: ['2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2'], cut: 0 });
-    expect(periodSpan(['2027-02', 'abc', '2027-13'], 'quarter')).toEqual({ periods: ['2027-Q1'], cut: 0 });
-    expect(periodSpan([], 'quarter')).toEqual({ periods: [], cut: 0 });
+    expect(periodSpan(['2026-08', '2026-09', '2027-05'], 'quarter')).toEqual({ periods: ['2026-Q3', '2026-Q4', '2027-Q1', '2027-Q2'], cut: 0, after: 0, back: 0 });
+    expect(periodSpan(['2027-02', 'abc', '2027-13'], 'quarter')).toEqual({ periods: ['2027-Q1'], cut: 0, after: 0, back: 0 });
+    expect(periodSpan([], 'quarter')).toEqual({ periods: [], cut: 0, after: 0, back: 0 });
   });
 
   it('年の並び: 間の年も抜かない。新しいほうから 12 個まで (月でも四半期でも年でも同じ数)', () => {
-    expect(periodSpan(['2024-12', '2027-01'], 'year')).toEqual({ periods: ['2024', '2025', '2026', '2027'], cut: 0 });
+    expect(periodSpan(['2024-12', '2027-01'], 'year')).toEqual({ periods: ['2024', '2025', '2026', '2027'], cut: 0, after: 0, back: 0 });
     const y = periodSpan(['2010-01', '2027-01'], 'year');
     expect([y.periods.length, y.periods[0], y.periods[11], y.cut]).toEqual([LINKED_MONTHS_MAX, '2016', '2027', 6]);
     const q = periodSpan(['2023-01', '2027-03'], 'quarter');
     expect([q.periods.length, q.periods[0], q.periods[11], q.cut]).toEqual([LINKED_MONTHS_MAX, '2024-Q2', '2027-Q1', 5]);
+  });
+
+  it('前の範囲へ 12 個ずつ戻り、記録が 1 つも無い範囲は飛ばし、いちばん古い範囲で止まる', () => {
+    const months = ['2017-02', '2024-06', '2026-12'];
+    const at = (back: number) => {
+      const s = periodSpan(months, 'month', back);
+      return [s.periods[0], s.periods[s.periods.length - 1], s.cut, s.after, s.back];
+    };
+    expect(at(0)).toEqual(['2026-01', '2026-12', 107, 0, 0]);
+    expect(at(1)).toEqual(['2024-01', '2024-12', 83, 24, 1]);
+    // いちばん古い範囲は、最初の記録の月から (12 個に足りないことがある)。
+    expect(at(2)).toEqual(['2017-02', '2017-12', 0, 108, 2]);
+    expect(at(99)).toEqual(at(2));
+    // 範囲の最後の時点だけに記録があっても、飛ばさない。
+    expect(periodSpan(['2025-12', '2026-12'], 'month', 1)).toEqual({ periods: ['2025-12'], cut: 0, after: 12, back: 1 });
+  });
+
+  it('10 年前の記録まで、どの題材も戻って描ける (範囲の名前と断りも変わる)', () => {
+    const sales: SalesEntry[] = ['2016-12-10', '2026-12-10'].map((date, i) => ({ date, channel: i === 0 ? 'amazon' : 'shopify', amount: (i + 1) * 100_000, orders: 1 }));
+    const kpi: KpiActual[] = ['2016-12', '2026-12'].map((period, i) => ({ period, unit: `店${i}`, revenue: 100_000, cogs: 50_000, advertising: 0, sga: 0, depreciation: 0 }));
+    const own = { sales, actuals: kpi, projects: [{ key: 'p', name: '計画A' }], projectCosts: ['2016-12-01', '2026-12-01'].map((date) => ({ project: 'p', date, amount: 10_000 })), fundPlan: null };
+    const old = ownLinkedSources(own, 'month', 1);
+    expect(old.map((s) => [s.id, s.older, s.newer, s.back, s.range, s.table.cols])).toEqual(
+      ['own-sales-channels', 'own-kpi-units', 'own-kpi-costs', 'own-project-costs'].map((id) => [id, 0, 120, 1, '2016年12月 〜 2016年12月', ['16/12月']]),
+    );
+    expect(old[0]!.table).toMatchObject({ rows: ['Amazon'], values: [[10]] });
+    expect(old[1]!.table).toMatchObject({ rows: ['店0'], values: [[10]] });
+    expect(old[0]!.note).toBe('12 か月ずつ描いています（この範囲より後に 120 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。');
+    expect(ownLinkedSources(own, 'month')[0]).toMatchObject({ older: 109, newer: 0, back: 0, range: '2026年1月 〜 2026年12月' });
+    expect(ownLinkedSources(own, 'quarter')[0]!.range).toBe('2024年1〜3月 〜 2026年10〜12月');
+    expect(ownLinkedSources(own, 'year')[0]).toMatchObject({ older: 0, newer: 0, range: '2016年 〜 2026年' });
+    // 両側に続きがあるときは、両方を言う。
+    const mid = salesChannelSource([...sales, { date: '2021-06-01', channel: 'shopify', amount: 1000, orders: 1 }], 'month', 1)!;
+    expect(mid.note).toContain('この範囲より前に 49 か月・後に 60 か月あります');
   });
 
   it('時点の名前: 四半期は「M〜M月」で、最初と 1〜3 月に年を付ける。年は「YYYY年」', () => {
@@ -309,7 +345,7 @@ describe('時点のまとめ方 (月・四半期・年)', () => {
     expect(q.table.rows).toEqual(['B', 'A']);
     expect(q.table.cols.slice(-2)).toEqual(['27/1〜3月', '4〜6月']);
     expect(q.table.values.map((r) => r.slice(-2))).toEqual([[0, 5], [3, 0]]);
-    expect(q.note).toBe('いちばん新しい 12 四半期を描いています（それより前の 6 四半期は入れていません）。');
+    expect(q.note).toBe('12 四半期ずつ描いています（この範囲より前に 6 四半期あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。');
     expect(projectCostSource(projects, costs, 'year')!.table).toEqual({ rows: ['A', 'B'], cols: ['2023年', '2024年', '2025年', '2026年', '2027年'], values: [[900, 0, 0, 0, 3], [0, 0, 0, 0, 5]] });
     expect(projectCostSource(projects, costs)!.by).toBe('month');
   });

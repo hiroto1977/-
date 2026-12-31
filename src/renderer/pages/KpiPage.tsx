@@ -35,11 +35,12 @@ import { SALES_COLLECTION, readableSalesRows, unreadableSalesRowsNote, type Sale
 import { salesMonths, revenueForMonth } from '../data/salesKpiBridge';
 import { kpiActualsToCsv, kpiActualsFromCsv } from '../data/kpiActualsCsv';
 import { CSV_BOM } from '../data/csv';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { KpiImprovementPanel } from '../components/KpiImprovementPanel';
 import { takeNavigationIntent } from '../navigate';
 import { KPI_VIEWS, type KpiViewKey } from '../data/screenViews';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { LabeledField } from '../components/LabeledField';
 import { UndoBar } from '../components/UndoBar';
 import { budgetComparedRangeLabel, budgetUnmatchedNote, KPI_BUDGETS_COLLECTION, computeBudgetVariance } from '../data/budgetVariance';
@@ -62,6 +63,10 @@ import {
   currentBalanceSheet,
   type BalanceSheet,
 } from '../data/balanceSheet';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const periodOfRow = (r: { readonly data: { readonly period?: unknown } }): unknown => r.data.period;
+const asOfOfRow = (r: { readonly data: { readonly asOf?: unknown } }): unknown => r.data.asOf;
 
 /**
  * **payload の形は写さずに導出する。**
@@ -446,7 +451,7 @@ function ActualsPanel() {
    */
   const readable = useMemo(() => readableKpiRows(records.map((r) => r.data)), [records]);
   // 実績の一覧の窓 (パス 538 · R-3): CSV で入る行数に天井が無いので、全行を描くと画面が止まる。
-  const actualsWindow = useRowWindow(records);
+  const actualsWindow = useYearWindow(records, periodOfRow);
   // 既に在る重複 (同じ期・事業が 2 件以上)。一覧の上で「合算されている」と言う (パス 124)。
   const duplicateNote = useMemo(() => duplicateActualsNote('実績', findDuplicateActuals(readable.rows)), [readable]);
   // 期・金額が読めず除いた件数を**原因ごとに**言う (黙って落とすと、合計が説明できない数字になる)。
@@ -686,6 +691,7 @@ function ActualsPanel() {
             <Tile label="限界利益率" value={pctOrDash(summary.contributionRatio)} />
             <Tile label="営業利益" value={safeYen(summary.operatingProfit)} />
           </div>
+          <YearPick label="実績" {...actualsWindow.picker} />
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr style={{ textAlign: 'left', color: 'var(--text-mute)' }}>
@@ -758,7 +764,7 @@ function BudgetPanel() {
   // 「突合できなかった期」の断り書きは **1 回だけ**呼ぶ (関門と表示で同じ値を見る)。
   const unmatchedNote = variance === null ? null : budgetUnmatchedNote(variance.alignment);
   const submit = useSubmitGuard();
-  const budgetsWindow = useRowWindow(budgets);
+  const budgetsWindow = useYearWindow(budgets, periodOfRow);
   const readable = useMemo(() => readableKpiRows(budgets.map((r) => r.data)), [budgets]);
   const duplicateNote = useMemo(() => duplicateActualsNote('予算', findDuplicateActuals(readable.rows)), [readable]);
   // 期・金額が読めず除いた件数 (実績と同じ規則・パス 225 / 443)。
@@ -892,6 +898,7 @@ function BudgetPanel() {
       )}
       {budgets.length > 0 ? (
         <>
+        <YearPick label="予算" {...budgetsWindow.picker} />
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr style={{ textAlign: 'left', color: 'var(--text-mute)' }}>
@@ -943,7 +950,7 @@ function BalanceSheetPanel() {
   const latest = currentBalanceSheet(records) ?? undefined;
   const bsRows = useMemo(() => [...records].sort(compareBalanceSheetRecords), [records]);
   // 履歴の表の窓 (T-201): 復元で入る大量の行を全部描くと画面が止まる (20,000 行で 211 秒)。
-  const bsWindow = useRowWindow(bsRows);
+  const bsWindow = useYearWindow(bsRows, asOfOfRow);
   const choiceNote = useMemo(() => balanceSheetChoiceNote(records, latest ?? null), [records, latest]);
   const submit = useSubmitGuard();
   /*
@@ -1126,6 +1133,7 @@ function BalanceSheetPanel() {
       {undo !== null && (
         <UndoBar mark="bs" line={bsLine(undo)} busy={submit.busy} onUndo={() => fireReported(submit.run(onUndo))} />
       )}
+      {bsRows.length > 0 && <YearPick label="貸借対照表" {...bsWindow.picker} />}
       {bsRows.length > 0 && (
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, marginTop: 8 }}>
           <thead>

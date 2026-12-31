@@ -2506,6 +2506,21 @@ async function chartsSuite(browser) {
   );
   const wideQuarter = await wideCount();
   ok(wideQuarter === 0, `charts: 四半期の名前でも、幅 360px で右へはみ出す部品が無い (実際 ${wideQuarter} 件)`);
+  // 前の期間へ戻る (2026-12-31): 14 か月の記録なので、1 つ前の範囲は最初の 2 か月だけ。
+  await page.locator('select[aria-label="時点のまとめ方"]').selectOption('month');
+  await page.locator('[data-linked-older]').click();
+  await page.waitForFunction(() => document.querySelectorAll('select[aria-label="時点"] option').length === 2, undefined, { timeout: 15000 });
+  const older = { range: await page.locator('[data-linked-move] [role="status"]').innerText(), end: await page.locator('[data-linked-older]').isDisabled(), wide: await wideCount() };
+  ok(older.range === '2098年4月 〜 2098年5月' && older.end && older.wide === 0, `charts: 「前の期間」でいちばん古い記録まで戻り、幅 360px に収まる (実際 ${older.range} / 端 ${older.end} / はみ出し ${older.wide} 件)`);
+  // 一覧の「見る年」: 年を選ぶと、その年の記録だけが並ぶ。
+  await gotoService(page, '#sales', 'select[aria-label="販売記録を見る年"]');
+  const yearPick = page.locator('select[aria-label="販売記録を見る年"]');
+  await yearPick.selectOption('2098');
+  const years = await yearPick.evaluate((el) => {
+    const rows = [...el.closest('label').parentElement.querySelectorAll('tbody tr')].map((r) => r.cells[0].textContent ?? '');
+    return { rows: rows.length, other: rows.filter((t) => !t.startsWith('2098-')).length, right: Math.round(el.getBoundingClientRect().right) };
+  });
+  ok(years.rows === 27 && years.other === 0 && years.right <= 361, `charts: 販売記録の一覧で 2098年 を選ぶと、その年の 27 件だけが並び、欄は幅 360px に収まる (実際 ${years.rows} 件 / 他の年 ${years.other} 件 / 右端 ${years.right}px)`);
   ok(errs.length === 0, `charts: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
   await ctx.close();
 }
@@ -7232,7 +7247,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
     ['fundPlan', fundPlanSuite, 34],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
-    ['charts', chartsSuite, 6],
+    ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
     // 2026-11-06: 会話の場面 (掛け合い 2・「💬 場面」・受付→作業中の札・スマホ幅の枠) = +5
     ['village', villageSuite, 22],

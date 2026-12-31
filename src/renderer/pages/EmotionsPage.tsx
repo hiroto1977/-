@@ -14,6 +14,7 @@ import { SELF_CARE_LIBRARY } from '../data/selfCareLibrary';
 import { MAX_ANALYZE_TEXT_CHARS, MAX_MOOD_NOTE_CHARS } from '../../shared/emotionsLimits';
 import { charsOverCeiling, clampToCeiling, clampedCeilingNote } from '../../shared/inputCeiling';
 import { CeilingNotice } from '../components/CeilingNotice';
+import { PastEmotions } from '../components/PastEmotions';
 import type { ActionData } from '../../shared/actionData';
 import { externalTextOnOneLine } from '../data/assistantMarkdown';
 
@@ -223,7 +224,7 @@ export function EmotionsPage() {
     'emotions',
     SNAPSHOT.emotions,
   );
-  const { moods, analyses, keyConfigured } = data;
+  const { moods, analyses, past, keyConfigured } = data;
   const { values: params } = useParameters();
   const thresholds = useMemo(() => emotionThresholds(params), [params]);
   // 縦断的な見立て (件数・平均・傾向) は 1 か所で作る。以前は StatusBar の
@@ -309,11 +310,11 @@ export function EmotionsPage() {
         onRefresh={refresh}
         who={
           <>
-            気分ログ {moods.length} 件
+            気分ログ {past.moods.length} 件
             {/* 平均は `analyzeProfile` の 1 か所から読む (同じ画面の縦断的な見立てと
                 同じ数字)。以前はここだけ画面の中で別に平均を出していた。 */}
-            {profile.count > 0 ? ` · 平均 ${profile.averageScore.toFixed(1)}/5` : ''} ·
-            分析履歴 {analyses.length} 件
+            {profile.count > 0 ? ` · 直近 ${profile.count} 件の平均 ${profile.averageScore.toFixed(1)}/5` : ''} ·
+            分析履歴 {past.analyses.length} 件
             {!keyConfigured ? (
               <span style={{ color: 'var(--warning)', marginLeft: 8, fontSize: 12 }}>
                 テキスト分析には Anthropic API キーが必要
@@ -456,7 +457,7 @@ export function EmotionsPage() {
       </Section>
 
       {analyses.length > 0 ? (
-        <Section title="分析履歴" count={analyses.length}>
+        <Section title="直近の分析" count={analyses.length}>
           {analyses.map((a) => (
             <div key={a.id} className="card" style={{ gap: 8, marginBottom: 8 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
@@ -492,6 +493,8 @@ export function EmotionsPage() {
           ))}
         </Section>
       ) : null}
+
+      <PastEmotions moods={past.moods} analyses={past.analyses} nameOf={(d) => EMOTION_LABELS[d]?.ja ?? d} />
 
       <Section title="セルフケア・ライブラリ (科学的根拠つき)" count={SELF_CARE_LIBRARY.length}>
         <p style={{ fontSize: 12, color: 'var(--text-mute)', margin: '0 0 10px', lineHeight: 1.6 }}>

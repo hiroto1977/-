@@ -428,6 +428,17 @@ export const SNAPSHOT = {
       sentiment: 'positive' | 'neutral' | 'negative';
       dominant: string;
     }[],
+    past: {
+      moods: [] as { date: string; score: number; note: string }[],
+      analyses: [] as {
+        id: string;
+        timestamp: number;
+        excerpt: string;
+        scores: { joy: number; sadness: number; anger: number; fear: number; surprise: number; disgust: number };
+        sentiment: 'positive' | 'neutral' | 'negative';
+        dominant: string;
+      }[],
+    },
     keyConfigured: false as boolean,
   },
 

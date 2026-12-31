@@ -11,6 +11,9 @@ import {
   MAX_ANALYSES,
   analysisExcerpt,
   MAX_MOODS,
+  RECENT_ANALYSES,
+  RECENT_MOODS,
+  assertEmotionsRoom,
   MAX_MOOD_NOTE_CHARS,
 } from '../../shared/emotionsLimits';
 import { asRecord, isAnalysisEntry, isMoodEntry, readStoredList } from '../../shared/emotionsShape';
@@ -44,6 +47,8 @@ export interface EmotionsStore {
 }
 
 export interface EmotionsSnapshot extends EmotionsStore {
+  /** 残っている記録の全部 (`moods` / `analyses` は直近だけ)。 */
+  past: EmotionsStore;
   keyConfigured: boolean;
 }
 
@@ -122,6 +127,7 @@ function loadStoreForWrite(): EmotionsStore {
         '「履歴を消去」で作り直せます。',
     );
   }
+  assertEmotionsRoom(store);
   return store;
 }
 
@@ -165,7 +171,7 @@ export function logMood(payload: unknown, now: number = Date.now()): ActionData<
   // localStorage に載る (実測)。main 側はその誤った前提のまま修正を受けた。
   //
   // ブラウザ版の保存先は localStorage で、**容量はオリジン全体で共有**する。
-  // `MAX_MOODS` は件数を 365 に抑えるが 1 件の大きさは抑えないので、ここが
+  // `MAX_MOODS` は件数を抑えるが 1 件の大きさは抑えないので、ここが
   // 青天井だと保管庫のメタや proxy 設定など**別機能の書き込みが先に落ちる**。
   // `saveStore` は setItem を包んでいないので、溢れた時点で例外がそのまま出る。
   const noteStr = String(note ?? '');
@@ -275,8 +281,9 @@ export { ANALYZE_SYSTEM } from '../../shared/ai/emotionPrompt';
 export function buildEmotionsSnapshot(keyConfigured: boolean): EmotionsSnapshot {
   const store = loadStore();
   return {
-    moods: store.moods.slice(-30),
-    analyses: store.analyses.slice(0, 10),
+    moods: store.moods.slice(-RECENT_MOODS),
+    analyses: store.analyses.slice(0, RECENT_ANALYSES),
+    past: store,
     keyConfigured,
   };
 }

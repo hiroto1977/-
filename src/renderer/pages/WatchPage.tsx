@@ -18,9 +18,10 @@ import { takeNavigationIntent } from '../navigate';
 import { WATCH_VIEWS, type WatchViewKey } from '../data/screenViews';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { readCollectionNow, unreadableForJudgementNote } from '../data/readCollectionNow';
 import { displayField } from '../../shared/apiResponse';
@@ -68,6 +69,9 @@ import {
   type WatchMetricKey,
   type WatchWeekEntry,
 } from '../data/watchWeekly';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const weekOfRow = (r: { readonly data: { readonly week?: unknown } }): unknown => r.data.week;
 
 const INPUT: CSSProperties = {
   fontSize: 13,
@@ -120,7 +124,7 @@ export function WatchPage() {
   const [nextId, setNextId] = useState(1);
 
   const { records, add, remove } = useCollection<WatchWeekEntry>(WATCH_WEEKLY_COLLECTION);
-  const rowWindow = useRowWindow(records);
+  const rowWindow = useYearWindow(records, weekOfRow);
   const [week, setWeek] = useState(() => localIsoDate());
   const [metrics, setMetrics] = useState(EMPTY_METRICS);
   const [weekError, setWeekError] = useState<string>();
@@ -423,6 +427,7 @@ export function WatchPage() {
         {records.length > 0 && (
           <div style={{ marginTop: 10 }}>
             <div style={{ ...MUTED, marginBottom: 4 }}>記録した週 ({records.length} 件)</div>
+            <YearPick label="記録した週" {...rowWindow.picker} />
             {rowWindow.visible.map((r) => {
               const label = displayField(r.data.week, 16) || '日付なし';
               const filled = WATCH_METRICS.filter((m) => watchMetricOf(r.data[m.key]) !== null).length;

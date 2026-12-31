@@ -31,7 +31,7 @@ export function isLlmPurpose(v: unknown): v is LlmPurpose {
 }
 
 /** Gmail / Slack の分析は感情と同じ口を通る。出典の文字列で用途を分ける。 */
-export function purposeForEmotionSource(source: string | undefined): LlmPurpose {
+export function purposeForEmotionSource(source: unknown): LlmPurpose {
   if (source === 'Gmail Inbox') return 'gmail-triage';
   if (source === 'Slack channels') return 'slack-triage';
   return 'emotion';

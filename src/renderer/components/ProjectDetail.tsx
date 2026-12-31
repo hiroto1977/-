@@ -7,10 +7,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Section } from './StatusBar';
 import { RowWindowMore } from './RowWindowMore';
+import { YearPick } from './YearPick';
 import { UndoBar } from './UndoBar';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
 import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { changedRecordNote, readRecordsNow, unreadableForJudgementNote, vanishedRecordNote } from '../data/readCollectionNow';
 import { uuid } from '../data/store';
@@ -66,6 +68,9 @@ import {
   type TaskGrouping,
   type TaskStatus,
 } from '../data/projects';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const dateOfCost = (r: { readonly cost: { readonly date: string } }): unknown => r.cost.date;
 
 const INPUT: CSSProperties = {
   padding: '6px 8px',
@@ -572,7 +577,7 @@ function WorkloadSection({ tasks, today }: { tasks: readonly ProjectTask[]; toda
 function CostSection({ project, summary, today }: { project: Project; summary: ProjectSummary; today: string }) {
   const col = useCollection<ProjectCost>(PROJECT_COSTS_COLLECTION);
   const rows = useMemo(() => col.records.map((r) => ({ id: r.id, base: r.data, cost: readProjectCost(r.data) })).filter((r) => r.cost.project === project.key).sort((a, b) => b.cost.date.localeCompare(a.cost.date)), [col.records, project.key]);
-  const win = useRowWindow(rows);
+  const win = useYearWindow(rows, dateOfCost);
   const [form, setForm] = useState({ date: today, item: '', amount: '' });
   const [error, setError] = useState<string>();
   const [undo, setUndo] = useState<ProjectCost | null>(null);
@@ -628,6 +633,7 @@ function CostSection({ project, summary, today }: { project: Project; summary: P
       </div>
       <Alert text={error} mark="cost" />
       {undo !== null && <UndoBar mark="project-costs" line={shownName(readProjectCost(undo).item)} busy={submit.busy} onUndo={() => fireReported(submit.run(() => onUndo(undo)))} />}
+      {rows.length > 0 && <YearPick label="使ったお金" {...win.picker} />}
       {win.visible.map(({ id, base, cost }) => (
         <div key={id} data-project-cost style={{ ...ROW, ...LINE }}>
           <span>{cost.date === '' ? '(日付が読めません)' : cost.date}</span>

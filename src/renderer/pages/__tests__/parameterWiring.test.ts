@@ -1163,7 +1163,7 @@ describe('感情ログ — 台帳のしきい値が見立ての文言に効く',
     originalConfigured = hub().listConfigured;
     hub().listConfigured = () => Promise.resolve(['emotions']);
     hub().fetchSnapshot = (id: string) =>
-      Promise.resolve(id === 'emotions' ? { ok: true, data: { moods, analyses: [], keyConfigured: false } } : { ok: false, code: 'x', message: 'x' });
+      Promise.resolve(id === 'emotions' ? { ok: true, data: { moods, analyses: [], past: { moods, analyses: [] }, keyConfigured: false } } : { ok: false, code: 'x', message: 'x' });
   });
   afterEach(() => {
     hub().fetchSnapshot = originalFetch;

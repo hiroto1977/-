@@ -125,7 +125,7 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     await seed([...SALES, bad, { date: '2097-12-01', channel: 'base', amount: 10_000, orders: 1 }], KPI);
     await mount();
     await waitForElement(() => q('[data-linked-own-note]'), '断り');
-    expect(text('[data-linked-own-note]')).toBe('いちばん新しい 12 か月を描いています（それより前の 4 か月は入れていません）。読めない記録 1 件は入れていません。');
+    expect(text('[data-linked-own-note]')).toBe('12 か月ずつ描いています（この範囲より前に 4 か月あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。読めない記録 1 件は入れていません。');
     // 12 か月より前にしか記録の無い売り先 (BASE) は並ばず、読めない 999 万円は合計に入らない。
     expect(all('[data-linked-row]').map((b) => b.textContent)).toEqual(['すべて', 'Amazon', 'Shopify']);
     expect(text('[data-linked-summary]')).toContain('3月: 合計 35 万円。');
@@ -298,5 +298,32 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     expect([picker().style.maxWidth, picker().style.minWidth]).toEqual(['100%', '0px']);
     const label = picker().parentElement as HTMLElement;
     expect([label.style.display, label.style.maxWidth, label.style.minWidth]).toEqual(['flex', '100%', '0px']);
+  });
+
+  it('「前の期間」で 10 年前の記録まで戻り、題材かまとめ方を替えると新しい範囲へ戻る', async () => {
+    await seed([{ date: '2089-03-02', channel: 'amazon', amount: 70_000, orders: 1 }, ...SALES], KPI);
+    await mount();
+    await waitForElement(() => q('[data-linked-move]'), '期間を動かす段');
+    const btn = (sel: string): HTMLButtonElement => q(sel) as HTMLButtonElement;
+    const press = async (sel: string): Promise<void> => act(async () => btn(sel).click());
+    expect([text('[data-linked-move] [role="status"]'), btn('[data-linked-older]').disabled, btn('[data-linked-newer]').disabled]).toEqual(['2098年4月 〜 2099年3月', false, true]);
+    await press('[data-linked-older]');
+    expect([text('[data-linked-move] [role="status"]'), btn('[data-linked-older]').disabled, btn('[data-linked-newer]').disabled]).toEqual(['2089年3月 〜 2089年3月', true, false]);
+    await press('[data-linked-newer]');
+    expect(text('[data-linked-move] [role="status"]')).toBe('2098年4月 〜 2099年3月');
+    // まとめ方を替えると、新しい範囲から描き直す。
+    await press('[data-linked-older]');
+    const by = q('select[aria-label="時点のまとめ方"]') as HTMLSelectElement;
+    await act(async () => {
+      by.value = 'quarter';
+      by.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(text('[data-linked-move] [role="status"]')).toBe('2096年4〜6月 〜 2099年1〜3月');
+    // 題材を替えても同じ。続きの無い題材には、動かす段を出さない。
+    await press('[data-linked-older]');
+    await choose('own-kpi-costs');
+    expect(q('[data-linked-move]')).toBeNull();
+    await choose('own-sales-channels');
+    expect(text('[data-linked-move] [role="status"]')).toBe('2096年4〜6月 〜 2099年1〜3月');
   });
 });

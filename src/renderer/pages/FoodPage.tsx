@@ -17,9 +17,12 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
 import { useRowWindow } from '../data/useRowWindow';
+import { yearOf } from '../../shared/recordYears';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { navigateTo, takeNavigationIntent } from '../navigate';
 import { FOOD_VIEWS } from '../data/screenViews';
@@ -66,6 +69,9 @@ import {
   type FoodRecipe,
   type HygieneLog,
 } from '../data/foodBusiness';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const dateOfRow = (r: { readonly data: { readonly date?: unknown } }): unknown => r.data.date;
 
 const INPUT: CSSProperties = {
   background: 'var(--bg)',
@@ -338,7 +344,7 @@ export function RecipeView({ generic = false, frame = RECIPE_FRAME }: { generic?
 /** 仕入れの面。`generic` は「品の原価と仕入れ」の画面から描くとき (食材と言わず、材料・商品と言う)。 */
 export function PurchaseView({ today, generic = false, frame = PURCHASE_FRAME }: { today: string; generic?: boolean; frame?: CostViewFrame }) {
   const col = useCollection<FoodPurchase>(FOOD_PURCHASES_COLLECTION);
-  const win = useRowWindow(col.records);
+  const win = useYearWindow(col.records, dateOfRow);
   const empty = { date: today, item: '', qty: '', unit: '', cost: '', supplier: '', note: '' };
   const [form, setForm] = useState(empty);
   const [error, setError] = useState<string>();
@@ -378,7 +384,7 @@ export function PurchaseView({ today, generic = false, frame = PURCHASE_FRAME }:
         )}
         {totals.months.length > 0 && (
           <div data-food-purchase-months style={{ fontSize: 13, margin: '0 0 8px' }}>
-            {totals.months.slice(0, 3).map((m) => (
+            {(win.picker.year === null ? totals.months.slice(0, 3) : totals.months.filter((m) => yearOf(m.month) === win.picker.year)).map((m) => (
               <div key={m.month} data-food-purchase-month={m.month}>
                 {m.month} の仕入れ: {jpy(Math.round(m.total))} ({m.count} 件)
               </div>
@@ -390,7 +396,8 @@ export function PurchaseView({ today, generic = false, frame = PURCHASE_FRAME }:
             日付か金額が読めない記録が {totals.unreadable} 件あり、月の合計に入れていません (× で消して入れ直してください)。
           </p>
         )}
-        {win.visible.length === 0 ? (
+        {col.records.length > 0 && <YearPick label="仕入れ" {...win.picker} />}
+        {col.records.length === 0 ? (
           <p data-food-purchase-empty style={NOTE}>まだ記録がありません。</p>
         ) : (
           <div data-food-purchases>
@@ -473,7 +480,7 @@ function HygieneView({ today, onOpenSheet }: { today: string; onOpenSheet: (mont
     () => [...col.records].sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))),
     [col.records],
   );
-  const win = useRowWindow(sorted);
+  const win = useYearWindow(sorted, dateOfRow);
   const targets = useMemo(() => lastHygieneTargets(col.records.map((r) => r.data)), [col.records]);
   const [form, setForm] = useState({ date: today, fridgeC: '', freezerC: '', fridgeMaxC: '', freezerMaxC: '', note: '' });
   const [checks, setChecks] = useState<Record<HygieneCheckKey, boolean>>(NO_CHECKS);
@@ -518,7 +525,8 @@ function HygieneView({ today, onOpenSheet }: { today: string; onOpenSheet: (mont
         <p data-food-hygiene-today style={{ ...NOTE, color: recordedToday ? 'var(--success)' : 'var(--warning)' }}>
           {recordedToday ? `今日 (${today}) の記録はあります。` : `今日 (${today}) の記録はまだです。`}
         </p>
-        {win.visible.length === 0 ? (
+        {col.records.length > 0 && <YearPick label="衛生管理の記録" {...win.picker} />}
+        {col.records.length === 0 ? (
           <p data-food-hygiene-empty style={NOTE}>まだ記録がありません。</p>
         ) : (
           <div data-food-hygiene-logs>

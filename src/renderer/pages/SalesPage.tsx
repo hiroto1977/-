@@ -28,8 +28,9 @@ import { displayField, finiteNumberOf } from '../../shared/apiResponse';
 import { DASH } from '../../shared/formatters';
 import { SALES_CSV_COLUMNS, salesToCsv, salesFromCsv } from '../data/salesCsv';
 import { CSV_BOM } from '../data/csv';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { LabeledField } from '../components/LabeledField';
 import { changedRecordNote, readCollectionNow, unreadableForJudgementNote, vanishedRecordNote } from '../data/readCollectionNow';
 import { planSalesSheet, droppedFromSheetNote, tooManyForSheetNote } from '../data/salesSheet';
@@ -41,6 +42,9 @@ import {
   applyManualOverrides,
   type ManualOverrideEntry,
 } from '../data/manualData';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const dateOfRow = (r: { readonly data: { readonly date?: unknown } }): unknown => r.data.date;
 
 const yen = new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 });
 
@@ -163,7 +167,7 @@ export function SalesPage() {
 
   const entries = useMemo(() => records.map((r) => r.data), [records]);
   // 明細の窓 (パス 538 · R-3): CSV で 20 万行まで入るので、全行を描くと画面が止まる。
-  const rowWindow = useRowWindow(records);
+  const rowWindow = useYearWindow(records, dateOfRow);
   const computedSummary = useMemo(() => summarizeSales(entries), [entries]);
   // 手入力の上書きを重ねる。入力欄は App が全画面共通で描くので、
   // ここは読んで適用するだけ。上書きが無ければ計算値がそのまま出る。
@@ -671,6 +675,7 @@ export function SalesPage() {
 
           <Section title="明細" count={records.length}>
             {undoBar}
+            <YearPick label="販売記録" {...rowWindow.picker} />
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ textAlign: 'left', color: 'var(--text-mute)' }}>

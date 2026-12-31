@@ -1,3 +1,5 @@
+import { TEN_YEARS_OF_DAYS } from './recordYears';
+
 import { clampToCeiling, countChars } from './inputCeiling';
 /**
  * `emotions` の action が受け取る入力の上限 —— **両ビルドで 1 つだけ持つ。**
@@ -74,11 +76,32 @@ export const MAX_MOOD_NOTE_CHARS = 2000;
  * 件数の上限は他機能の書き込みが落ちるかどうかにも効く。
  */
 
-/** 気分ログの保持件数 (古いものから捨てる)。 */
-export const MAX_MOODS = 365;
+/**
+ * 気分ログの保持件数 (1 日 1 件・古いものから捨てる)。
+ * 2026-12-31 まで 365 で、1 年を超えると古い記録が黙って消えていた。10 年分を残す。
+ */
+export const MAX_MOODS = TEN_YEARS_OF_DAYS;
 
-/** 分析結果の保持件数 (新しいものを先頭に積む)。 */
-export const MAX_ANALYSES = 50;
+/** 分析結果の保持件数 (新しいものを先頭に積む)。2026-12-31 まで 50。気分ログと同じ件数を残す。 */
+export const MAX_ANALYSES = TEN_YEARS_OF_DAYS;
+
+/** 画面の見立て・トレンドが読む直近の件数 (気分ログ / 分析)。過去の全部は `past` で別に渡す。 */
+export const RECENT_MOODS = 30;
+export const RECENT_ANALYSES = 10;
+
+/**
+ * 保存する JSON の長さの上限 (UTF-16 の単位 —— localStorage の枠がこの単位で数えられるので、文字では数えない)。件数だけでは大きさが決まらない (メモは 1 件 2,000 字まで)。
+ * ブラウザ版の localStorage (オリジン全体で約 500 万字) を使い切らず、デスクトップ版の読み込みの上限
+ * (`stateFile.ts` の 16 MiB。封緘すると 1 字は多くて 4 byte) にも届かない所に置く —— 届くと、書けたのに読めなくなる。
+ */
+export const MAX_EMOTIONS_STORE_UNITS = 2_500_000;
+
+/** 上限に達した保存先への書き込みを断る (古い記録を消して空けることはしない)。 */
+export function assertEmotionsRoom(store: unknown): void {
+  if (JSON.stringify(store).length > MAX_EMOTIONS_STORE_UNITS) {
+    throw new Error('気分ログと分析が、この端末に残せる大きさに達しているため、記録を中止しました。これまでの記録は消していません。');
+  }
+}
 
 /**
  * 分析レコードに残す本文の抜粋の長さ (2026-09-12 · パス 174)。

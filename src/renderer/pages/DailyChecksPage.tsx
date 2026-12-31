@@ -9,9 +9,10 @@
 import { useMemo, useState, type CSSProperties } from 'react';
 import { Section } from '../components/StatusBar';
 import { RowWindowMore } from '../components/RowWindowMore';
+import { YearPick } from '../components/YearPick';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useCollection } from '../data/useCollection';
-import { useRowWindow } from '../data/useRowWindow';
+import { useYearWindow } from '../data/useYearWindow';
 import { fireReported } from '../data/deviceStoreFailure';
 import { readRecordsNow, unreadableForJudgementNote } from '../data/readCollectionNow';
 import { displayField } from '../../shared/apiResponse';
@@ -38,6 +39,9 @@ import {
   type CheckLog,
 } from '../data/dailyChecks';
 import { loadDailyCheckRest, saveDailyCheckRest, toggleClosedWeekday } from '../data/dailyCheckRestStore';
+
+/** 一覧を絞る年を読む日付 (`useYearWindow` へ渡す)。 */
+const dateOfRow = (r: { readonly data: { readonly date?: unknown } }): unknown => r.data.date;
 
 const INPUT: CSSProperties = {
   padding: '6px 8px',
@@ -184,7 +188,7 @@ export function DailyChecksPage() {
     () => [...logsCol.records].sort((a, b) => String(b.data.date).localeCompare(String(a.data.date))),
     [logsCol.records],
   );
-  const win = useRowWindow(sortedLogs);
+  const win = useYearWindow(sortedLogs, dateOfRow);
   const review = useMemo(() => checkMonthReview(logsCol.records.map((r) => r.data)), [logsCol.records]);
   const recordedToday = hasCheckLogOn(today, logsCol.records.map((r) => r.data));
 
@@ -386,7 +390,8 @@ export function DailyChecksPage() {
         </details>
       </Section>
       <Section title="点検の記録 (日ごと)" count={logsCol.records.length}>
-        {win.visible.length === 0 ? (
+        {logsCol.records.length > 0 && <YearPick label="点検の記録" {...win.picker} />}
+        {logsCol.records.length === 0 ? (
           <p data-daily-check-empty style={NOTE}>まだ記録がありません。</p>
         ) : (
           <div data-daily-check-logs>

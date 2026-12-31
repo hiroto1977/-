@@ -102,7 +102,7 @@ describe('復元の件数の天井は、コネクタの実行結果と貸借対�
     expect(connectors).toContain('storedWindow.visible.map');
     expect(connectors).not.toMatch(/\{storedRows\.map\(/);
     const kpi = stripComments(readOriginalSource(path.join(__dirname, '../../pages/KpiPage.tsx')));
-    expect(kpi).toContain('useRowWindow(bsRows)');
+    expect(kpi).toContain('useYearWindow(bsRows, ');
     expect(kpi).toContain('bsWindow.visible.map');
     expect(kpi).not.toMatch(/\{bsRows\.map\(/);
   });

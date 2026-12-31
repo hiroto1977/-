@@ -5118,6 +5118,14 @@
       "leafCount": 227,
       "note": "update isoDate.ts",
       "hash": "3b9267e3b588f66b1ec0064a1305bab93706af005feed6035d9dc19a269d44a6"
+    },
+    {
+      "index": 611,
+      "prevHash": "3b9267e3b588f66b1ec0064a1305bab93706af005feed6035d9dc19a269d44a6",
+      "merkleRoot": "d74af3c44cb8a9dbf66d9252443f113973dfcbd19ae444f3b06b831f083b075e",
+      "leafCount": 227,
+      "note": "update localGateway.ts",
+      "hash": "1b0d84ccbefd54b929efd2a6ea9ce0d824344f75d97f5d81c9f5af62e922e7b5"
     }
   ],
   "tipManifest": {
@@ -5276,7 +5284,7 @@
     "src/shared/advisorQuestionLimits.ts": "b1ade2abbfc367eb188ef16ba8e0c5b6327fe696e95cab2944df9f36de84b755",
     "src/shared/ai/chat.ts": "45dffbd7d58af2256be92f58f9798df8872bfd7ef0ba7856765983b2bcc7778e",
     "src/shared/ai/credentials.ts": "1ee0701e99942049b4d9570bacb2937be4b8ae7db9cc2b781c96596a726e6368",
-    "src/shared/ai/localGateway.ts": "c2377f2867161610650b1a1383b3b807cace531c58997326a366f1b1c4bebd5a",
+    "src/shared/ai/localGateway.ts": "35b77a8d244f40bcdf736d7d507b8c88be5ad8ea32b9f1bf4940e71fb8860c2c",
     "src/shared/ai/providers.ts": "fef2e44b49cf2fcd12668850d72fef663ef5152ef0240f999ec9f9972a6ac7e2",
     "src/shared/aiEndpoint.mamori": "07cfce64cd764744615e2028e6b0cfabe06c082cd6c32fcf48333d09599be307",
     "src/shared/aiEndpoint.ts": "fe67ffe1b6f5a2482dfc244571f671b0ccea5eccc37ac51eadc12003ff3fcadb",
