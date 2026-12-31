@@ -17,6 +17,9 @@ import {
   manText,
   roundingGap,
   planMonthLabel,
+  GAP_DUST,
+  shortOf,
+  shortText,
   type FundPlan,
   type FundPlanRates,
 } from '../fundPlan';
@@ -387,6 +390,26 @@ describe('気をつける所', () => {
     expect(roundingGap(10.6, 0.4)).toBe(NOTE); // 11 − 0 = 11 ≠ 10 (10.2)
     expect(roundingGap(-10.4, 5.4)).toBe(NOTE); // △10 − 5 = △15 ≠ △16 (△15.8)
     expect(roundingGap(100, 30)).toBe('');
+  });
+
+  it('★ まだ納めていない税金が、万円に丸めて 0 (5,000 円未満) なら言わない (「0万円が入っています」とは言わない)', () => {
+    const r = run({});
+    const said = (taxAfter: number): string | undefined => fundPlanAdvice(planOf(), { ...r, taxAfter }, RATES).find((a) => a.key === 'taxAfter')?.text;
+    expect([said(0), said(0.4), said(0.49)]).toEqual([undefined, undefined, undefined]);
+    expect(said(0.5)).toContain('まだ納めていない税金 1万円が入っています。');
+  });
+
+  it('shortOf: 目標に足りない額は、丸めずに比べる。計算の端数 (0.01 円以下) は、足りないと数えない', () => {
+    expect(GAP_DUST).toBe(1e-6);
+    expect([shortOf(300, 211), shortOf(300, 300), shortOf(300, 400)]).toEqual([89, 0, 0]);
+    // 万円に丸めて 0 の差も、足りない (丸めてから比べると、目標 1,534.5 に 1,534.06 で「届いた」と言う)。
+    expect(shortOf(1534.5, 1534.06)).toBeCloseTo(0.44, 10);
+    // 端数の境目: ちょうど 0.01 円は数えない・それより大きければ数える。
+    expect([shortOf(GAP_DUST, 0), shortOf(1e-9, 0), shortOf(2e-6, 0)]).toEqual([0, 0, 2e-6]);
+  });
+
+  it('shortText: 足りない額を言う。万円に丸めて 0 の額は「1 万円未満」', () => {
+    expect([shortText(0.44), shortText(0.49), shortText(0.5), shortText(89), shortText(1234.4)]).toEqual(['1 万円未満', '1 万円未満', '1 万円', '89 万円', '1,234 万円']);
   });
 
   it('納める税金が無ければ taxAfter は言わない', () => {

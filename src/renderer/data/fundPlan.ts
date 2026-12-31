@@ -333,6 +333,23 @@ export function manText(v: number): string {
   return `${r < 0 ? '△' : ''}${Math.abs(r).toLocaleString('ja-JP')}`;
 }
 
+/** 計算の端数として、足りないと数えない幅 (万円)。0.01 円。 */
+export const GAP_DUST = 1e-6;
+
+/**
+ * 目標に足りない額 (万円)。届いていれば 0。丸めずに比べる —— 万円に丸めてから比べると、目標 1,534.5 に 1,534.06 で「届いた」と言う。
+ * 計算の端数 (0.01 円以下) だけは、足りないと数えない (同じ額を、足して引いた後の誤差で「足りない」と言わない)。
+ */
+export function shortOf(goal: number, reached: number): number {
+  const gap = goal - reached;
+  return gap > GAP_DUST ? gap : 0;
+}
+
+/** 足りない額を言う。万円に丸めて 0 になる額 (5,000 円未満) は「1 万円未満」と言う (「0 万円足りません」とは言わない)。 */
+export function shortText(short: number): string {
+  return Math.round(short) === 0 ? '1 万円未満' : `${manText(short)} 万円`;
+}
+
 /**
  * 「a から b を引いた後は…」と、3 つの数をそれぞれ万円に丸めて言うときの断り。
  * 丸めた a − 丸めた b が、丸めた (a − b) と合わないときだけ返す (合えば空)。同じ面に a が出ているので、引き算が合わないと読める。
@@ -373,7 +390,8 @@ export function fundPlanAdvice(p: FundPlan, r: FundPlanResult, rates: FundPlanRa
       add('thin', false, `いちばん少ない${label(r.lowest.t)}の現金は、1 年目の人件費と経費の約 ${(r.lowest.balance / monthly).toFixed(1)} か月分です。思わぬ支払いや入金の遅れで足りなくなることがあります。`);
     }
   }
-  if (r.taxAfter > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です${roundingGap(y3.cash, r.taxAfter)}。`);
+  // 万円に丸めて 0 になる額 (5,000 円未満) は言わない (「0万円が入っています」とは言わない —— 目標の隣の文と同じ線)。
+  if (Math.round(r.taxAfter) > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です${roundingGap(y3.cash, r.taxAfter)}。`);
   // 3 年目の免税・簡易課税は、2 年前 (1 年目) の売上で決まる。
   const base = (y1.sales - y1.vatOut) * MAN;
   if (p.tax3 === 'exempt' && base > rates.exemptionLine) {

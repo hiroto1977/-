@@ -17,8 +17,8 @@
 
 import { nonNeg } from '../../shared/num';
 import { guardNumber, readNumberOrNull, refusingSpecs } from './inputGuards';
-import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, actualAfter, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
-import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, roundingGap, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
+import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, actualAfter, comparablePlan, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
+import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, roundingGap, shortOf, shortText, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
 
 export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'both', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
@@ -339,7 +339,7 @@ export function goalHeadline(answer: GoalAnswer): string {
   const now = `いまの計画では、${what}は ${manText(answer.current)} 万円です。`;
   return answer.met
     ? `${now}目標の ${manText(answer.goal)} 万円に届いています。`
-    : `${now}目標の ${manText(answer.goal)} 万円まで、あと ${manText(answer.goal - answer.current)} 万円です。`;
+    : `${now}目標の ${manText(answer.goal)} 万円まで、あと ${shortText(answer.goal - answer.current)}です。`;
 }
 
 /** 実績の調子を比べる項目 (月末の現金は、利益に入らないので比べない)。 */
@@ -348,7 +348,7 @@ export type PaceItem = (typeof PACE_ITEMS)[number];
 export const PACE_ITEM_LABELS: Readonly<Record<PaceItem, string>> = { sales: '売上', cost: '仕入れ', labor: '人件費', other: '経費' };
 export const PACE_LABEL = 'いまの調子';
 
-/** 実績 ÷ 計画 (項目ごと)。その項目の実績を入れた月だけで比べる。実績が無い・計画が 0 以下なら null。 */
+/** 実績 ÷ 計画 (項目ごと)。その項目の実績を入れた月だけで比べる。実績が無い・その月の計画の合計が万円に丸めて 0 (`comparablePlan`) なら null。 */
 export type CyclePace = Readonly<Record<PaceItem, number | null>>;
 
 export function cyclePace(result: FundPlanResult, months: readonly (CycleMonth | null)[]): CyclePace {
@@ -358,7 +358,7 @@ export function cyclePace(result: FundPlanResult, months: readonly (CycleMonth |
       return actual === null ? [] : [[actual, m[k]] as const];
     });
     const planned = total(pairs.map(([, p]) => p));
-    return planned > 0 ? total(pairs.map(([a]) => a)) / planned : null;
+    return comparablePlan(planned) ? total(pairs.map(([a]) => a)) / planned : null;
   };
   return { sales: ratio('sales'), cost: ratio('cost'), labor: ratio('labor'), other: ratio('other') };
 }
@@ -393,7 +393,7 @@ interface PaceForecast {
   readonly paced: FundPlan;
   /** その計画での、目標の年の利益と、届く道。 */
   readonly answer: GoalAnswer;
-  /** 目標に足りない額 (万円に丸めた数。0 以下なら届く見込み)。 */
+  /** 目標に足りない額 (万円・丸めない。0 なら届く見込み —— `shortOf`)。 */
   readonly short: number;
 }
 
@@ -405,7 +405,7 @@ function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, month
   if (said.length === 0) return null;
   const paced = planAtPace(p, pace);
   const answer = solveGoal({ ...paced, goalKind: 'profit' }, rates) as GoalAnswer;
-  return { said, paced, answer, short: Math.round(nonNeg(p.goal) - answer.current) };
+  return { said, paced, answer, short: shortOf(nonNeg(p.goal), answer.current) };
 }
 
 /**
@@ -424,7 +424,7 @@ function goalYearClosed(p: Pick<FundPlan, 'goalYear'>, months: readonly (CycleMo
  * 足りなければ、その調子の計画から、もう一度逆算する (あとどれだけ動かせば届くか)。原因と打ち手はアプリが決めない。
  * 調子は、目標の年の終わりまでの月の実績だけで比べる (1 か月目から。目標の年の月だけではない)。
  * 目標の年が終わった後 (`goalYearClosed`) は、「見込み」とは言わず、数え直した数として言い、動かし方は言わない (終わった年は、もう動かせない)。
- * 調子を出せないとき (実績が無い・入れた実績の月の計画がどれも 0) は、どちらなのかを言う。
+ * 調子を出せないとき (実績が無い・入れた実績の月の計画がどれも、万円に丸めて 0) は、どちらなのかを言う。
  */
 export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
   const goal = nonNeg(p.goal);
@@ -438,11 +438,11 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
   const lines = closed ? [`${year}年目は、終わったものとして数えます (${year}年目の最後の月か、その後の月に、実績が入っています)。`] : [];
   const f = atPace(p, rates, result, months);
   if (f === null) {
-    // 調子を出せない: 目標の年の終わりまでに実績 (4 つの項目) が無いか、入れた実績の月の計画がどれも 0。
+    // 調子を出せない: 目標の年の終わりまでに実績 (4 つの項目) が無いか、入れた実績の月の計画がどれも、万円に丸めて 0。
     const entered = months.slice(0, year * 12).some((m) => m !== null && PACE_ITEMS.some((k) => m[k] !== null));
     const items = '実績 (売上・仕入れ・人件費・経費)';
     const need = entered
-      ? `${year}年目の終わりまでに入れた${items} は、どれも、その月の計画が 0 の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 0 より大きい項目の実績を入れると、`
+      ? `${year}年目の終わりまでに入れた${items} は、どれも、その月の計画が 0 万円 (万円に丸めた数) の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 1 万円以上の項目の実績を入れると、`
       : closed
         ? `${year}年目の終わりまでの月に、${items} を入れると、`
         : `${items} を入れると、`;
@@ -456,12 +456,13 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
       ? `${year}年目の終わりまでに実績を入れた月の調子 (${said}) を、計画のどの月にも置いて数えると、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円です (実績そのものの利益ではなく、調子を置いた計算です)。`
       : `実績を入れた月の調子 (${said}) が ${year} 年目まで続くと、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
   );
-  if (closed) lines.push(short <= 0 ? `目標の ${manText(goal)} 万円に届いた計算です。` : `目標の ${manText(goal)} 万円に ${manText(short)} 万円足りない計算です。`);
-  else if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
+  if (closed) lines.push(short === 0 ? `目標の ${manText(goal)} 万円に届いた計算です。` : `目標の ${manText(goal)} 万円に ${shortText(short)}足りない計算です。`);
+  else if (short === 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
   else {
-    lines.push(`目標の ${manText(goal)} 万円に ${manText(short)} 万円足りません。`);
+    lines.push(`目標の ${manText(goal)} 万円に ${shortText(short)}足りません。`);
     // 届く道は、動かす前の額が必ず 0 より大きい (0 の物を動かしても、届かない目標には届かない。混ぜる道は、両方が 0 より大きいときだけ出る)。
-    const moved = (r: GoalRoute, keys: readonly FundPlanNumberKey[]): string => `${Math.round(Math.abs(sum(r.plan, keys) / sum(paced, keys) - 1) * 100)}%`;
+    // 動かしたのに 0% に丸まるときは「1% 未満」と言う (逆算の道の文と同じ —— `share`)。
+    const moved = (r: GoalRoute, keys: readonly FundPlanNumberKey[]): string => share(Math.abs(sum(r.plan, keys) / sum(paced, keys) - 1));
     const ways = answer.routes.flatMap((r) => {
       if (!r.reachable) return [];
       if (r.key === 'sales') return [`売上をさらに ${moved(r, SALES_KEYS)} 増やす`];
@@ -498,7 +499,7 @@ function enterable(p: FundPlan): FundPlan {
 export function paceApplies(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): readonly PaceApply[] {
   if (p.goalKind !== 'profit' || nonNeg(p.goal) === 0) return [];
   const f = atPace(p, rates, result, months);
-  if (f === null || f.short <= 0 || goalYearClosed(p, months)) return [];
+  if (f === null || f.short === 0 || goalYearClosed(p, months)) return [];
   const answer = solveGoal({ ...enterable(f.paced), goalKind: 'profit' }, rates) as GoalAnswer;
   return answer.routes.flatMap((r) => (r.reachable ? [{ key: r.key, label: GOAL_ROUTE_LABELS[r.key], plan: r.plan }] : []));
 }
