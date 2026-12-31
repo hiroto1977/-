@@ -87,6 +87,7 @@ export interface LatestForm<T extends Record<string, unknown>, F> {
    * 最新より前の保存を 1 件消す (2026-12-31)。**最新は消さない** —— 消すと、採用される値が黙って 1 つ前の保存へ戻る。
    * 「最新か」は、写し (`records`) ではなく保管層の今で決める (読む → 訊く → 消す の順)。訊くのは、消せると確かめた後だけ。
    * 欄も、欄の元も触らない (最新は動かない)。消した行は戻せない (足し直すと、それが新しい最新になる) ので、`ask` で確かめる。
+   * 最新だった・もう無かったで断ったときは、写し (`records`) を読み直す (選ぶ欄を、保管層の今に合わせる)。
    * 読んでから消すまでは 1 つの取引ではない: その間に、選んだ行より新しい行が別の所で全部消えると、最新になった行を消しうる。
    */
   removeEarlier(id: string, ask: () => boolean): Promise<EarlierRemoval>;
@@ -166,8 +167,13 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
     async removeEarlier(id, ask) {
       const rows = await readRecordsNow<T>(collection);
       if (rows === null) return 'unreadable';
-      if (latestRecord(rows)?.id === id) return 'latest';
-      if (!rows.some((r) => r.id === id)) return 'gone';
+      const refused = latestRecord(rows)?.id === id ? 'latest' : rows.some((r) => r.id === id) ? null : 'gone';
+      if (refused !== null) {
+        // 断るのは、写しが保管層とずれているとき (ずれていなければ、最新も、無い行も選べない)。
+        // 読み直して、選ぶ欄を今に合わせる (断ったときは一覧も読み直す —— パス 497)。
+        await col.reload();
+        return refused;
+      }
       if (!ask()) return 'declined';
       await col.remove(id);
       return 'removed';

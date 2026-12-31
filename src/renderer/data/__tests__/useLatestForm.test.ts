@@ -457,6 +457,23 @@ describe('useLatestForm —— 最新より前の保存を 1 件消す (removeEa
     expect(await remove(ids[1]!, ask)).toBe('latest');
     expect(ask).not.toHaveBeenCalled();
     expect(await streaks()).toEqual([5, 6]);
+    // 断ったら、写しを読み直す (選ぶ欄が、保管層の今に合う)。
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(6);
+  });
+
+  it('★ もう無い行で断ったときも、写しを読み直す (写しが古いままでも、消えた行が残らない)', async () => {
+    const ids = await threeSaves();
+    const store = getRecordStore();
+    const stale = await store.list<Saved>(C);
+    vi.spyOn(store, 'list').mockImplementationOnce((async () => stale) as typeof store.list);
+    await act(async () => {
+      await store.remove(ids[0]!);
+    });
+    expect(ref.current.records).toHaveLength(3);
+    expect(await remove(ids[0]!, () => true)).toBe('gone');
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+    expect(ref.current.records.map((r) => r.id)).not.toContain(ids[0]);
   });
 
   it('訊かれて、やめたら消さない', async () => {

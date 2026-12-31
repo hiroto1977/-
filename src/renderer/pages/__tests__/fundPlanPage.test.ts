@@ -661,9 +661,39 @@ describe('前に保存した計画との差', () => {
     });
     await click('[data-fund-history-remove]');
     await settleUntil(() => text('[data-fund-history-removed]').includes('既に消されていました'), '既に消されていた、と言う');
-    expect(text('[data-fund-history-removed]')).toBe('消していません。その保存は、別の画面で既に消されていました。');
+    expect(text('[data-fund-history-removed]')).toMatch(/^消していません。\d{4}-\d{2}-\d{2} \d{2}:\d{2} に保存した計画は、別の画面で既に消されていました。$/);
     expect(confirm).not.toHaveBeenCalled();
     expect(await stored()).toHaveLength(2);
+    // 断った後は、選ぶ欄が今に合う (消えた保存は、もう選べない)。
+    await settleUntil(() => all('[data-fund-history-pick] option').length === 1, '選ぶ欄が今に合う');
+    expect((q('[data-fund-history-pick]') as HTMLSelectElement).value).not.toBe(first.id);
+  });
+
+  it('★ 打ちかけの欄は、前の保存を消しても残る。消した後の文は、保存し直すと消える。消せなかったときは、前の文を残さない', async () => {
+    await seedPlan();
+    await seedPlan({ own: 300 });
+    await seedPlan({ own: 400 });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    await set('自己資金 (万円)', '777');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await click('[data-fund-history-remove]');
+    await settleUntil(() => q('[data-fund-history-removed]') !== null, '消した後の文が出る');
+    expect(container.querySelector<HTMLInputElement>('[aria-label="自己資金 (万円)"]')!.value).toBe('777');
+    expect(await stored()).toHaveLength(2);
+    // 保管層が消すのを断る: 前の「消しました」は残さない。押せる状態に戻る。
+    const store = getRecordStore();
+    vi.spyOn(store, 'remove').mockRejectedValueOnce(new Error('消せない'));
+    await click('[data-fund-history-remove]');
+    await settleUntil(() => q('[data-fund-history-removed]') === null, '前の文が消える');
+    await settleUntil(() => !(q('[data-fund-history-remove]') as HTMLButtonElement).disabled, '押せる状態に戻る');
+    expect(await stored()).toHaveLength(2);
+    // もう一度消して文を出し、保存し直すと、その文は消える (「いま保存されている計画は変わっていません」を残さない)。
+    await click('[data-fund-history-remove]');
+    await settleUntil(() => q('[data-fund-history-removed]') !== null, '消した後の文が出る');
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-history-removed]') === null, '保存し直すと文が消える');
+    expect((await stored()).map((p) => p.own).sort()).toEqual([400, 777]);
   });
 
   it('選べるのは新しい方から 10 件までで、それより古い保存の数を言う', async () => {

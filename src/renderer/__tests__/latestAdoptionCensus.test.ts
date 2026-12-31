@@ -468,13 +468,15 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     const text = stripComments(src(`${ROOT}/data/useLatestForm.ts`));
     const used = [...text.matchAll(/\bcol\.(\w+)/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThanOrEqual(3);
-    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'remove'].includes(m))).toEqual([]);
+    expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'remove', 'reload'].includes(m))).toEqual([]);
     // remove は 1 か所だけで、その前に「最新なら消さない」の門が在る (同じ関数の中で、門 → 訊く → 消す の順)。
     expect([...text.matchAll(/\bcol\.remove\(/g)]).toHaveLength(1);
     const body = text.slice(text.indexOf('async removeEarlier('));
-    const [gate, asked, removed] = [body.indexOf("return 'latest'"), body.indexOf('ask()'), body.indexOf('col.remove(')];
+    // 門: 読み直した行の最新が選んだ id なら 'latest' と決め、断って返す (`return refused`) —— その後に訊き、その後に消す。
+    const [gate, refusal, asked, removed] = [body.indexOf("latestRecord(rows)?.id === id ? 'latest'"), body.indexOf('return refused'), body.indexOf('ask()'), body.indexOf('col.remove(')];
     expect(gate).toBeGreaterThan(0);
-    expect(asked).toBeGreaterThan(gate);
+    expect(refusal).toBeGreaterThan(gate);
+    expect(asked).toBeGreaterThan(refusal);
     expect(removed).toBeGreaterThan(asked);
   });
 

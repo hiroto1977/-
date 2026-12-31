@@ -169,7 +169,9 @@ export function FundPlanPage() {
   const scenarioText = planned ? '計画どおり' : `売上 ${scenario.salesPct}%・入金 ${scenario.lagMonths} か月遅れ・開業 ${scenario.delayMonths} か月遅れ`;
 
   // 前の保存を 1 件消す: 保管層の今で「最新ではない」と確かめてから訊き、はいのときだけ消す (`removeEarlier`)。
+  // 前の文は、押した時に消す (消せなかったとき・保存し直した後に、前の「消しました」を残さない)。
   const removeSaved = async (s: SavedPlan): Promise<void> => {
+    setHistoryNote(null);
     const answered = await plan.removeEarlier(s.id, () => window.confirm(removeEarlierConfirm(s.at)));
     setHistoryNote(removeEarlierNote(answered, s.at));
   };
@@ -257,7 +259,14 @@ export function FundPlanPage() {
                   className="primary"
                   data-fund-save
                   disabled={submit.busy || refused.length > 0 || blank}
-                  onClick={() => fireReported(submit.run(async () => setSaved(await plan.save(current))))}
+                  onClick={() =>
+                    fireReported(
+                      submit.run(async () => {
+                        setHistoryNote(null);
+                        setSaved(await plan.save(current));
+                      }),
+                    )
+                  }
                 >
                   計画をこの端末に保存する
                 </button>

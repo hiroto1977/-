@@ -76,15 +76,15 @@ export function removeEarlierConfirm(at: number): string {
   return `${savedAtText(at)} に保存した計画を消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？`;
 }
 
-/** 前の保存を消そうとした後に言う文 (やめたときは何も言わない)。 */
+/** 前の保存を消そうとした後に言う文 (やめたときは何も言わない)。どの保存の話かを、時刻で言う (選ぶ欄は、この後に別の保存へ移りうる)。 */
 export function removeEarlierNote(result: EarlierRemoval, at: number): string | null {
   switch (result) {
     case 'removed':
       return `${savedAtText(at)} に保存した計画を消しました。いま保存されている計画は変わっていません。`;
     case 'latest':
-      return '消していません。選んだ保存は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。';
+      return `消していません。${savedAtText(at)} に保存した計画は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。`;
     case 'gone':
-      return '消していません。その保存は、別の画面で既に消されていました。';
+      return `消していません。${savedAtText(at)} に保存した計画は、別の画面で既に消されていました。`;
     case 'unreadable':
       return unreadableForJudgementNote('保存した計画', 'どれが、いま保存されている計画か');
     case 'declined':

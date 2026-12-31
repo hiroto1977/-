@@ -104,8 +104,8 @@ describe('前の保存を消すときの文', () => {
 
   it('消そうとした後の文: 答えごとに言い分け、やめたときは何も言わない', () => {
     expect(removeEarlierNote('removed', AT)).toBe('2026-01-05 03:07 に保存した計画を消しました。いま保存されている計画は変わっていません。');
-    expect(removeEarlierNote('latest', AT)).toBe('消していません。選んだ保存は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。');
-    expect(removeEarlierNote('gone', AT)).toBe('消していません。その保存は、別の画面で既に消されていました。');
+    expect(removeEarlierNote('latest', AT)).toBe('消していません。2026-01-05 03:07 に保存した計画は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。');
+    expect(removeEarlierNote('gone', AT)).toBe('消していません。2026-01-05 03:07 に保存した計画は、別の画面で既に消されていました。');
     expect(removeEarlierNote('unreadable', AT)).toBe(
       '保存した計画を読めなかったため、処理を中止しました（どれが、いま保存されている計画かを確かめられません）。画面を開き直してから、もう一度お試しください。',
     );
