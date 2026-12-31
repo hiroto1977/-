@@ -50,8 +50,10 @@ export const FUND_PLAN_CHOICES = {
   tax1: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
   tax2: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
   tax3: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
-  /** 3 年後の目標の種類 (逆算の相手 —— `fundGoal.ts`)。 */
-  goalKind: { cash: '3年目の終わりの現金', profit: '3年目の利益 (税金を引いた後)' },
+  /** 目標の種類 (逆算の相手 —— `fundGoal.ts`)。どの年の数字かは `goalYear` で選ぶ。 */
+  goalKind: { cash: 'その年の終わりの現金', profit: 'その年の利益 (税金を引いた後)' },
+  /** 目標にする年 (既定は 3 年目)。 */
+  goalYear: { 1: '1年目', 2: '2年目', 3: '3年目' },
 } as const;
 export type FundPlanChoiceKey = keyof typeof FUND_PLAN_CHOICES;
 
@@ -66,20 +68,27 @@ export interface FundPlan extends Record<string, unknown>, Readonly<Record<FundP
   /** 1 か月目の年月 (YYYY-MM)。決めていなければ ''。 */
   readonly start: string;
   readonly goalKind: string;
-  /** 3 年後の目標の額 (万円)。決めていなければ 0。 */
+  /** 目標にする年 ('1'〜'3')。前の版の記録には無い (3 年目として読む —— `goalYearOf`)。 */
+  readonly goalYear: string;
+  /** 目標の額 (万円)。決めていなければ 0。 */
   readonly goal: number;
 }
 
 export type FundPlanForm = Readonly<Record<FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal', string>>;
 
 const FIRST_CHOICE: Readonly<Record<FundPlanChoiceKey, string>> = {
-  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', goalKind: 'cash',
+  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', goalKind: 'cash', goalYear: '3',
 };
 const CHOICE_KEYS = Object.keys(FIRST_CHOICE) as FundPlanChoiceKey[];
 
 /** 選ぶ欄の値を、並びに在る物へ寄せる (壊れた保存値は既定へ)。 */
 function choiceOf(key: FundPlanChoiceKey, v: unknown): string {
   return Object.keys(FUND_PLAN_CHOICES[key]).find((o) => o === v) ?? FIRST_CHOICE[key];
+}
+
+/** 目標にする年 (1〜3)。知らない値・前の版の記録は 3 年目。 */
+export function goalYearOf(plan: Pick<FundPlan, 'goalYear'>): PlanYear {
+  return YEARS.find((y) => String(y) === plan.goalYear) ?? 3;
 }
 
 /** 保存値 → 入力欄。無ければ空欄から開く (置き値の数字を利用者の計画に見せない)。 */
@@ -112,7 +121,7 @@ export const FUND_PLAN_EXAMPLE: FundPlan = {
   other1: 300, other2: 330, other3: 360,
   interest1: 16, interest2: 14, interest3: 11,
   repay1: 0, repay2: 100, repay3: 100,
-  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goal: 0,
+  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goalYear: '3', goal: 0,
 };
 
 /** 税の前提 (設定の数値パラメータから組む)。 */
@@ -324,6 +333,14 @@ export function manText(v: number): string {
   return `${r < 0 ? '△' : ''}${Math.abs(r).toLocaleString('ja-JP')}`;
 }
 
+/**
+ * 「a から b を引いた後は…」と、3 つの数をそれぞれ万円に丸めて言うときの断り。
+ * 丸めた a − 丸めた b が、丸めた (a − b) と合わないときだけ返す (合えば空)。同じ面に a が出ているので、引き算が合わないと読める。
+ */
+export function roundingGap(a: number, b: number): string {
+  return Math.round(a) - Math.round(b) === Math.round(a - b) ? '' : ' (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)';
+}
+
 /** 何か月目かの呼び方。1 か月目の年月を決めていれば、年月で言う (表は 2027/4・文の中は 2027年4月)。 */
 export function planMonthLabel(start: string, t: number, inText = false): string {
   if (t === 0) return '開業のとき';
@@ -356,7 +373,7 @@ export function fundPlanAdvice(p: FundPlan, r: FundPlanResult, rates: FundPlanRa
       add('thin', false, `いちばん少ない${label(r.lowest.t)}の現金は、1 年目の人件費と経費の約 ${(r.lowest.balance / monthly).toFixed(1)} か月分です。思わぬ支払いや入金の遅れで足りなくなることがあります。`);
     }
   }
-  if (r.taxAfter > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です。`);
+  if (r.taxAfter > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です${roundingGap(y3.cash, r.taxAfter)}。`);
   // 3 年目の免税・簡易課税は、2 年前 (1 年目) の売上で決まる。
   const base = (y1.sales - y1.vatOut) * MAN;
   if (p.tax3 === 'exempt' && base > rates.exemptionLine) {

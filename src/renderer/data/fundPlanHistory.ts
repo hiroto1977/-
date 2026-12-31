@@ -12,6 +12,7 @@ import {
   FUND_PLAN_NUMBER_KEYS,
   fundPlanForm,
   fundPlanOf,
+  goalYearOf,
   manText,
   planMonthLabel,
   type FundPlan,
@@ -79,11 +80,15 @@ export interface PlanChange {
 }
 
 const NOT_DECIDED = '決めていない';
+/** 目標の選ぶ欄 (並びの初めに、別に言う)。 */
+const GOAL_CHOICES: readonly FundPlanChoiceKey[] = ['goalYear', 'goalKind'];
 const CHOICE_KEYS = Object.keys(FUND_PLAN_CHOICES) as FundPlanChoiceKey[];
 const numberText = (v: number): string => v.toLocaleString('ja-JP');
 const startText = (v: string): string => (v === '' ? NOT_DECIDED : planMonthLabel(v, 1, true));
 const goalText = (v: number): string => (v === 0 ? NOT_DECIDED : numberText(v));
 const choiceText = (key: FundPlanChoiceKey, v: string): string => (FUND_PLAN_CHOICES[key] as Readonly<Record<string, string>>)[v] ?? v;
+/** 目標にする数字の呼び名を、その計画の目標の年で言う (「3年目の終わりの現金」)。 */
+const kindText = (p: FundPlan): string => choiceText('goalKind', p.goalKind).replace('その年', `${goalYearOf(p)}年目`);
 
 /**
  * 2 つの計画で、値の違う欄を並べる (並びは画面の欄の順: 目標 → 始めるときのお金 → 年ごとの額 → 割合と消費税)。
@@ -94,11 +99,13 @@ export function planChanges(before: FundPlan, after: FundPlan, labels: Readonly<
   const push = (key: PlanFieldKey, b: string, a: string): void => {
     if (b !== a) out.push({ key, label: labels[key], before: b, after: a });
   };
-  push('goalKind', choiceText('goalKind', before.goalKind), choiceText('goalKind', after.goalKind));
+  push('goalYear', choiceText('goalYear', before.goalYear), choiceText('goalYear', after.goalYear));
+  // 目標にする数字は、選び方が違うときだけ出し、「その年」を年で言う (年の行が表に無くても、どの年の数字かが分かるように)。
+  if (before.goalKind !== after.goalKind) push('goalKind', kindText(before), kindText(after));
   push('goal', goalText(before.goal), goalText(after.goal));
   push('start', startText(before.start), startText(after.start));
   for (const k of FUND_PLAN_NUMBER_KEYS) push(k, numberText(before[k]), numberText(after[k]));
-  for (const k of CHOICE_KEYS.filter((c) => c !== 'goalKind')) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
+  for (const k of CHOICE_KEYS.filter((c) => !GOAL_CHOICES.includes(c))) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
   return out;
 }
 

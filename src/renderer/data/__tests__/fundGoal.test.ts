@@ -22,6 +22,9 @@ import {
   goalHeadline,
   goalMetric,
   goalRouteLines,
+  goalTaxNote,
+  goalWhat,
+  unpaidAtYearEnd,
   MIX_CUTS,
   MIX_UPS,
   mixUpValue,
@@ -57,13 +60,21 @@ describe('名前と天井', () => {
 
 describe('goalMetric —— 目標と比べる数', () => {
   const r = computeFundPlan(planOf(), RATES);
-  it('現金の目標は 3 年目の終わりの現金・利益の目標は 3 年目の税金を引いた後の利益', () => {
-    expect(goalMetric(r, 'cash')).toBe(r.years[2]!.cash);
-    expect(goalMetric(r, 'profit')).toBe(r.years[2]!.afterTax);
+  it('現金の目標は、目標の年の終わりの現金・利益の目標は、その年の税金を引いた後の利益', () => {
+    expect(goalMetric(r, 'cash', 3)).toBe(r.years[2]!.cash);
+    expect(goalMetric(r, 'profit', 3)).toBe(r.years[2]!.afterTax);
     expect(r.years[2]!.cash).not.toBe(r.years[2]!.afterTax);
+    expect([goalMetric(r, 'cash', 1), goalMetric(r, 'cash', 2)]).toEqual([r.years[0]!.cash, r.years[1]!.cash]);
+    expect([goalMetric(r, 'profit', 1), goalMetric(r, 'profit', 2)]).toEqual([r.years[0]!.afterTax, r.years[1]!.afterTax]);
+    expect(new Set([r.years[0]!.cash, r.years[1]!.cash, r.years[2]!.cash, r.years[0]!.afterTax, r.years[1]!.afterTax, r.years[2]!.afterTax]).size).toBe(6);
   });
   it('知らない種類は、現金として読む', () => {
-    expect(goalMetric(r, 'x')).toBe(r.years[2]!.cash);
+    expect(goalMetric(r, 'x', 3)).toBe(r.years[2]!.cash);
+  });
+  it('goalWhat: 目標の数字の呼び名', () => {
+    expect([goalWhat('cash', 3), goalWhat('profit', 3), goalWhat('cash', 1), goalWhat('profit', 2), goalWhat('x', 2)]).toEqual([
+      '3年目の終わりの現金', '3年目の利益', '1年目の終わりの現金', '2年目の利益', '2年目の終わりの現金',
+    ]);
   });
 });
 
@@ -447,6 +458,303 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
   it('片方の売上だけが 0 でも、倍率で言う', () => {
     const only = { goal: 1000, salesReduced1: 0, salesReduced2: 0, salesReduced3: 0 };
     expect(lines(only, 'sales')[0]).toMatch(/^売上を \d+% 増やします。/);
+  });
+});
+
+describe('目標にする年 (1〜3 年目)', () => {
+  const R0 = computeFundPlan(planOf(), RATES);
+
+  it('★ solveGoal: 目標の年の数字と比べる (現金は年の終わりの現金・利益はその年の利益)', () => {
+    for (const [goalYear, year] of [['1', 1], ['2', 2], ['3', 3]] as const) {
+      const cash = solved({ goal: 5000, goalYear });
+      expect([cash.year, cash.current]).toEqual([year, R0.years[year - 1]!.cash]);
+      const profit = solved({ goal: 5000, goalKind: 'profit', goalYear });
+      expect([profit.year, profit.current]).toEqual([year, R0.years[year - 1]!.afterTax]);
+    }
+    // 1 年目の現金 700 万円: どの道も、1 年目の終わりの現金が目標に届く計画を返す (3 年目の現金ではない)。
+    const a = solved({ goal: 700, goalYear: '1' });
+    expect(a.routes.map((r) => [r.key, r.reachable, r.plan.salesReduced1, r.plan.labor1, r.plan.own])).toEqual([
+      ['sales', true, 844, 480, 500], ['costs', true, 600, 286, 500], ['both', true, 722, 383, 500], ['funds', true, 600, 480, 817],
+    ]);
+    for (const r of a.routes) {
+      expect(r.reached).toBe(computeFundPlan(r.plan, RATES).years[0]!.cash);
+      expect(r.reached).toBeGreaterThanOrEqual(700);
+      expect(r.reached).toBeLessThan(702);
+    }
+    // 年を変えると、同じ額でも答えが変わる (2 年目は 477 万円からなので、動かす量が少ない)。
+    expect(solved({ goal: 700, goalYear: '2' }).routes.map((r) => [r.key, r.plan.salesReduced1, r.plan.labor1, r.plan.own])).toEqual([
+      ['sales', 674, 480, 500], ['costs', 600, 416, 500], ['both', 639, 449, 500], ['funds', 600, 480, 723],
+    ]);
+    // 届いているかどうかも、その年で決まる (1 年目の終わりは 384 万円・3 年目の終わりは 553 万円)。
+    expect([solved({ goal: 500, goalYear: '1' }).met, solved({ goal: 500, goalYear: '3' }).met, solved({ goal: 380, goalYear: '1' }).met]).toEqual([false, true, true]);
+  });
+
+  it('知らない年・前の版の記録 (年が無い) は、3 年目として逆算する', () => {
+    // 比べるのは、年・いまの数・道ごとの届く数 (計画の写しに残る年の字は、渡した物のまま)。
+    const gist = (a: GoalAnswer): unknown => [a.year, a.current, a.met, a.routes.map((r) => [r.key, r.reachable, r.reached, r.plan.salesReduced1, r.plan.labor1, r.plan.own])];
+    const base = solved({ goal: 1000 });
+    expect(base.year).toBe(3);
+    for (const goalYear of ['', '0', '4', 'x']) expect(gist(solved({ goal: 1000, goalYear }))).toEqual(gist(base));
+    const { goalYear: _year, ...old } = planOf({ goal: 1000 });
+    expect(gist(solveGoal(old as unknown as FundPlan, RATES) as GoalAnswer)).toEqual(gist(base));
+    // 年を選ぶと、答えが変わる (上の「同じ」が、どの年でも同じになっているのではない)。
+    expect(gist(solved({ goal: 1000, goalYear: '1' }))).not.toEqual(gist(base));
+  });
+
+  it('見出しと道の文は、目標の年で言う', () => {
+    expect(goalHeadline(solved({ goal: 700, goalYear: '1' }))).toBe('いまの計画では、1年目の終わりの現金は 384 万円です。目標の 700 万円まで、あと 316 万円です。');
+    expect(goalHeadline(solved({ goal: 100, goalYear: '1' }))).toBe('いまの計画では、1年目の終わりの現金は 384 万円です。目標の 100 万円に届いています。');
+    expect(goalHeadline(solved({ goal: 200, goalKind: 'profit', goalYear: '2' }))).toBe('いまの計画では、2年目の利益は △4 万円です。目標の 200 万円まで、あと 204 万円です。');
+    expect(lines({ goal: 700, goalYear: '1' }, 'funds')).toEqual([
+      '自己資金を 317 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。',
+      '1年目の終わりの現金は 701 万円になります (目標 700 万円)。',
+    ]);
+    expect(lines({ goal: 200, goalKind: 'profit', goalYear: '2' }, 'costs')).toEqual([
+      '人件費と経費を、年ごとに 780・930・1,080 万円から 544・649・754 万円へ減らします。',
+      '2年目の利益は 201 万円になります (目標 200 万円)。',
+    ]);
+    expect(lines({ goal: 90_000, goalYear: '2' }, 'sales')[1]).toMatch(/^この道だけでは届きません \(いちばん大きく動かしても、2年目の終わりの現金は [\d,]+ 万円\)。$/);
+  });
+
+  it('★ 利益の目標までの進み具合 (いまの調子) も、目標の年の利益で言う', () => {
+    const m1 = R0.months[0]!;
+    const ms: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    ms[0] = { t: 1, sales: m1.sales, cost: m1.cost, labor: m1.labor, other: m1.other, balance: null, cause: '', action: '', done: false };
+    const none: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    const P1 = planOf({ goalKind: 'profit', goal: 300, goalYear: '1' });
+    expect(profitTrack(P1, RATES, R0, none)).toEqual({
+      lines: ['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 1年目の利益を言います。'],
+      series: [],
+      labels: [],
+      bars: [{ label: '目標', value: 300 }, { label: '計画', value: R0.years[0]!.afterTax }],
+    });
+    const t1 = profitTrack(P1, RATES, R0, ms)!;
+    expect(t1.lines).toEqual([
+      '実績を入れた月の調子 (売上は計画の 100%・仕入れは計画の 100%・人件費は計画の 100%・経費は計画の 100%) が 1 年目まで続くと、1年目の利益 (税金を引いた後) は △157 万円の見込みです。',
+      '目標の 300 万円に 457 万円足りません。',
+      'この調子から目標に届くには、売上をさらに 78% 増やすか、人件費と経費をさらに 74% 減らすか、売上を 38% 増やして人件費と経費も 38% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+    ]);
+    expect(t1.bars.map((b) => [b.label, Math.round(b.value ?? Number.NaN)])).toEqual([['目標', 300], ['計画', -157], ['いまの調子', -157]]);
+    const t2 = profitTrack(planOf({ goalKind: 'profit', goal: 300, goalYear: '2' }), RATES, R0, ms)!;
+    expect(t2.lines[0]).toContain('が 2 年目まで続くと、2年目の利益 (税金を引いた後) は △4 万円の見込みです。');
+    expect(t2.lines[1]).toBe('目標の 300 万円に 304 万円足りません。');
+    expect(t2.bars[1]).toEqual({ label: '計画', value: R0.years[1]!.afterTax });
+    // 欄に入れる道も、目標の年で逆算する (1 年目の目標のほうが、動かす量が多い)。
+    expect(paceApplies(P1, RATES, R0, ms).map((x) => [x.key, x.plan.salesReduced1, x.plan.labor1])).toEqual([['sales', 1069, 480], ['costs', 600, 125], ['both', 828, 297]]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 300, goalYear: '2' }), RATES, R0, ms).map((x) => [x.key, x.plan.salesReduced1, x.plan.labor1])).toEqual([['sales', 841, 480], ['costs', 600, 264], ['both', 727, 378]]);
+    // 現金の目標の進み具合も、目標の年を運ぶ。
+    const bal: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    bal[0] = { t: 1, sales: null, cost: null, labor: null, other: null, balance: m1.balance, cause: '', action: '', done: false };
+    expect(goalProgress(planOf({ goalKind: 'cash', goal: 300, goalYear: '1' }), RATES, R0, bal)!.lines[1]).toBe('計画との差がそのまま続くと、1年目の終わりは 384 万円で、目標に届きます。');
+  });
+});
+
+describe('目標の年の終わりの現金に入っている、まだ納めていない税金', () => {
+  // 税金だけが動く計画: 1 年目の売上 1,100 (税込み・標準税率)・ほかは 0・法人の税金 30%。
+  // 1 年目の消費税 100・法人の税金 300 は、14 か月目に出る。2 年目の途中の納付 (20 か月目に 50 + 150) は、27 か月目に戻る。
+  const TAX_ONLY: Partial<FundPlan> = {
+    own: 0, loan: 0, investUntaxed: 0, investTaxed: 0, depreciation: 0, costPct: 0, corpTaxPct: 30,
+    salesReduced1: 0, salesReduced2: 0, salesReduced3: 0, salesStandard1: 1100, salesStandard2: 0, salesStandard3: 0,
+    labor1: 0, labor2: 0, labor3: 0, other1: 0, other2: 0, other3: 0, interest1: 0, interest2: 0, interest3: 0, repay1: 0, repay2: 0, repay3: 0, growth: 'flat',
+  };
+
+  it('unpaidAtYearEnd: その年の終わりの後の 3 か月に出る税金 (戻る方が多ければマイナス)。3 年目は、計画の外へ出る分', () => {
+    const r = computeFundPlan(planOf(TAX_ONLY), RATES);
+    expect(r.months.flatMap((m) => (m.vat !== 0 || m.corp !== 0 ? [[m.t, Math.round(m.vat), Math.round(m.corp)]] : []))).toEqual([[14, -100, -300], [20, -50, -150], [27, 50, 150]]);
+    expect([unpaidAtYearEnd(r, 1), unpaidAtYearEnd(r, 2)].map((v) => Math.round(v))).toEqual([400, -200]);
+    expect(Math.abs(unpaidAtYearEnd(r, 3))).toBe(0);
+    expect(unpaidAtYearEnd(r, 3)).toBe(r.taxAfter);
+    // 例の計画: 1 年目は戻る方が多い (15 か月目に 32 万円戻る)・2 年目は 26 か月目に 65 万円納める (32 か月目の、3 年目の途中の納付は数えない)。
+    const ex = computeFundPlan(planOf(), RATES);
+    expect(unpaidAtYearEnd(ex, 1)).toBeCloseTo(-32.12, 2);
+    expect(unpaidAtYearEnd(ex, 2)).toBeCloseTo(65.32, 2);
+    expect(unpaidAtYearEnd(ex, 3)).toBeCloseTo(52.56, 2);
+    expect(unpaidAtYearEnd(ex, 3)).toBe(ex.taxAfter);
+    // 税金の無い計画は 0 (−0 ではない)。
+    expect(unpaidAtYearEnd(computeFundPlan(planOf({ ...TAX_ONLY, salesStandard1: 0 }), RATES), 1)).toBe(0);
+  });
+
+  it('★ goalTaxNote: 現金の目標に届いていても、年の終わりの現金に入っている未納の税金を言う', () => {
+    const a = solved({ ...TAX_ONLY, goal: 1000, goalYear: '1' });
+    expect(goalHeadline(a)).toBe('いまの計画では、1年目の終わりの現金は 1,100 万円です。目標の 1,000 万円に届いています。');
+    expect(a.unpaid).toBeCloseTo(400, 6);
+    expect(goalTaxNote(a)).toBe('いまの計画の、1年目の終わりの現金には、まだ納めていない税金 400 万円が入っています。引いた後は 700 万円です。');
+    // 届いていないときも言う。年ごとに、その年の分を言う。
+    expect(goalTaxNote(solved({ goal: 700, goalYear: '2' }))).toBe('いまの計画の、2年目の終わりの現金には、まだ納めていない税金 65 万円が入っています。引いた後は 412 万円です。');
+    // 3 年目は、見出しの 553 万円 − 53 万円 が 501 万円と合わない (553.3 − 52.6 = 500.7)。丸めのずれを断る。2 年目 (477 − 65 = 412) は合うので断らない。
+    expect(goalHeadline(solved({ goal: 700 }))).toContain('3年目の終わりの現金は 553 万円です。');
+    expect(goalTaxNote(solved({ goal: 700 }))).toBe(
+      'いまの計画の、3年目の終わりの現金には、まだ納めていない税金 53 万円が入っています。引いた後は 501 万円です (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)。',
+    );
+    expect(goalHeadline(solved({ goal: 700, goalYear: '2' }))).toContain('2年目の終わりの現金は 477 万円です。');
+  });
+
+  it('unpaidAtYearEnd の窓の両端: 年の終わりの 1 か月後 (11 回納付の 11 回目) は入れ、4 か月後 (次の年の途中の納付の 1 回目) は入れない', () => {
+    // 1 年目の売上 11 億円 (税込み) だけの計画: 1 年目の消費税 1 億円は 14 か月目。2 年目は 11 回納付で、16〜25 か月目に出て、27 か月目に戻る。
+    const r = computeFundPlan(planOf({ ...TAX_ONLY, corpTaxPct: 0, salesStandard1: 110000 }), RATES);
+    const flows = r.months.flatMap((m) => (m.vat !== 0 ? [[m.t, Math.round(m.vat)]] : []));
+    expect(flows[0]).toEqual([14, -10000]);
+    expect(flows[1]).toEqual([16, -1667]);
+    expect(flows.slice(-2)).toEqual([[25, -833], [27, 9167]]);
+    // 1 年目の終わり: 14 か月目だけ (16 か月目の、2 年目の途中の納付は数えない)。
+    expect(Math.round(unpaidAtYearEnd(r, 1))).toBe(10000);
+    // 2 年目の終わり: 25 か月目の納付 (833) と、27 か月目の戻り (9,167) の両方を数える。
+    expect(Math.round(unpaidAtYearEnd(r, 2))).toBe(-8333);
+  });
+
+  it('goalTaxNote: 戻る方が多い年・万円に丸めて 0 になる額 (5,000 円未満)・利益の目標では言わない', () => {
+    expect(solved({ goal: 700, goalYear: '1' }).unpaid).toBeLessThan(0);
+    expect(goalTaxNote(solved({ goal: 700, goalYear: '1' }))).toBeNull();
+    expect(goalTaxNote(solved({ ...TAX_ONLY, goal: 1000, goalYear: '2' }))).toBeNull();
+    expect(goalTaxNote(solved({ goal: 200, goalKind: 'profit', goalYear: '2' }))).toBeNull();
+    const base = solved({ goal: 700, goalYear: '2' });
+    expect([goalTaxNote({ ...base, unpaid: 0 }), goalTaxNote({ ...base, unpaid: 0.49 })]).toEqual([null, null]);
+    expect(goalTaxNote({ ...base, unpaid: 0.5 })).toContain('まだ納めていない税金 1 万円が入っています。');
+    // 知らない種類は、現金として読む (逆算と同じ)。
+    expect(goalTaxNote({ ...base, kind: 'x' })).toBe(goalTaxNote(base));
+  });
+});
+
+describe('道の文: 現金が足りなくなる月が、目標の年の終わりより後か', () => {
+  // 資金 100・2 年目の人件費 1,200 (月 100) だけの計画: 14 か月目に現金が足りなくなる。
+  const LATE: Partial<FundPlan> = {
+    own: 100, loan: 0, investUntaxed: 0, investTaxed: 0, depreciation: 0, costPct: 0, corpTaxPct: 0,
+    salesReduced1: 0, salesReduced2: 0, salesReduced3: 0, salesStandard1: 0, salesStandard2: 0, salesStandard3: 0,
+    labor1: 0, labor2: 1200, labor3: 0, other1: 0, other2: 0, other3: 0, interest1: 0, interest2: 0, interest3: 0, repay1: 0, repay2: 0, repay3: 0, growth: 'flat',
+  };
+
+  it('目標の年の終わりまでの月は「途中」・その後の月は「目標の N 年目より後」と言う', () => {
+    // 1 年目の目標 (12 か月目まで): 足りなくなるのは 15 か月目 = 目標の年より後。
+    expect(lines({ ...LATE, goal: 200, goalYear: '1' }, 'funds')).toEqual([
+      '自己資金を 100 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。',
+      '1年目の終わりの現金は 200 万円になります (目標 200 万円)。',
+      '目標の1年目より後の15か月目に、現金が足りなくなります (いちばん少ない24か月目で △1,000 万円)。',
+    ]);
+    // 2 年目の目標 (24 か月目まで): 14 か月目は途中。
+    expect(lines({ ...LATE, goal: 50, goalYear: '2' }, 'sales')[2]).toBe('途中の14か月目に、現金が足りなくなります (いちばん少ない24か月目で △1,100 万円)。');
+    // ちょうど目標の年の終わりの月は、途中 (12 か月目に足りなくなる計画・1 年目の目標)。
+    const AT12: Partial<FundPlan> = { ...LATE, own: 110, labor1: 120, labor2: 0 };
+    const r = computeFundPlan(planOf(AT12), RATES);
+    expect([r.months[10]!.balance, r.months[11]!.balance, r.firstShort]).toEqual([0, -10, 12]);
+    expect(lines({ ...AT12, goal: 50, goalYear: '1' }, 'sales')[2]).toMatch(/^途中の12か月目に、現金が足りなくなります/);
+    expect(lines({ ...AT12, goal: 50, goalYear: '3' }, 'sales')[2]).toMatch(/^途中の12か月目に、現金が足りなくなります/);
+  });
+});
+
+describe('利益の目標: 目標の年が終わった後', () => {
+  const R0 = computeFundPlan(planOf(), RATES);
+  const P1 = planOf({ goalKind: 'profit', goal: 300, goalYear: '1' });
+  const P2 = planOf({ goalKind: 'profit', goal: 300, goalYear: '2' });
+  const P3 = planOf({ goalKind: 'profit', goal: 300 });
+  const month = (t: number, over: Partial<CycleMonth>): CycleMonth => ({ t, sales: null, cost: null, labor: null, other: null, balance: null, cause: '', action: '', done: false, ...over });
+  const months = (...ms: readonly CycleMonth[]): (CycleMonth | null)[] => {
+    const out: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    for (const m of ms) out[m.t - 1] = m;
+    return out;
+  };
+  const [m1, m13] = [R0.months[0]!, R0.months[12]!];
+  const closedLine = (y: number): string => `${y}年目は、終わったものとして数えます (${y}年目の最後の月か、その後の月に、実績が入っています)。`;
+  const paceLine = (y: number, pace: string, profit: string): string =>
+    `${y}年目の終わりまでに実績を入れた月の調子 (売上は計画の ${pace}) を、計画のどの月にも置いて数えると、${y}年目の利益 (税金を引いた後) は ${profit} 万円です (実績そのものの利益ではなく、調子を置いた計算です)。`;
+
+  it('★ 調子は、目標の年の終わりまでの月の実績だけで比べる (その後の月の実績は混ぜない)', () => {
+    // 1 か月目は計画どおり・13 か月目は計画の半分: 1 年目の目標では、13 か月目を数えないので 100%。
+    const ms = months(month(1, { sales: m1.sales }), month(13, { sales: m13.sales / 2 }));
+    expect(profitTrack(P1, RATES, R0, ms)!.lines[1]).toContain('(売上は計画の 100%)');
+    // 3 年目の目標では、13 か月目も数える (100% ではない)。
+    expect(profitTrack(P3, RATES, R0, ms)!.lines[0]).not.toContain('(売上は計画の 100%)');
+    expect(profitTrack(P3, RATES, R0, ms)!.lines[0]).toMatch(/\(売上は計画の \d+%\) が 3 年目まで続くと/);
+    // 11 か月目の実績は、1 年目の調子に入る (まだ終わっていない)。
+    const half11 = months(month(11, { sales: R0.months[10]!.sales / 2 }));
+    expect(profitTrack(P1, RATES, R0, half11)!.lines[0]).toContain('(売上は計画の 50%) が 1 年目まで続くと');
+    // ★ 目標の年の最後の月 (12 か月目) の実績も、調子に入る (その月で、年は終わったと読む)。
+    const half12 = months(month(12, { sales: R0.months[11]!.sales / 2 }));
+    expect(profitTrack(P1, RATES, R0, half12)!.lines.slice(0, 2)).toEqual([closedLine(1), paceLine(1, '50%', '△707')]);
+  });
+
+  it('★ 終わった後 (目標の年の最後の月か、その後の月に実績が在る) は、見込みとは言わず、数え直した数として言い、動かし方は言わない', () => {
+    const ms = months(month(1, { sales: m1.sales }), month(13, { sales: m13.sales / 2 }));
+    const t = profitTrack(P1, RATES, R0, ms)!;
+    expect(t.lines).toEqual([closedLine(1), paceLine(1, '100%', '△157'), '目標の 300 万円に 457 万円足りない計算です。']);
+    expect(t.bars.map((b) => b.label)).toEqual(['目標', '計画', 'いまの調子']);
+    // 月末の現金だけを入れた後の月でも、終わったと読む。
+    expect(profitTrack(P1, RATES, R0, months(month(1, { sales: m1.sales }), month(13, { balance: 5 })))!.lines).toEqual(t.lines);
+    // ★ 目標の年の最後の月 (12 か月目) に実績が在れば、終わったと読む (現金の目標が、その月の実績で「届いた・届かなかった」と言うのと同じ)。
+    expect(profitTrack(P1, RATES, R0, months(month(1, { sales: m1.sales }), month(12, { sales: R0.months[11]!.sales })))!.lines).toEqual(t.lines);
+    expect(profitTrack(P1, RATES, R0, months(month(1, { sales: m1.sales }), month(12, { balance: 5 })))!.lines).toEqual(t.lines);
+    // 届いた計算のとき。
+    const high = months(month(1, { sales: m1.sales * 3 }), month(13, { sales: 1 }));
+    const reached = profitTrack(P1, RATES, R0, high)!;
+    expect(reached.lines).toEqual([closedLine(1), paceLine(1, '300%', '1,534'), '目標の 300 万円に届いた計算です。']);
+    // ちょうど届く目標は、届いた計算。1 万円多い目標は、1 万円足りない計算。
+    const exact = reached.bars[2]!.value as number;
+    expect(exact).toBeCloseTo(1534.06, 2);
+    expect(profitTrack({ ...P1, goal: exact }, RATES, R0, high)!.lines[2]).toBe('目標の 1,534 万円に届いた計算です。');
+    expect(profitTrack({ ...P1, goal: 1535 }, RATES, R0, high)!.lines[2]).toBe('目標の 1,535 万円に 1 万円足りない計算です。');
+    // 欄に入れる道は出さない (終わった年は、もう動かせない)。終わる前は出す。
+    expect(paceApplies(P1, RATES, R0, ms)).toEqual([]);
+    expect(paceApplies(P1, RATES, R0, months(month(1, { sales: m1.sales }), month(12, { balance: 5 })))).toEqual([]);
+    expect(paceApplies(P1, RATES, R0, months(month(1, { sales: m1.sales }))).map((x) => x.key)).toEqual(['sales', 'costs', 'both']);
+    // 11 か月目までの実績だけなら、終わっていない (見込みと言い、動かし方も言う)。
+    const before = months(month(1, { sales: m1.sales }), month(11, { sales: R0.months[10]!.sales }));
+    const within = profitTrack(P1, RATES, R0, before)!;
+    expect(within.lines[0]).toBe('実績を入れた月の調子 (売上は計画の 100%) が 1 年目まで続くと、1年目の利益 (税金を引いた後) は △157 万円の見込みです。');
+    expect(within.lines).toHaveLength(3);
+    expect(paceApplies(P1, RATES, R0, before).map((x) => x.key)).toEqual(['sales', 'costs', 'both']);
+  });
+
+  it('★ 2 年目の目標: 調子は 1 か月目から 2 年目の終わりまでの実績で、文もそう言う (「その年の実績」とは言わない)', () => {
+    // 実績は 1 か月目の売上 (計画の半分) だけ。2 年目の月には 1 つも無い。
+    const half = month(1, { sales: m1.sales / 2 });
+    const t = profitTrack(P2, RATES, R0, months(half, month(25, { balance: 5 })))!;
+    expect(t.lines).toEqual([closedLine(2), paceLine(2, '50%', '△785'), '目標の 300 万円に 1,085 万円足りない計算です。']);
+    expect(t.lines.join('')).not.toContain('その年の実績');
+    expect(t.bars[1]!.value).toBe(R0.years[1]!.afterTax);
+    // 24 か月目 (2 年目の最後の月) の実績でも、終わったと読む。23 か月目では、まだ。
+    expect(profitTrack(P2, RATES, R0, months(half, month(24, { balance: 5 })))!.lines).toEqual(t.lines);
+    expect(profitTrack(P2, RATES, R0, months(half, month(23, { balance: 5 })))!.lines[0]).toBe(
+      '実績を入れた月の調子 (売上は計画の 50%) が 2 年目まで続くと、2年目の利益 (税金を引いた後) は △785 万円の見込みです。',
+    );
+  });
+
+  it('★ 3 年目の目標も、36 か月目に実績が在れば、終わったと読む (次の輪は無いので、動かし方は言わない)', () => {
+    const all = months(month(1, { sales: m1.sales }), month(36, { sales: R0.months[35]!.sales }));
+    expect(profitTrack(P3, RATES, R0, all)!.lines).toEqual([closedLine(3), paceLine(3, '100%', '89'), '目標の 300 万円に 211 万円足りない計算です。']);
+    expect(paceApplies(P3, RATES, R0, all)).toEqual([]);
+    // 35 か月目までなら、まだ。
+    const before = months(month(1, { sales: m1.sales }), month(35, { sales: R0.months[34]!.sales }));
+    expect(profitTrack(P3, RATES, R0, before)!.lines).toHaveLength(3);
+    expect(paceApplies(P3, RATES, R0, before).map((x) => x.key)).toEqual(['sales', 'costs', 'both']);
+  });
+
+  it('調子を出せないとき: 実績が無いのか、入れた実績の月の計画が 0 なのかを言う', () => {
+    const HEAD = [{ label: '目標', value: 300 }, { label: '計画', value: R0.years[0]!.afterTax }];
+    // 終わった後で、目標の年の終わりまでに実績 (4 つの項目) が 1 つも無い。
+    expect(profitTrack(P1, RATES, R0, months(month(13, { sales: 50 })))).toEqual({
+      lines: [closedLine(1), '1年目の終わりまでの月に、実績 (売上・仕入れ・人件費・経費) を入れると、目標に届いたかを数えます。'],
+      series: [],
+      labels: [],
+      bars: HEAD,
+    });
+    expect(profitTrack(P3, RATES, R0, months(month(36, { balance: 5 })))!.lines).toEqual([
+      closedLine(3),
+      '3年目の終わりまでの月に、実績 (売上・仕入れ・人件費・経費) を入れると、目標に届いたかを数えます。',
+    ]);
+    // 終わる前で、実績が 1 つも無い (月末の現金だけ)。
+    expect(profitTrack(P3, RATES, R0, months(month(35, { balance: 5 })))!.lines).toEqual([
+      '実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。',
+    ]);
+    // ★ 実績は入っているが、その月の計画が 0 の項目だけ (1 年目の人件費の計画が 0): 「入っていません」とは言わない。
+    const Z = planOf({ goalKind: 'profit', goal: 300, goalYear: '1', labor1: 0 });
+    const RZ = computeFundPlan(Z, RATES);
+    const zero = '1年目の終わりまでに入れた実績 (売上・仕入れ・人件費・経費) は、どれも、その月の計画が 0 の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 0 より大きい項目の実績を入れると、';
+    expect(profitTrack(Z, RATES, RZ, months(month(3, { labor: 20 })))!.lines).toEqual([`${zero}いまの調子が続いたときの 1年目の利益を言います。`]);
+    expect(profitTrack(Z, RATES, RZ, months(month(3, { labor: 20 }), month(13, { balance: 5 })))!.lines).toEqual([closedLine(1), `${zero}目標に届いたかを数えます。`]);
+    // 目標の年より後の月にだけ入れた実績は、「入れた実績」に数えない (12 か月目は数える)。
+    expect(profitTrack(Z, RATES, RZ, months(month(13, { labor: 20 })))!.lines[1]).toBe('1年目の終わりまでの月に、実績 (売上・仕入れ・人件費・経費) を入れると、目標に届いたかを数えます。');
+    expect(profitTrack(Z, RATES, RZ, months(month(12, { labor: 20 })))!.lines[1]).toBe(`${zero}目標に届いたかを数えます。`);
+    // 月末の現金だけの月・原因だけの月は、「入れた実績」に数えない。
+    expect(profitTrack(Z, RATES, RZ, months(month(3, { balance: 20, cause: 'x' })))!.lines).toEqual(['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 1年目の利益を言います。']);
   });
 });
 

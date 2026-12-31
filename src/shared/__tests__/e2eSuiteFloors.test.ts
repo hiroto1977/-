@@ -231,7 +231,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: 混ぜる道で費用を減らす割合を決めるのを見て fundPlan suite +1 = 857
     // 同じ日: 前に保存した計画との差 (変えた欄・結果の数字・スマホ幅) を見て fundPlan suite +2 = 859
     // 同じ日: 混ぜる道で売上を増やす割合を決めるのを見て fundPlan suite +1 = 860
-    expect(sumMeasured).toBe(860);
+    // 同じ日: 目標にする年を選ぶのを見て fundPlan suite +1 = 861
+    expect(sumMeasured).toBe(861);
   });
 });
 

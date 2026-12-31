@@ -99,10 +99,11 @@ describe('planChanges —— 変えた欄', () => {
 
   it('違う欄だけを、画面の欄の順 (目標 → 開業の月 → 数の欄 → 選ぶ欄) で、画面の呼び名で並べる', () => {
     const after: FundPlan = {
-      ...FUND_PLAN_EXAMPLE, goalKind: 'profit', goal: 1200, start: '2027-04', own: 1500, labor2: 610.5, corpTaxPct: 30, growth: 'flat', tax2: 'exempt', deemed: '90',
+      ...FUND_PLAN_EXAMPLE, goalYear: '2', goalKind: 'profit', goal: 1200, start: '2027-04', own: 1500, labor2: 610.5, corpTaxPct: 30, growth: 'flat', tax2: 'exempt', deemed: '90',
     };
     expect(planChanges(FUND_PLAN_EXAMPLE, after, LABELS)).toEqual([
-      { key: 'goalKind', label: '欄:goalKind', before: '3年目の終わりの現金', after: '3年目の利益 (税金を引いた後)' },
+      { key: 'goalYear', label: '欄:goalYear', before: '3年目', after: '2年目' },
+      { key: 'goalKind', label: '欄:goalKind', before: '3年目の終わりの現金', after: '2年目の利益 (税金を引いた後)' },
       { key: 'goal', label: '欄:goal', before: '決めていない', after: '1,200' },
       { key: 'start', label: '欄:start', before: '決めていない', after: '2027年4月' },
       { key: 'own', label: '欄:own', before: '500', after: '1,500' },
@@ -111,6 +112,25 @@ describe('planChanges —— 変えた欄', () => {
       { key: 'growth', label: '欄:growth', before: '毎月すこしずつ増える', after: '毎月おなじ' },
       { key: 'deemed', label: '欄:deemed', before: 'その他・飲食 60%', after: '卸売 90%' },
       { key: 'tax2', label: '欄:tax2', before: '本則課税', after: '免税 (納めない)' },
+    ]);
+  });
+
+  it('目標にする数字は、選び方が違うときだけ出し、「その年」をその計画の目標の年で言う', () => {
+    // 年だけを変えた: 年の行だけ (数字の選び方は同じなので、出さない)。
+    expect(planChanges(FUND_PLAN_EXAMPLE, { ...FUND_PLAN_EXAMPLE, goalYear: '1' }, LABELS)).toEqual([
+      { key: 'goalYear', label: '欄:goalYear', before: '3年目', after: '1年目' },
+    ]);
+    // 数字だけを変えた: 年の行は無いが、どの年の数字かを言う。
+    const y1: FundPlan = { ...FUND_PLAN_EXAMPLE, goalYear: '1' };
+    expect(planChanges(y1, { ...y1, goalKind: 'profit' }, LABELS)).toEqual([
+      { key: 'goalKind', label: '欄:goalKind', before: '1年目の終わりの現金', after: '1年目の利益 (税金を引いた後)' },
+    ]);
+    expect(planChanges({ ...FUND_PLAN_EXAMPLE, goalKind: 'profit' }, FUND_PLAN_EXAMPLE, LABELS)).toEqual([
+      { key: 'goalKind', label: '欄:goalKind', before: '3年目の利益 (税金を引いた後)', after: '3年目の終わりの現金' },
+    ]);
+    // 知らない年は 3 年目・並びに無い選び方は、そのままの字。
+    expect(planChanges({ ...FUND_PLAN_EXAMPLE, goalYear: 'x' }, { ...FUND_PLAN_EXAMPLE, goalYear: 'x', goalKind: 'zzz' }, LABELS)).toEqual([
+      { key: 'goalKind', label: '欄:goalKind', before: '3年目の終わりの現金', after: 'zzz' },
     ]);
   });
 

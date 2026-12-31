@@ -317,7 +317,7 @@ describe('断る', () => {
   });
 });
 
-describe('3 年後の目標までの進み具合', () => {
+describe('目標までの進み具合', () => {
   const lines = (): string[] => all('[data-goal-track-line]').map((e) => e.textContent ?? '');
 
   it('目標を決めていなければ出さない', async () => {
@@ -340,6 +340,30 @@ describe('3 年後の目標までの進み具合', () => {
     expect(dots()).toEqual([36, 1, 36]);
     expect(q('[data-goal-track-chart] [data-chart-bar]')).toBeNull();
     expect(all('[data-goal-track-chart] [data-chart-x-label]').map((e) => e.textContent).filter((l) => l !== '')).toEqual(['2027/4', '2027/10', '2028/4', '2028/10', '2029/4', '2029/10']);
+  });
+
+  it('★ 目標の年を 1 年目にすると、1 年目の終わりの現金と比べ、目標の線は 12 か月目まで引く', async () => {
+    await mount('2027-04', '2027-08-10', { goalKind: 'cash', goal: 200, goalYear: '1' });
+    const dots = (): number[] => all('[data-goal-track-chart] [data-chart-series]').map((e) => e.querySelectorAll('circle').length);
+    expect(dots()).toEqual([36, 0, 12]);
+    expect(q('[data-goal-track-chart] figcaption')?.textContent).toBe('月末の現金の計画・実績（3 年ぶん）と、目標の線（1年目の終わりまで）');
+    // 開いた月は 4 か月目 (計画 470)。実績 500 → 差 +30 → 1 年目の終わり (12 か月目・計画 390) は 420。
+    await set('月末の現金の実績 (万円)', '500');
+    expect(lines()).toEqual([
+      '2027年7月の月末の現金は 500 万円です (目標は 200 万円)。',
+      '計画との差がそのまま続くと、1年目の終わりは 420 万円で、目標に届きます。',
+    ]);
+    expect(dots()).toEqual([36, 1, 12]);
+  });
+
+  it('利益の目標の図の名前と断りは、目標の年で言う', async () => {
+    const caption = (): string => q('[data-goal-track-chart] figcaption')?.textContent ?? '';
+    const over = { goalKind: 'profit', goal: 300, goalYear: '2' };
+    await mount('', '2027-08-10', over, computeFundPlan({ ...planOf(), ...over }, RATES));
+    expect(lines()).toEqual(['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 2年目の利益を言います。']);
+    expect(caption()).toBe('2年目の利益（税金を引いた後）の目標・計画・いまの調子');
+    expect(q('[data-goal-track-chart]')?.textContent).toContain('「いまの調子」は、2 年目の終わりまでに実績を入れた月の 実績 ÷ 計画 が、2 年目まで続くと置いて、税金まで数え直した数です。');
+    expect(q('[data-goal-track] h4')?.textContent).toBe('目標までの進み具合');
   });
 
   it('利益の目標: 売上の実績を打つと、いまの調子の見込みと、あとどれだけ動かすかが、その場で変わる', async () => {

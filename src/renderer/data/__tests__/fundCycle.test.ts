@@ -28,6 +28,7 @@ import {
   cycleViews,
   fundCycleForm,
   fundCycleOf,
+  actualAfter,
   goalTrack,
   planMonthIndex,
   type CycleMonth,
@@ -497,9 +498,22 @@ describe('cycleViews —— 4 つの図の入力', () => {
   });
 });
 
-describe('goalTrack —— 3 年後の目標までの進み具合', () => {
+describe('actualAfter —— 決まった月より後に、実績が在るか', () => {
+  it('その月より後の月に、5 つの項目のどれかが入っていれば true (その月までの実績・理由だけの月は数えない)', () => {
+    expect(actualAfter(months(), 12)).toBe(false);
+    expect(actualAfter(months(month(12, { sales: 1, balance: 1 })), 12)).toBe(false);
+    for (const k of CYCLE_ITEMS) expect(actualAfter(months(month(13, { [k]: 0 })), 12)).toBe(true);
+    expect(actualAfter(months(month(36, { balance: 5 })), 12)).toBe(true);
+    expect(actualAfter(months(month(13, { cause: '理由', action: 'やる事', done: true })), 12)).toBe(false);
+    expect(actualAfter(months(month(13, { sales: 1 })), 13)).toBe(false);
+    expect(actualAfter(months(month(13, { sales: 1 })), 0)).toBe(true);
+    expect(actualAfter(months(month(36, { sales: 1 })), 36)).toBe(false);
+  });
+});
+
+describe('goalTrack —— 目標までの進み具合', () => {
   // 計画の月末の現金: 1 か月目 500・3 か月目 480・36 か月目 150。
-  const plan = (goal: number, goalKind = 'cash', start = '2027-04') => ({ goal, goalKind, start });
+  const plan = (goal: number, goalKind = 'cash', start = '2027-04', goalYear = '3') => ({ goal, goalKind, start, goalYear });
 
   it('目標を決めていなければ null', () => {
     expect(goalTrack(plan(0), RESULT, months())).toBeNull();
@@ -549,5 +563,72 @@ describe('goalTrack —— 3 年後の目標までの進み具合', () => {
     expect(at(100)).toEqual(['2030年3月の月末の現金は 100 万円です (目標は 200 万円)。', '3年目の終わりの現金なので、目標に 100 万円届きませんでした。']);
     expect(at(200)).toEqual(['2030年3月の月末の現金は 200 万円です (目標は 200 万円)。', '3年目の終わりの現金なので、目標に届きました。']);
     expect(at(250)[1]).toBe('3年目の終わりの現金なので、目標に届きました。');
+  });
+
+  it('★ 目標の年を 1 年目・2 年目にすると、その年の終わり (12・24 か月目) の現金と比べ、目標の線はそこまで引く', () => {
+    // 計画の月末の現金: 12 か月目 390・24 か月目 270。3 か月目の実績 500 (差 +20)。
+    const ms = months(month(3, { balance: 500 }));
+    const y1 = goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, ms)!;
+    expect(y1.lines).toEqual([
+      '2027年6月の月末の現金は 500 万円です (目標は 400 万円)。',
+      '計画との差がそのまま続くと、1年目の終わりは 410 万円で、目標に届きます。',
+    ]);
+    expect(goalTrack(plan(420, 'cash', '2027-04', '1'), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、1年目の終わりは 410 万円で、目標に 10 万円足りません。');
+    expect(goalTrack(plan(400, 'cash', '2027-04', '2'), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、2年目の終わりは 290 万円で、目標に 110 万円足りません。');
+    // 目標の線: 目標の年の終わりまで (その先は引かない)。計画と実績の線は 36 か月ぶんのまま。
+    const line = (year: string): readonly number[] => goalTrack(plan(400, 'cash', '2027-04', year), RESULT, ms)!.series[2]!.values;
+    expect(line('1').map((v) => (Number.isNaN(v) ? '-' : v))).toEqual([...new Array<number>(12).fill(400), ...new Array<string>(24).fill('-')]);
+    expect(line('2').filter((v) => v === 400)).toHaveLength(24);
+    expect(Number.isNaN(line('2')[24])).toBe(true);
+    expect(line('3').every((v) => v === 400)).toBe(true);
+    expect(y1.series.map((s) => s.values.length)).toEqual([36, 36, 36]);
+    expect(y1.series[0]!.values[35]).toBe(150);
+    // 知らない年・前の版の記録 (年が無い) は、3 年目。
+    for (const year of ['', '0', '4', 'x']) expect(goalTrack(plan(200, 'cash', '2027-04', year), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に 30 万円足りません。');
+    expect(goalTrack({ goal: 200, start: '2027-04' } as unknown as Parameters<typeof goalTrack>[0], RESULT, ms)!.lines[1]).toContain('3年目の終わりは 170 万円');
+  });
+
+  it('目標の年の終わりの月の実績が在れば、届いたかどうかを言う (1 年目なら 12 か月目)', () => {
+    const at = (balance: number) => goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, months(month(12, { balance })))!.lines;
+    expect(at(380)).toEqual(['2028年3月の月末の現金は 380 万円です (目標は 400 万円)。', '1年目の終わりの現金なので、目標に 20 万円届きませんでした。']);
+    expect(at(400)[1]).toBe('1年目の終わりの現金なので、目標に届きました。');
+    // 11 か月目までは、見通しで言う (届いたとは言わない)。
+    expect(goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, months(month(11, { balance: 400 })))!.lines[1]).toBe('計画との差がそのまま続くと、1年目の終わりは 390 万円で、目標に 10 万円足りません。');
+  });
+
+  it('★ 目標の年の終わりを過ぎた後は、その月の実績で言う (実績が無ければ、入れるよう言う)。見通しでは言わない', () => {
+    const y1 = (ms: (CycleMonth | null)[], goal = 400) => goalTrack(plan(goal, 'cash', '2027-04', '1'), RESULT, ms)!.lines;
+    // 13 か月目の実績だけ: 12 か月目の実績が無い。
+    expect(y1(months(month(13, { balance: 900 })))).toEqual([
+      '2028年4月の月末の現金は 900 万円です (目標は 400 万円)。',
+      '1年目の終わり (2028年3月) は過ぎましたが、その月の月末の現金の実績が入っていません。入れると、目標に届いたかを言います。',
+    ]);
+    // 12 か月目の実績が在る: その数で言う (13 か月目がどれだけ多くても)。
+    const both = months(month(12, { balance: 380 }), month(13, { balance: 900 }));
+    expect(y1(both)).toEqual([
+      '2028年4月の月末の現金は 900 万円です (目標は 400 万円)。',
+      '1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に 20 万円届きませんでした。',
+    ]);
+    expect(y1(both, 380)[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に届きました。');
+    expect(y1(both, 300)[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に届きました。');
+    // 丸めて 0 万円の差は「届いた」・1 万円からは「届かなかった」。
+    expect(y1(both, 380.4)[1]).toContain('目標に届きました。');
+    expect(y1(both, 380.6)[1]).toContain('目標に 1 万円届きませんでした。');
+    // 2 年目の目標で、25 か月目まで来たとき (開業の月を決めていなければ、何か月目で言う)。
+    expect(goalTrack(plan(300, 'cash', '', '2'), RESULT, months(month(24, { balance: 310 }), month(25, { balance: 100 })))!.lines).toEqual([
+      '25か月目の月末の現金は 100 万円です (目標は 300 万円)。',
+      '2年目の終わり (24か月目) の現金の実績は 310 万円で、目標に届きました。',
+    ]);
+    // 後の月に、月末の現金のほかの実績だけが在るときも、過ぎたと読む (見通しでは言わない)。
+    expect(y1(months(month(11, { balance: 400 }), month(13, { sales: 100 })))).toEqual([
+      '2028年2月の月末の現金は 400 万円です (目標は 400 万円)。',
+      '1年目の終わり (2028年3月) は過ぎましたが、その月の月末の現金の実績が入っていません。入れると、目標に届いたかを言います。',
+    ]);
+    expect(y1(months(month(12, { balance: 380 }), month(20, { other: 0 })))[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に 20 万円届きませんでした。');
+    // 理由と次にやる事だけを書いた月は、実績ではない (過ぎたとは読まない)。
+    expect(y1(months(month(11, { balance: 400 }), month(13, { cause: '理由', action: 'やる事', done: true })))[1]).toBe('計画との差がそのまま続くと、1年目の終わりは 390 万円で、目標に 10 万円足りません。');
+    // 図は、過ぎた後も描く (折れ線だけ・棒は無い)。
+    const passed = goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, both)!;
+    expect([passed.series.length, passed.labels.length, passed.bars]).toEqual([3, 36, []]);
   });
 });

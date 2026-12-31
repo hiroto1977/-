@@ -2143,12 +2143,25 @@ async function fundPlanSuite(browser) {
   const kept = await page.getByLabel('自己資金 (万円)').inputValue();
   ok(kept === '650', `fundPlan: 開き直しても計画が残る (実際 ${kept})`);
   // 3 年後の目標から逆算する (2026-12-31): 目標を入れると道が出て、選んだ道を欄に入れると届く。
-  await page.getByLabel('3年後の目標の額 (万円)').fill('1000');
+  await page.getByLabel('目標の額 (万円)').fill('1000');
   await page.waitForSelector('[data-goal-route="funds"]', { timeout: 15000 });
   const goalGap = await page.locator('[data-goal-headline]').innerText();
   ok(goalGap.includes('目標の 1,000 万円まで、あと'), `fundPlan: 目標を入れると、いまの計画との差を言う (実際 ${goalGap})`);
   const routeKeys = await page.locator('[data-goal-route]').evaluateAll((els) => els.map((e) => e.dataset.goalRoute).join(','));
   ok(routeKeys === 'sales,costs,both,funds', `fundPlan: 逆算の道は 4 つ (売上・費用・両方を混ぜる・資金) (実際 ${routeKeys})`);
+  // 目標にする年を選ぶ (2026-12-31): 1 年目にすると 1 年目の終わりの現金で言い、3 年目へ戻すと 3 年目で言う。
+  const headlineHas = (word) => page.waitForFunction((w) => (document.querySelector('[data-goal-headline]')?.textContent ?? '').includes(w), word, { timeout: 15000 });
+  await page.getByLabel('目標にする年').selectOption('1');
+  await headlineHas('1年目の終わりの現金は');
+  const goalY1 = await page.locator('[data-goal-headline]').innerText();
+  await page.getByLabel('目標にする年').selectOption('3');
+  await headlineHas('3年目の終わりの現金は');
+  await page.waitForSelector('[data-goal-route="funds"]', { timeout: 15000 });
+  const goalY3 = await page.locator('[data-goal-headline]').innerText();
+  // 年の終わりの現金の額を読む: 1 年目と 3 年目で額が違い、3 年目へ戻すと、選ぶ前の見出しと同じ字に戻る
+  // (字が出るのを待つだけでは、額が年に付いていかない壊れ方を見逃す)。
+  const cashOf = (t, y) => (new RegExp(`${y}年目の終わりの現金は (△?[\\d,]+) 万円です`).exec(t) ?? [])[1] ?? '無し';
+  ok(cashOf(goalY1, 1) !== '無し' && cashOf(goalY3, 3) !== '無し' && cashOf(goalY1, 1) !== cashOf(goalY3, 3) && goalY3 === goalGap, `fundPlan: 目標にする年を選ぶと、その年の数字で言う (実際 1年目 ${cashOf(goalY1, 1)} 万円・3年目 ${cashOf(goalY3, 3)} 万円・戻した見出しが選ぶ前と${goalY3 === goalGap ? '同じ' : '違う'})`);
   // 混ぜる道で、人件費と経費を減らす割合を決める (2026-12-31): 決めた割合を言い、売上を増やす割合が変わる。
   const mixSame = await page.locator('[data-goal-route="both"]').innerText();
   await page.getByLabel('混ぜる道の割合の決め方').selectOption('20');
@@ -7159,7 +7172,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 29],
+    ['fundPlan', fundPlanSuite, 30],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
