@@ -66,22 +66,45 @@ export function goalWhat(kind: string, year: PlanYear): string {
 }
 
 /** 計画の欄を、決まった欄だけ書き換える (万円の整数に丸める —— 欄に入れる数なので)。 */
-function withKeys(p: FundPlan, keys: readonly FundPlanNumberKey[], to: (v: number) => number): FundPlan {
-  return { ...p, ...Object.fromEntries(keys.map((k) => [k, to(nonNeg(p[k]))])) };
+function withKeys(p: FundPlan, keys: readonly FundPlanNumberKey[], to: (v: number, key: FundPlanNumberKey) => number): FundPlan {
+  return { ...p, ...Object.fromEntries(keys.map((k) => [k, to(nonNeg(p[k]), k)])) };
 }
+
+/** 年ごとの動かし方 (2026-12-31)。どの年も同じ割合・だんだん大きく・2 年目から。 */
+export const GOAL_SPREADS = ['even', 'ramp', 'later'] as const;
+export type GoalSpread = (typeof GOAL_SPREADS)[number];
+export const GOAL_SPREAD_LABELS: Readonly<Record<GoalSpread, string>> = {
+  even: 'どの年も同じ割合で動かす',
+  ramp: 'だんだん大きく動かす (1年目は3年目の3分の1・2年目は3分の2)',
+  later: '2年目から動かす (1年目は変えない)',
+};
+/** 年ごとの重み (3 分のいくつか。いちばん大きい年が 3)。 */
+const SPREAD_THIRDS: Readonly<Record<GoalSpread, readonly [number, number, number]>> = { even: [3, 3, 3], ramp: [1, 2, 3], later: [0, 3, 3] };
+
+/** 選択欄の値を、年ごとの動かし方に戻す。知らない値は「どの年も同じ割合」。 */
+export function sanitizeGoalSpread(raw: unknown): GoalSpread {
+  return GOAL_SPREADS.find((k) => k === raw) ?? 'even';
+}
+
+/** 欄の年の重み (売上・人件費・経費の欄は、名前の終わりの数字が年)。 */
+const thirdsOf = (key: FundPlanNumberKey, spread: GoalSpread): number => SPREAD_THIRDS[spread][Number(key.slice(-1)) - 1] as number;
+/** 売上を x (割合) だけ増やす。届く側へ丸める (切り上げ)。 */
+const raiseSales = (p: FundPlan, x: number, s: GoalSpread): FundPlan => withKeys(p, SALES_KEYS, (v, k) => Math.ceil(v * (1 + (x * thirdsOf(k, s)) / 3)));
+/** 人件費と経費を x (割合) だけ減らす。届く側へ丸める (切り捨て)。 */
+const cutCosts = (p: FundPlan, x: number, s: GoalSpread): FundPlan => withKeys(p, COST_KEYS, (v, k) => Math.floor(v * (1 - (x * thirdsOf(k, s)) / 3)));
 
 interface RoutePlan {
   readonly hi: number;
-  make(p: FundPlan, x: number): FundPlan;
+  make(p: FundPlan, x: number, spread: GoalSpread): FundPlan;
 }
 
 const ROUTE_PLANS: Readonly<Record<GoalRouteKey, RoutePlan>> = {
   // x = 倍率 − 1。届く側へ丸める (切り上げ)。
-  sales: { hi: MAX_SALES_FACTOR - 1, make: (p, x) => withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))) },
+  sales: { hi: MAX_SALES_FACTOR - 1, make: raiseSales },
   // x = 減らす割合 (0〜1)。届く側へ丸める (切り捨て)。
-  costs: { hi: 1, make: (p, x) => withKeys(p, COST_KEYS, (v) => Math.floor(v * (1 - x))) },
+  costs: { hi: 1, make: cutCosts },
   // x = 売上を増やす割合 = 人件費と経費を減らす割合 (0〜1)。どちらも届く側へ丸める。
-  both: { hi: 1, make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor(v * (1 - x))) },
+  both: { hi: 1, make: (p, x, s) => cutCosts(raiseSales(p, x, s), x, s) },
   // x = 足す額 (万円)。
   funds: { hi: MAX_ADDED_FUNDS, make: (p, x) => withKeys(p, ['own'], (v) => v + Math.ceil(x)) },
 };
@@ -104,7 +127,7 @@ const hundredths = (pct: number): number => Math.round(pct * 100);
 /** 混ぜる道 (費用を減らす割合を決めたとき): x = 売上を増やす割合。費用は決めた割合で減らす (整数で数えて、切り捨て)。 */
 const mixWithCut = (cut: number): RoutePlan => ({
   hi: MAX_SALES_FACTOR - 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor((v * (10_000 - hundredths(cut))) / 10_000)),
+  make: (p, x, s) => withKeys(raiseSales(p, x, s), COST_KEYS, (v, k) => Math.floor((v * (30_000 - hundredths(cut) * thirdsOf(k, s))) / 30_000)),
 });
 
 /** 混ぜる道で、売上を増やす割合を自分で決めるときの選択肢 (%)。 */
@@ -122,7 +145,7 @@ export function sanitizeMixUp(raw: unknown): MixUp | null {
 /** 混ぜる道 (売上を増やす割合を決めたとき): x = 人件費と経費を減らす割合 (0〜1)。売上は決めた割合で増やす (整数で数えて、切り上げ)。 */
 const mixWithUp = (up: number): RoutePlan => ({
   hi: 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil((v * (10_000 + hundredths(up))) / 10_000)), COST_KEYS, (v) => Math.floor(v * (1 - x))),
+  make: (p, x, s) => cutCosts(withKeys(p, SALES_KEYS, (v, k) => Math.ceil((v * (30_000 + hundredths(up) * thirdsOf(k, s))) / 30_000)), x, s),
 });
 
 /** 混ぜる道の割合を自分で打つときの側。cut = 人件費と経費を減らす割合・up = 売上を増やす割合。 */
@@ -200,6 +223,8 @@ export interface GoalAnswer {
   readonly mixUp: number | null;
   /** 混ぜる道の割合を自分で打っているときの、側と字 (選択肢から選んだとき・同じ割合のときは null)。 */
   readonly mixTyped: MixTyped | null;
+  /** 年ごとの動かし方 (資金を足す道には掛からない)。 */
+  readonly spread: GoalSpread;
 }
 
 /** 自分で打つ割合が、まだ決まっていないか (空欄・読めない・範囲の外・小数が 3 桁以上)。決まるまで、混ぜる道の数字は出さない。 */
@@ -218,13 +243,15 @@ export function mixValue(answer: GoalAnswer): string {
  * 目標に届く計画を、道ごとに逆算する。目標を決めていなければ (0 以下) null。
  * 目標に届く、いちばん小さい動かし方を探す (動かす量を増やすほど、目標と比べる数が増える前提)。
  * `mix` は混ぜる道の選択欄の値。費用を減らす割合 (数字) を決めると、人件費と経費をその割合で減らしたうえで、売上を増やす割合を求める。
+ * `spread` は年ごとの動かし方の値。決めた割合・求めた割合は、いちばん大きく動かす年の割合になる。
  * 売上を増やす割合 (`up20` の形) を決めると、売上をその割合で増やしたうえで、人件費と経費を減らす割合を求める。
  */
-export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null): GoalAnswer | null {
+export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null, spreadRaw: unknown = null): GoalAnswer | null {
   const goal = nonNeg(p.goal);
   if (goal === 0) return null;
   const kind = p.goalKind;
   const year = goalYearOf(p);
+  const spread = sanitizeGoalSpread(spreadRaw);
   const measure = (plan: FundPlan): { result: FundPlanResult; reached: number } => {
     const result = computeFundPlan(plan, rates);
     return { result, reached: goalMetric(result, kind, year) };
@@ -244,22 +271,22 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   const routes = keys.map((key): GoalRoute => {
     const { hi, make } = key === 'both' ? mixed : ROUTE_PLANS[key];
     // 何も動かさない形で届くなら、それが答え (決めた割合で動かすだけで届くとき)。
-    const least = make(p, 0);
+    const least = make(p, 0, spread);
     const still = measure(least);
     if (still.reached >= goal) return { key, reachable: true, plan: least, ...still };
-    const top = make(p, hi);
+    const top = make(p, hi, spread);
     const most = measure(top);
     if (most.reached < goal) return { key, reachable: false, plan: top, ...most };
     let [lo, up] = [0, hi];
     for (const _ of HALVINGS) {
       const mid = (lo + up) / 2;
-      if (measure(make(p, mid)).reached >= goal) up = mid;
+      if (measure(make(p, mid, spread)).reached >= goal) up = mid;
       else lo = mid;
     }
-    const plan = make(p, up);
+    const plan = make(p, up, spread);
     return { key, reachable: true, plan, ...measure(plan) };
   });
-  return { kind, year, goal, current, unpaid, met, routes, mixCut: cut, mixUp: up, mixTyped: typed };
+  return { kind, year, goal, current, unpaid, met, routes, mixCut: cut, mixUp: up, mixTyped: typed, spread };
 }
 
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
@@ -275,12 +302,19 @@ const pct = (now: number, before: number): string => share(now / before - 1);
 /** 減った割合 (合計が、前の何 % ぶん減ったか)。 */
 const cutPct = (now: number, before: number): string => share(1 - now / before);
 
+/** 動いた割合を年ごとに言う (「1年目 10%・2年目 変えない・3年目 30%」)。前が 0 の年は動かしようが無いので「変えない」。 */
+const perYear = (now: readonly number[], before: readonly number[]): string =>
+  YEARS.map((y, i) => `${y}年目 ${now[i] === before[i] ? '変えない' : share(Math.abs((now[i] as number) / (before[i] as number) - 1))}`).join('・');
+
 /** 道を文で言う。初めに何をどれだけ動かすか (混ぜる道は 2 行)・次に届く数・最後に途中で足りなくなる月 (在れば)。 */
 export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAnswer): readonly string[] {
   const { plan, result } = route;
   const label = (t: number): string => planMonthLabel(base.start, t, true);
   const what = goalWhat(answer.kind, answer.year);
   const lines: string[] = [];
+  const even = answer.spread === 'even';
+  // 決めた割合は、年ごとに違うとき、いちばん大きく動かす年の割合。
+  const top = even ? '' : 'いちばん大きい年で ';
   // 売上を増やす割合を決めたのは、混ぜる道だけ。
   const fixedUp = route.key === 'both' ? answer.mixUp : null;
   if (route.key === 'sales' || route.key === 'both') {
@@ -291,19 +325,19 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
         : total(after) === total(before)
           ? '人件費と経費を決めた割合で減らすだけで届くので、売上は変えません。'
           : fixedUp !== null
-            ? `売上を、${fixedUp}% 増やすと決めて、年ごとに ${three(after)} 万円 (月の平均 ${three(after.map((v) => v / 12))} 万円) にします。`
-            : `売上を ${pct(total(after), total(before))} 増やします。年ごとに ${three(after)} 万円 (月の平均 ${three(after.map((v) => v / 12))} 万円) です。`,
+            ? `売上を、${top}${fixedUp}% 増やすと決めて、年ごとに ${three(after)} 万円 (月の平均 ${three(after.map((v) => v / 12))} 万円) にします。`
+            : `売上を${even ? ` ${pct(total(after), total(before))} ` : `、年ごとの割合 (${perYear(after, before)}) で`}増やします。年ごとに ${three(after)} 万円 (月の平均 ${three(after.map((v) => v / 12))} 万円) です。`,
     );
   }
   if (route.key === 'costs' || route.key === 'both') {
     const [before, after] = [yearly(base, (y) => [`labor${y}`, `other${y}`]), yearly(plan, (y) => [`labor${y}`, `other${y}`])];
-    const decided = route.key === 'both' && answer.mixCut !== null ? `${answer.mixCut}% 減らすと決めて、` : '';
+    const decided = route.key === 'both' && answer.mixCut !== null ? `${top}${answer.mixCut}% 減らすと決めて、` : '';
     lines.push(
       fixedUp === null
         ? `人件費と経費を、${decided}年ごとに ${three(before)} 万円から ${three(after)} 万円へ減らします。`
         : total(after) === total(before)
           ? '売上を決めた割合で増やすだけで届くので、人件費と経費は変えません。'
-          : `人件費と経費を ${cutPct(total(after), total(before))} 減らします。年ごとに ${three(before)} 万円から ${three(after)} 万円へ減らします。`,
+          : `人件費と経費を${even ? ` ${cutPct(total(after), total(before))} ` : `、年ごとの割合 (${perYear(after, before)}) で`}減らします。年ごとに ${three(before)} 万円から ${three(after)} 万円へ減らします。`,
     );
   }
   if (route.key === 'funds') {

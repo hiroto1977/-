@@ -363,6 +363,24 @@ describe('3年後の目標から逆算する', () => {
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
   });
 
+  it('★ 年ごとの動かし方を「2年目から」にすると、1年目の数字を変えずに届く数字に変わり、欄へ入れられる', async () => {
+    await seedPlan();
+    await mount();
+    await set('目標の額 (万円)', '1000');
+    const spread = (): HTMLSelectElement => q('[data-goal-spread]') as HTMLSelectElement;
+    expect(spread().value).toBe('even');
+    const before = [field('標準の売上 1年目').value, field('標準の売上 3年目').value];
+    await act(async () => {
+      spread().value = 'later';
+      spread().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(text('[data-goal-route="sales"]')).toContain('1年目 変えない');
+    await click('[data-goal-apply="sales"]');
+    expect(field('標準の売上 1年目').value).toBe(before[0]);
+    expect(Number(field('標準の売上 3年目').value)).toBeGreaterThan(Number(before[1]));
+    expect(text('[data-goal-headline]')).toContain('届いています');
+  });
+
   it('★ 混ぜる道で、人件費と経費を減らす割合を決めると、その分を減らしたうえで売上を増やす数字に変わり、欄へ入れられる', async () => {
     await seedPlan();
     await mount();

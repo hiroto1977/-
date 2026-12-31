@@ -11,6 +11,8 @@
 import type { CSSProperties, ReactElement } from 'react';
 import {
   GOAL_ROUTE_LABELS,
+  GOAL_SPREADS,
+  GOAL_SPREAD_LABELS,
   MIX_CUTS,
   MIX_TYPED_SPECS,
   MIX_UPS,
@@ -37,6 +39,7 @@ export function FundGoalPanel({
   base,
   onApply,
   onMix,
+  onSpread,
   mixNote = null,
 }: {
   answer: GoalAnswer;
@@ -44,6 +47,8 @@ export function FundGoalPanel({
   onApply: (route: GoalRoute) => void;
   /** 混ぜる道の割合の決め方を変える (選択欄の値をそのまま渡す。読むのは `solveGoal`)。 */
   onMix: (value: string) => void;
+  /** 年ごとの動かし方を変える (選択欄の値をそのまま渡す。読むのは `solveGoal`)。 */
+  onSpread: (value: string) => void;
   /** 割合の決め方を端末から読めなかった・端末に残せなかった理由 (無ければ `null`)。決め方そのものは面に残る。 */
   mixNote?: string | null;
 }): ReactElement {
@@ -58,9 +63,23 @@ export function FundGoalPanel({
       {!answer.met && (
         <>
           <p style={NOTE}>
-            いまの計画の形 (売上の年ごとの比・原価率・消費税の選び方) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
+            いまの計画の形 ({answer.spread === 'even' ? '売上の年ごとの比・' : ''}原価率・消費税の選び方) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
             道を選んで欄に入れると、下の現金の表と、計画と実績の輪が、その数字に変わります (保存するまで、計画は変わりません)。
           </p>
+          <label style={{ display: 'block', fontSize: 13, margin: '0 0 8px' }}>
+            年ごとの動かし方{' '}
+            <select
+              data-goal-spread
+              aria-label="年ごとの動かし方"
+              value={answer.spread}
+              onChange={(e) => onSpread(e.target.value)}
+              style={{ border: '1px solid var(--control-border)', maxWidth: '100%', minHeight: 28 }}
+            >
+              {GOAL_SPREADS.map((k) => (
+                <option key={k} value={k}>{GOAL_SPREAD_LABELS[k]}</option>
+              ))}
+            </select>
+          </label>
           <div style={GRID}>
             {answer.routes.map((route) => (
               <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={heldRoute(route) ? 'held' : route.reachable ? 'yes' : 'no'}>
