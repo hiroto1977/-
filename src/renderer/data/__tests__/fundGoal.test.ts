@@ -23,7 +23,11 @@ import {
   goalMetric,
   goalRouteLines,
   MIX_CUTS,
+  MIX_UPS,
+  mixUpValue,
+  mixValue,
   sanitizeMixCut,
+  sanitizeMixUp,
   solveGoal,
   type GoalAnswer,
   type GoalRoute,
@@ -194,6 +198,78 @@ describe('solveGoal —— 逆算', () => {
     expect(cutOf({ goal: 1000, salesReduced1: 600.4 }, 20).plan.salesReduced1).toBe(601);
   });
 
+  it('混ぜる道の、売上を増やす割合の選択肢。選択欄の値は up を頭に付ける。知らない値は null', () => {
+    expect(MIX_UPS).toEqual([5, 10, 20, 30, 50, 100]);
+    expect(MIX_UPS.map(mixUpValue)).toEqual(['up5', 'up10', 'up20', 'up30', 'up50', 'up100']);
+    for (const u of MIX_UPS) expect(sanitizeMixUp(`up${u}`)).toBe(u);
+    // 数字だけの値は、費用を減らす割合のほう (売上の割合としては読まない)。
+    for (const raw of [null, undefined, '', 5, '5', 10, 'up', 'up7', 'UP10', ' up10', 'up10 ', 'up05', 'up1000', ['up10'], {}, true]) expect(sanitizeMixUp(raw)).toBeNull();
+    // 費用の割合の読み手は、up の付いた値を読まない (2 つの決め方は、同時に立たない)。
+    for (const u of MIX_UPS) expect(sanitizeMixCut(mixUpValue(u))).toBeNull();
+  });
+
+  it('mixValue: 選択欄のいまの値 (同じ割合は空・費用の割合は数字・売上の割合は up 付き)', () => {
+    const of = (mix: unknown): string => mixValue(solveGoal(planOf({ goal: 1000 }), RATES, mix) as GoalAnswer);
+    expect([of(null), of(''), of('up7'), of(20), of('20'), of('up20'), of('up100')]).toEqual(['', '', '', '20', '20', 'up20', 'up100']);
+  });
+
+  it('★ 混ぜる道: 売上を増やす割合を決めると、その分を増やしたうえで、人件費と経費を減らす割合を求める', () => {
+    const upOf = (over: Partial<FundPlan>, mix: unknown): GoalAnswer => solveGoal(planOf(over), RATES, mix) as GoalAnswer;
+    const nums = (r: GoalRoute): number[][] => [
+      [r.plan.salesReduced1, r.plan.salesReduced2, r.plan.salesReduced3, r.plan.salesStandard1, r.plan.salesStandard2, r.plan.salesStandard3],
+      [r.plan.labor1, r.plan.labor2, r.plan.labor3, r.plan.other1, r.plan.other2, r.plan.other3],
+    ];
+    // 知らない値は、同じ割合 (今までと同じ答え)。
+    const same = nums(route(solved({ goal: 1000 }), 'both'));
+    for (const raw of ['up7', 'up', 'UP10', ' up10']) {
+      const a = upOf({ goal: 1000 }, raw);
+      expect([a.mixCut, a.mixUp, nums(route(a, 'both'))]).toEqual([null, null, same]);
+    }
+    expect(solved({ goal: 1000 }).mixUp).toBeNull();
+    expect(upOf({ goal: 1000 }, 20).mixUp).toBeNull();
+    // 5% 増やすと決める: 売上は 5% 増 (切り上げ)・費用は 13% 減で届く (同じ割合の 9% より多い)。
+    const five = upOf({ goal: 1000 }, 'up5');
+    expect([five.mixCut, five.mixUp]).toEqual([null, 5]);
+    expect(nums(route(five, 'both'))).toEqual([[630, 945, 1155, 630, 840, 1050], [419, 524, 628, 262, 288, 314]]);
+    expect([route(five, 'both').reachable, route(five, 'both').reached]).toEqual([true, expect.closeTo(1000.33, 2)]);
+    expect(route(five, 'both').result).toEqual(computeFundPlan(route(five, 'both').plan, RATES));
+    // 10% 増やすと決める: 費用は 7% 減で届く。
+    expect(nums(route(upOf({ goal: 1000 }, 'up10'), 'both'))).toEqual([[660, 990, 1210, 660, 880, 1100], [446, 558, 669, 279, 307, 334]]);
+    // 混ぜる道のほかの道は、決めた割合で変わらない。
+    for (const key of ['sales', 'costs', 'funds']) expect(route(five, key)).toEqual(route(solved({ goal: 1000 }), key));
+    // 売上と費用の欄のほかは、そのまま。
+    expect({
+      ...route(five, 'both').plan,
+      salesReduced1: 600, salesReduced2: 900, salesReduced3: 1100, salesStandard1: 600, salesStandard2: 800, salesStandard3: 1000,
+      labor1: 480, labor2: 600, labor3: 720, other1: 300, other2: 330, other3: 360,
+    }).toEqual(planOf({ goal: 1000 }));
+  });
+
+  it('混ぜる道: 決めた割合で売上を増やすだけで届くなら、費用は変えない。届かないときは、費用を 0 にした計画を持つ', () => {
+    const upOf = (over: Partial<FundPlan>, mix: unknown): GoalRoute => route(solveGoal(planOf(over), RATES, mix) as GoalAnswer, 'both');
+    const alone = upOf({ goal: 1000 }, 'up20');
+    expect([alone.reachable, alone.plan.salesReduced1, alone.plan.salesStandard3, alone.plan.labor1, alone.plan.other3]).toEqual([true, 720, 1200, 480, 360]);
+    expect(alone.reached).toBeCloseTo(1092.18, 2);
+    // ちょうど目標と同じでも、費用は変えない (20% 増やした計画の現金を、そのまま目標に置く)。
+    const exact = cash3(planOf({ salesReduced1: 720, salesReduced2: 1080, salesReduced3: 1320, salesStandard1: 720, salesStandard2: 960, salesStandard3: 1200 }));
+    expect(exact).toBeCloseTo(1092.18, 2);
+    const edge = upOf({ goal: exact }, 'up20');
+    expect([edge.reachable, edge.plan.salesReduced1, edge.plan.labor1, edge.reached]).toEqual([true, 720, 480, exact]);
+    // 目標がそれより少しでも大きければ、費用を減らす。
+    expect(upOf({ goal: exact + 1 }, 'up20').plan.labor1).toBe(479);
+    // 100% まで選べる (整数で数えるので、割合の端数で 1 万円ずれない)。
+    const twice = upOf({ goal: 1000 }, 'up100');
+    expect([twice.plan.salesReduced1, twice.plan.salesReduced2, twice.plan.salesStandard3, twice.plan.labor1]).toEqual([1200, 1800, 2000, 480]);
+    expect(upOf({ goal: 1200, goalKind: 'profit' }, 'up50').plan).toMatchObject({ salesReduced1: 900, salesStandard2: 1200, labor1: 73, labor2: 91, other1: 45, other3: 54 });
+    // 届かないとき (費用を 0 にしても届かない)。
+    const far = upOf({ goal: 90_000 }, 'up20');
+    expect([far.reachable, far.plan.salesReduced1, far.plan.salesStandard3, far.plan.labor1, far.plan.other3]).toEqual([false, 720, 1200, 0, 0]);
+    expect(far.reached).toBeCloseTo(3282.45, 2);
+    // 欄に端数が在るとき: 売上は切り上げ・費用は切り捨てて欄に入れる。
+    const frac = upOf({ goal: 1000, salesReduced1: 600.4, labor1: 480.6 }, 'up10');
+    expect([frac.plan.salesReduced1, frac.plan.labor1]).toEqual([661, 447]);
+  });
+
   it('混ぜる道は、売上と費用の両方が 0 より大きいときだけ出す (片方が 0 なら、もう片方だけの道と同じ)', () => {
     const NO_COSTS: Partial<FundPlan> = { labor1: 0, labor2: 0, labor3: 0, other1: 0, other2: 0, other3: 0 };
     const keys = (over: Partial<FundPlan>): string[] => {
@@ -314,6 +390,33 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
       '人件費と経費を、20% 減らすと決めて、年ごとに 780・930・1,080 万円から 624・744・864 万円へ減らします。',
       '3年目の終わりの現金は 1,033 万円になります (目標 1,000 万円)。',
     ]);
+    // 売上を増やす割合を決めたときは、その割合を言い、費用を減らす割合を言う。増やすだけで届くなら、費用は変えないと言う。
+    const mixLines = (over: Partial<FundPlan>, mix: string, key = 'both'): readonly string[] => {
+      const a = solveGoal(planOf(over), RATES, mix) as GoalAnswer;
+      return goalRouteLines(route(a, key), planOf(over), a);
+    };
+    expect(mixLines({ goal: 1000 }, 'up5')).toEqual([
+      '売上を、5% 増やすと決めて、年ごとに 1,260・1,785・2,205 万円 (月の平均 105・149・184 万円) にします。',
+      '人件費と経費を 13% 減らします。年ごとに 780・930・1,080 万円から 681・812・942 万円へ減らします。',
+      '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+    ]);
+    expect(mixLines({ goal: 1000 }, 'up20')).toEqual([
+      '売上を、20% 増やすと決めて、年ごとに 1,440・2,040・2,520 万円 (月の平均 120・170・210 万円) にします。',
+      '売上を決めた割合で増やすだけで届くので、人件費と経費は変えません。',
+      '3年目の終わりの現金は 1,092 万円になります (目標 1,000 万円)。',
+    ]);
+    expect(mixLines({ goal: 90_000 }, 'up20')).toEqual([
+      '売上を、20% 増やすと決めて、年ごとに 1,440・2,040・2,520 万円 (月の平均 120・170・210 万円) にします。',
+      '人件費と経費を 100% 減らします。年ごとに 780・930・1,080 万円から 0・0・0 万円へ減らします。',
+      'この道だけでは届きません (いちばん大きく動かしても、3年目の終わりの現金は 3,282 万円)。',
+    ]);
+    // 売上の割合を決めても、売上だけの道・費用だけの道の文は変わらない。
+    expect(mixLines({ goal: 1000 }, 'up5', 'sales')).toEqual(lines({ goal: 1000 }, 'sales'));
+    expect(mixLines({ goal: 1000 }, 'up5', 'costs')).toEqual(lines({ goal: 1000 }, 'costs'));
+    // 動かしたのに 0% に丸まるときは、「1% 未満」と言う (0% とは言わない)。
+    const exact = cash3(planOf({ salesReduced1: 720, salesReduced2: 1080, salesReduced3: 1320, salesStandard1: 720, salesStandard2: 960, salesStandard3: 1200 }));
+    expect(mixLines({ goal: exact + 1 }, 'up20')[1]).toBe('人件費と経費を 1% 未満 減らします。年ごとに 780・930・1,080 万円から 778・928・1,078 万円へ減らします。');
+    expect(lines({ goal: cash3(planOf()) + 1 }, 'sales')[0]).toBe('売上を 1% 未満 増やします。年ごとに 1,202・1,702・2,102 万円 (月の平均 100・142・175 万円) です。');
     // 割合を決めても、費用だけの道の文は変わらない。
     const withCut = solveGoal(planOf({ goal: 1000 }), RATES, 20) as GoalAnswer;
     expect(goalRouteLines(route(withCut, 'costs'), planOf({ goal: 1000 }), withCut)).toEqual(lines({ goal: 1000 }, 'costs'));

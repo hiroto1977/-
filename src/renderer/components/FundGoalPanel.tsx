@@ -5,7 +5,7 @@
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
  */
 import type { CSSProperties, ReactElement } from 'react';
-import { GOAL_ROUTE_LABELS, MIX_CUTS, goalHeadline, goalRouteLines, sanitizeMixCut, type GoalAnswer, type GoalRoute, type MixCut } from '../data/fundGoal';
+import { GOAL_ROUTE_LABELS, MIX_CUTS, MIX_UPS, goalHeadline, goalRouteLines, mixUpValue, mixValue, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
 import type { FundPlan } from '../data/fundPlan';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
@@ -16,13 +16,13 @@ export function FundGoalPanel({
   answer,
   base,
   onApply,
-  onMixCut,
+  onMix,
 }: {
   answer: GoalAnswer;
   base: FundPlan;
   onApply: (route: GoalRoute) => void;
-  /** 混ぜる道で、人件費と経費を減らす割合を決める (null = 売上と同じ割合)。 */
-  onMixCut: (cut: MixCut | null) => void;
+  /** 混ぜる道の割合の決め方を変える (選択欄の値をそのまま渡す。読むのは `solveGoal`)。 */
+  onMix: (value: string) => void;
 }): ReactElement {
   return (
     <div data-fund-goal>
@@ -39,17 +39,20 @@ export function FundGoalPanel({
                 <h4 style={{ fontSize: 13, margin: '0 0 6px' }}>{GOAL_ROUTE_LABELS[route.key]}</h4>
                 {route.key === 'both' && (
                   <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
-                    人件費と経費を減らす割合{' '}
+                    割合の決め方{' '}
                     <select
-                      data-goal-mix-cut
-                      aria-label="混ぜる道で、人件費と経費を減らす割合"
-                      value={answer.mixCut ?? ''}
-                      onChange={(e) => onMixCut(sanitizeMixCut(e.target.value))}
+                      data-goal-mix
+                      aria-label="混ぜる道の割合の決め方"
+                      value={mixValue(answer)}
+                      onChange={(e) => onMix(e.target.value)}
                       style={{ border: '1px solid var(--control-border)', maxWidth: '100%' }}
                     >
-                      <option value="">売上を増やす割合と同じ</option>
+                      <option value="">売上と費用を同じ割合で動かす</option>
                       {MIX_CUTS.map((c) => (
-                        <option key={c} value={c}>{c}% と決める</option>
+                        <option key={c} value={c}>費用を {c}% 減らすと決める</option>
+                      ))}
+                      {MIX_UPS.map((u) => (
+                        <option key={mixUpValue(u)} value={mixUpValue(u)}>売上を {u}% 増やすと決める</option>
                       ))}
                     </select>
                   </label>
