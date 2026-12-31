@@ -377,7 +377,10 @@ describe('3年後の目標から逆算する', () => {
       '30:費用を 30% 減らすと決める', '40:費用を 40% 減らすと決める', '50:費用を 50% 減らすと決める',
       'up5:売上を 5% 増やすと決める', 'up10:売上を 10% 増やすと決める', 'up20:売上を 20% 増やすと決める',
       'up30:売上を 30% 増やすと決める', 'up50:売上を 50% 増やすと決める', 'up100:売上を 100% 増やすと決める',
+      'cut::費用を減らす割合を、自分で打つ', 'up::売上を増やす割合を、自分で打つ',
     ]);
+    // 選択肢から選んでいる間は、打つ欄は出ない。
+    expect(q('[data-goal-mix-typed]')).toBeNull();
     expect(text('[data-goal-route="both"]')).toContain('売上を 9% 増やします。');
     const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
     const before = others();
@@ -431,6 +434,71 @@ describe('3年後の目標から逆算する', () => {
     await set('混ぜる道の割合の決め方', 'up5');
     await click('[data-goal-apply="both"]');
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['630', '1050', '419', '314']);
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
+  });
+
+  it('★ 混ぜる道の割合を、自分で打てる。決まるまでは数字も入れる口も出さず、決まるとその割合で数えて、欄へ入れられる', async () => {
+    await seedPlan();
+    await mount();
+    await set('目標の額 (万円)', '1000');
+    const mix = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
+    const both = (): string => text('[data-goal-route="both"]');
+    const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
+    const before = others();
+    const typedInput = (): HTMLInputElement => q('[data-goal-mix-typed] input') as HTMLInputElement;
+
+    // 「自分で打つ」を選ぶと、打つ欄が混ぜる道のカードに 1 つ出る。空の間は、数字も、入れる口も出さない (ほかの道はそのまま)。
+    await set('混ぜる道の割合の決め方', 'cut:');
+    expect(mix().value).toBe('cut:');
+    expect(all('[data-goal-mix-typed]')).toHaveLength(1);
+    expect(q('[data-goal-route="both"] [data-goal-mix-typed="cut"]')).not.toBeNull();
+    expect([typedInput().value, typedInput().getAttribute('aria-label'), typedInput().getAttribute('data-guard')]).toEqual(['', '人件費と経費を減らす割合 (%)', 'warn']);
+    expect(text('[data-goal-mix-held]')).toBe('割合を決めるまで、この道の数字は出しません。');
+    expect(both()).toContain('未入力です。入力するまで、この欄を使う判定は出していません。');
+    expect(both()).not.toContain('増やします');
+    expect(both()).not.toContain('になります');
+    expect(q('[data-goal-apply="both"]')).toBeNull();
+    expect(['sales', 'costs', 'funds'].map((k) => q(`[data-goal-apply="${k}"]`) !== null)).toEqual([true, true, true]);
+    expect(others()).toEqual(before);
+
+    // 選択肢に無い割合 (小数) を打つと、その割合で数える。
+    await set('人件費と経費を減らす割合 (%)', '12.5');
+    expect([mix().value, typedInput().value, typedInput().getAttribute('data-guard')]).toEqual(['cut:', '12.5', 'ok']);
+    expect(q('[data-goal-mix-held]')).toBeNull();
+    expect(both()).toContain('売上を 5% 増やします。');
+    expect(both()).toContain('人件費と経費を、12.5% 減らすと決めて、年ごとに 780・930・1,080 万円から 682・813・945 万円へ減らします。');
+    expect(others()).toEqual(before);
+
+    // 範囲の外・読めない字は、理由を言って、数字を出さない (打った字は欄に残る)。
+    for (const [typed, said] of [['100', '99 % 以下で入力してください（現在 100）。'], ['abc', '「abc」を数値として読み取れません。']] as const) {
+      await set('人件費と経費を減らす割合 (%)', typed);
+      expect([typedInput().value, typedInput().getAttribute('data-guard')]).toEqual([typed, 'fatal']);
+      expect(both()).toContain(said);
+      expect(q('[data-goal-mix-held]')).not.toBeNull();
+      expect(q('[data-goal-apply="both"]')).toBeNull();
+    }
+
+    // 売上の側へ切り替えると、欄は空から始まる (前の側で打った字は持ち越さない)。100% を超える割合も打てる。
+    await set('混ぜる道の割合の決め方', 'up:');
+    expect([mix().value, q('[data-goal-mix-typed]')?.getAttribute('data-goal-mix-typed'), typedInput().value]).toEqual(['up:', 'up', '']);
+    expect(q('[data-goal-mix-held]')).not.toBeNull();
+    await set('売上を増やす割合 (%)', '7.5');
+    expect(both()).toContain('売上を、7.5% 増やすと決めて、年ごとに 1,290・1,828・2,258 万円 (月の平均 108・152・188 万円) にします。');
+    expect(both()).toContain('人件費と経費を 10% 減らします。');
+    await set('売上を増やす割合 (%)', '150');
+    expect(typedInput().getAttribute('data-guard')).toBe('ok');
+    expect(both()).toContain('売上を、150% 増やすと決めて、');
+
+    // 選択肢へ戻すと、打つ欄は消える。
+    await set('混ぜる道の割合の決め方', '5');
+    expect(q('[data-goal-mix-typed]')).toBeNull();
+    expect(both()).toContain('人件費と経費を、5% 減らすと決めて、');
+
+    // 打った割合の数字を、欄へ入れる。
+    await set('混ぜる道の割合の決め方', 'cut:');
+    await set('人件費と経費を減らす割合 (%)', '12.5');
+    await click('[data-goal-apply="both"]');
+    expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['631', '1052', '420', '315']);
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
   });
 

@@ -3,9 +3,27 @@
  *
  * 何をどれだけ動かせば届くかは `data/fundGoal.ts` の純関数が求める (ここは並べて、選んだ道を欄へ入れる口を出すだけ)。
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
+ *
+ * 混ぜる道の割合は、選択肢から選ぶか、自分で打つ (2026-12-31)。打った字は `mixTypedValue` で値に包んで親へ渡し、
+ * 読むのは `solveGoal` (`typedMix`)。割合が決まるまで (空欄・読めない・範囲の外)、混ぜる道の数字と、欄に入れる口は出さない。
  */
 import type { CSSProperties, ReactElement } from 'react';
-import { GOAL_ROUTE_LABELS, MIX_CUTS, MIX_UPS, goalHeadline, goalRouteLines, goalTaxNote, mixUpValue, mixValue, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
+import {
+  GOAL_ROUTE_LABELS,
+  MIX_CUTS,
+  MIX_TYPED_SPECS,
+  MIX_UPS,
+  goalHeadline,
+  goalRouteLines,
+  goalTaxNote,
+  mixHeld,
+  mixTypedValue,
+  mixUpValue,
+  mixValue,
+  type GoalAnswer,
+  type GoalRoute,
+} from '../data/fundGoal';
+import { GuardedNumber } from './GuardedNumber';
 import type { FundPlan } from '../data/fundPlan';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
@@ -25,6 +43,8 @@ export function FundGoalPanel({
   onMix: (value: string) => void;
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
+  const typed = answer.mixTyped;
+  const held = mixHeld(answer);
   return (
     <div data-fund-goal>
       <p role="status" data-goal-headline style={{ fontSize: 13, margin: '0 0 8px' }}>{goalHeadline(answer)}</p>
@@ -56,13 +76,30 @@ export function FundGoalPanel({
                       {MIX_UPS.map((u) => (
                         <option key={mixUpValue(u)} value={mixUpValue(u)}>売上を {u}% 増やすと決める</option>
                       ))}
+                      <option value={mixTypedValue('cut', '')}>費用を減らす割合を、自分で打つ</option>
+                      <option value={mixTypedValue('up', '')}>売上を増やす割合を、自分で打つ</option>
                     </select>
                   </label>
                 )}
-                {goalRouteLines(route, base, answer).map((line) => (
-                  <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
-                ))}
-                {route.reachable && (
+                {route.key === 'both' && typed !== null && (
+                  <div data-goal-mix-typed={typed.side} style={{ margin: '0 0 6px' }}>
+                    <GuardedNumber
+                      spec={MIX_TYPED_SPECS[typed.side]}
+                      value={typed.text}
+                      onChange={(v) => onMix(mixTypedValue(typed.side, v))}
+                      width={200}
+                      placeholder="例: 12"
+                    />
+                  </div>
+                )}
+                {route.key === 'both' && held ? (
+                  <p data-goal-mix-held style={NOTE}>割合を決めるまで、この道の数字は出しません。</p>
+                ) : (
+                  goalRouteLines(route, base, answer).map((line) => (
+                    <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
+                  ))
+                )}
+                {route.reachable && !(route.key === 'both' && held) && (
                   <button type="button" data-goal-apply={route.key} aria-label={`「${GOAL_ROUTE_LABELS[route.key]}」の数字を計画の欄に入れる`} onClick={() => onApply(route)}>
                     この数字を計画の欄に入れる
                   </button>
