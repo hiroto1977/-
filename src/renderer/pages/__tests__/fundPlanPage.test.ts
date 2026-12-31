@@ -454,6 +454,9 @@ describe('3年後の目標から逆算する', () => {
     expect(q('[data-goal-route="both"] [data-goal-mix-typed="cut"]')).not.toBeNull();
     expect([typedInput().value, typedInput().getAttribute('aria-label'), typedInput().getAttribute('data-guard')]).toEqual(['', '人件費と経費を減らす割合 (%)', 'warn']);
     expect(text('[data-goal-mix-held]')).toBe('割合を決めるまで、この道の数字は出しません。');
+    // 届くかの印も、止めている間は「止めている」と言う (裏で数えた別の道の答えを名乗らない)。
+    const reach = (): string | null => q('[data-goal-route="both"]')!.getAttribute('data-goal-reachable');
+    expect(reach()).toBe('held');
     expect(both()).toContain('未入力です。入力するまで、この欄を使う判定は出していません。');
     expect(both()).not.toContain('増やします');
     expect(both()).not.toContain('になります');
@@ -465,6 +468,7 @@ describe('3年後の目標から逆算する', () => {
     await set('人件費と経費を減らす割合 (%)', '12.5');
     expect([mix().value, typedInput().value, typedInput().getAttribute('data-guard')]).toEqual(['cut:', '12.5', 'ok']);
     expect(q('[data-goal-mix-held]')).toBeNull();
+    expect(reach()).toBe('yes');
     expect(both()).toContain('売上を 5% 増やします。');
     expect(both()).toContain('人件費と経費を、12.5% 減らすと決めて、年ごとに 780・930・1,080 万円から 682・813・945 万円へ減らします。');
     expect(others()).toEqual(before);
@@ -477,6 +481,13 @@ describe('3年後の目標から逆算する', () => {
       expect(q('[data-goal-mix-held]')).not.toBeNull();
       expect(q('[data-goal-apply="both"]')).toBeNull();
     }
+
+    // 小数が 3 桁以上のときは、欄の関門は何も言わないので、カードが理由を言って止める。
+    await set('人件費と経費を減らす割合 (%)', '12.345');
+    expect([typedInput().value, typedInput().getAttribute('data-guard'), reach()]).toEqual(['12.345', 'ok', 'held']);
+    expect(text('[data-goal-mix-held]')).toBe('小数は 2 桁までで打ってください。直すまで、この道の数字は出しません。');
+    expect(q('[data-goal-apply="both"]')).toBeNull();
+    expect(both()).not.toContain('減らすと決めて');
 
     // 売上の側へ切り替えると、欄は空から始まる (前の側で打った字は持ち越さない)。100% を超える割合も打てる。
     await set('混ぜる道の割合の決め方', 'up:');

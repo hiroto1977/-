@@ -5,7 +5,8 @@
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
  *
  * 混ぜる道の割合は、選択肢から選ぶか、自分で打つ (2026-12-31)。打った字は `mixTypedValue` で値に包んで親へ渡し、
- * 読むのは `solveGoal` (`typedMix`)。割合が決まるまで (空欄・読めない・範囲の外)、混ぜる道の数字と、欄に入れる口は出さない。
+ * 読むのは `solveGoal` (`typedMix`)。割合が決まるまで (空欄・読めない・範囲の外・小数が 3 桁以上)、混ぜる道の数字と、欄に入れる口は出さない
+ * (届くかの印 `data-goal-reachable` も、その間は `held` —— 裏で数えた別の道の答えを名乗らない)。
  */
 import type { CSSProperties, ReactElement } from 'react';
 import {
@@ -17,6 +18,7 @@ import {
   goalRouteLines,
   goalTaxNote,
   mixHeld,
+  mixHeldNote,
   mixTypedValue,
   mixUpValue,
   mixValue,
@@ -44,7 +46,8 @@ export function FundGoalPanel({
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
   const typed = answer.mixTyped;
-  const held = mixHeld(answer);
+  // 止めるのは、混ぜる道のカードだけ。
+  const heldRoute = (route: GoalRoute): boolean => route.key === 'both' && mixHeld(answer);
   return (
     <div data-fund-goal>
       <p role="status" data-goal-headline style={{ fontSize: 13, margin: '0 0 8px' }}>{goalHeadline(answer)}</p>
@@ -57,7 +60,7 @@ export function FundGoalPanel({
           </p>
           <div style={GRID}>
             {answer.routes.map((route) => (
-              <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={route.reachable ? 'yes' : 'no'}>
+              <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={heldRoute(route) ? 'held' : route.reachable ? 'yes' : 'no'}>
                 <h4 style={{ fontSize: 13, margin: '0 0 6px' }}>{GOAL_ROUTE_LABELS[route.key]}</h4>
                 {route.key === 'both' && (
                   <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
@@ -92,14 +95,14 @@ export function FundGoalPanel({
                     />
                   </div>
                 )}
-                {route.key === 'both' && held ? (
-                  <p data-goal-mix-held style={NOTE}>割合を決めるまで、この道の数字は出しません。</p>
+                {typed !== null && heldRoute(route) ? (
+                  <p role="status" data-goal-mix-held style={NOTE}>{mixHeldNote(typed)}</p>
                 ) : (
                   goalRouteLines(route, base, answer).map((line) => (
                     <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
                   ))
                 )}
-                {route.reachable && !(route.key === 'both' && held) && (
+                {route.reachable && !heldRoute(route) && (
                   <button type="button" data-goal-apply={route.key} aria-label={`「${GOAL_ROUTE_LABELS[route.key]}」の数字を計画の欄に入れる`} onClick={() => onApply(route)}>
                     この数字を計画の欄に入れる
                   </button>

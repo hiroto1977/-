@@ -95,10 +95,16 @@ export function sanitizeMixCut(raw: unknown): MixCut | null {
   return MIX_CUTS.find((c) => c === raw || String(c) === raw) ?? null;
 }
 
-/** 混ぜる道 (費用を減らす割合を決めたとき): x = 売上を増やす割合。費用は決めた割合で減らす (切り捨て)。 */
+/**
+ * 決めた割合 (%) を、100 分の 1 % の整数にする。割合は小数 2 桁まで (`typedMix` が断る) なので、ここで端数は出ない。
+ * 小数のまま掛けると、ちょうどの数が 1 万円ずれる (例: 1,375 万円を 10.4% 減らすと、1,232 のはずが 1,231.99… になって 1,231)。
+ */
+const hundredths = (pct: number): number => Math.round(pct * 100);
+
+/** 混ぜる道 (費用を減らす割合を決めたとき): x = 売上を増やす割合。費用は決めた割合で減らす (整数で数えて、切り捨て)。 */
 const mixWithCut = (cut: number): RoutePlan => ({
   hi: MAX_SALES_FACTOR - 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor((v * (100 - cut)) / 100)),
+  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil(v * (1 + x))), COST_KEYS, (v) => Math.floor((v * (10_000 - hundredths(cut))) / 10_000)),
 });
 
 /** 混ぜる道で、売上を増やす割合を自分で決めるときの選択肢 (%)。 */
@@ -113,10 +119,10 @@ export function sanitizeMixUp(raw: unknown): MixUp | null {
   return MIX_UPS.find((u) => raw === mixUpValue(u)) ?? null;
 }
 
-/** 混ぜる道 (売上を増やす割合を決めたとき): x = 人件費と経費を減らす割合 (0〜1)。売上は決めた割合で増やす (切り上げ)。 */
+/** 混ぜる道 (売上を増やす割合を決めたとき): x = 人件費と経費を減らす割合 (0〜1)。売上は決めた割合で増やす (整数で数えて、切り上げ)。 */
 const mixWithUp = (up: number): RoutePlan => ({
   hi: 1,
-  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil((v * (100 + up)) / 100)), COST_KEYS, (v) => Math.floor(v * (1 - x))),
+  make: (p, x) => withKeys(withKeys(p, SALES_KEYS, (v) => Math.ceil((v * (10_000 + hundredths(up))) / 10_000)), COST_KEYS, (v) => Math.floor(v * (1 - x))),
 });
 
 /** 混ぜる道の割合を自分で打つときの側。cut = 人件費と経費を減らす割合・up = 売上を増やす割合。 */
@@ -127,7 +133,7 @@ export type MixSide = (typeof MIX_SIDES)[number];
 export const MAX_TYPED_CUT = 99;
 export const MAX_TYPED_UP = (MAX_SALES_FACTOR - 1) * 100;
 
-/** 自分で打つ欄の宣言 (1% 以上・小数も打てる)。読めない・範囲の外の間は、混ぜる道の数字を出さない (`mixHeld`)。 */
+/** 自分で打つ欄の宣言 (1% 以上・小数は 2 桁まで)。読めない・範囲の外・小数が 3 桁以上の間は、混ぜる道の数字を出さない (`mixHeld`)。 */
 export const MIX_TYPED_SPECS = refusingSpecs<MixSide>('judgement', {
   cut: { label: '人件費と経費を減らす割合 (%)', kind: 'percent', min: 1, max: MAX_TYPED_CUT },
   // 増やす側は 100% を超えてよいので、桁を尋ねる線を上限に合わせる (既定は 100% で尋ねる)。
@@ -137,12 +143,14 @@ export const MIX_TYPED_SPECS = refusingSpecs<MixSide>('judgement', {
 /** 自分で打つときの値: 側と、打った字をそのまま運ぶ (`cut:12.5` / `up:35`)。字が空の形 (`cut:`) が、選択欄の値。 */
 export const mixTypedValue = (side: MixSide, text: string): string => `${side}:${text}`;
 
-/** 自分で打った割合。`pct` は、読めて範囲の中のときだけ数 (それ以外は null —— 混ぜる道の数字は出さない)。 */
+/** 自分で打った割合。`pct` は、読めて範囲の中で、小数が 2 桁までのときだけ数 (それ以外は null —— 混ぜる道の数字は出さない)。 */
 export interface MixTyped {
   readonly side: MixSide;
   /** 打った字 (欄にそのまま戻す)。 */
   readonly text: string;
   readonly pct: number | null;
+  /** 読めて範囲の中だが、小数が 3 桁以上 (丸めて数えず、断る —— 欄の関門は何も言わないので、面がこの理由を言う)。 */
+  readonly tooFine: boolean;
 }
 
 /** 値が「自分で打つ」の形なら、側・字・読めた割合を返す。そうでなければ null (選択肢から選んだ値・同じ割合)。 */
@@ -151,8 +159,15 @@ export function typedMix(raw: unknown): MixTyped | null {
   const side = MIX_SIDES.find((s) => raw.startsWith(mixTypedValue(s, '')));
   if (side === undefined) return null;
   const text = raw.slice(mixTypedValue(side, '').length);
-  // 関門が何も言わないときだけ使う (空欄・読めない字・1% 未満・上限の外は、関門が言う)。
-  return { side, text, pct: guardNumber(text, MIX_TYPED_SPECS[side]) === null ? readNumberOrNull(text) : null };
+  // 関門が何も言わないときだけ読む (空欄・読めない字・1% 未満・上限の外は、関門が言う)。
+  const read = guardNumber(text, MIX_TYPED_SPECS[side]) === null ? readNumberOrNull(text) : null;
+  const tooFine = read !== null && hundredths(read) / 100 !== read;
+  return { side, text, pct: tooFine ? null : read, tooFine };
+}
+
+/** 自分で打つ割合が決まっていない間に、混ぜる道のカードに出す文 (数字を出さない理由)。 */
+export function mixHeldNote(typed: MixTyped): string {
+  return typed.tooFine ? '小数は 2 桁までで打ってください。直すまで、この道の数字は出しません。' : '割合を決めるまで、この道の数字は出しません。';
 }
 
 export interface GoalRoute {
@@ -187,7 +202,7 @@ export interface GoalAnswer {
   readonly mixTyped: MixTyped | null;
 }
 
-/** 自分で打つ割合が、まだ決まっていないか (空欄・読めない・範囲の外)。決まるまで、混ぜる道の数字は出さない。 */
+/** 自分で打つ割合が、まだ決まっていないか (空欄・読めない・範囲の外・小数が 3 桁以上)。決まるまで、混ぜる道の数字は出さない。 */
 export function mixHeld(answer: GoalAnswer): boolean {
   return answer.mixTyped !== null && answer.mixTyped.pct === null;
 }

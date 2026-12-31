@@ -2179,15 +2179,17 @@ async function fundPlanSuite(browser) {
   const costDown = mixUp.includes('人件費と経費は変えません') ? '変えない' : ((/人件費と経費を (\d+%|1% 未満) 減らします/.exec(mixUp) ?? [])[1] ?? '無し');
   ok(mixUp.includes('売上を、10% 増やすと決めて') && !mixUp.includes('減らすと決めて') && costDown !== '無し', `fundPlan: 混ぜる道で売上を増やす割合を決めると、その分を増やしたうえで費用を減らす割合を言う (実際 費用 ${costDown})`);
   // 混ぜる道の割合を、自分で打つ (2026-12-31): 空の間は数字も入れる口も出さず、打つとその割合で言う。
-  // 打つ欄を出したまま、下の幅の検査へ進む (欄と、その下の指摘が、幅 360px に収まることも見る)。
+  // 空の間 (欄の下に指摘が出ている) に 1 度幅を測り、打った後は、打つ欄を出したまま下の幅の検査へ進む。
+  const goalWideNow = () => page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   await page.getByLabel('混ぜる道の割合の決め方').selectOption('cut:');
   await page.waitForSelector('[data-goal-mix-held]', { timeout: 15000 });
   const heldApply = await page.locator('[data-goal-apply="both"]').count();
+  const heldWide = await goalWideNow();
   await page.getByLabel('人件費と経費を減らす割合 (%)', { exact: true }).fill('12.5');
   await page.waitForFunction(() => (document.querySelector('[data-goal-route="both"]')?.textContent ?? '').includes('12.5% 減らすと決めて'), null, { timeout: 15000 });
   const typedHeld = await page.locator('[data-goal-mix-held]').count();
-  ok(heldApply === 0 && typedHeld === 0, `fundPlan: 混ぜる道の割合を自分で打てる (空の間は入れる口を出さず、打つとその割合で言う) (実際 空の間の入れる口 ${heldApply} 件・打った後の「決めるまで」 ${typedHeld} 件)`);
-  const goalWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(heldApply === 0 && typedHeld === 0 && heldWide === 0, `fundPlan: 混ぜる道の割合を自分で打てる (空の間は入れる口を出さず、欄と指摘が幅 360px に収まり、打つとその割合で言う) (実際 空の間の入れる口 ${heldApply} 件・空の間のはみ出し ${heldWide} 件・打った後の「決めるまで」 ${typedHeld} 件)`);
+  const goalWide = await goalWideNow();
   ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
   const goalMet = await page.locator('[data-goal-headline]').innerText();

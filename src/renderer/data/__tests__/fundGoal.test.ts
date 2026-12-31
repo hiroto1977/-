@@ -32,6 +32,7 @@ import {
   MIX_TYPED_SPECS,
   MIX_UPS,
   mixHeld,
+  mixHeldNote,
   mixTypedValue,
   mixUpValue,
   mixValue,
@@ -259,6 +260,39 @@ describe('solveGoal —— 逆算', () => {
     for (const bad of ['0', '0.5', '1901', '-5', 'abc', 'cut:5']) expect(of(`up:${bad}`)).toEqual(['up', bad, null]);
   });
 
+  it('★ typedMix: 小数は 2 桁まで。3 桁以上は、丸めて数えずに断る (tooFine) —— 面が、その理由を言う', () => {
+    const fine = (raw: string): unknown[] => [typedMix(raw)?.pct, typedMix(raw)?.tooFine];
+    // 2 桁までは読む (10.4 のように、2 進で割り切れない数も)。
+    for (const [raw, pct] of [['cut:10.4', 10.4], ['cut:12.5', 12.5], ['cut:33.33', 33.33], ['cut:98.99', 98.99], ['cut:5', 5], ['up:1.4', 1.4], ['up:1899.99', 1899.99]] as const) {
+      expect([raw, ...fine(raw)]).toEqual([raw, pct, false]);
+    }
+    // 3 桁以上は断る。
+    for (const raw of ['cut:33.333', 'cut:12.345', 'cut:1.001', 'up:7.125', 'up:33.333333333333333333']) expect([raw, ...fine(raw)]).toEqual([raw, null, true]);
+    // 空欄・読めない字・範囲の外は、関門が言う (小数の桁の話ではない)。
+    for (const raw of ['cut:', 'cut:abc', 'cut:0.07e', 'cut:0.001', 'cut:99.001', 'up:', 'up:1900.001']) expect([raw, ...fine(raw)]).toEqual([raw, null, false]);
+    // 出さない理由の文は、どちらで止めているかで変わる。
+    const note = (raw: string): string => mixHeldNote(typedMix(raw) as NonNullable<ReturnType<typeof typedMix>>);
+    expect([note('cut:'), note('up:abc'), note('cut:100')]).toEqual(Array(3).fill('割合を決めるまで、この道の数字は出しません。'));
+    expect([note('cut:33.333'), note('up:7.125')]).toEqual(Array(2).fill('小数は 2 桁までで打ってください。直すまで、この道の数字は出しません。'));
+    // 3 桁以上の間は、止める (同じ割合の道を数えておくだけ)。
+    const a = solveGoal(planOf({ goal: 1000 }), RATES, 'cut:33.333') as GoalAnswer;
+    expect([a.mixCut, a.mixUp, mixHeld(a), a.mixTyped]).toEqual([null, null, true, { side: 'cut', text: '33.333', pct: null, tooFine: true }]);
+    expect(route(a, 'both')).toEqual(route(solved({ goal: 1000 }), 'both'));
+  });
+
+  it('★ 小数の割合でも、欄に入れる数は 1 万円ずれない (整数で数える)', () => {
+    const both = (over: Partial<FundPlan>, mix: string): FundPlan => route(solveGoal(planOf(over), RATES, mix) as GoalAnswer, 'both').plan;
+    // 1,375 万円を 10.4% 減らすと、ちょうど 1,232 万円 (小数のまま掛けると 1,231.99… になって、切り捨てで 1,231)。
+    expect((1375 * (100 - 10.4)) / 100).toBeLessThan(1232);
+    expect(both({ goal: 1000, labor1: 1375, other2: 1375 }, 'cut:10.4')).toMatchObject({ labor1: 1232, other2: 1232 });
+    // 20,500 万円を 1.4% 増やすと、ちょうど 20,787 万円 (小数のまま掛けると 20,787.00…01 になって、切り上げで 20,788)。
+    expect((20_500 * (100 + 1.4)) / 100).toBeGreaterThan(20_787);
+    expect(both({ goal: 90_000, salesReduced1: 20_500, salesStandard3: 20_500 }, 'up:1.4')).toMatchObject({ salesReduced1: 20_787, salesStandard3: 20_787 });
+    // 割り切れないときは、届く側へ丸める (費用は切り捨て・売上は切り上げ)。
+    expect(both({ goal: 1000, labor1: 1001 }, 'cut:10.4').labor1).toBe(896);
+    expect(both({ goal: 90_000, salesReduced1: 1001 }, 'up:1.4').salesReduced1).toBe(1016);
+  });
+
   it('★ 混ぜる道: 自分で打った割合で数える (選択肢に無い割合・小数・100% を超える売上)', () => {
     const of = (over: Partial<FundPlan>, mix: unknown): GoalAnswer => solveGoal(planOf(over), RATES, mix) as GoalAnswer;
     const nums = (r: GoalRoute): number[][] => [
@@ -267,10 +301,10 @@ describe('solveGoal —— 逆算', () => {
     ];
     // 選択肢と同じ数を打てば、選択肢と同じ答え (決め方だけが「自分で打つ」)。
     const five = of({ goal: 1000 }, 'cut:5');
-    expect([five.mixCut, five.mixUp, five.mixTyped]).toEqual([5, null, { side: 'cut', text: '5', pct: 5 }]);
+    expect([five.mixCut, five.mixUp, five.mixTyped]).toEqual([5, null, { side: 'cut', text: '5', pct: 5, tooFine: false }]);
     expect(route(five, 'both')).toEqual(route(of({ goal: 1000 }, 5), 'both'));
     const upFive = of({ goal: 1000 }, 'up:5');
-    expect([upFive.mixCut, upFive.mixUp, upFive.mixTyped]).toEqual([null, 5, { side: 'up', text: '5', pct: 5 }]);
+    expect([upFive.mixCut, upFive.mixUp, upFive.mixTyped]).toEqual([null, 5, { side: 'up', text: '5', pct: 5, tooFine: false }]);
     expect(route(upFive, 'both')).toEqual(route(of({ goal: 1000 }, 'up5'), 'both'));
     // 選択肢から選んだとき・同じ割合のときは、打った字を持たない。
     expect([of({ goal: 1000 }, 5).mixTyped, of({ goal: 1000 }, 'up5').mixTyped, of({ goal: 1000 }, '').mixTyped, solved({ goal: 1000 }).mixTyped]).toEqual([null, null, null, null]);
