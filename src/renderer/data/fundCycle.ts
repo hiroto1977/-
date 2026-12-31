@@ -340,11 +340,14 @@ export function goalTrack(
         ? `${when} は過ぎましたが、その月の月末の現金の実績が入っていません。入れると、目標に届いたかを言います。`
         : `${when} の現金の実績は ${manText(ended)} 万円で、${said(Math.round(plan.goal - ended), '届きませんでした。', '目標に届きました。')}`,
     );
-    return { lines, series, labels, bars: [] };
+  } else {
+    const short = Math.round(plan.goal - (last.balance + o.shift));
+    lines.push(
+      o.t === last.t
+        ? `${year}年目の終わりの現金なので、${said(short, '届きませんでした。', '目標に届きました。')}`
+        : `計画との差がそのまま続くと、${year}年目の終わりは ${manText(last.balance + o.shift)} 万円で、${said(short, '足りません。', '目標に届きます。')}`,
+    );
   }
-  const short = Math.round(plan.goal - (last.balance + o.shift));
-  if (o.t === last.t) lines.push(`${year}年目の終わりの現金なので、${said(short, '届きませんでした。', '目標に届きました。')}`);
-  else lines.push(`計画との差がそのまま続くと、${year}年目の終わりは ${manText(last.balance + o.shift)} 万円で、${said(short, '足りません。', '目標に届きます。')}`);
   return { lines, series, labels, bars: [] };
 }
 

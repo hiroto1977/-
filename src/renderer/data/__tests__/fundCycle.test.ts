@@ -605,7 +605,8 @@ describe('goalTrack —— 目標までの進み具合', () => {
       '25か月目の月末の現金は 100 万円です (目標は 300 万円)。',
       '2年目の終わり (24か月目) の現金の実績は 310 万円で、目標に届きました。',
     ]);
-    // 図は、過ぎた後も描く。
-    expect(goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, both)!.series).toHaveLength(3);
+    // 図は、過ぎた後も描く (折れ線だけ・棒は無い)。
+    const passed = goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, both)!;
+    expect([passed.series.length, passed.labels.length, passed.bars]).toEqual([3, 36, []]);
   });
 });
