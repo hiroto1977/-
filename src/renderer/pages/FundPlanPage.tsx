@@ -87,13 +87,14 @@ const SPECS = refusingSpecs<FundPlanNumberKey>('save', {
   ...yearSpecs,
 });
 
-/** 3 年後の目標の額 (計画の数の欄とは別に持つ —— 計算には入らず、逆算の相手になる)。 */
+/** 目標の額 (計画の数の欄とは別に持つ —— 計算には入らず、逆算の相手になる)。どの年の目標かは「目標にする年」で選ぶ。 */
 const GOAL_SPECS = refusingSpecs<'goal'>('save', {
-  goal: { label: '3年後の目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
+  goal: { label: '目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
 });
 
 /** 選ぶ欄と開業の月の呼び名 (欄と、前の計画との差の表が、同じ名前で言う)。 */
 const CHOICE_LABELS: Readonly<Record<FundPlanChoiceKey, string>> = {
+  goalYear: '目標にする年',
   goalKind: '目標にする数字',
   costRate: '仕入れる物',
   growth: '売上の月への分け方',
@@ -198,12 +199,13 @@ export function FundPlanPage() {
                   小さな食品の店の例です。後から自分の数字に直せます。
                 </p>
               )}
-              <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>3年後の目標 (先に決める)</h4>
+              <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>目標 (先に決める)</h4>
               <div style={ROW} data-fund-goal-input>
+                <Choice name="goalYear" form={form} onChange={change} />
                 <Choice name="goalKind" form={form} onChange={change} />
                 <GuardedNumber spec={GOAL_SPECS.goal} value={form.goal} width={170} onChange={(v) => change('goal', v)} />
               </div>
-              <p style={{ ...NOTE, marginTop: 4 }}>目標を入れると、下の欄の計画から、目標に届く数字を逆に求めます。空欄のままでも計画は作れます。</p>
+              <p style={{ ...NOTE, marginTop: 4 }}>目標にする年 (1〜3 年目) と数字を選んで額を入れると、下の欄の計画から、目標に届く数字を逆に求めます。空欄のままでも計画は作れます。</p>
               <h4 style={{ fontSize: 13, margin: '14px 0 4px' }}>始めるときのお金</h4>
               <div style={ROW}>
                 {(['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation'] as const).map((k) => (

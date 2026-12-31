@@ -139,7 +139,7 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
   'fund-plan': {
     good: { own: 10, loan: 11, investUntaxed: 12, investTaxed: 13, depreciation: 14, costPct: 15, corpTaxPct: 16, salesReduced1: 17, salesReduced2: 18, salesReduced3: 19, salesStandard1: 20, salesStandard2: 21, salesStandard3: 22, labor1: 23, labor2: 24, labor3: 25, other1: 26, other2: 27, other3: 28, interest1: 29, interest2: 30, interest3: 31, repay1: 32, repay2: 33, repay3: 34, growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'exempt', start: '2027-04', goalKind: 'cash', goal: 900 },
     required: ['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation', 'costPct', 'corpTaxPct', 'salesReduced1', 'salesReduced2', 'salesReduced3', 'salesStandard1', 'salesStandard2', 'salesStandard3', 'labor1', 'labor2', 'labor3', 'other1', 'other2', 'other3', 'interest1', 'interest2', 'interest3', 'repay1', 'repay2', 'repay3', 'growth', 'costRate', 'deemed', 'tax1', 'tax2', 'tax3', 'start'],
-    optional: ['goalKind', 'goal'],
+    optional: ['goalKind', 'goalYear', 'goal'],
   },
   'fund-plan-cycle': {
     good: { months: [{ t: 1, sales: 90, cost: 30, labor: 40, other: 25, balance: 380, cause: '雨の日が多かった', action: '持ち帰りを試す', done: true }] },

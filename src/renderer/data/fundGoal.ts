@@ -1,7 +1,7 @@
 /**
  * 3 年後の目標から逆算する (2026-12-31 · 利用者の依頼「3年後の目標を先に決めて、それを実現する為の逆算的資金計画を作る仕組みに」)。
  *
- * 目標 (3 年目の終わりの現金か、3 年目の利益) を先に決め、いまの計画の形 (売上の年ごとの比・原価率・税の選び方) を保ったまま、
+ * 目標 (目標の年の終わりの現金か、その年の利益。年は 1〜3 年目から選ぶ —— 既定は 3 年目) を先に決め、いまの計画の形 (売上の年ごとの比・原価率・税の選び方) を保ったまま、
  * 目標に届く計画を 4 つの道で逆に求める:
  *
  * - 売上を増やす (6 つの売上の欄を同じ倍率で)
@@ -17,7 +17,7 @@
 
 import { nonNeg } from '../../shared/num';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
-import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult } from './fundPlan';
+import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
 
 export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'both', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
@@ -42,10 +42,15 @@ const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 /** 決まった欄の合計 (マイナス・読めない数は 0)。 */
 const sum = (plan: FundPlan, keys: readonly FundPlanNumberKey[]): number => total(keys.map((k) => nonNeg(plan[k])));
 
-/** 目標と比べる数 (万円)。 */
-export function goalMetric(r: FundPlanResult, kind: string): number {
-  const y3 = r.years[2]!;
-  return kind === 'profit' ? y3.afterTax : y3.cash;
+/** 目標と比べる数 (万円)。目標の年の、税金を引いた後の利益か、終わりの現金。 */
+export function goalMetric(r: FundPlanResult, kind: string, year: PlanYear): number {
+  const y = r.years[year - 1]!;
+  return kind === 'profit' ? y.afterTax : y.cash;
+}
+
+/** 目標の数字の呼び名 (「3年目の利益」「2年目の終わりの現金」)。 */
+export function goalWhat(kind: string, year: PlanYear): string {
+  return kind === 'profit' ? `${year}年目の利益` : `${year}年目の終わりの現金`;
 }
 
 /** 計画の欄を、決まった欄だけ書き換える (万円の整数に丸める —— 欄に入れる数なので)。 */
@@ -115,6 +120,8 @@ export interface GoalRoute {
 
 export interface GoalAnswer {
   readonly kind: string;
+  /** 目標にする年 (1〜3)。 */
+  readonly year: PlanYear;
   readonly goal: number;
   /** いまの計画での数 (万円)。 */
   readonly current: number;
@@ -144,9 +151,10 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   const goal = nonNeg(p.goal);
   if (goal === 0) return null;
   const kind = p.goalKind;
+  const year = goalYearOf(p);
   const measure = (plan: FundPlan): { result: FundPlanResult; reached: number } => {
     const result = computeFundPlan(plan, rates);
-    return { result, reached: goalMetric(result, kind) };
+    return { result, reached: goalMetric(result, kind, year) };
   };
   const current = measure(p).reached;
   const met = current >= goal;
@@ -174,7 +182,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
     const plan = make(p, up);
     return { key, reachable: true, plan, ...measure(plan) };
   });
-  return { kind, goal, current, met, routes, mixCut: cut, mixUp: up };
+  return { kind, year, goal, current, met, routes, mixCut: cut, mixUp: up };
 }
 
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
@@ -194,7 +202,7 @@ const cutPct = (now: number, before: number): string => share(1 - now / before);
 export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAnswer): readonly string[] {
   const { plan, result } = route;
   const label = (t: number): string => planMonthLabel(base.start, t, true);
-  const what = answer.kind === 'profit' ? '3年目の利益' : '3年目の終わりの現金';
+  const what = goalWhat(answer.kind, answer.year);
   const lines: string[] = [];
   // 売上を増やす割合を決めたのは、混ぜる道だけ。
   const fixedUp = route.key === 'both' ? answer.mixUp : null;
@@ -235,7 +243,7 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
 
 /** 目標といまの計画の差を、1 行で言う。 */
 export function goalHeadline(answer: GoalAnswer): string {
-  const what = answer.kind === 'profit' ? '3年目の利益' : '3年目の終わりの現金';
+  const what = goalWhat(answer.kind, answer.year);
   const now = `いまの計画では、${what}は ${manText(answer.current)} 万円です。`;
   return answer.met
     ? `${now}目標の ${manText(answer.goal)} 万円に届いています。`
@@ -291,13 +299,13 @@ interface PaceForecast {
   readonly said: readonly string[];
   /** いまの調子に置き直した計画 (丸めていない)。 */
   readonly paced: FundPlan;
-  /** その計画での 3 年目の利益と、届く道。 */
+  /** その計画での、目標の年の利益と、届く道。 */
   readonly answer: GoalAnswer;
   /** 目標に足りない額 (万円に丸めた数。0 以下なら届く見込み)。 */
   readonly short: number;
 }
 
-/** いまの調子が 3 年目まで続いたときの見込み。実績がどの項目にも無ければ null。目標 (0 より大きい) は呼ぶ側が確かめる。 */
+/** いまの調子が目標の年まで続いたときの見込み。実績がどの項目にも無ければ null。目標 (0 より大きい) は呼ぶ側が確かめる。 */
 function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): PaceForecast | null {
   const pace = cyclePace(result, months);
   const said = PACE_ITEMS.flatMap((k) => (pace[k] === null ? [] : [`${PACE_ITEM_LABELS[k]}は計画の ${pacePct(pace[k])}`]));
@@ -308,24 +316,25 @@ function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, month
 }
 
 /**
- * 利益の目標 (3 年目の、税金を引いた後の利益) に、実績がどこまで来ているか。目標を決めていなければ null。
- * 実績を入れた月の調子 (実績 ÷ 計画) が 3 年目まで続くと置いて、いつもの資金計画の計算で 3 年目の利益を数え直す。
+ * 利益の目標 (目標の年の、税金を引いた後の利益) に、実績がどこまで来ているか。目標を決めていなければ null。
+ * 実績を入れた月の調子 (実績 ÷ 計画) が、計画のどの月にも続くと置いて、いつもの資金計画の計算で目標の年の利益を数え直す。
  * 足りなければ、その調子の計画から、もう一度逆算する (あとどれだけ動かせば届くか)。原因と打ち手はアプリが決めない。
  */
 export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
   const goal = nonNeg(p.goal);
   if (goal === 0) return null;
+  const year = goalYearOf(p);
   const head = [
     { label: CYCLE_GOAL_LABEL, value: goal },
-    { label: CYCLE_PLAN_LABEL, value: goalMetric(result, 'profit') },
+    { label: CYCLE_PLAN_LABEL, value: goalMetric(result, 'profit', year) },
   ];
   const f = atPace(p, rates, result, months);
   if (f === null) {
-    return { lines: ['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。'], series: [], labels: [], bars: head };
+    return { lines: [`実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの ${year}年目の利益を言います。`], series: [], labels: [], bars: head };
   }
   const { said, paced, answer, short } = f;
   const lines = [
-    `実績を入れた月の調子 (${said.join('・')}) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
+    `実績を入れた月の調子 (${said.join('・')}) が ${year} 年目まで続くと、${year}年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
   ];
   if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
   else {
@@ -378,7 +387,7 @@ export function sameNumbers(a: FundPlan, b: FundPlan): boolean {
   return FUND_PLAN_NUMBER_KEYS.every((k) => a[k] === b[k]);
 }
 
-/** 3 年後の目標までの進み具合 (目標の種類で、比べ方を分ける)。目標を決めていなければ null。 */
+/** 目標までの進み具合 (目標の種類で、比べ方を分ける)。目標を決めていなければ null。 */
 export function goalProgress(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
   return p.goalKind === 'profit' ? profitTrack(p, rates, result, months) : goalTrack(p, result, months);
 }

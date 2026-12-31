@@ -302,7 +302,7 @@ describe('3年後の目標から逆算する', () => {
     await seedPlan();
     await mount();
     expect(q('[data-fund-goal]')).toBeNull();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 1,000 万円まで、あと 447 万円です。');
     expect(all('[data-goal-route]').map((e) => `${e.dataset.goalRoute}:${e.dataset.goalReachable}`)).toEqual(['sales:yes', 'costs:yes', 'both:yes', 'funds:yes']);
     expect(text('[data-goal-route="funds"]')).toContain('自己資金を 447 万円足します');
@@ -311,7 +311,7 @@ describe('3年後の目標から逆算する', () => {
   it('★ 道を選んで欄に入れると、計画の欄と下の数字が変わり、目標に届く (保存はまだ)', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     await click('[data-goal-apply="funds"]');
     expect(field('自己資金 (万円)').value).toBe('947');
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
@@ -326,7 +326,7 @@ describe('3年後の目標から逆算する', () => {
   it('売上の道を入れると、売上の 6 つの欄だけが変わる', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     await click('[data-goal-apply="sales"]');
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value]).toEqual(['697', '1162', '480']);
   });
@@ -355,7 +355,7 @@ describe('3年後の目標から逆算する', () => {
   it('混ぜる道を入れると、売上の欄が増え、人件費と経費の欄が減る', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     expect(text('[data-goal-route="both"] h4')).toBe('売上を増やし、費用も減らす');
     await click('[data-goal-apply="both"]');
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['652', '1086', '439', '329']);
@@ -365,7 +365,7 @@ describe('3年後の目標から逆算する', () => {
   it('★ 混ぜる道で、人件費と経費を減らす割合を決めると、その分を減らしたうえで売上を増やす数字に変わり、欄へ入れられる', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     const cut = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
     // 欄は混ぜる道のカードにだけ在る。初めは「売上と費用を同じ割合で動かす」。
     expect(all('[data-goal-mix]')).toHaveLength(1);
@@ -406,7 +406,7 @@ describe('3年後の目標から逆算する', () => {
   it('★ 混ぜる道で、売上を増やす割合を決めると、その分を増やしたうえで費用を減らす数字に変わり、欄へ入れられる', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '1000');
+    await set('目標の額 (万円)', '1000');
     const mix = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
     const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
     const before = others();
@@ -437,26 +437,68 @@ describe('3年後の目標から逆算する', () => {
   it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {
     await seedPlan();
     await mount();
-    await set('3年後の目標の額 (万円)', '300');
+    await set('目標の額 (万円)', '300');
     await set('目標にする数字', 'profit');
     expect(text('[data-goal-headline]')).toContain('3年目の利益は 89 万円です。');
     expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'both']);
     await set('目標にする数字', 'cash');
-    await set('3年後の目標の額 (万円)', '90000');
+    await set('目標の額 (万円)', '90000');
     expect(q('[data-goal-route="sales"]')!.dataset.goalReachable).toBe('no');
     expect(q('[data-goal-apply="sales"]')).toBeNull();
     expect([q('[data-goal-route="both"]')!.dataset.goalReachable, q('[data-goal-apply="both"]')]).toEqual(['no', null]);
     expect(q('[data-goal-apply="funds"]')).not.toBeNull();
   });
 
+  it('★ 目標にする年を選ぶと、その年の数字から逆算し、保存して開き直しても残る', async () => {
+    await seedPlan();
+    await mount();
+    const year = (): HTMLSelectElement => container.querySelector('[aria-label="目標にする年"]') as HTMLSelectElement;
+    // 既定は 3 年目。欄は、目標の種類の欄の前に在る。
+    expect(year().value).toBe('3');
+    expect(Array.from(year().options).map((o) => `${o.value}:${o.textContent}`)).toEqual(['1:1年目', '2:2年目', '3:3年目']);
+    expect(all('[data-fund-goal-input] select').map((e) => e.getAttribute('aria-label'))).toEqual(['目標にする年', '目標にする数字']);
+    expect(Array.from((container.querySelector('[aria-label="目標にする数字"]') as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(['その年の終わりの現金', 'その年の利益 (税金を引いた後)']);
+
+    await set('目標の額 (万円)', '700');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 700 万円まで、あと 147 万円です。');
+    await set('目標にする年', '1');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、1年目の終わりの現金は 384 万円です。目標の 700 万円まで、あと 316 万円です。');
+    expect(text('[data-goal-route="funds"]')).toContain('自己資金を 317 万円足します');
+    expect(text('[data-goal-route="funds"]')).toContain('1年目の終わりの現金は 701 万円になります (目標 700 万円)。');
+    await set('目標にする年', '2');
+    expect(text('[data-goal-headline]')).toContain('2年目の終わりの現金は 477 万円です。');
+    await set('目標にする数字', 'profit');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、2年目の利益は △4 万円です。目標の 700 万円まで、あと 704 万円です。');
+
+    // 1 年目の現金の目標に戻して、資金の道を欄へ入れ、保存する。
+    await set('目標にする数字', 'cash');
+    await set('目標にする年', '1');
+    await click('[data-goal-apply="funds"]');
+    expect(field('自己資金 (万円)').value).toBe('817');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、1年目の終わりの現金は 701 万円です。目標の 700 万円に届いています。');
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    expect((await stored())[0]).toMatchObject({ own: 817, goal: 700, goalKind: 'cash', goalYear: '1' });
+    await settleUntil(() => q('[data-fund-history-change="goalYear"]') !== null, '前の計画との差');
+    // 前に保存した計画との差には、欄と同じ呼び名で出る。
+    expect(all('[data-fund-history-change="goalYear"] td').map((td) => td.textContent)).toEqual(['目標にする年', '3年目', '1年目']);
+  });
+
+  it('保存した目標の年は、開き直しても残る (前の版の記録は 3 年目)', async () => {
+    await seedPlan({ goal: 800, goalKind: 'cash', goalYear: '2' });
+    await mount();
+    expect((container.querySelector('[aria-label="目標にする年"]') as HTMLSelectElement).value).toBe('2');
+    expect(text('[data-goal-headline]')).toContain('2年目の終わりの現金は 477 万円です。');
+  });
+
   it('保存した目標は、開き直しても残る。読めない額の間は保存できない', async () => {
     await seedPlan({ goal: 800, goalKind: 'profit' });
     await mount();
-    expect(field('3年後の目標の額 (万円)').value).toBe('800');
+    expect(field('目標の額 (万円)').value).toBe('800');
     expect((container.querySelector('[aria-label="目標にする数字"]') as HTMLSelectElement).value).toBe('profit');
-    await set('3年後の目標の額 (万円)', 'abc');
+    await set('目標の額 (万円)', 'abc');
     expect(save().disabled).toBe(true);
-    expect(text('[data-refused-fields]')).toContain('3年後の目標の額 (万円)');
+    expect(text('[data-refused-fields]')).toContain('目標の額 (万円)');
   });
 });
 

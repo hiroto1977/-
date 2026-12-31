@@ -79,6 +79,8 @@ export interface PlanChange {
 }
 
 const NOT_DECIDED = '決めていない';
+/** 目標の選ぶ欄 (並びの初めに言う)。 */
+const GOAL_CHOICES: readonly FundPlanChoiceKey[] = ['goalYear', 'goalKind'];
 const CHOICE_KEYS = Object.keys(FUND_PLAN_CHOICES) as FundPlanChoiceKey[];
 const numberText = (v: number): string => v.toLocaleString('ja-JP');
 const startText = (v: string): string => (v === '' ? NOT_DECIDED : planMonthLabel(v, 1, true));
@@ -94,11 +96,11 @@ export function planChanges(before: FundPlan, after: FundPlan, labels: Readonly<
   const push = (key: PlanFieldKey, b: string, a: string): void => {
     if (b !== a) out.push({ key, label: labels[key], before: b, after: a });
   };
-  push('goalKind', choiceText('goalKind', before.goalKind), choiceText('goalKind', after.goalKind));
+  for (const k of GOAL_CHOICES) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
   push('goal', goalText(before.goal), goalText(after.goal));
   push('start', startText(before.start), startText(after.start));
   for (const k of FUND_PLAN_NUMBER_KEYS) push(k, numberText(before[k]), numberText(after[k]));
-  for (const k of CHOICE_KEYS.filter((c) => c !== 'goalKind')) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
+  for (const k of CHOICE_KEYS.filter((c) => !GOAL_CHOICES.includes(c))) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
   return out;
 }
 

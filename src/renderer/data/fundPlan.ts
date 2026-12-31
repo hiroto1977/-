@@ -50,8 +50,10 @@ export const FUND_PLAN_CHOICES = {
   tax1: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
   tax2: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
   tax3: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
-  /** 3 年後の目標の種類 (逆算の相手 —— `fundGoal.ts`)。 */
-  goalKind: { cash: '3年目の終わりの現金', profit: '3年目の利益 (税金を引いた後)' },
+  /** 目標の種類 (逆算の相手 —— `fundGoal.ts`)。どの年の数字かは `goalYear` で選ぶ。 */
+  goalKind: { cash: 'その年の終わりの現金', profit: 'その年の利益 (税金を引いた後)' },
+  /** 目標にする年 (既定は 3 年目)。 */
+  goalYear: { 1: '1年目', 2: '2年目', 3: '3年目' },
 } as const;
 export type FundPlanChoiceKey = keyof typeof FUND_PLAN_CHOICES;
 
@@ -66,20 +68,27 @@ export interface FundPlan extends Record<string, unknown>, Readonly<Record<FundP
   /** 1 か月目の年月 (YYYY-MM)。決めていなければ ''。 */
   readonly start: string;
   readonly goalKind: string;
-  /** 3 年後の目標の額 (万円)。決めていなければ 0。 */
+  /** 目標にする年 ('1'〜'3')。前の版の記録には無い (3 年目として読む —— `goalYearOf`)。 */
+  readonly goalYear: string;
+  /** 目標の額 (万円)。決めていなければ 0。 */
   readonly goal: number;
 }
 
 export type FundPlanForm = Readonly<Record<FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal', string>>;
 
 const FIRST_CHOICE: Readonly<Record<FundPlanChoiceKey, string>> = {
-  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', goalKind: 'cash',
+  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', goalKind: 'cash', goalYear: '3',
 };
 const CHOICE_KEYS = Object.keys(FIRST_CHOICE) as FundPlanChoiceKey[];
 
 /** 選ぶ欄の値を、並びに在る物へ寄せる (壊れた保存値は既定へ)。 */
 function choiceOf(key: FundPlanChoiceKey, v: unknown): string {
   return Object.keys(FUND_PLAN_CHOICES[key]).find((o) => o === v) ?? FIRST_CHOICE[key];
+}
+
+/** 目標にする年 (1〜3)。知らない値・前の版の記録は 3 年目。 */
+export function goalYearOf(plan: Pick<FundPlan, 'goalYear'>): PlanYear {
+  return YEARS.find((y) => String(y) === plan.goalYear) ?? 3;
 }
 
 /** 保存値 → 入力欄。無ければ空欄から開く (置き値の数字を利用者の計画に見せない)。 */
@@ -112,7 +121,7 @@ export const FUND_PLAN_EXAMPLE: FundPlan = {
   other1: 300, other2: 330, other3: 360,
   interest1: 16, interest2: 14, interest3: 11,
   repay1: 0, repay2: 100, repay3: 100,
-  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goal: 0,
+  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goalYear: '3', goal: 0,
 };
 
 /** 税の前提 (設定の数値パラメータから組む)。 */

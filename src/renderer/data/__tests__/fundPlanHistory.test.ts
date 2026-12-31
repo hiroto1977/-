@@ -99,10 +99,11 @@ describe('planChanges —— 変えた欄', () => {
 
   it('違う欄だけを、画面の欄の順 (目標 → 開業の月 → 数の欄 → 選ぶ欄) で、画面の呼び名で並べる', () => {
     const after: FundPlan = {
-      ...FUND_PLAN_EXAMPLE, goalKind: 'profit', goal: 1200, start: '2027-04', own: 1500, labor2: 610.5, corpTaxPct: 30, growth: 'flat', tax2: 'exempt', deemed: '90',
+      ...FUND_PLAN_EXAMPLE, goalYear: '2', goalKind: 'profit', goal: 1200, start: '2027-04', own: 1500, labor2: 610.5, corpTaxPct: 30, growth: 'flat', tax2: 'exempt', deemed: '90',
     };
     expect(planChanges(FUND_PLAN_EXAMPLE, after, LABELS)).toEqual([
-      { key: 'goalKind', label: '欄:goalKind', before: '3年目の終わりの現金', after: '3年目の利益 (税金を引いた後)' },
+      { key: 'goalYear', label: '欄:goalYear', before: '3年目', after: '2年目' },
+      { key: 'goalKind', label: '欄:goalKind', before: 'その年の終わりの現金', after: 'その年の利益 (税金を引いた後)' },
       { key: 'goal', label: '欄:goal', before: '決めていない', after: '1,200' },
       { key: 'start', label: '欄:start', before: '決めていない', after: '2027年4月' },
       { key: 'own', label: '欄:own', before: '500', after: '1,500' },

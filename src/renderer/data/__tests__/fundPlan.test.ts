@@ -13,6 +13,7 @@ import {
   fundPlanAdvice,
   fundPlanForm,
   fundPlanOf,
+  goalYearOf,
   manText,
   planMonthLabel,
   type FundPlan,
@@ -231,9 +232,9 @@ describe('入力欄と保存', () => {
     const f = fundPlanForm(null);
     for (const k of FUND_PLAN_NUMBER_KEYS) expect(f[k]).toBe('');
     expect([f.growth, f.costRate, f.deemed, f.tax1, f.tax2, f.tax3, f.start]).toEqual(['up', 'reduced', '60', 'standard', 'standard', 'standard', '']);
-    // 3 年後の目標 (種類と額) の 2 つを足した。
-    expect([f.goalKind, f.goal]).toEqual(['cash', '']);
-    expect(Object.keys(f)).toHaveLength(25 + 7 + 2);
+    // 目標 (年・種類・額) の 3 つを足した。年の既定は 3 年目。
+    expect([f.goalYear, f.goalKind, f.goal]).toEqual(['3', 'cash', '']);
+    expect(Object.keys(f)).toHaveLength(25 + 7 + 3);
   });
 
   it('3 年後の目標: 額は 0 より大きいときだけ欄に出し、読めない額・マイナスは 0 として保存する', () => {
@@ -241,11 +242,23 @@ describe('入力欄と保存', () => {
     expect(fundPlanForm(planOf({ goal: 0.5 })).goal).toBe('0.5');
     for (const goal of [0, -3, Number.NaN, undefined, '800', null]) expect(fundPlanForm({ ...planOf(), goal } as unknown as FundPlan).goal).toBe('');
     // 前の版の記録 (目標の欄が無い) も開ける。
-    const { goal: _goal, goalKind: _kind, ...old } = planOf();
-    expect(fundPlanForm(old as unknown as FundPlan)).toMatchObject({ goal: '', goalKind: 'cash' });
+    const { goal: _goal, goalKind: _kind, goalYear: _year, ...old } = planOf();
+    expect(fundPlanForm(old as unknown as FundPlan)).toMatchObject({ goal: '', goalKind: 'cash', goalYear: '3' });
     const of = (goal: string, goalKind = 'cash') => fundPlanOf({ ...fundPlanForm(null), goal, goalKind });
     expect([of('1,200').goal, of('').goal, of('abc').goal, of('-5').goal]).toEqual([1200, 0, 0, 0]);
     expect([of('1', 'profit').goalKind, of('1', 'x').goalKind]).toEqual(['profit', 'cash']);
+  });
+
+  it('目標にする年: 1〜3 年目から選ぶ (既定は 3 年目)。知らない値・前の版の記録は 3 年目', () => {
+    expect(Object.entries(FUND_PLAN_CHOICES.goalYear)).toEqual([['1', '1年目'], ['2', '2年目'], ['3', '3年目']]);
+    for (const y of ['1', '2', '3']) {
+      expect(fundPlanForm(planOf({ goalYear: y })).goalYear).toBe(y);
+      expect(fundPlanOf({ ...fundPlanForm(null), goalYear: y }).goalYear).toBe(y);
+    }
+    for (const bad of ['', '0', '4', 'x', '__proto__', 1, null, undefined]) expect(fundPlanForm({ ...planOf(), goalYear: bad } as unknown as FundPlan).goalYear).toBe('3');
+    expect(fundPlanOf({ ...fundPlanForm(null), goalYear: '9' }).goalYear).toBe('3');
+    expect([goalYearOf({ goalYear: '1' }), goalYearOf({ goalYear: '2' }), goalYearOf({ goalYear: '3' })]).toEqual([1, 2, 3]);
+    for (const bad of ['', '0', '4', '1 ', '01', 'x', 2, undefined]) expect(goalYearOf({ goalYear: bad } as unknown as Pick<FundPlan, 'goalYear'>)).toBe(3);
   });
 
   it('保存 → 欄 → 保存で変わらない', () => {
@@ -387,9 +400,11 @@ describe('モジュールの直下の値', () => {
       tax1: FUND_PLAN_CHOICES.tax3,
       tax2: FUND_PLAN_CHOICES.tax3,
       tax3: { standard: '本則課税', simplified: '簡易課税', exempt: '免税 (納めない)' },
-      goalKind: { cash: '3年目の終わりの現金', profit: '3年目の利益 (税金を引いた後)' },
+      goalKind: { cash: 'その年の終わりの現金', profit: 'その年の利益 (税金を引いた後)' },
+      goalYear: { 1: '1年目', 2: '2年目', 3: '3年目' },
     });
-    expect([m.FUND_PLAN_EXAMPLE.goalKind, m.FUND_PLAN_EXAMPLE.goal]).toEqual(['cash', 0]);
+    expect([m.FUND_PLAN_EXAMPLE.goalKind, m.FUND_PLAN_EXAMPLE.goalYear, m.FUND_PLAN_EXAMPLE.goal]).toEqual(['cash', '3', 0]);
+    expect(m.goalYearOf({ goalYear: '2' })).toBe(2);
     expect(m.fundPlanForm(null)).toEqual(fundPlanForm(null));
     expect(m.fundPlanOf(m.fundPlanForm(m.FUND_PLAN_EXAMPLE))).toEqual(FUND_PLAN_EXAMPLE);
     expect(m.computeFundPlan(m.FUND_PLAN_EXAMPLE, RATES)).toEqual(run());
