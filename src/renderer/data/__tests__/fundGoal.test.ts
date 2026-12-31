@@ -1157,7 +1157,9 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
     expect(r.reached).toBeGreaterThanOrEqual(1000);
     expect(goalMetric(computeFundPlan({ ...r.plan, salesReduced3: r.plan.salesReduced3 - 3 }, RATES), 'cash', 3)).toBeLessThan(1000);
     expect(costsOf(r.plan)).toEqual(costsOf(base));
-    expect(goalRouteLines(r, base, a)[0]).toMatch(/^売上を、年ごとの割合 \(1年目 \d+%・2年目 \d+%・3年目 \d+%\) で増やします。年ごとに /);
+    const said = [x1, x2, x3].map((x, i) => `${i + 1}年目 ${Math.round(x * 100)}%`).join('・');
+    expect(x3).toBeGreaterThan(0.1);
+    expect(goalRouteLines(r, base, a)[0]).toContain(`売上を、年ごとの割合 (${said}) で増やします。年ごとに `);
   });
 
   it('★ 2年目から: 1年目の数字は変えない (売上・費用・混ぜる道)。資金を足す道は、動かし方に依らない', () => {
@@ -1182,7 +1184,9 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
     expect(salesOf(route(up.a, 'both').plan)).toEqual([660, 1080, 1560]);
     const l = goalRouteLines(route(up.a, 'both'), up.base, up.a);
     expect(l[0]).toMatch(/^売上を、いちばん大きい年で 30% 増やすと決めて、年ごとに /);
-    expect(l[1]).toMatch(/^人件費と経費を、年ごとの割合 \(1年目 \d+%・2年目 \d+%・3年目 \d+%\) で減らします。/);
+    const all = (q: FundPlan): number[] => [q.labor1 + q.other1, q.labor2 + q.other2, q.labor3 + q.other3];
+    const cutSaid = all(route(up.a, 'both').plan).map((v, i) => `${i + 1}年目 ${Math.round((1 - v / all(up.base)[i]!) * 100)}%`).join('・');
+    expect(l[1]).toContain(`人件費と経費を、年ごとの割合 (${cutSaid}) で減らします。`);
     expect(goalRouteLines(route(at('even', '30').a, 'both'), p, at('even', '30').a)[1]).toMatch(/^人件費と経費を、30% 減らすと決めて/);
   });
 
