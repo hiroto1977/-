@@ -12,6 +12,7 @@ import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLates
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
+import { loadGoalMix, saveGoalMix } from '../data/fundGoalMixStore';
 import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
 import { solveGoal } from '../data/fundGoal';
 import { removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
@@ -158,8 +159,17 @@ export function FundPlanPage() {
   const result = useMemo(() => computeFundPlan(current, rates, scenario), [current, rates, scenario]);
   // 輪が比べる相手は、いつも計画どおりの数字 (「もし」を選んでも変わらない)。
   const asPlanned = useMemo(() => computeFundPlan(current, rates), [current, rates]);
-  // 混ぜる道の割合の決め方 (選択欄の値。空なら、売上を増やす割合と費用を減らす割合が同じ)。面の状態だけに置く。
-  const [mix, setMix] = useState('');
+  // 混ぜる道の割合の決め方 (選択欄の値。空なら、売上を増やす割合と費用を減らす割合が同じ)。
+  // 決め方は端末に残す (2026-12-31 · `fundGoalMixStore.ts`) —— 開き直しても、前に決めた割合で逆算を見る。
+  const [loadedMix] = useState(loadGoalMix);
+  const [mix, setMix] = useState(loadedMix.mix);
+  // 読めなかった理由・書けなかった理由 (どちらも無ければ `null`)。決め方そのものは面に残る。
+  const [mixNote, setMixNote] = useState<string | null>(loadedMix.note);
+  const chooseMix = (next: string): void => {
+    setMix(next);
+    const written = saveGoalMix(next);
+    setMixNote(written.ok ? null : written.message);
+  };
   const answer = useMemo(() => solveGoal(current, rates, mix), [current, rates, mix]);
   const saves = useMemo(() => savedPlans(plan.records), [plan.records]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
@@ -294,7 +304,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={setMix} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={chooseMix} mixNote={mixNote} />
               </Section>
             )}
             <Section title="現金はどうなるか">

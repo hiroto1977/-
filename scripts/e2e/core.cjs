@@ -2282,6 +2282,14 @@ async function fundPlanSuite(browser) {
     asked.includes('元に戻せません') && removedNote.includes('に保存した計画を消しました') && ownAfter === ownBefore,
     `fundPlan: 前の保存を 1 件消すと、確かめてから消え、選ぶ欄が 1 件減る。欄の数字は変わらない (実際 確かめ「${asked.slice(0, 40)}」/ ${removedNote.slice(0, 40)} / 選ぶ欄 ${picksBefore} → ${picksBefore - 1} / 自己資金 ${ownBefore} → ${ownAfter})`,
   );
+  // 混ぜる道の割合の決め方は端末に残る (2026-12-31): 上で「費用を減らす割合を自分で打つ」を選んで 12.5 と打った。
+  // その後ホームへ移って開き直したので、届かない目標を入れて道を出すと、同じ決め方と数で開く。
+  await page.getByLabel('目標の額 (万円)').fill('99999');
+  await page.waitForSelector('[data-goal-mix-typed] input', { timeout: 15000 });
+  const keptMix = await page.getByLabel('混ぜる道の割合の決め方').inputValue();
+  const keptTyped = await page.locator('[data-goal-mix-typed] input').inputValue();
+  const keptBoth = await page.locator('[data-goal-route="both"]').innerText();
+  ok(keptMix === 'cut:' && keptTyped === '12.5' && keptBoth.includes('12.5% 減らすと決めて'), `fundPlan: 画面を開き直しても、混ぜる道の割合の決め方 (自分で打った 12.5%) のまま (実際 ${keptMix} / ${keptTyped})`);
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7200,7 +7208,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 32],
+    ['fundPlan', fundPlanSuite, 33],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
