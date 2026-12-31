@@ -18,6 +18,7 @@ import {
   cycleDone,
   cycleFocus,
   cycleGaps,
+  comparablePlan,
   cycleMonthOf,
   cycleMonths,
   cycleOutlook,
@@ -306,6 +307,15 @@ describe('cycleGaps —— 計画と実績の差', () => {
     expect(gaps[1]).toEqual({ item: 'cost', plan: 0, actual: 5, diff: 5, pct: null });
     expect(gaps[4]).toEqual({ item: 'balance', plan: -40, actual: 10, diff: 50, pct: null });
   });
+
+  it('★ 計画が、万円に丸めて 0 の項目は、比を出さない (ごく小さい計画に実績を割って、桁外れの % にしない)', () => {
+    // 境目は 0.5 万円 (丸めて 1)。
+    expect([0, 1e-15, 0.49, 0.5, 1, 100, -1, Number.NaN].map(comparablePlan)).toEqual([false, false, false, true, true, true, false, false]);
+    const gaps = cycleGaps(planMonth(1, { sales: 3.5e-15, cost: 0.49, labor: 0.5 }), month(1, { sales: 80, cost: 30, labor: 1 }));
+    expect(gaps[0]).toEqual({ item: 'sales', plan: 3.5e-15, actual: 80, diff: 80, pct: null });
+    expect(gaps[1]).toEqual({ item: 'cost', plan: 0.49, actual: 30, diff: 30 - 0.49, pct: null });
+    expect(gaps[2]).toEqual({ item: 'labor', plan: 0.5, actual: 1, diff: 0.5, pct: 200 });
+  });
 });
 
 describe('cycleOutlook —— 現金の見通し', () => {
@@ -552,9 +562,11 @@ describe('goalTrack —— 目標までの進み具合', () => {
     expect(t.bars).toEqual([]);
     expect(goalTrack(plan(170), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に届きます。');
     expect(goalTrack(plan(160), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に届きます。');
-    // 丸めて 0 万円の差は「届く」・1 万円からは「足りない」。
-    expect(goalTrack(plan(170.4), RESULT, ms)!.lines[1]).toContain('目標に届きます。');
+    // 足りない額は丸めずに比べる: 万円に丸めて 0 の差 (5,000 円未満) は「1 万円未満」と言う (「届きます」とは言わない)・1 万円からは額で言う。
+    expect(goalTrack(plan(170.4), RESULT, ms)!.lines[1]).toBe('計画との差がそのまま続くと、3年目の終わりは 170 万円で、目標に 1 万円未満足りません。');
     expect(goalTrack(plan(170.6), RESULT, ms)!.lines[1]).toContain('目標に 1 万円足りません。');
+    // 計算の端数 (0.01 円以下) は、足りないと数えない。
+    expect(goalTrack(plan(170 + 1e-9), RESULT, ms)!.lines[1]).toContain('目標に届きます。');
     expect(goalTrack(plan(200, 'cash', ''), RESULT, ms)!.lines[0]).toBe('3か月目の月末の現金は 500 万円です (目標は 200 万円)。');
   });
 
@@ -611,9 +623,10 @@ describe('goalTrack —— 目標までの進み具合', () => {
     ]);
     expect(y1(both, 380)[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に届きました。');
     expect(y1(both, 300)[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に届きました。');
-    // 丸めて 0 万円の差は「届いた」・1 万円からは「届かなかった」。
-    expect(y1(both, 380.4)[1]).toContain('目標に届きました。');
+    // 万円に丸めて 0 の差は「1 万円未満」と言う (「届きました」とは言わない)・1 万円からは額で言う。
+    expect(y1(both, 380.4)[1]).toBe('1年目の終わり (2028年3月) の現金の実績は 380 万円で、目標に 1 万円未満届きませんでした。');
     expect(y1(both, 380.6)[1]).toContain('目標に 1 万円届きませんでした。');
+    expect(y1(both, 380 + 1e-9)[1]).toContain('目標に届きました。');
     // 2 年目の目標で、25 か月目まで来たとき (開業の月を決めていなければ、何か月目で言う)。
     expect(goalTrack(plan(300, 'cash', '', '2'), RESULT, months(month(24, { balance: 310 }), month(25, { balance: 100 })))!.lines).toEqual([
       '25か月目の月末の現金は 100 万円です (目標は 300 万円)。',

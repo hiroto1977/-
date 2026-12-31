@@ -14,7 +14,7 @@ import { isFiniteNumber } from '../../shared/num';
 import { clampToCeiling } from '../../shared/inputCeiling';
 import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
 import { readNumberOrNull } from './inputGuards';
-import { FUND_PLAN_MONTHS, goalYearOf, manText, planMonthLabel, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
+import { FUND_PLAN_MONTHS, goalYearOf, manText, planMonthLabel, shortOf, shortText, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
 
 export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
 
@@ -195,7 +195,14 @@ export function cycleRotations(months: readonly (CycleMonth | null)[]): number {
   return months.filter(cycleDone).length;
 }
 
-/** 計画と実績の差 (1 項目)。実績を入れていなければ差も比も null。比は計画が 0 より大きいときだけ。 */
+/**
+ * 実績 ÷ 計画 を出せる計画か: 万円に丸めて 1 以上。
+ * 丸めて 0 の計画 (画面には「0」と出る) に実績を割ると、桁外れの % になる (例: 計画 0.0004 万円・実績 80 万円 → 2,000 万 %)。
+ * 売上を月へ分けるとき、最初の月がごく小さい数になる計画が在る (前の年との差が大きく、増え方が幅いっぱいのとき)。
+ */
+export const comparablePlan = (planned: number): boolean => Math.round(planned) > 0;
+
+/** 計画と実績の差 (1 項目)。実績を入れていなければ差も比も null。比は、計画が万円に丸めて 1 以上のときだけ (`comparablePlan`)。 */
 export interface CycleGap {
   readonly item: CycleItem;
   readonly plan: number;
@@ -213,7 +220,7 @@ export function cycleGaps(plan: FundPlanMonth, m: CycleMonth | null): readonly C
       plan: planned,
       actual,
       diff: actual === null ? null : actual - planned,
-      pct: actual === null || !(planned > 0) ? null : (actual / planned) * 100,
+      pct: actual === null || !comparablePlan(planned) ? null : (actual / planned) * 100,
     };
   });
 }
@@ -336,7 +343,8 @@ export function goalTrack(
   const last = result.months[endT - 1] as FundPlanMonth;
   const at = (result.months[o.t - 1] as FundPlanMonth).balance + o.shift;
   const lines = [`${planMonthLabel(plan.start, o.t, true)}の月末の現金は ${manText(at)} 万円です (目標は ${goal})。`];
-  const said = (short: number, missed: string, met: string): string => (short > 0 ? `目標に ${manText(short)} 万円${missed}` : met);
+  // 足りない額は丸めずに比べる (`shortOf`)。万円に丸めて 0 の額は「1 万円未満」と言う (`shortText`)。
+  const said = (short: number, missed: string, met: string): string => (short > 0 ? `目標に ${shortText(short)}${missed}` : met);
   // 月末の現金の実績が、目標の年の終わりより後の月に在るときも、ここに入る (その月も「後の月の実績」)。
   if (actualAfter(months, endT)) {
     // 目標の年の終わりを過ぎた: その月の実績で言う (見通しでは言わない)。
@@ -345,10 +353,10 @@ export function goalTrack(
     lines.push(
       ended === null
         ? `${when} は過ぎましたが、その月の月末の現金の実績が入っていません。入れると、目標に届いたかを言います。`
-        : `${when} の現金の実績は ${manText(ended)} 万円で、${said(Math.round(plan.goal - ended), '届きませんでした。', '目標に届きました。')}`,
+        : `${when} の現金の実績は ${manText(ended)} 万円で、${said(shortOf(plan.goal, ended), '届きませんでした。', '目標に届きました。')}`,
     );
   } else {
-    const short = Math.round(plan.goal - (last.balance + o.shift));
+    const short = shortOf(plan.goal, last.balance + o.shift);
     lines.push(
       o.t === last.t
         ? `${year}年目の終わりの現金なので、${said(short, '届きませんでした。', '目標に届きました。')}`

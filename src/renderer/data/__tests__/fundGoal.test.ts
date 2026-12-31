@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
-import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, computeFundPlan, type FundPlan, type FundPlanRates } from '../fundPlan';
+import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, computeFundPlan, type FundPlan, type FundPlanRates, type FundPlanResult } from '../fundPlan';
 import type { CycleMonth } from '../fundCycle';
 import {
   GOAL_ROUTE_KEYS,
@@ -492,6 +492,10 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
   it('見出し: 届いている・あといくら (種類ごと)', () => {
     expect(goalHeadline(solved({ goal: 500 }))).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 500 万円に届いています。');
     expect(goalHeadline(solved({ goal: 1000 }))).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 1,000 万円まで、あと 447 万円です。');
+    // 足りない額が、万円に丸めて 0 のときは「1 万円未満」と言う (「あと 0 万円」とは言わない)。
+    const now = solved({ goal: 1000 }).current;
+    expect(goalHeadline(solved({ goal: now + 0.4 }))).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 554 万円まで、あと 1 万円未満です。');
+    expect(goalHeadline(solved({ goal: now + 0.6 }))).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 554 万円まで、あと 1 万円です。');
     expect(goalHeadline(solved({ goal: 300, goalKind: 'profit' }))).toBe('いまの計画では、3年目の利益は 89 万円です。目標の 300 万円まで、あと 211 万円です。');
   });
 
@@ -880,7 +884,7 @@ describe('利益の目標: 目標の年が終わった後', () => {
     // ★ 実績は入っているが、その月の計画が 0 の項目だけ (1 年目の人件費の計画が 0): 「入っていません」とは言わない。
     const Z = planOf({ goalKind: 'profit', goal: 300, goalYear: '1', labor1: 0 });
     const RZ = computeFundPlan(Z, RATES);
-    const zero = '1年目の終わりまでに入れた実績 (売上・仕入れ・人件費・経費) は、どれも、その月の計画が 0 の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 0 より大きい項目の実績を入れると、';
+    const zero = '1年目の終わりまでに入れた実績 (売上・仕入れ・人件費・経費) は、どれも、その月の計画が 0 万円 (万円に丸めた数) の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 1 万円以上の項目の実績を入れると、';
     expect(profitTrack(Z, RATES, RZ, months(month(3, { labor: 20 })))!.lines).toEqual([`${zero}いまの調子が続いたときの 1年目の利益を言います。`]);
     expect(profitTrack(Z, RATES, RZ, months(month(3, { labor: 20 }), month(13, { balance: 5 })))!.lines).toEqual([closedLine(1), `${zero}目標に届いたかを数えます。`]);
     // 目標の年より後の月にだけ入れた実績は、「入れた実績」に数えない (12 か月目は数える)。
@@ -923,6 +927,24 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     // 実績が 0 でも比は出る (0)。短い並び・範囲の外の月は数えない。
     expect(cyclePace(R, [month(1, { sales: 0 })]).sales).toBe(0);
     expect(cyclePace(R, months(month(1, { labor: 120 }))).labor).toBe(3);
+  });
+
+  it('★ cyclePace: 計画が、万円に丸めて 0 の月の実績だけでは、比を出さない (ごく小さい計画で、桁外れの調子にしない)', () => {
+    // 売上 1 年目 360・2 年目 1,200・だんだん増える: 1 か月目の売上の計画は、計算の端数でごく小さい正の数になる (0 ではない)。
+    const T = planOf({ salesReduced1: 360, salesReduced2: 1200, salesStandard1: 0, salesStandard2: 0, salesStandard3: 0, goalKind: 'profit', goal: 300, goalYear: '1' });
+    const RT = computeFundPlan(T, RATES);
+    expect(RT.months[0]!.sales).toBeGreaterThan(0);
+    expect(RT.months[0]!.sales).toBeLessThan(1e-9);
+    expect(cyclePace(RT, months(month(1, { sales: 80, cost: 30 })))).toEqual({ sales: null, cost: null, labor: null, other: null });
+    expect(profitTrack(T, RATES, RT, months(month(1, { sales: 80 })))!.lines).toEqual([
+      '1年目の終わりまでに入れた実績 (売上・仕入れ・人件費・経費) は、どれも、その月の計画が 0 万円 (万円に丸めた数) の項目なので、調子 (実績 ÷ 計画) を出せません。計画が 1 万円以上の項目の実績を入れると、いまの調子が続いたときの 1年目の利益を言います。',
+    ]);
+    // 境目: 入れた月の計画の合計が 0.5 万円 (丸めて 1) から、比を出す。
+    const fake = (sales: number): FundPlanResult => ({ ...R, months: R.months.map((m) => ({ ...m, sales })) });
+    expect(cyclePace(fake(0.49), months(month(1, { sales: 1 }))).sales).toBeNull();
+    expect(cyclePace(fake(0.5), months(month(1, { sales: 1 }))).sales).toBe(2);
+    // 合計で比べる (月ごとではない): 0.3 + 0.3 = 0.6 は、丸めて 1。
+    expect(cyclePace(fake(0.3), months(month(1, { sales: 3 }), month(2, { sales: 3 }))).sales).toBe(10);
   });
 
   it('cyclePace: 計画が 0 以下の項目は、比を出さない', () => {
@@ -983,8 +1005,9 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
       '実績を入れた月の調子 (売上は計画の 150%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は 789 万円の見込みです。',
       '目標の 300 万円に届く見込みです。',
     ]);
-    // ちょうど届く目標 (丸めて 0 万円の差) も「届く」。
+    // 見込み (789.4… 万円) より下の目標は「届く」。万円に丸めて 0 の差だけ足りない目標 (789.6) は「1 万円未満足りません」と言う (「届く見込み」とは言わない)。
     expect(profitTrack(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!.lines[1]).toBe('目標の 789 万円に届く見込みです。');
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 789.6 }), RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!.lines[1]).toBe('目標の 790 万円に 1 万円未満足りません。');
     expect(profitTrack(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!.lines[1]).toBe('目標の 790 万円に 1 万円足りません。');
   });
 
@@ -1062,13 +1085,27 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(paceApplies(P, RATES, R, months())).toEqual([]);
     const fast = months(month(1, { sales: m1.sales * 1.5 }));
     expect(paceApplies(P, RATES, R, fast)).toEqual([]);
-    // 丸めて 0 万円の差 (見込み 789.0…・目標 789.4) は「届く見込み」なので空。1 万円足りなければ出す。
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, fast)).toEqual([]);
+    // 万円に丸めて 0 の差 (見込み 789.4…・目標 789.6) でも、足りないので出す (丸めずに比べる)。見込みより下の目標では出さない。
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.6 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
     expect(paceApplies(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
-    // 計画どおりの実績 (見込み 88.78…) で目標 89: 丸めて 0 万円の差なので「届く見込み」。逆算すれば道は出るが、出さない。
-    expect(profitTrack(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)!.lines[1]).toBe('目標の 89 万円に届く見込みです。');
-    expect(solved({ goalKind: 'profit', goal: 89 }).routes.length).toBeGreaterThan(0);
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)).toEqual([]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, fast)).toEqual([]);
+    // ★ 見込みがちょうど目標のときは、出さない —— 欄に入れられる数へ丸めた計画 (売上が端数ぶん減る) では目標に足りなくても、
+    //    「届く見込み」と言った横に、入れる口を並べない。
+    const slow = months(month(1, { sales: m1.sales * 1.0004 }));
+    const seen = profitTrack(planOf({ goalKind: 'profit', goal: 1 }), RATES, R, slow)!.bars[2]!.value as number;
+    const exact = planOf({ goalKind: 'profit', goal: seen });
+    expect(profitTrack(exact, RATES, R, slow)!.lines[1]).toMatch(/^目標の [0-9,]+ 万円に届く見込みです。$/);
+    // 丸めた計画は、目標に足りない (この判定を外すと、ここで道が出る)。
+    const rounded = planOf({ goalKind: 'profit', goal: seen, salesReduced1: 600, salesReduced2: 900, salesReduced3: 1100, salesStandard1: 600, salesStandard2: 800, salesStandard3: 1000 });
+    expect(computeFundPlan(rounded, RATES).years[2]!.afterTax).toBeLessThan(seen);
+    expect(paceApplies(exact, RATES, R, slow)).toEqual([]);
+    // 計画どおりの実績 (見込み 88.78…) で目標 89: 「1 万円未満足りません」と言い、道も出す (言う文と、入れる口が食い違わない)。
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)!.lines.slice(1)).toEqual([
+      '目標の 89 万円に 1 万円未満足りません。',
+      // 動かす割合が 0% に丸まるときは「1% 未満」と言う (「0% 増やす」とは言わない)。
+      'この調子から目標に届くには、売上をさらに 1% 未満 増やすか、人件費と経費をさらに 1% 未満 減らすか、売上を 1% 未満 増やして人件費と経費も 1% 未満 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+    ]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
   });
 
   it('sameNumbers: 計画の数の欄がどれも同じときだけ true (目標・始める月・選びは見ない)', () => {
