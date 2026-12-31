@@ -4,11 +4,19 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
 import { FUND_PLAN_EXAMPLE, computeFundPlan, type FundPlan, type FundPlanRates } from '../fundPlan';
+import type { CycleMonth } from '../fundCycle';
 import {
   GOAL_ROUTE_KEYS,
   GOAL_ROUTE_LABELS,
   MAX_ADDED_FUNDS,
   MAX_SALES_FACTOR,
+  PACE_ITEMS,
+  PACE_ITEM_LABELS,
+  PACE_LABEL,
+  cyclePace,
+  goalProgress,
+  planAtPace,
+  profitTrack,
   goalHeadline,
   goalMetric,
   goalRouteLines,
@@ -200,5 +208,127 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
   it('片方の売上だけが 0 でも、倍率で言う', () => {
     const only = { goal: 1000, salesReduced1: 0, salesReduced2: 0, salesReduced3: 0 };
     expect(lines(only, 'sales')[0]).toMatch(/^売上を \d+% 増やします。/);
+  });
+});
+
+describe('実績の調子から、利益の目標までの進み具合を言う', () => {
+  // 例の計画: 3 年目の利益 (税金を引いた後) は 88.78 万円。1 か月目は 売上 80.90・仕入れ 28.32・人件費 40・経費 25。
+  const P = planOf({ goalKind: 'profit', goal: 300 });
+  const R = computeFundPlan(P, RATES);
+  const [m1, m2] = [R.months[0]!, R.months[1]!];
+  const month = (t: number, over: Partial<CycleMonth>): CycleMonth => ({ t, sales: null, cost: null, labor: null, other: null, balance: null, cause: '', action: '', done: false, ...over });
+  const months = (...ms: readonly CycleMonth[]): (CycleMonth | null)[] => {
+    const out: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    for (const m of ms) out[m.t - 1] = m;
+    return out;
+  };
+  const AS_PLANNED = months(month(1, { sales: m1.sales, cost: m1.cost, labor: m1.labor, other: m1.other }));
+  const HEAD = [{ label: '目標', value: 300 }, { label: '計画', value: R.years[2]!.afterTax }];
+
+  it('名前', () => {
+    expect(PACE_ITEMS).toEqual(['sales', 'cost', 'labor', 'other']);
+    expect(PACE_ITEM_LABELS).toEqual({ sales: '売上', cost: '仕入れ', labor: '人件費', other: '経費' });
+    expect(PACE_LABEL).toBe('いまの調子');
+    expect(R.years[2]!.afterTax).toBeCloseTo(88.781, 2);
+  });
+
+  it('cyclePace: 項目ごとに、実績を入れた月だけで 実績 ÷ 計画 を出す', () => {
+    expect(cyclePace(R, months())).toEqual({ sales: null, cost: null, labor: null, other: null });
+    expect(cyclePace(R, AS_PLANNED)).toEqual({ sales: 1, cost: 1, labor: 1, other: 1 });
+    // 売上は 2 か月ぶん (合わせて計画の 80%)・仕入れは 1 か月ぶんだけ。月末の現金は比べない。
+    const pace = cyclePace(R, months(month(1, { sales: m1.sales * 0.5, cost: m1.cost * 2, balance: 1 }), month(2, { sales: (m1.sales + m2.sales) * 0.8 - m1.sales * 0.5 })));
+    expect(pace.sales).toBeCloseTo(0.8, 10);
+    expect(pace.cost).toBeCloseTo(2, 10);
+    expect([pace.labor, pace.other]).toEqual([null, null]);
+    // 実績が 0 でも比は出る (0)。短い並び・範囲の外の月は数えない。
+    expect(cyclePace(R, [month(1, { sales: 0 })]).sales).toBe(0);
+    expect(cyclePace(R, months(month(1, { labor: 120 }))).labor).toBe(3);
+  });
+
+  it('cyclePace: 計画が 0 以下の項目は、比を出さない', () => {
+    const none = computeFundPlan(planOf(NO_SALES), RATES);
+    expect(cyclePace(none, months(month(1, { sales: 50, labor: 40 })))).toEqual({ sales: null, cost: null, labor: 1, other: null });
+  });
+
+  it('planAtPace: 売上・人件費・経費は倍にし、原価率は 仕入れの調子 ÷ 売上の調子 を掛ける。実績の無い項目は計画のまま', () => {
+    const at = planAtPace(P, { sales: 0.5, cost: 0.6, labor: 2, other: null });
+    expect([at.salesReduced1, at.salesStandard3, at.labor1, at.labor3, at.other1, at.other3]).toEqual([P.salesReduced1 * 0.5, P.salesStandard3 * 0.5, P.labor1 * 2, P.labor3 * 2, P.other1, P.other3]);
+    expect(at.costPct).toBeCloseTo((P.costPct * 0.6) / 0.5, 10);
+    expect([at.own, at.goal, at.goalKind, at.start]).toEqual([P.own, 300, 'profit', P.start]);
+    expect(planAtPace(P, { sales: null, cost: null, labor: null, other: null })).toEqual(P);
+    expect(planAtPace(P, { sales: null, cost: 1.5, labor: null, other: 0 })).toMatchObject({ costPct: P.costPct * 1.5, other2: 0, salesReduced2: P.salesReduced2 });
+    // 売上の実績が 0 なら、原価率は計画のまま。
+    expect(planAtPace(P, { sales: 0, cost: 3, labor: null, other: null })).toMatchObject({ costPct: P.costPct, salesReduced1: 0 });
+  });
+
+  it('目標を決めていなければ null', () => {
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 0 }), RATES, R, AS_PLANNED)).toBeNull();
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: -3 }), RATES, R, AS_PLANNED)).toBeNull();
+  });
+
+  it('実績が無ければ入れるよう言い、棒は目標と計画だけ', () => {
+    expect(profitTrack(P, RATES, R, months(month(1, { balance: 100, cause: '理由' })))).toEqual({
+      lines: ['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。'],
+      series: [],
+      labels: [],
+      bars: HEAD,
+    });
+  });
+
+  it('計画どおりの実績: 計画と同じ見込みを言い、足りない分と、あとどれだけ動かすかを言う', () => {
+    const t = profitTrack(P, RATES, R, AS_PLANNED)!;
+    expect(t.lines).toEqual([
+      '実績を入れた月の調子 (売上は計画の 100%・仕入れは計画の 100%・人件費は計画の 100%・経費は計画の 100%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は 89 万円の見込みです。',
+      '目標の 300 万円に 211 万円足りません。',
+      'この調子から目標に届くには、売上をさらに 25% 増やすか、人件費と経費をさらに 30% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+    ]);
+    expect([t.series, t.labels]).toEqual([[], []]);
+    expect(t.bars.map((b) => b.label)).toEqual(['目標', '計画', 'いまの調子']);
+    expect(t.bars[2]!.value).toBeCloseTo(88.781, 2);
+  });
+
+  it('売上が計画の 8 割: 見込みが下がり、要る動きが大きくなる (入れた項目だけを言う)', () => {
+    const t = profitTrack(P, RATES, R, months(month(1, { sales: m1.sales * 0.8, cost: m1.cost * 0.8 }), month(2, { sales: m2.sales * 0.8 })))!;
+    expect(t.lines).toEqual([
+      '実績を入れた月の調子 (売上は計画の 80%・仕入れは計画の 80%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は △161 万円の見込みです。',
+      '目標の 300 万円に 461 万円足りません。',
+      'この調子から目標に届くには、売上をさらに 56% 増やすか、人件費と経費をさらに 54% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+    ]);
+    expect(t.bars[2]!.value).toBeCloseTo(-160.63, 2);
+  });
+
+  it('売上が計画の 1.5 倍: 目標に届く見込みと言い、動かし方は言わない', () => {
+    const t = profitTrack(P, RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!;
+    expect(t.lines).toEqual([
+      '実績を入れた月の調子 (売上は計画の 150%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は 789 万円の見込みです。',
+      '目標の 300 万円に届く見込みです。',
+    ]);
+    // ちょうど届く目標 (丸めて 0 万円の差) も「届く」。
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!.lines[1]).toBe('目標の 789 万円に届く見込みです。');
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, months(month(1, { sales: m1.sales * 1.5 })))!.lines[1]).toBe('目標の 790 万円に 1 万円足りません。');
+  });
+
+  it('どの道でも届かないときは、計画の見直しを言う (届く道だけを並べる)', () => {
+    expect(profitTrack(P, RATES, R, months(month(1, { sales: 0, cost: 5 })))!.lines).toEqual([
+      '実績を入れた月の調子 (売上は計画の 0%・仕入れは計画の 18%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は △1,158 万円の見込みです。',
+      '目標の 300 万円に 1,458 万円足りません。',
+      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。',
+    ]);
+    expect(profitTrack(planOf({ goalKind: 'profit', goal: 100_000 }), RATES, R, months(month(1, { sales: m1.sales })))!.lines[2]).toBe(
+      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。',
+    );
+    // 人件費が 3 倍: 売上でも費用でも届く (両方を並べる)。
+    expect(profitTrack(P, RATES, R, months(month(1, { labor: m1.labor * 3 })))!.lines[2]).toBe(
+      'この調子から目標に届くには、売上をさらに 140% 増やすか、人件費と経費をさらに 70% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+    );
+  });
+
+  it('goalProgress: 目標の種類で、比べ方を分ける', () => {
+    expect(goalProgress(P, RATES, R, AS_PLANNED)).toEqual(profitTrack(P, RATES, R, AS_PLANNED));
+    const cash = goalProgress(planOf({ goalKind: 'cash', goal: 300 }), RATES, R, months(month(1, { balance: m1.balance })))!;
+    expect(cash.bars).toEqual([]);
+    expect(cash.series.map((s) => s.label)).toEqual(['計画', '実績', '目標']);
+    expect(cash.lines[1]).toContain('計画との差がそのまま続くと、3年目の終わりは');
+    expect(goalProgress(planOf({ goalKind: 'cash', goal: 0 }), RATES, R, AS_PLANNED)).toBeNull();
   });
 });

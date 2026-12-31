@@ -225,7 +225,7 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: ホームの「今やること」に出るプロジェクトの知らせ (期限・困りごと・予算) をスマホ幅で見る projects suite +5 = 837
     // 同じ日: 資金計画の「計画と実績の輪 (PDCA / OODA)」をスマホ幅で通して fundPlan suite +5。
     // 2026-12-31: 資金計画の「3年後の目標から逆算する」をスマホ幅で通して fundPlan suite +3。
-    expect(sumMeasured).toBe(848);
+    expect(sumMeasured).toBe(851);
   });
 });
 

@@ -2174,6 +2174,16 @@ async function fundPlanSuite(browser) {
   ok(cycleCharts === 4, `fundPlan: 輪の 4 つの図 (折れ線・棒・円・レーダー) が描かれる (実際 ${cycleCharts} つ)`);
   const cycleWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-cycle] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(cycleWide === 0, `fundPlan: 輪の面が幅 360px で右へはみ出さない (実際 ${cycleWide} 件)`);
+  // 3 年後の目標までの進み具合 (2026-12-31): 現金の目標は折れ線・利益の目標は棒で、実績からの見込みを言う。
+  const cashTrack = await page.locator('[data-goal-track]').innerText();
+  const cashChart = await page.locator('[data-goal-track-chart] svg[data-line-chart]').count();
+  ok(cashTrack.includes('計画との差がそのまま続くと、3年目の終わりは') && cashChart === 1, `fundPlan: 現金の目標までの進み具合を、文と折れ線で言う (実際 ${cashTrack.replace(/\s+/g, ' ').slice(0, 70)} / 図 ${cashChart})`);
+  await page.getByLabel('目標にする数字').selectOption('profit');
+  await page.waitForSelector('[data-goal-track-chart] [data-chart-bar="いまの調子"]', { timeout: 15000 });
+  const profitTrack = await page.locator('[data-goal-track]').innerText();
+  ok(profitTrack.includes('が 3 年目まで続くと、3年目の利益 (税金を引いた後) は') && profitTrack.includes('目標の 1,000 万円に'), `fundPlan: 利益の目標は、実績の調子が続いたときの見込みを言う (実際 ${profitTrack.replace(/\s+/g, ' ').slice(0, 90)})`);
+  const trackWide = await page.evaluate(() => [...document.querySelectorAll('[data-goal-track] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(trackWide === 0, `fundPlan: 目標までの進み具合が幅 360px で右へはみ出さない (実際 ${trackWide} 件)`);
   // ホームの「今やること」(2026-12-31): 終わった月の輪が途中なら、止まっている月と次に入れる物を言う。
   // 1 か月目を 2 か月前に置く (今日は 3 か月目 = 2 か月目は終わった月)。2 か月目は実績だけ入れて保存する。
   const now = new Date();
@@ -7109,7 +7119,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 17],
+    ['fundPlan', fundPlanSuite, 20],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

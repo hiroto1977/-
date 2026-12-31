@@ -15,7 +15,8 @@ import { useLatestForm } from '../data/useLatestForm';
 import { fireReported } from '../data/deviceStoreFailure';
 import { refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
 import { clampToCeiling } from '../../shared/inputCeiling';
-import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlan, type FundPlanResult } from '../data/fundPlan';
+import { goalProgress } from '../data/fundGoal';
+import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlan, type FundPlanRates, type FundPlanResult } from '../data/fundPlan';
 import {
   CYCLE_ITEMS,
   CYCLE_ITEM_LABELS,
@@ -73,7 +74,7 @@ const MODES = Object.keys(CYCLE_MODES) as CycleMode[];
 const STEP_MARK = { done: '✓', now: '▶', todo: '・' } as const;
 const STEP_WORD = { done: '済み', now: 'いまここ', todo: 'これから' } as const;
 
-export function FundCyclePanel({ plan, result, today }: { plan: FundPlan; result: FundPlanResult; today: string }): ReactElement {
+export function FundCyclePanel({ plan, rates, result, today }: { plan: FundPlan; rates: FundPlanRates; result: FundPlanResult; today: string }): ReactElement {
   const cycle = useLatestForm<FundCycle, FundCycleForm>(FUND_CYCLE_COLLECTION, fundCycleForm);
   const submit = useSubmitGuard();
   const [mode, setMode] = useState<CycleMode>('pdca');
@@ -92,6 +93,8 @@ export function FundCyclePanel({ plan, result, today }: { plan: FundPlan; result
   const gaps = monthPlan ? cycleGaps(monthPlan, months[t - 1] ?? null) : [];
   const views = cycleViews(result, months, t, mode, plan.start);
   const summary = cycleSummary(result, months, t, mode, plan.start);
+  // 利益の目標は、資金計画の計算をくり返し呼ぶ (逆算)。打つたびに数え直さないよう、入力が変わったときだけ。
+  const track = useMemo(() => goalProgress(plan, rates, result, months), [plan, rates, result, months]);
   const progress = cycleProgress(months[t - 1] ?? null, mode);
   const name = planMonthLabel(plan.start, t, true);
   const { steps } = CYCLE_MODES[mode];
@@ -272,6 +275,27 @@ export function FundCyclePanel({ plan, result, today }: { plan: FundPlan; result
           </p>
         </div>
       </div>
+
+      {track !== null && (
+        <div data-goal-track style={{ marginTop: 12 }}>
+          <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>3年後の目標までの進み具合</h4>
+          <div role="status">
+            {track.lines.map((line) => <p key={line} data-goal-track-line style={{ fontSize: 13, margin: '0 0 4px' }}>{line}</p>)}
+          </div>
+          {track.series.length > 0 && (
+            <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
+              <LineChartView series={track.series} unit="万円" title="月末の現金の計画・実績と、目標の線（3 年ぶん）" options={{ width: 320, height: 200, xLabels: track.labels }} />
+              <p style={{ ...NOTE, margin: '4px 0 0' }}>実績は、月末の現金を入れた月だけ点を打ちます。見通しは、いちばん新しい実績と計画の差が、そのまま続くと置いた数です。</p>
+            </div>
+          )}
+          {track.bars.length > 0 && (
+            <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
+              <BarChartView items={track.bars} unit="万円" title="3年目の利益（税金を引いた後）の目標・計画・いまの調子" options={{ width: 320, height: 200 }} />
+              <p style={{ ...NOTE, margin: '4px 0 0' }}>「いまの調子」は、実績を入れた月の 実績 ÷ 計画 が 3 年目まで続くと置いて、税金まで数え直した見込みです。実績を入れると出ます。</p>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

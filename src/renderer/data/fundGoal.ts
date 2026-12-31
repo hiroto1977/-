@@ -13,6 +13,7 @@
  */
 
 import { nonNeg } from '../../shared/num';
+import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
 import { YEARS, computeFundPlan, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult } from './fundPlan';
 
 export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'funds'] as const;
@@ -148,4 +149,97 @@ export function goalHeadline(answer: GoalAnswer): string {
   return answer.met
     ? `${now}目標の ${manText(answer.goal)} 万円に届いています。`
     : `${now}目標の ${manText(answer.goal)} 万円まで、あと ${manText(answer.goal - answer.current)} 万円です。`;
+}
+
+/** 実績の調子を比べる項目 (月末の現金は、利益に入らないので比べない)。 */
+export const PACE_ITEMS = ['sales', 'cost', 'labor', 'other'] as const;
+export type PaceItem = (typeof PACE_ITEMS)[number];
+export const PACE_ITEM_LABELS: Readonly<Record<PaceItem, string>> = { sales: '売上', cost: '仕入れ', labor: '人件費', other: '経費' };
+export const PACE_LABEL = 'いまの調子';
+
+/** 実績 ÷ 計画 (項目ごと)。その項目の実績を入れた月だけで比べる。実績が無い・計画が 0 以下なら null。 */
+export type CyclePace = Readonly<Record<PaceItem, number | null>>;
+
+export function cyclePace(result: FundPlanResult, months: readonly (CycleMonth | null)[]): CyclePace {
+  const ratio = (k: PaceItem): number | null => {
+    const pairs = result.months.flatMap((m) => {
+      const actual = months[m.t - 1]?.[k] ?? null;
+      return actual === null ? [] : [[actual, m[k]] as const];
+    });
+    const planned = total(pairs.map(([, p]) => p));
+    return planned > 0 ? total(pairs.map(([a]) => a)) / planned : null;
+  };
+  return { sales: ratio('sales'), cost: ratio('cost'), labor: ratio('labor'), other: ratio('other') };
+}
+
+/**
+ * 計画を、実績の調子に合わせて置き直す (実績の無い項目は計画のまま)。
+ * 仕入れは売上に対する割合 (原価率) で持っているので、仕入れの調子 ÷ 売上の調子を掛ける。
+ */
+export function planAtPace(p: FundPlan, pace: CyclePace): FundPlan {
+  const [s, c] = [pace.sales ?? 1, pace.cost ?? 1];
+  return {
+    ...p,
+    ...withRaw(p, SALES_KEYS, s),
+    ...withRaw(p, YEARS.map((y): FundPlanNumberKey => `labor${y}`), pace.labor ?? 1),
+    ...withRaw(p, YEARS.map((y): FundPlanNumberKey => `other${y}`), pace.other ?? 1),
+    // 売上の実績が 0 のときは割れないので、原価率は計画のまま (売上が 0 なら、仕入れも 0 と数える)。
+    costPct: s > 0 ? (nonNeg(p.costPct) * c) / s : nonNeg(p.costPct),
+  };
+}
+
+/** 決まった欄だけを、丸めずに倍にした物 (欄に入れる数ではなく、見込みを数えるための計画)。 */
+function withRaw(p: FundPlan, keys: readonly FundPlanNumberKey[], by: number): Partial<FundPlan> {
+  return Object.fromEntries(keys.map((k) => [k, nonNeg(p[k]) * by]));
+}
+
+const pacePct = (ratio: number): string => `${Math.round(ratio * 100)}%`;
+
+/**
+ * 利益の目標 (3 年目の、税金を引いた後の利益) に、実績がどこまで来ているか。目標を決めていなければ null。
+ * 実績を入れた月の調子 (実績 ÷ 計画) が 3 年目まで続くと置いて、いつもの資金計画の計算で 3 年目の利益を数え直す。
+ * 足りなければ、その調子の計画から、もう一度逆算する (あとどれだけ動かせば届くか)。原因と打ち手はアプリが決めない。
+ */
+export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
+  const goal = nonNeg(p.goal);
+  if (goal === 0) return null;
+  const head = [
+    { label: CYCLE_GOAL_LABEL, value: goal },
+    { label: CYCLE_PLAN_LABEL, value: goalMetric(result, 'profit') },
+  ];
+  const pace = cyclePace(result, months);
+  const said = PACE_ITEMS.flatMap((k) => (pace[k] === null ? [] : [`${PACE_ITEM_LABELS[k]}は計画の ${pacePct(pace[k])}`]));
+  if (said.length === 0) {
+    return { lines: ['実績 (売上・仕入れ・人件費・経費) を入れると、いまの調子が続いたときの 3年目の利益を言います。'], series: [], labels: [], bars: head };
+  }
+  const paced = planAtPace(p, pace);
+  const answer = solveGoal({ ...paced, goalKind: 'profit' }, rates) as GoalAnswer;
+  const lines = [
+    `実績を入れた月の調子 (${said.join('・')}) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は ${manText(answer.current)} 万円の見込みです。`,
+  ];
+  const short = Math.round(goal - answer.current);
+  if (short <= 0) lines.push(`目標の ${manText(goal)} 万円に届く見込みです。`);
+  else {
+    lines.push(`目標の ${manText(goal)} 万円に ${manText(short)} 万円足りません。`);
+    const sum = (plan: FundPlan, keys: readonly FundPlanNumberKey[]): number => total(keys.map((k) => nonNeg(plan[k])));
+    const ways = answer.routes.flatMap((r) => {
+      const keys = r.key === 'sales' ? SALES_KEYS : COST_KEYS;
+      const [before, after] = [sum(paced, keys), sum(r.plan, keys)];
+      // 届く道は、動かす前の額が必ず 0 より大きい (0 の物を動かしても、届かない目標には届かない)。
+      if (!r.reachable) return [];
+      const moved = `${Math.round(Math.abs(after / before - 1) * 100)}%`;
+      return [r.key === 'sales' ? `売上をさらに ${moved} 増やす` : `人件費と経費をさらに ${moved} 減らす`];
+    });
+    lines.push(
+      ways.length === 0
+        ? 'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。'
+        : `この調子から目標に届くには、${ways.join('か、')}ことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。`,
+    );
+  }
+  return { lines, series: [], labels: [], bars: [...head, { label: PACE_LABEL, value: answer.current }] };
+}
+
+/** 3 年後の目標までの進み具合 (目標の種類で、比べ方を分ける)。目標を決めていなければ null。 */
+export function goalProgress(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
+  return p.goalKind === 'profit' ? profitTrack(p, rates, result, months) : goalTrack(p, result, months);
 }
