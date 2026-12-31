@@ -13,7 +13,7 @@
 - 文は `fundPlanHistory.ts` の `removeAllEarlierConfirm` / `removeAllEarlierNote`。画面は `fireReported(submit.run(...))` で包む (二重押しと、保管層の拒否)。
 - 台帳: `latestAdoptionCensus` (採用の呼び口 +1・消す口は 2 か所で、どちらも「最新でなければ消す」・全部消す側の順も見る)・
   `storeWriteRejectionCensus` (包む hook の書き込み +1・源の口 +1)・`editResultCensus` (答えを返す口 +1)。
-- 検査: `useLatestForm.test.ts` (+6 件)・`fundPlanHistory.test.ts` (+2 件)・`fundPlanPage.test.ts` (+2 件)・実機 fundPlan suite +1 (865 件)。
+- 検査: `useLatestForm.test.ts` (+7 件)・`fundPlanHistory.test.ts` (+2 件)・`fundPlanPage.test.ts` (+2 件)・実機 fundPlan suite +1 (865 件)。
 - まだやっていないこと: 古い保存を自動で消すこと・11 件より前の保存を直に選ぶこと・消す範囲を選ぶこと (たとえば「1 か月より前だけ」)。
   全部消すのは 1 つの取引ではない (1 件ずつ消す —— 途中で止まれば、消えた分だけが消える。どの時点でも、最新は残る)。
 

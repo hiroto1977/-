@@ -650,7 +650,15 @@ describe('useLatestForm —— 最新より前の保存を全部消す (removeAl
     expect(await streaks()).toEqual([5, 6]);
   });
 
-  it('保存が 1 件だけ・0 件なら、訊かずに「無い」と答える', async () => {
+  it('保存が 1 件も無ければ、訊かずに「無い」と答える (最新が無くても投げない)', async () => {
+    await saves([]);
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask)).toEqual({ status: 'none' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(await streaks()).toEqual([]);
+  });
+
+  it('保存が 1 件だけなら、訊かずに「無い」と答える', async () => {
     await saves([5]);
     const ask = vi.fn((_count: number) => true);
     expect(await sweep(ask)).toEqual({ status: 'none' });
