@@ -229,7 +229,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: 逆算の道に「売上を増やし、費用も減らす」を足して fundPlan suite +1 = 855
     // 同じ日: 輪の呼び方を端末に残し、開き直しても同じ呼び方なのを見て fundPlan suite +1 = 856
     // 同じ日: 混ぜる道で費用を減らす割合を決めるのを見て fundPlan suite +1 = 857
-    expect(sumMeasured).toBe(857);
+    // 同じ日: 前に保存した計画との差 (変えた欄・結果の数字・スマホ幅) を見て fundPlan suite +2 = 859
+    expect(sumMeasured).toBe(859);
   });
 });
 

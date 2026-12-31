@@ -424,3 +424,89 @@ describe('3年後の目標から逆算する', () => {
     expect(text('[data-refused-fields]')).toContain('3年後の目標の額 (万円)');
   });
 });
+
+describe('前に保存した計画との差', () => {
+  const rowTexts = (sel: string): string[][] => all(sel).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent ?? ''));
+
+  it('保存が 2 回に満たない間は、差を出さず、保存した回数を言う', async () => {
+    await mount();
+    expect(text('[data-fund-history-empty]')).toContain('いま保存してあるのは 0 回分です');
+    expect(q('[data-fund-history]')).toBeNull();
+    await click('[data-fund-example]');
+    await click('[data-fund-save]');
+    await settleUntil(() => text('[data-fund-history-empty]').includes('1 回分'), '保存が 1 回分になる');
+    expect(q('[data-fund-history]')).toBeNull();
+  });
+
+  it('★ いま保存されている計画と 1 つ前の保存を比べ、変えた欄 (画面の欄と同じ名前) と結果の数字の差を並べる', async () => {
+    await seedPlan();
+    await seedPlan({ labor2: 660, tax2: 'exempt' });
+    await seedPlan({ own: 300 });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    const options = all('[data-fund-history-pick] option').map((o) => o.textContent ?? '');
+    expect(options).toHaveLength(2);
+    expect(options[0]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} に保存 \(1 つ前\)$/);
+    expect(options[1]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} に保存$/);
+    expect(q('[data-fund-history-hidden]')).toBeNull();
+    expect(rowTexts('[data-fund-history-change]')).toEqual([
+      ['自己資金 (万円)', '500', '300'],
+      ['人件費 2年目', '660', '600'],
+      ['2年目の消費税', '免税 (納めない)', '本則課税'],
+    ]);
+    // 欄の呼び名は、上の欄と同じ字
+    for (const [label] of rowTexts('[data-fund-history-change]')) expect(q(`[aria-label="${label}"]`), label).not.toBeNull();
+    expect(rowTexts('[data-fund-history-outcome]')).toEqual([
+      ['1年目の終わりの現金 (万円)', '384', '184', '△200'],
+      ['2年目の終わりの現金 (万円)', '417', '277', '△140'],
+      ['3年目の終わりの現金 (万円)', '591', '353', '△238'],
+      ['いちばん少ないときの現金 (万円)', '351', '151', '△200'],
+      ['3年目の利益 (税金を引いた後) (万円)', '89', '89', '変わらず'],
+      ['現金が足りない月の数 (か月)', '0', '0', '変わらず'],
+    ]);
+    // 欄に打っただけの数字は、差に入らない
+    await set('自己資金 (万円)', '9,999');
+    expect(rowTexts('[data-fund-history-change]')[0]).toEqual(['自己資金 (万円)', '500', '300']);
+  });
+
+  it('★ 比べる相手を選び直せて、その計画の数字を欄に戻せる (保存するまで、保存されている計画は変わらない)', async () => {
+    const first = await seedPlan();
+    await seedPlan({ labor2: 660, tax2: 'exempt' });
+    await seedPlan({ own: 300 });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    await set('比べる相手 (前に保存した計画)', first.id);
+    expect(rowTexts('[data-fund-history-change]')).toEqual([['自己資金 (万円)', '500', '300']]);
+    expect(rowTexts('[data-fund-history-outcome]').map((r) => r[3])).toEqual(['△200', '△200', '△200', '△200', '変わらず', '変わらず']);
+    expect(q('[data-fund-history-restored]')).toBeNull();
+    expect(q('[aria-label="自己資金 (万円)"]')).toHaveProperty('value', '300');
+    await click('[data-fund-history-restore]');
+    expect(q('[aria-label="自己資金 (万円)"]')).toHaveProperty('value', '500');
+    expect(text('[data-fund-history-restored]')).toContain('保存されている計画は変わりません');
+    expect(await stored()).toHaveLength(3);
+    expect(q('[data-fund-saved]')).toBeNull();
+    // 差の表は、保存してある計画どうしのまま
+    expect(rowTexts('[data-fund-history-change]')).toEqual([['自己資金 (万円)', '500', '300']]);
+    // 別の相手を選ぶと、戻した知らせは消える
+    const others = all('[data-fund-history-pick] option').map((o) => (o as HTMLOptionElement).value).filter((v) => v !== first.id);
+    await set('比べる相手 (前に保存した計画)', others[0]!);
+    expect(q('[data-fund-history-restored]')).toBeNull();
+    await set('比べる相手 (前に保存した計画)', first.id);
+    // 保存すると 4 回分になり、選んだ相手 (同じ数字の計画) との差は無くなる
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-history-same]') !== null, '差が無くなる');
+    expect(await stored()).toHaveLength(4);
+    expect(all('[data-fund-history-pick] option')).toHaveLength(3);
+    expect(rowTexts('[data-fund-history-outcome]').map((r) => r[3])).toEqual(Array.from({ length: 6 }, () => '変わらず'));
+  });
+
+  it('選べるのは新しい方から 10 件までで、それより古い保存の数を言う', async () => {
+    for (let i = 0; i < 13; i += 1) await seedPlan({ own: 500 + i });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    expect(all('[data-fund-history-pick] option')).toHaveLength(10);
+    expect(text('[data-fund-history-hidden]')).toContain('これより古い保存が 2 件');
+    expect(text('[data-fund-history-hidden]')).toContain('新しい方から 10 件まで');
+    expect(rowTexts('[data-fund-history-change]')).toEqual([['自己資金 (万円)', '511', '512']]);
+  });
+});

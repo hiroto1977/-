@@ -46,6 +46,11 @@ import { useCollection, type LatestApply } from './useCollection';
 export interface LatestForm<T extends Record<string, unknown>, F> {
   /** 保存されている最新 (無ければ `null`)。表示にもこれを使う。 */
   readonly latest: StoredRecord<T> | null;
+  /**
+   * 保存した行のすべて (保存のたびに 1 件ずつ増える)。前の保存と比べる面が**表示のためだけ**に読む ——
+   * 並びには頼らず `createdAt` で選ぶ。判定と書き込みには使わない (それは `save` / `applyToLatest` が持つ)。
+   */
+  readonly records: readonly StoredRecord<T>[];
   /** 保管層が答えたか。答えるまで欄を出さない。 */
   readonly ready: boolean;
   readonly form: F;
@@ -105,6 +110,7 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
 
   return {
     latest,
+    records: col.records,
     // 開いたのは保管層が答えた後だけ (上の合わせは `loading` が落ちてから走る)。collection は hook の
     // 一生で変えない —— 変えるなら呼び手が `key` で作り直す (写しが別の collection の元を持ち越さない)。
     ready: st.seeded,

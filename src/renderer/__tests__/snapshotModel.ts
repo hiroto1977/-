@@ -49,10 +49,11 @@ export const callName = (n: ts.Expression): string =>
  * - `useCollection(c)` の `records` —— 一覧が届く前は空。
  * - `useLatestForm(c)` の `latest` (パス 500) —— 保管層が答える前は `null`。**`form` / `base` は写しでは
  *   ない** (欄の状態で、`useLatestForm` 自身が「答えてから開く・触っていなければ付いていく」を持つ)。
+ * - `useLatestForm(c)` の `records` (2026-12-31) —— 保存した行のすべて。前の保存と比べる面が表示に読む。
  */
 export const SNAPSHOT_MEMBERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['useCollection', new Set(['records'])],
-  ['useLatestForm', new Set(['latest'])],
+  ['useLatestForm', new Set(['latest', 'records'])],
 ]);
 
 /** 写しを返す hook の呼び出しか (戻り値のどの成員が写しかは `SNAPSHOT_MEMBERS`)。 */

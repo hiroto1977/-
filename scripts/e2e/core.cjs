@@ -2228,6 +2228,13 @@ async function fundPlanSuite(browser) {
   await page.waitForSelector('[data-cycle-mode="ooda"]', { timeout: 15000 });
   const keptMode = await page.locator('[data-cycle-mode="ooda"]').getAttribute('aria-pressed');
   ok(keptMode === 'true', `fundPlan: 画面を開き直しても、選んだ呼び方 (OODA) のまま (実際 aria-pressed=${keptMode})`);
+  // 前に保存した計画との差 (2026-12-31): 上で計画を 2 回以上保存したので、1 つ前の保存との差が出る (開業の月は、前は決めていなかった)。
+  await page.waitForSelector('[data-fund-history-change="start"]', { timeout: 15000 });
+  const startChange = await page.locator('[data-fund-history-change="start"]').innerText();
+  const outcomeCount = await page.locator('[data-fund-history-outcome]').count();
+  ok(startChange.includes('決めていない') && outcomeCount === 6, `fundPlan: 前に保存した計画との差に、変えた欄と結果の数字が並ぶ (実際 ${startChange.replace(/\s+/g, ' ')} / 結果 ${outcomeCount} 行)`);
+  const historyWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-history], [data-fund-history] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(historyWide === 0, `fundPlan: 前に保存した計画との差が幅 360px で右へはみ出さない (実際 ${historyWide} 件)`);
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7146,7 +7153,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 26],
+    ['fundPlan', fundPlanSuite, 28],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
