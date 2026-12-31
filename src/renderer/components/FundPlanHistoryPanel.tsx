@@ -2,8 +2,9 @@
  * 前に保存した資金計画との差を並べる面 (2026-12-31)。
  *
  * 比べるのは、端末に保存してある計画どうし (保存のたびに 1 件ずつ残る)。変えた欄と、結果の数字の差を並べ、
- * 前の計画の数字を欄へ戻す口を出す。何を並べるかは `data/fundPlanHistory.ts` の純関数が決める。
+ * 前の計画の数字を欄へ戻す口と、前の保存を 1 件消す口を出す。何を並べるかは `data/fundPlanHistory.ts` の純関数が決める。
  * どちらの計画が良いかは言わない。欄へ戻しても、保存するまで計画は変わらない。
+ * 消せるのは前の保存だけ (いま保存されている計画は、選ぶ欄に出ない)。消す前の確かめと、消した後の文は、画面が持つ。
  */
 import { useMemo, useState, type CSSProperties, type ReactElement } from 'react';
 import { computeFundPlan, type FundPlan, type FundPlanRates } from '../data/fundPlan';
@@ -84,6 +85,9 @@ export function FundPlanHistoryPanel({
   labels,
   restoredNote,
   onRestore,
+  removedNote,
+  busy,
+  onRemove,
 }: {
   /** 保存した計画 (新しい順)。 */
   saved: readonly SavedPlan[];
@@ -94,17 +98,31 @@ export function FundPlanHistoryPanel({
   restoredNote: string;
   /** 前の計画の数字を、欄へ戻す (保存はしない)。 */
   onRestore: (plan: FundPlan) => void;
+  /** 前の保存を消そうとした後に言う文 (無ければ null)。前の保存が無くなった後も出す。 */
+  removedNote: string | null;
+  /** 書き込みの途中か (消す口を押せなくする)。 */
+  busy: boolean;
+  /** 前の保存を 1 件消す (確かめるのは画面)。 */
+  onRemove: (saved: SavedPlan) => void;
 }): ReactElement {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<string | null>(null);
   const latest = saved[0];
   const earlier = earlierPlans(saved);
   const chosen = chosenEarlier(earlier, chosenId);
+  const removed = removedNote !== null && (
+    <p role="status" data-fund-history-removed style={{ ...NOTE, margin: '6px 0 0' }}>
+      {removedNote}
+    </p>
+  );
   if (latest === undefined || chosen === null) {
     return (
-      <p data-fund-history-empty style={NOTE}>
-        計画を 2 回保存すると、前に保存した計画との差がここに出ます (いま保存してあるのは {saved.length} 回分です)。
-      </p>
+      <>
+        <p data-fund-history-empty style={NOTE}>
+          計画を 2 回保存すると、前に保存した計画との差がここに出ます (いま保存してあるのは {saved.length} 回分です)。
+        </p>
+        {removed}
+      </>
     );
   }
   const hidden = hiddenEarlierCount(saved);
@@ -152,6 +170,20 @@ export function FundPlanHistoryPanel({
           {restoredNote}
         </p>
       )}
+      <p style={{ ...NOTE, margin: '12px 0 6px' }}>
+        要らなくなった前の保存は、1 件ずつ消せます (消すと元に戻せません)。いま保存されている計画は、ここからは消せません。
+      </p>
+      <button
+        type="button"
+        className="ghost"
+        data-fund-history-remove
+        aria-label={`${savedAtText(chosen.at)} に保存した計画を消す`}
+        disabled={busy}
+        onClick={() => onRemove(chosen)}
+      >
+        この前の保存を消す
+      </button>
+      {removed}
     </div>
   );
 }

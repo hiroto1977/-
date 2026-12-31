@@ -14,7 +14,7 @@ import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
 import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
 import { solveGoal } from '../data/fundGoal';
-import { savedPlans, type PlanFieldKey } from '../data/fundPlanHistory';
+import { removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -142,6 +142,8 @@ export function FundPlanPage() {
   const { values } = useParameters();
   const submit = useSubmitGuard();
   const [saved, setSaved] = useState(false);
+  // 前の保存を消そうとした後に言う文 (面の状態だけに置く)。
+  const [historyNote, setHistoryNote] = useState<string | null>(null);
   const [scenario, setScenario] = useState<FundPlanScenario>(AS_PLANNED);
   const [year, setYear] = useState(0);
   const [sheet, setSheet] = useState(false);
@@ -165,6 +167,12 @@ export function FundPlanPage() {
   const ready = plan.ready && !blank && refused.length === 0;
   const planned = scenario.salesPct === 100 && scenario.lagMonths === 0 && scenario.delayMonths === 0;
   const scenarioText = planned ? '計画どおり' : `売上 ${scenario.salesPct}%・入金 ${scenario.lagMonths} か月遅れ・開業 ${scenario.delayMonths} か月遅れ`;
+
+  // 前の保存を 1 件消す: 保管層の今で「最新ではない」と確かめてから訊き、はいのときだけ消す (`removeEarlier`)。
+  const removeSaved = async (s: SavedPlan): Promise<void> => {
+    const answered = await plan.removeEarlier(s.id, () => window.confirm(removeEarlierConfirm(s.at)));
+    setHistoryNote(removeEarlierNote(answered, s.at));
+  };
 
   const change = (key: keyof FundPlanForm, v: string): void => {
     plan.update((f) => ({ ...f, [key]: v }));
@@ -386,6 +394,9 @@ export function FundPlanPage() {
                 plan.update(() => fundPlanForm(earlier));
                 setSaved(false);
               }}
+              removedNote={historyNote}
+              busy={submit.busy}
+              onRemove={(s) => fireReported(submit.run(() => removeSaved(s)))}
             />
           </Section>
         )}

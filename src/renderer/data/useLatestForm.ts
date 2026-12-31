@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { latestRecord } from './latestRecord';
+import { readRecordsNow } from './readCollectionNow';
 import { latestTokenOf, sameLatest, type StoredRecord } from './store';
 import { useCollection, type LatestApply } from './useCollection';
 
@@ -43,6 +44,13 @@ import { useCollection, type LatestApply } from './useCollection';
  * collection の購読はこの hook が持つ (`latest` を表示にも使う) —— 画面が別に `useCollection` を持って
  * 同じ collection を読むと、2 つの写しが別々の時に届いて一瞬食い違う。
  */
+/**
+ * `removeEarlier` の答え (2026-12-31)。
+ * `removed` = 消した / `declined` = 訊かれて、やめた / `latest` = 選んだ行が、いまの最新だった (消さない) /
+ * `gone` = その行は、もう無かった / `unreadable` = 保管層を読めなかった (どれが最新か確かめられないので、消さない)。
+ */
+export type EarlierRemoval = 'removed' | 'declined' | 'latest' | 'gone' | 'unreadable';
+
 export interface LatestForm<T extends Record<string, unknown>, F> {
   /** 保存されている最新 (無ければ `null`)。表示にもこれを使う。 */
   readonly latest: StoredRecord<T> | null;
@@ -75,6 +83,13 @@ export interface LatestForm<T extends Record<string, unknown>, F> {
    * 「別の画面の保存」として次の保存で断る。
    */
   applyToLatest(change: (current: StoredRecord<T> | null) => T | null): Promise<LatestApply<T>>;
+  /**
+   * 最新より前の保存を 1 件消す (2026-12-31)。**最新は消さない** —— 消すと、採用される値が黙って 1 つ前の保存へ戻る。
+   * 「最新か」は、写し (`records`) ではなく保管層の今で決める (読む → 訊く → 消す の順)。訊くのは、消せると確かめた後だけ。
+   * 欄も、欄の元も触らない (最新は動かない)。消した行は戻せない (足し直すと、それが新しい最新になる) ので、`ask` で確かめる。
+   * 読んでから消すまでは 1 つの取引ではない: その間に、選んだ行より新しい行が別の所で全部消えると、最新になった行を消しうる。
+   */
+  removeEarlier(id: string, ask: () => boolean): Promise<EarlierRemoval>;
 }
 
 interface State<T, F> {
@@ -147,6 +162,15 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
         setSt((prev) => (sameLatest(prev.base, r.basedOn) ? { ...prev, base: r.record } : prev));
       }
       return r;
+    },
+    async removeEarlier(id, ask) {
+      const rows = await readRecordsNow<T>(collection);
+      if (rows === null) return 'unreadable';
+      if (latestRecord(rows)?.id === id) return 'latest';
+      if (!rows.some((r) => r.id === id)) return 'gone';
+      if (!ask()) return 'declined';
+      await col.remove(id);
+      return 'removed';
     },
   };
 }

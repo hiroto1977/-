@@ -10,6 +10,8 @@ import {
   hiddenEarlierCount,
   outcomeRows,
   planChanges,
+  removeEarlierConfirm,
+  removeEarlierNote,
   savedAtText,
   savedPlans,
   type PlanFieldKey,
@@ -89,6 +91,25 @@ describe('savedAtText —— 保存した時刻', () => {
   it('読めない時刻は、時刻を名乗らない', () => {
     expect(savedAtText(Number.NaN)).toBe('時刻不明');
     expect(savedAtText(Number.POSITIVE_INFINITY)).toBe('時刻不明');
+  });
+});
+
+describe('前の保存を消すときの文', () => {
+  const AT = new Date(2026, 0, 5, 3, 7).getTime();
+
+  it('消す前に確かめる文: いつの保存か・元に戻せないこと・いまの計画と欄は変わらないことを言う', () => {
+    expect(removeEarlierConfirm(AT)).toBe('2026-01-05 03:07 に保存した計画を消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？');
+    expect(removeEarlierConfirm(Number.NaN)).toBe('時刻不明 に保存した計画を消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？');
+  });
+
+  it('消そうとした後の文: 答えごとに言い分け、やめたときは何も言わない', () => {
+    expect(removeEarlierNote('removed', AT)).toBe('2026-01-05 03:07 に保存した計画を消しました。いま保存されている計画は変わっていません。');
+    expect(removeEarlierNote('latest', AT)).toBe('消していません。選んだ保存は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。');
+    expect(removeEarlierNote('gone', AT)).toBe('消していません。その保存は、別の画面で既に消されていました。');
+    expect(removeEarlierNote('unreadable', AT)).toBe(
+      '保存した計画を読めなかったため、処理を中止しました（どれが、いま保存されている計画かを確かめられません）。画面を開き直してから、もう一度お試しください。',
+    );
+    expect(removeEarlierNote('declined', AT)).toBeNull();
   });
 });
 
