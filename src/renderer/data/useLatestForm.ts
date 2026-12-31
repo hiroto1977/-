@@ -178,7 +178,8 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
       if (!ask()) return 'declined';
       // 消すのは「最新でなければ消す」の口 (1 つの取引)。確かめてから消すまでの間 (確かめの窓を開いている間も) に、
       // 別の画面で新しい保存が消えて、選んだ行が最新になっていても、消さずにそう答える。写しは口が読み直す。
-      return col.removeUnlessLatest(id);
+      const answered = await col.removeUnlessLatest(id);
+      return answered;
     },
   };
 }

@@ -114,7 +114,7 @@ const WRITE_SOURCES: readonly WriteSource[] = [
     hook: 'useCollection',
     definedIn: 'src/renderer/data/useCollection.ts',
     resultType: 'UseCollection',
-    methods: ['add', 'addIfLatest', 'addMany', 'applyToLatest', 'edit', 'editIfUnchanged', 'remove', 'replaceLatest'],
+    methods: ['add', 'addIfLatest', 'addMany', 'applyToLatest', 'edit', 'editIfUnchanged', 'remove', 'removeUnlessLatest', 'replaceLatest'],
   },
   {
     hook: 'useParameters',
@@ -157,8 +157,8 @@ const WRAPPER_SITES: Readonly<Record<string, string>> = {
     'WRITE_SOURCES の useCropList の行が、それを呼ぶ所 (品目を増やす・減らす欄 `CropListEditor`) を辿る。',
   'src/renderer/data/useLatestForm.ts :: col.applyToLatest(change)':
     'useLatestForm の applyToLatest が書く (書式を選んだ瞬間の保存 · パス 500)。拒否の返り方は save と同じ。',
-  'src/renderer/data/useLatestForm.ts :: col.remove(id)':
-    'useLatestForm の removeEarlier が、最新より前の保存を 1 件消す (2026-12-31)。拒否は removeEarlier の約束へそのまま返るので、' +
+  'src/renderer/data/useLatestForm.ts :: col.removeUnlessLatest(id)':
+    'useLatestForm の removeEarlier が、最新より前の保存を 1 件消す (2026-12-31 · 最新でなければ消す口)。拒否は removeEarlier の約束へそのまま返るので、' +
     'WRITE_SOURCES の useLatestForm の行が、それを呼ぶ所 (資金計画の「前に保存した計画との差」) を辿る。',
 };
 

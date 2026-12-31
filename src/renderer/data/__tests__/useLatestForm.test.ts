@@ -476,6 +476,42 @@ describe('useLatestForm —— 最新より前の保存を 1 件消す (removeEa
     expect(ref.current.records.map((r) => r.id)).not.toContain(ids[0]);
   });
 
+  it('★ 訊いている間に、選んだ行が最新になっていたら、消さない (確かめの窓を開いている間に、別の画面で新しい保存が消えた)', async () => {
+    const ids = await threeSaves();
+    const store = getRecordStore();
+    // 訊かれている間に、別の画面が、選んだ行 (6) より新しい行 (7) を消す。「はい」と答えても、6 は最新になっているので消さない。
+    let elsewhere: Promise<void> = Promise.resolve();
+    const ask = vi.fn(() => {
+      elsewhere = store.remove(ids[2]!);
+      return true;
+    });
+    expect(await remove(ids[1]!, ask)).toBe('latest');
+    await act(async () => {
+      await elsewhere;
+    });
+    expect(ask).toHaveBeenCalledTimes(1);
+    // 6 が残る (素の remove で消していれば、ここは [5] になり、採用される計画が黙って 5 へ戻る)。
+    expect(await streaks()).toEqual([5, 6]);
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+    expect(ref.current.latest?.data.declineWarnStreak).toBe(6);
+  });
+
+  it('★ 訊いている間に、選んだ行が別の画面で消されていたら、もう無いと答える', async () => {
+    const ids = await threeSaves();
+    const store = getRecordStore();
+    let elsewhere: Promise<void> = Promise.resolve();
+    const ask = vi.fn(() => {
+      elsewhere = store.remove(ids[0]!);
+      return true;
+    });
+    expect(await remove(ids[0]!, ask)).toBe('gone');
+    await act(async () => {
+      await elsewhere;
+    });
+    expect(await streaks()).toEqual([6, 7]);
+    await settleUntil(() => ref.current.records.length === 2, '写しが今に合う');
+  });
+
   it('訊かれて、やめたら消さない', async () => {
     const ids = await threeSaves();
     const ask = vi.fn(() => false);

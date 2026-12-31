@@ -762,7 +762,7 @@ describe('前に保存した計画との差', () => {
     expect(await stored()).toHaveLength(2);
     // 保管層が消すのを断る: 前の「消しました」は残さない。押せる状態に戻る。
     const store = getRecordStore();
-    vi.spyOn(store, 'remove').mockRejectedValueOnce(new Error('消せない'));
+    vi.spyOn(store, 'removeUnlessLatest').mockRejectedValueOnce(new Error('消せない'));
     await click('[data-fund-history-remove]');
     await settleUntil(() => q('[data-fund-history-removed]') === null, '前の文が消える');
     await settleUntil(() => !(q('[data-fund-history-remove]') as HTMLButtonElement).disabled, '押せる状態に戻る');
