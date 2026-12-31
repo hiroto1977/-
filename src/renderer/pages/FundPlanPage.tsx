@@ -170,7 +170,9 @@ export function FundPlanPage() {
     const written = saveGoalMix(next);
     setMixNote(written.ok ? null : written.message);
   };
-  const answer = useMemo(() => solveGoal(current, rates, mix), [current, rates, mix]);
+  // 年ごとの動かし方 (面の状態だけ。開き直すと「どの年も同じ割合」から)。
+  const [spread, setSpread] = useState('even');
+  const answer = useMemo(() => solveGoal(current, rates, mix, spread), [current, rates, mix, spread]);
   const saves = useMemo(() => savedPlans(plan.records), [plan.records]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
@@ -311,7 +313,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={chooseMix} mixNote={mixNote} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={chooseMix} onSpread={setSpread} mixNote={mixNote} />
               </Section>
             )}
             <Section title="現金はどうなるか">

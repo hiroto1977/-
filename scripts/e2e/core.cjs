@@ -2191,6 +2191,11 @@ async function fundPlanSuite(browser) {
   ok(heldApply === 0 && typedHeld === 0 && heldWide === 0, `fundPlan: 混ぜる道の割合を自分で打てる (空の間は入れる口を出さず、欄と指摘が幅 360px に収まり、打つとその割合で言う) (実際 空の間の入れる口 ${heldApply} 件・空の間のはみ出し ${heldWide} 件・打った後の「決めるまで」 ${typedHeld} 件)`);
   const goalWide = await goalWideNow();
   ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
+  // 年ごとの動かし方 (2026-12-31): 「2年目から」にすると、売上の道が 1 年目を変えないと言い、選ぶ欄も幅 360px に収まる。
+  await page.getByLabel('年ごとの動かし方').selectOption('later');
+  await page.waitForFunction(() => (document.querySelector('[data-goal-route="sales"]')?.textContent ?? '').includes('1年目 変えない'), null, { timeout: 15000 });
+  const spreadWide = await goalWideNow();
+  ok(spreadWide === 0, `fundPlan: 年ごとの動かし方を選ぶと、1 年目を変えない道に変わり、幅 360px に収まる (実際 はみ出し ${spreadWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
   const goalMet = await page.locator('[data-goal-headline]').innerText();
   ok(goalMet.includes('目標の 1,000 万円に届いています'), `fundPlan: 道を欄に入れると、目標に届く (実際 ${goalMet})`);
@@ -7245,7 +7250,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 34],
+    ['fundPlan', fundPlanSuite, 35],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

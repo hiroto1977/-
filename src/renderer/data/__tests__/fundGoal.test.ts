@@ -8,6 +8,9 @@ import type { CycleMonth } from '../fundCycle';
 import {
   GOAL_ROUTE_KEYS,
   GOAL_ROUTE_LABELS,
+  GOAL_SPREADS,
+  GOAL_SPREAD_LABELS,
+  sanitizeGoalSpread,
   MAX_ADDED_FUNDS,
   MAX_SALES_FACTOR,
   PACE_ITEMS,
@@ -1121,5 +1124,78 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(cash.series.map((s) => s.label)).toEqual(['計画', '実績', '目標']);
     expect(cash.lines[1]).toContain('計画との差がそのまま続くと、3年目の終わりは');
     expect(goalProgress(planOf({ goalKind: 'cash', goal: 0 }), RATES, R, AS_PLANNED)).toBeNull();
+  });
+});
+
+describe('年ごとの動かし方 (2026-12-31)', () => {
+  const p = planOf({ goal: 1000, salesReduced1: 600, salesReduced2: 900, salesReduced3: 1200, salesStandard1: 0, salesStandard2: 0, salesStandard3: 0 });
+  const at = (spread: unknown, mix: unknown = null, over: Partial<FundPlan> = {}): { a: GoalAnswer; base: FundPlan } => {
+    const base = { ...p, ...over } as FundPlan;
+    return { a: solveGoal(base, RATES, mix, spread) as GoalAnswer, base };
+  };
+  const salesOf = (q: FundPlan): number[] => [q.salesReduced1, q.salesReduced2, q.salesReduced3];
+  const costsOf = (q: FundPlan): number[] => [q.labor1, q.labor2, q.labor3];
+
+  it('選択肢と読み方 (知らない値は、どの年も同じ割合)', () => {
+    expect(GOAL_SPREADS).toEqual(['even', 'ramp', 'later']);
+    expect(GOAL_SPREAD_LABELS).toEqual({
+      even: 'どの年も同じ割合で動かす',
+      ramp: 'だんだん大きく動かす (1年目は3年目の3分の1・2年目は3分の2)',
+      later: '2年目から動かす (1年目は変えない)',
+    });
+    expect([sanitizeGoalSpread('ramp'), sanitizeGoalSpread('later'), sanitizeGoalSpread('even'), sanitizeGoalSpread('x'), sanitizeGoalSpread(null)]).toEqual(['ramp', 'later', 'even', 'even', 'even']);
+    expect(at('ramp').a.spread).toBe('ramp');
+    expect(solveGoal(p, RATES)).toEqual(at('even').a);
+  });
+
+  it('★ だんだん大きく: 増やす割合が 1:2:3 になり、目標に届く、いちばん小さい動かし方', () => {
+    const { a, base } = at('ramp');
+    const r = route(a, 'sales');
+    const [x1, x2, x3] = salesOf(r.plan).map((v, i) => v / salesOf(base)[i]! - 1) as [number, number, number];
+    expect(x1 / x3).toBeCloseTo(1 / 3, 1);
+    expect(x2 / x3).toBeCloseTo(2 / 3, 1);
+    expect(r.reached).toBeGreaterThanOrEqual(1000);
+    expect(goalMetric(computeFundPlan({ ...r.plan, salesReduced3: r.plan.salesReduced3 - 3 }, RATES), 'cash', 3)).toBeLessThan(1000);
+    expect(costsOf(r.plan)).toEqual(costsOf(base));
+    const said = [x1, x2, x3].map((x, i) => `${i + 1}年目 ${Math.round(x * 100)}%`).join('・');
+    expect(x3).toBeGreaterThan(0.1);
+    expect(goalRouteLines(r, base, a)[0]).toContain(`売上を、年ごとの割合 (${said}) で増やします。年ごとに `);
+  });
+
+  it('★ 2年目から: 1年目の数字は変えない (売上・費用・混ぜる道)。資金を足す道は、動かし方に依らない', () => {
+    const { a, base } = at('later');
+    expect(salesOf(route(a, 'sales').plan)[0]).toBe(600);
+    expect(salesOf(route(a, 'sales').plan)[1]).toBeGreaterThan(900);
+    const costs = route(a, 'costs').plan;
+    expect([costs.labor1, costs.other1]).toEqual([base.labor1, base.other1]);
+    expect(costs.labor2).toBeLessThan(base.labor2);
+    const both = route(a, 'both').plan;
+    expect([both.salesReduced1, both.labor1]).toEqual([600, base.labor1]);
+    expect(route(a, 'funds').plan).toEqual(route(at('even').a, 'funds').plan);
+    expect(goalRouteLines(route(a, 'sales'), base, a)[0]).toContain('(1年目 変えない・2年目 ');
+  });
+
+  it('混ぜる道で決めた割合は、いちばん大きく動かす年の割合になる (整数で数える)', () => {
+    const cut = at('ramp', '30');
+    const c = route(cut.a, 'both').plan;
+    expect(costsOf(c)).toEqual(costsOf(cut.base).map((v, i) => Math.floor((v * (100 - 10 * (i + 1))) / 100)));
+    expect(goalRouteLines(route(cut.a, 'both'), cut.base, cut.a)[1]).toMatch(/^人件費と経費を、いちばん大きい年で 30% 減らすと決めて、年ごとに /);
+    const up = at('ramp', 'up30', { goal: 2500 });
+    expect(salesOf(route(up.a, 'both').plan)).toEqual([660, 1080, 1560]);
+    const l = goalRouteLines(route(up.a, 'both'), up.base, up.a);
+    expect(l[0]).toMatch(/^売上を、いちばん大きい年で 30% 増やすと決めて、年ごとに /);
+    const all = (q: FundPlan): number[] => [q.labor1 + q.other1, q.labor2 + q.other2, q.labor3 + q.other3];
+    const cutSaid = all(route(up.a, 'both').plan).map((v, i) => `${i + 1}年目 ${Math.round((1 - v / all(up.base)[i]!) * 100)}%`).join('・');
+    expect(l[1]).toContain(`人件費と経費を、年ごとの割合 (${cutSaid}) で減らします。`);
+    expect(goalRouteLines(route(at('even', '30').a, 'both'), p, at('even', '30').a)[1]).toMatch(/^人件費と経費を、30% 減らすと決めて/);
+  });
+
+  it('1年目の利益が目標なら、2年目から動かす道は届かないと言う', () => {
+    const over: Partial<FundPlan> = { goalKind: 'profit', goalYear: '1', goal: 300 };
+    expect(route(at('even', null, over).a, 'sales').reachable).toBe(true);
+    const { a, base } = at('later', null, over);
+    const r = route(a, 'sales');
+    expect(r.reachable).toBe(false);
+    expect(goalRouteLines(r, base, a).join('')).toContain('この道だけでは届きません');
   });
 });
