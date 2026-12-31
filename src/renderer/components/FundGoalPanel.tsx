@@ -37,12 +37,15 @@ export function FundGoalPanel({
   base,
   onApply,
   onMix,
+  mixNote = null,
 }: {
   answer: GoalAnswer;
   base: FundPlan;
   onApply: (route: GoalRoute) => void;
   /** 混ぜる道の割合の決め方を変える (選択欄の値をそのまま渡す。読むのは `solveGoal`)。 */
   onMix: (value: string) => void;
+  /** 割合の決め方を端末から読めなかった・端末に残せなかった理由 (無ければ `null`)。決め方そのものは面に残る。 */
+  mixNote?: string | null;
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
   const typed = answer.mixTyped;
@@ -94,6 +97,11 @@ export function FundGoalPanel({
                       placeholder="例: 12"
                     />
                   </div>
+                )}
+                {route.key === 'both' && mixNote !== null && (
+                  <p role="status" data-goal-mix-note style={NOTE}>
+                    割合の決め方を、この端末に残せていません。{mixNote}
+                  </p>
                 )}
                 {typed !== null && heldRoute(route) ? (
                   <p role="status" data-goal-mix-held style={NOTE}>{mixHeldNote(typed)}</p>

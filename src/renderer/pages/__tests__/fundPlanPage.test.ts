@@ -10,6 +10,7 @@ import { FundPlanPage } from '../FundPlanPage';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
 import { FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, type FundPlan } from '../../data/fundPlan';
+import { GOAL_MIX_KEY } from '../../data/fundGoalMixStore';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { FUND_PLAN_NOTES, FUND_PLAN_SCENARIOS } from '../../../shared/fundPlanGuide';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
@@ -511,6 +512,90 @@ describe('3年後の目標から逆算する', () => {
     await click('[data-goal-apply="both"]');
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['631', '1052', '420', '315']);
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
+  });
+
+  it('★ 混ぜる道の割合の決め方は端末に残り、開き直しても同じ決め方で逆算を見る (打ちかけは、側だけが残る)', async () => {
+    await seedPlan({ goal: 1000 });
+    await mount();
+    const mix = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
+    const both = (): string => text('[data-goal-route="both"]');
+    const typedInput = (): HTMLInputElement => q('[data-goal-mix-typed] input') as HTMLInputElement;
+    const reopen = async (): Promise<void> => {
+      await act(async () => root!.unmount());
+      await mount();
+    };
+    // 何も決めていなければ、鍵は無く、「同じ割合」で開く。
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBeNull();
+    expect(mix().value).toBe('');
+    const same = both();
+
+    // 選択肢から選ぶ → 端末に残り、開き直しても同じ数字。
+    await set('混ぜる道の割合の決め方', 'up20');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('up20');
+    const up20 = both();
+    expect(up20).not.toBe(same);
+    await reopen();
+    expect(mix().value).toBe('up20');
+    expect(both()).toBe(up20);
+
+    // 自分で打った割合 → 数の綴りで残り、開き直すと、打つ欄にその数が入って開く。
+    await set('混ぜる道の割合の決め方', 'cut:');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('cut:');
+    await set('人件費と経費を減らす割合 (%)', '12.50');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('cut:12.5');
+    const typed = both();
+    await reopen();
+    expect([mix().value, typedInput().value]).toEqual(['cut:', '12.5']);
+    expect(both()).toBe(typed);
+    expect(q('[data-goal-mix-held]')).toBeNull();
+
+    // 打ちかけ (読めない字) → 側だけが残り、開き直すと、打つ欄が空で出る (数字は出さない)。
+    await set('人件費と経費を減らす割合 (%)', 'abc');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('cut:');
+    await reopen();
+    expect([mix().value, typedInput().value]).toEqual(['cut:', '']);
+    expect(q('[data-goal-mix-held]')).not.toBeNull();
+
+    // 「同じ割合」へ戻す → それも残る。残せている間は、断りを出さない。
+    await set('混ぜる道の割合の決め方', '');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('');
+    expect(q('[data-goal-mix-note]')).toBeNull();
+    await reopen();
+    expect(mix().value).toBe('');
+    expect(both()).toBe(same);
+  });
+
+  it('割合の決め方を端末に残せない・読めないときは、そう言う (決め方は面に残る)。残せるようになったら、断りを消す', async () => {
+    await seedPlan({ goal: 1000 });
+    localStorage.setItem(GOAL_MIX_KEY, 'up20');
+    // 読めない端末: 「同じ割合」で開き、理由を混ぜる道のカードで言う。
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    await mount();
+    const mix = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
+    expect(mix().value).toBe('');
+    expect(all('[data-goal-mix-note]')).toHaveLength(1);
+    expect(q('[data-goal-route="both"] [data-goal-mix-note]')).not.toBeNull();
+    expect(text('[data-goal-mix-note]')).toMatch(/^割合の決め方を、この端末に残せていません。.+/);
+    get.mockRestore();
+
+    // 書けない端末: 選んだ決め方は面に残り、残せていないと言う。
+    const put = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const same = text('[data-goal-route="both"]');
+    await set('混ぜる道の割合の決め方', '10');
+    expect(mix().value).toBe('10');
+    expect(text('[data-goal-route="both"]')).not.toBe(same);
+    expect(text('[data-goal-mix-note]')).toMatch(/^割合の決め方を、この端末に残せていません。.+/);
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('up20');
+    put.mockRestore();
+
+    // 書けるようになったら、断りは消える。
+    await set('混ぜる道の割合の決め方', '5');
+    expect(localStorage.getItem(GOAL_MIX_KEY)).toBe('5');
+    expect(q('[data-goal-mix-note]')).toBeNull();
   });
 
   it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {

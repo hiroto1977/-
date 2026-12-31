@@ -118,6 +118,11 @@ const LEDGER: Record<string, LedgerEntry> = {
     keys: ['servicehub.fundCycle.mode.v1'],
     why: '入口 (readLocalString) を通す。読めなければ PDCA で描き、資金計画の輪の面がその理由を言う (2026-12-31)。壊れた保存値は sanitizeCycleMode が PDCA へ倒す —— 面から選び直せる。',
   },
+  'src/renderer/data/fundGoalMixStore.ts': {
+    policy: 'three-state',
+    keys: ['servicehub.fundGoal.mix.v1'],
+    why: '入口 (readLocalString) を通す。読めなければ「売上と費用を同じ割合で動かす」で描き、逆算の混ぜる道のカードがその理由を言う (2026-12-31)。壊れた保存値は sanitizeGoalMix が「同じ割合」へ倒す —— 面から選び直せる。',
+  },
   'src/renderer/data/consumptionInputs.ts': {
     policy: 'three-state',
     keys: ['servicehub.consumptionInputs.v1'],
