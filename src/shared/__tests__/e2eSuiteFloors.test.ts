@@ -226,7 +226,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: 資金計画の「計画と実績の輪 (PDCA / OODA)」をスマホ幅で通して fundPlan suite +5。
     // 2026-12-31: 資金計画の「3年後の目標から逆算する」をスマホ幅で通して fundPlan suite +3。
     // 同じ日: 資金計画の「いまの調子から逆算した道を欄に入れる」をスマホ幅で通して fundPlan suite +3 = 854
-    expect(sumMeasured).toBe(854);
+    // 同じ日: 逆算の道に「売上を増やし、費用も減らす」を足して fundPlan suite +1 = 855
+    expect(sumMeasured).toBe(855);
   });
 });
 

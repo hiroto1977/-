@@ -2147,6 +2147,8 @@ async function fundPlanSuite(browser) {
   await page.waitForSelector('[data-goal-route="funds"]', { timeout: 15000 });
   const goalGap = await page.locator('[data-goal-headline]').innerText();
   ok(goalGap.includes('目標の 1,000 万円まで、あと'), `fundPlan: 目標を入れると、いまの計画との差を言う (実際 ${goalGap})`);
+  const routeKeys = await page.locator('[data-goal-route]').evaluateAll((els) => els.map((e) => e.dataset.goalRoute).join(','));
+  ok(routeKeys === 'sales,costs,both,funds', `fundPlan: 逆算の道は 4 つ (売上・費用・両方を混ぜる・資金) (実際 ${routeKeys})`);
   const goalWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
@@ -7130,7 +7132,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 23],
+    ['fundPlan', fundPlanSuite, 24],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止
