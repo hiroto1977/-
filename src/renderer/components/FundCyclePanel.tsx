@@ -351,7 +351,7 @@ export function FundCyclePanel({
           {track.bars.length > 0 && (
             <div style={{ ...CARD, maxWidth: 720 }} data-goal-track-chart>
               <BarChartView items={track.bars} unit="万円" title={`${goalYear}年目の利益（税金を引いた後）の目標・計画・いまの調子`} options={{ width: 320, height: 200 }} />
-              <p style={{ ...NOTE, margin: '4px 0 0' }}>「いまの調子」は、{goalYear} 年目の終わりまでに実績を入れた月の 実績 ÷ 計画 が、{goalYear} 年目まで続くと置いて、税金まで数え直した数です。実績を入れると出ます。</p>
+              <p style={{ ...NOTE, margin: '4px 0 0' }}>「いまの調子」は、{goalYear} 年目の終わりまでに実績を入れた月の 実績 ÷ 計画 が、{goalYear} 年目まで続くと置いて、税金まで数え直した数です。調子 (実績 ÷ 計画) を出せたときに出ます。</p>
             </div>
           )}
         </div>

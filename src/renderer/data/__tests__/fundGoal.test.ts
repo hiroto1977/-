@@ -602,7 +602,7 @@ describe('目標の年の終わりの現金に入っている、まだ納めて�
     expect(Math.round(unpaidAtYearEnd(r, 2))).toBe(-8333);
   });
 
-  it('goalTaxNote: 戻る方が多い年・1 万円に満たない額・利益の目標では言わない', () => {
+  it('goalTaxNote: 戻る方が多い年・万円に丸めて 0 になる額 (5,000 円未満)・利益の目標では言わない', () => {
     expect(solved({ goal: 700, goalYear: '1' }).unpaid).toBeLessThan(0);
     expect(goalTaxNote(solved({ goal: 700, goalYear: '1' }))).toBeNull();
     expect(goalTaxNote(solved({ ...TAX_ONLY, goal: 1000, goalYear: '2' }))).toBeNull();
@@ -667,6 +667,9 @@ describe('利益の目標: 目標の年が終わった後', () => {
     // 11 か月目の実績は、1 年目の調子に入る (まだ終わっていない)。
     const half11 = months(month(11, { sales: R0.months[10]!.sales / 2 }));
     expect(profitTrack(P1, RATES, R0, half11)!.lines[0]).toContain('(売上は計画の 50%) が 1 年目まで続くと');
+    // ★ 目標の年の最後の月 (12 か月目) の実績も、調子に入る (その月で、年は終わったと読む)。
+    const half12 = months(month(12, { sales: R0.months[11]!.sales / 2 }));
+    expect(profitTrack(P1, RATES, R0, half12)!.lines.slice(0, 2)).toEqual([closedLine(1), paceLine(1, '50%', '△707')]);
   });
 
   it('★ 終わった後 (目標の年の最後の月か、その後の月に実績が在る) は、見込みとは言わず、数え直した数として言い、動かし方は言わない', () => {

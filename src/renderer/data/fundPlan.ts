@@ -333,6 +333,14 @@ export function manText(v: number): string {
   return `${r < 0 ? '△' : ''}${Math.abs(r).toLocaleString('ja-JP')}`;
 }
 
+/**
+ * 「a から b を引いた後は…」と、3 つの数をそれぞれ万円に丸めて言うときの断り。
+ * 丸めた a − 丸めた b が、丸めた (a − b) と合わないときだけ返す (合えば空)。同じ面に a が出ているので、引き算が合わないと読める。
+ */
+export function roundingGap(a: number, b: number): string {
+  return Math.round(a) - Math.round(b) === Math.round(a - b) ? '' : ' (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)';
+}
+
 /** 何か月目かの呼び方。1 か月目の年月を決めていれば、年月で言う (表は 2027/4・文の中は 2027年4月)。 */
 export function planMonthLabel(start: string, t: number, inText = false): string {
   if (t === 0) return '開業のとき';
@@ -365,7 +373,7 @@ export function fundPlanAdvice(p: FundPlan, r: FundPlanResult, rates: FundPlanRa
       add('thin', false, `いちばん少ない${label(r.lowest.t)}の現金は、1 年目の人件費と経費の約 ${(r.lowest.balance / monthly).toFixed(1)} か月分です。思わぬ支払いや入金の遅れで足りなくなることがあります。`);
     }
   }
-  if (r.taxAfter > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です。`);
+  if (r.taxAfter > 0) add('taxAfter', false, `3 年目の終わりの現金には、まだ納めていない税金 ${manText(r.taxAfter)}万円が入っています。引いた後は ${manText(y3.cash - r.taxAfter)}万円です${roundingGap(y3.cash, r.taxAfter)}。`);
   // 3 年目の免税・簡易課税は、2 年前 (1 年目) の売上で決まる。
   const base = (y1.sales - y1.vatOut) * MAN;
   if (p.tax3 === 'exempt' && base > rates.exemptionLine) {

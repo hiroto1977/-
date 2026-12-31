@@ -15,6 +15,7 @@ import {
   fundPlanOf,
   goalYearOf,
   manText,
+  roundingGap,
   planMonthLabel,
   type FundPlan,
   type FundPlanRates,
@@ -304,7 +305,8 @@ describe('気をつける所', () => {
 
   it('例: 戻る消費税と、まだ納めていない税金を言う', () => {
     expect(advice()).toEqual([
-      { key: 'taxAfter', bad: false, text: '3 年目の終わりの現金には、まだ納めていない税金 53万円が入っています。引いた後は 501万円です。' },
+      // 3 年目の終わりの現金は 553 万円 (553.3)・税金は 53 万円 (52.56)・引いた後は 501 万円 (500.74): 丸めで引き算が合わないので断る。
+      { key: 'taxAfter', bad: false, text: '3 年目の終わりの現金には、まだ納めていない税金 53万円が入っています。引いた後は 501万円です (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)。' },
       { key: 'refund', bad: false, text: '1 年目の消費税は 約 32万円戻る計算です。消費税を納める事業者になる届出 (インボイスの登録など) をしていないと戻りません。' },
     ]);
   });
@@ -366,6 +368,25 @@ describe('気をつける所', () => {
     expect(text({ repay2: 0, repay3: 0 }, 'noRepay')).toBe('借入の返済が入っていません。返し始める年に、元金の返済を入れてください。');
     expect(text({ loan: 0, repay2: 0, repay3: 0 }, 'noRepay')).toBeUndefined();
     expect(text({}, 'noRepay')).toBeUndefined();
+  });
+
+  it('まだ納めていない税金の文: 丸めた数の引き算が合うときは、断らない', () => {
+    // 同じ計画で、税金だけをちょうど 53 万円に置く: 553 − 53 = 500 (500.3) で合う。
+    const r = run({});
+    expect(Math.round(r.years[2]!.cash)).toBe(553);
+    expect(fundPlanAdvice(planOf(), { ...r, taxAfter: 53 }, RATES).find((a) => a.key === 'taxAfter')?.text).toBe(
+      '3 年目の終わりの現金には、まだ納めていない税金 53万円が入っています。引いた後は 500万円です。',
+    );
+  });
+
+  it('roundingGap: 丸めた 2 つの数の引き算が、丸めた差と合わないときだけ断る', () => {
+    const NOTE = ' (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)';
+    expect(roundingGap(553.3, 52.56)).toBe(NOTE); // 553 − 53 = 500 ≠ 501
+    expect(roundingGap(477.1, 65.32)).toBe(''); // 477 − 65 = 412 = 412
+    expect(roundingGap(10.4, 0.4)).toBe(''); // 10 − 0 = 10
+    expect(roundingGap(10.6, 0.4)).toBe(NOTE); // 11 − 0 = 11 ≠ 10 (10.2)
+    expect(roundingGap(-10.4, 5.4)).toBe(NOTE); // △10 − 5 = △15 ≠ △16 (△15.8)
+    expect(roundingGap(100, 30)).toBe('');
   });
 
   it('納める税金が無ければ taxAfter は言わない', () => {

@@ -17,7 +17,7 @@
 
 import { nonNeg } from '../../shared/num';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, actualAfter, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
-import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
+import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, roundingGap, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
 
 export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'both', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
@@ -261,14 +261,13 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
 }
 
 /**
- * 現金の目標のとき、目標の年の終わりの現金に、まだ納めていない税金が入っていれば言う (1 万円に満たなければ言わない)。
+ * 現金の目標のとき、目標の年の終わりの現金に、まだ納めていない税金が入っていれば言う (万円に丸めて 0 になる額 = 5,000 円未満は言わない)。
  * 年の終わりの現金が目標に届いていても、その後すぐ税金が出ていくことを、目標の隣で言う。利益の目標では言わない。
  */
 export function goalTaxNote(answer: GoalAnswer): string | null {
   if (answer.kind === 'profit' || Math.round(answer.unpaid) <= 0) return null;
-  // 見出しの現金・税金・引いた後を、それぞれ万円に丸めて言うので、引き算が 1 万円合わないことがある。そのときは断る。
-  const off = Math.round(answer.current) - Math.round(answer.unpaid) !== Math.round(answer.current - answer.unpaid);
-  const rounded = off ? ' (それぞれの数を万円に丸めているので、引き算とは 1 万円ずれます)' : '';
+  // 見出しの現金・税金・引いた後を、それぞれ万円に丸めて言うので、引き算が 1 万円合わないことがある。そのときは断る (「気をつける所」の同じ文と同じ断り)。
+  const rounded = roundingGap(answer.current, answer.unpaid);
   return `いまの計画の、${answer.year}年目の終わりの現金には、まだ納めていない税金 ${manText(answer.unpaid)} 万円が入っています。引いた後は ${manText(answer.current - answer.unpaid)} 万円です${rounded}。`;
 }
 
@@ -349,7 +348,9 @@ function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, month
 
 /**
  * 目標の年を、終わったものとして言うか: 目標の年の最後の月か、その後の月に、実績 (月末の現金も含む) が入っている。
- * 今日の日付では判定しない (実績を入れた月だけで言う)。現金の目標 (`goalTrack`) が、年の最後の月の実績を「届いた・届かなかった」と言うのと同じ読み方。
+ * 今日の日付では判定しない (実績を入れた月だけで言う)。
+ * 現金の目標 (`goalTrack`) とは、読み方が少し違う: あちらは、最後の月の**月末の現金**の実績で「届いた・届かなかった」と言い、
+ * その後の月の実績で「過ぎた」と読む。こちらは、最後の月のどの実績でも、終わったと読む (利益は、月末の現金が無くても数えられる)。
  */
 function goalYearClosed(p: Pick<FundPlan, 'goalYear'>, months: readonly (CycleMonth | null)[]): boolean {
   return actualAfter(months, goalYearOf(p) * 12 - 1);
