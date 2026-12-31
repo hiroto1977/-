@@ -799,6 +799,60 @@ describe('前に保存した計画との差', () => {
     expect((await stored()).map((p) => p.own)).toEqual([300]);
   });
 
+  it('★ 前の保存を全部消せる: 件数を言って確かめてから消し、いま保存されている計画と欄の数字は変わらない。やめれば消えない', async () => {
+    await seedPlan();
+    await seedPlan({ labor2: 660 });
+    await seedPlan({ labor2: 670 });
+    await seedPlan({ own: 300 });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    const sweepAll = (): HTMLButtonElement => q('[data-fund-history-remove-all]') as HTMLButtonElement;
+    expect(sweepAll().textContent).toBe('前の保存を全部消す (3 件)');
+    expect(sweepAll().getAttribute('aria-label')).toBe('前に保存した計画を全部消す');
+    const own = container.querySelector<HTMLInputElement>('[aria-label="自己資金 (万円)"]')!.value;
+    // やめる: 消えず、何も言わない。確かめる文は、件数と、元に戻せないことを言う。
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    await click('[data-fund-history-remove-all]');
+    await settleUntil(() => confirm.mock.calls.length === 1, '確かめの窓が出る');
+    expect(confirm.mock.calls[0]![0]).toBe('前に保存した計画を、3 件すべて消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？');
+    await settleUntil(() => !sweepAll().disabled, '書き込みが終わる');
+    expect(await stored()).toHaveLength(4);
+    expect(q('[data-fund-history-removed]')).toBeNull();
+    // 消す: 差の面は閉じ、消した件数を言う。いま保存されている計画だけが残り、欄の数字は変わらない。
+    confirm.mockReturnValue(true);
+    await click('[data-fund-history-remove-all]');
+    await settleUntil(() => q('[data-fund-history-empty]') !== null, '前の保存が無くなる');
+    expect(text('[data-fund-history-empty]')).toContain('いま保存してあるのは 1 回分です');
+    expect(text('[data-fund-history-removed]')).toBe('前に保存した計画を 3 件消しました。いま保存されている計画は変わっていません。');
+    expect((await stored()).map((p) => p.own)).toEqual([300]);
+    expect(container.querySelector<HTMLInputElement>('[aria-label="自己資金 (万円)"]')!.value).toBe(own);
+  });
+
+  it('全部消す口は、前の保存が 2 件以上のときだけ出る。1 件を消した後の文は、全部消すのを押すと消える', async () => {
+    await seedPlan();
+    await seedPlan({ own: 300 });
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    // 前の保存が 1 件: 1 件ずつ消す口だけ。
+    expect(q('[data-fund-history-remove]')).not.toBeNull();
+    expect(q('[data-fund-history-remove-all]')).toBeNull();
+    await act(async () => {
+      await seedPlan({ own: 310 });
+      await seedPlan({ own: 320 });
+    });
+    await settleUntil(() => q('[data-fund-history-remove-all]') !== null, '全部消す口が出る');
+    expect(text('[data-fund-history-remove-all]')).toBe('前の保存を全部消す (3 件)');
+    // 1 件消した後の文は、全部消すのを押した時に消える (やめても、前の「消しました」を残さない)。
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await click('[data-fund-history-remove]');
+    await settleUntil(() => text('[data-fund-history-removed]').includes('に保存した計画を消しました'), '1 件消した文が出る');
+    await settleUntil(() => text('[data-fund-history-remove-all]') === '前の保存を全部消す (2 件)', '件数が減る');
+    confirm.mockReturnValue(false);
+    await click('[data-fund-history-remove-all]');
+    await settleUntil(() => q('[data-fund-history-removed]') === null, '前の文が消える');
+    expect(await stored()).toHaveLength(3);
+  });
+
   it('前の保存を消そうとしたとき、別の画面で既に消されていたら、そう言う (保管層を読めなければ、消さずに断る)', async () => {
     const first = await seedPlan();
     await seedPlan({ own: 300 });

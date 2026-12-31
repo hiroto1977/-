@@ -15,7 +15,7 @@ import { FundGoalPanel } from '../components/FundGoalPanel';
 import { loadGoalMix, saveGoalMix } from '../data/fundGoalMixStore';
 import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
 import { solveGoal } from '../data/fundGoal';
-import { removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
+import { removeAllEarlierConfirm, removeAllEarlierNote, removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -184,6 +184,13 @@ export function FundPlanPage() {
     setHistoryNote(null);
     const answered = await plan.removeEarlier(s.id, () => window.confirm(removeEarlierConfirm(s.at)));
     setHistoryNote(removeEarlierNote(answered, s.at));
+  };
+
+  // 前の保存を全部消す: 件数は保管層の今で数え、その件数を言って訊く (`removeAllEarlier`)。いま保存されている計画は消さない。
+  const removeAllSaved = async (): Promise<void> => {
+    setHistoryNote(null);
+    const answered = await plan.removeAllEarlier((count) => window.confirm(removeAllEarlierConfirm(count)));
+    setHistoryNote(removeAllEarlierNote(answered));
   };
 
   const change = (key: keyof FundPlanForm, v: string): void => {
@@ -416,6 +423,7 @@ export function FundPlanPage() {
               removedNote={historyNote}
               busy={submit.busy}
               onRemove={(s) => fireReported(submit.run(() => removeSaved(s)))}
+              onRemoveAll={() => fireReported(submit.run(removeAllSaved))}
             />
           </Section>
         )}

@@ -8,7 +8,7 @@
 import { parseTimestamp } from '../../shared/isoDate';
 import { localIsoDate } from '../../shared/localDate';
 import { unreadableForJudgementNote } from './readCollectionNow';
-import type { EarlierRemoval } from './useLatestForm';
+import type { EarlierRemoval, EarlierSweep } from './useLatestForm';
 import {
   FUND_PLAN_CHOICES,
   FUND_PLAN_NUMBER_KEYS,
@@ -85,6 +85,28 @@ export function removeEarlierNote(result: EarlierRemoval, at: number): string | 
       return `消していません。${savedAtText(at)} に保存した計画は、いま保存されている計画になっていました (いま保存されている計画は、ここからは消せません)。`;
     case 'gone':
       return `消していません。${savedAtText(at)} に保存した計画は、別の画面で既に消されていました。`;
+    case 'unreadable':
+      return unreadableForJudgementNote('保存した計画', 'どれが、いま保存されている計画か');
+    case 'declined':
+      return null;
+  }
+}
+
+/** 前の保存を全部消す前に、確かめる文。件数は、保管層の今で数えた数 (選ぶ欄に出ていない古い保存も入る)。 */
+export function removeAllEarlierConfirm(count: number): string {
+  return `前に保存した計画を、${count} 件すべて消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？`;
+}
+
+/** 前の保存を全部消そうとした後に言う文 (やめたときは何も言わない)。 */
+export function removeAllEarlierNote(result: EarlierSweep): string | null {
+  switch (result.status) {
+    case 'removed': {
+      const left = result.asked - result.removed;
+      const skipped = left === 0 ? '' : ` (${left} 件は、別の画面で既に消されていたか、いま保存されている計画になっていたので、消していません)`;
+      return `前に保存した計画を ${result.removed} 件消しました${skipped}。いま保存されている計画は変わっていません。`;
+    }
+    case 'none':
+      return '消していません。前に保存した計画は、もうありません。';
     case 'unreadable':
       return unreadableForJudgementNote('保存した計画', 'どれが、いま保存されている計画か');
     case 'declined':

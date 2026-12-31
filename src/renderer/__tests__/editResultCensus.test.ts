@@ -91,7 +91,7 @@ export const ANSWER_SOURCES: readonly AnswerSource[] = [
     hook: 'useLatestForm',
     definedIn: `${ROOT}/data/useLatestForm.ts`,
     resultType: 'LatestForm',
-    methods: ['applyToLatest', 'removeEarlier', 'save'],
+    methods: ['applyToLatest', 'removeAllEarlier', 'removeEarlier', 'save'],
   },
 ];
 
@@ -258,7 +258,7 @@ export type EditUse = 'read' | 'discarded' | 'not-awaited' | 'passed-as-value' |
  * 数える書き込みの口 (パス 499 で `editIfUnchanged`、パス 500 で `addIfLatest` / `applyToLatest` /
  * `useLatestForm` の `save` が加わった。2026-12-31 に、前の保存を消す `removeEarlier` —— 消したか・断ったかを答える)。
  */
-export type EditMethod = 'edit' | 'editIfUnchanged' | 'addIfLatest' | 'applyToLatest' | 'replaceLatest' | 'save' | 'removeEarlier' | 'removeUnlessLatest';
+export type EditMethod = 'edit' | 'editIfUnchanged' | 'addIfLatest' | 'applyToLatest' | 'replaceLatest' | 'save' | 'removeEarlier' | 'removeAllEarlier' | 'removeUnlessLatest';
 
 /**
  * `edit` の patch の形 (パス 499)。`fields` = 欄を名指しするオブジェクトリテラル (spread なし)、

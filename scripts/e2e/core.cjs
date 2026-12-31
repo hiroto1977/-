@@ -2290,6 +2290,28 @@ async function fundPlanSuite(browser) {
   const keptTyped = await page.locator('[data-goal-mix-typed] input').inputValue();
   const keptBoth = await page.locator('[data-goal-route="both"]').innerText();
   ok(keptMix === 'cut:' && keptTyped === '12.5' && keptBoth.includes('12.5% 減らすと決めて'), `fundPlan: 画面を開き直しても、混ぜる道の割合の決め方 (自分で打った 12.5%) のまま (実際 ${keptMix} / ${keptTyped})`);
+  // 前の保存を全部消す (2026-12-31): 計画を 2 回保存し直して前の保存を 2 件にすると、全部消す口が出る。
+  // 件数を言って確かめてから消し、差の面は閉じて、消した件数を言う。口が出ている間の幅も見る。
+  for (const own of ['410', '420']) {
+    await page.getByLabel('自己資金 (万円)').fill(own);
+    await page.locator('[data-fund-save]').click();
+    await page.waitForSelector('[data-fund-saved]', { timeout: 15000 });
+  }
+  await page.waitForFunction(() => document.querySelector('[data-fund-history-remove-all]')?.textContent === '前の保存を全部消す (2 件)', null, { timeout: 15000 });
+  const sweepWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-history], [data-fund-history] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  let askedAll = '';
+  page.once('dialog', (d) => {
+    askedAll = d.message();
+    void d.accept();
+  });
+  await page.locator('[data-fund-history-remove-all]').click();
+  await page.waitForSelector('[data-fund-history-empty]', { timeout: 15000 });
+  const sweptNote = await page.locator('[data-fund-history-removed]').innerText();
+  const ownKept = await page.getByLabel('自己資金 (万円)').inputValue();
+  ok(
+    sweepWide === 0 && askedAll.includes('2 件すべて消します') && sweptNote.includes('前に保存した計画を 2 件消しました') && ownKept === '420',
+    `fundPlan: 前の保存を全部消すと、件数を確かめてから消え、いまの計画の欄は変わらない (実際 幅の外 ${sweepWide} 件 / 確かめ「${askedAll.slice(0, 30)}」/ ${sweptNote.slice(0, 30)} / 自己資金 ${ownKept})`,
+  );
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7208,7 +7230,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 33],
+    ['fundPlan', fundPlanSuite, 34],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

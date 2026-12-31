@@ -265,6 +265,10 @@ const SITES: readonly Site[] = [
     why: '前の保存を消す前に、保管層の今の最新を読み、選んだ行が最新なら消さない (2026-12-31)。写しではなく読み直した行から選ぶ (訊く前の門。消すときは、保管層がもう 1 度、同じ取引の中で最新かを見る)。',
   },
   {
+    file: 'src/renderer/data/useLatestForm.ts', fn: 'removeAllEarlier', callee: L, arg: null, kind: 'mechanism',
+    why: '前の保存を全部消す前に、保管層の今の最新を読み、最新を除いた行だけを消す相手にする (2026-12-31)。写しではなく読み直した行から選ぶ (訊く前の門。消すときは、1 件ずつ、保管層が同じ取引の中で最新かを見る)。',
+  },
+  {
     file: 'src/renderer/data/nextActionSources.ts', fn: 'nextActionsFrom', callee: L, arg: null, kind: 'adopts',
     constant: 'HIGHLIGHT_SETTINGS_COLLECTION',
     why: '「今やること」の組み立て (ホームと AI コンシェルジュ) が、連続下落を知らせ始める期数を経営サマリーと同じ保存値から読む (読みだけ —— 欄は持たない)。',
@@ -464,14 +468,14 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     expect([...new Set(uses.map(key))].sort(), JSON.stringify(uses, null, 1)).toEqual([...new Set(PLAIN_WRITE_LEDGER.map(key))].sort());
   });
 
-  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かず、消すのは removeEarlier の removeUnlessLatest だけ (素の remove では消さない)', () => {
+  it('★ useLatestForm 自身は addIfLatest / applyToLatest でしか書かず、消すのは removeEarlier / removeAllEarlier の removeUnlessLatest だけ (素の remove では消さない)', () => {
     const text = stripComments(src(`${ROOT}/data/useLatestForm.ts`));
     const used = [...text.matchAll(/\bcol\.(\w+)/g)].map((m) => m[1]!);
     expect(used.length).toBeGreaterThanOrEqual(3);
     expect([...new Set(used)].filter((m) => !['records', 'loading', 'addIfLatest', 'applyToLatest', 'removeUnlessLatest', 'reload'].includes(m))).toEqual([]);
-    // 消す口は 1 か所だけで、「最新でなければ消す」の口 (保管層の 1 つの取引)。素の remove は使わない —— 確かめてから消すまでの間に、
-    // 選んだ行が最新になっていると、それを消してしまう (2026-12-31 に、素の remove から替えた)。
-    expect([...text.matchAll(/\bcol\.removeUnlessLatest\(/g)]).toHaveLength(1);
+    // 消す口は 2 か所 (1 件消す・全部消す) で、どちらも「最新でなければ消す」の口 (保管層の 1 つの取引)。素の remove は使わない ——
+    // 確かめてから消すまでの間に、選んだ行が最新になっていると、それを消してしまう (2026-12-31 に、素の remove から替えた)。
+    expect([...text.matchAll(/\bcol\.removeUnlessLatest\(/g)]).toHaveLength(2);
     expect([...text.matchAll(/\bcol\.remove\(/g)]).toHaveLength(0);
     // 針が当たる標本 (素の remove を書けば、上の 0 件が鳴る)。
     expect([...'await col.remove(id);'.matchAll(/\bcol\.remove\(/g)]).toHaveLength(1);
@@ -482,6 +486,13 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     expect(refusal).toBeGreaterThan(gate);
     expect(asked).toBeGreaterThan(refusal);
     expect(removed).toBeGreaterThan(asked);
+    // 全部消す側も同じ順: 最新を除いて相手を決める → 無ければ訊かずに返す → 件数を言って訊く → 1 件ずつ消す。
+    const all = text.slice(text.indexOf('async removeAllEarlier('));
+    const [pick, none, askedAll, removedAll] = [all.indexOf('rows.filter((r) => r.id !== latestId)'), all.indexOf("status: 'none'"), all.indexOf('ask(earlier.length)'), all.indexOf('col.removeUnlessLatest(r.id)')];
+    expect(pick).toBeGreaterThan(0);
+    expect(none).toBeGreaterThan(pick);
+    expect(askedAll).toBeGreaterThan(none);
+    expect(removedAll).toBeGreaterThan(askedAll);
   });
 
   it('★ 状態の初期値に写しを置く所は台帳と一致する (両方向)', () => {
