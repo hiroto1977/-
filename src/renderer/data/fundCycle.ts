@@ -165,6 +165,31 @@ export function cycleFocus(months: readonly (CycleMonth | null)[], nowT: number 
   return clampMonth(last === 0 ? (nowT ?? 2) - 1 : last + 1);
 }
 
+/** 止まっている輪 (ホームの「今やること」に出す)。 */
+export interface CycleStall {
+  /** 何か月目の輪か。 */
+  readonly t: number;
+  /** その月の呼び方 (文の中の形)。 */
+  readonly label: string;
+  /** 次に入れる物。 */
+  readonly next: string;
+}
+
+/**
+ * 終わった月の輪が止まっていれば、その月と次に入れる物を返す。止まっていなければ null。
+ * 見るのは、輪を回し始めた計画だけ (1 か月目の年月を決めていて、どこかの月に何か入れてある)。
+ * 今月とその先の月は、まだ終わっていないので急かさない。
+ */
+export function cycleStall(start: string, months: readonly (CycleMonth | null)[], today: string): CycleStall | null {
+  // 今日が何か月目か分からなければ 0 (どの月も「まだ終わっていない」ので、下で出さない側になる)。
+  const nowT = planMonthIndex(start, today) ?? 0;
+  if (months.every((m) => m === null)) return null;
+  const t = cycleFocus(months, nowT);
+  const m = months[t - 1] ?? null;
+  if (t >= nowT || cycleDone(m)) return null;
+  return { t, label: planMonthLabel(start, t, true), next: NEXT_THINGS[missing(m)]! };
+}
+
 /** 回し終えた輪の数。 */
 export function cycleRotations(months: readonly (CycleMonth | null)[]): number {
   return months.filter(cycleDone).length;

@@ -22,6 +22,7 @@ import {
   cycleOutlook,
   cycleProgress,
   cycleRotations,
+  cycleStall,
   cycleSummary,
   cycleViews,
   fundCycleForm,
@@ -231,6 +232,47 @@ describe('cycleFocus / cycleRotations —— いま回している月', () => {
   it('回し終えた輪の数', () => {
     expect(cycleRotations(months())).toBe(0);
     expect(cycleRotations(months(full(1), month(2, { sales: 1 }), full(9)))).toBe(2);
+  });
+});
+
+describe('cycleStall —— 終わった月の輪の止まり (ホームの「今やること」)', () => {
+  // 1 か月目が 2027-04。2027-08-15 は 5 か月目 (終わった月は 4 か月目まで)。
+  const START = '2027-04';
+  const TODAY = '2027-08-15';
+
+  it('途中の輪が在れば、その月と次に入れる物を言う (4 段それぞれ)', () => {
+    const stall = (m: CycleMonth) => cycleStall(START, months(full(1), m), TODAY);
+    expect(stall(month(2, { cause: '理由' }))).toEqual({ t: 2, label: '2027年5月', next: '実績 (売上・支払い・月末の現金) を入れる' });
+    expect(stall(month(2, { sales: 1 }))).toEqual({ t: 2, label: '2027年5月', next: '計画との差の理由を書く' });
+    expect(stall(month(2, { sales: 1, cause: '理由' }))).toEqual({ t: 2, label: '2027年5月', next: '次にやる事を 1 つ決めて書く' });
+    expect(stall(month(2, { sales: 1, cause: '理由', action: 'やる事' }))).toEqual({ t: 2, label: '2027年5月', next: '決めた事をやったら、やった印を付ける' });
+  });
+
+  it('回し終えた月の次が、もう終わった月なら、その月の実績から', () => {
+    expect(cycleStall(START, months(full(1), full(2)), TODAY)).toEqual({ t: 3, label: '2027年6月', next: '実績 (売上・支払い・月末の現金) を入れる' });
+    // 並びが 36 か月ぶんより短くても同じ。
+    expect(cycleStall(START, [full(1)], TODAY)).toEqual({ t: 2, label: '2027年5月', next: '実績 (売上・支払い・月末の現金) を入れる' });
+  });
+
+  it('今月とその先の月は急かさない (まだ終わっていない)', () => {
+    expect(cycleStall(START, months(full(1), full(2), full(3), full(4)), TODAY)).toBeNull();
+    expect(cycleStall(START, months(full(4), month(5, { sales: 1 })), TODAY)).toBeNull();
+    expect(cycleStall(START, months(full(1), month(6, { sales: 1 })), TODAY)).toBeNull();
+    // 先月の輪が途中なら出す (境目)。
+    expect(cycleStall(START, months(month(4, { sales: 1 })), TODAY)?.t).toBe(4);
+  });
+
+  it('輪を回し始めていない・1 か月目の年月が無い・今日が読めないときは出さない', () => {
+    expect(cycleStall(START, months(), TODAY)).toBeNull();
+    expect(cycleStall(START, [], TODAY)).toBeNull();
+    expect(cycleStall('', months(month(2, { sales: 1 })), TODAY)).toBeNull();
+    expect(cycleStall(START, months(month(2, { sales: 1 })), '')).toBeNull();
+  });
+
+  it('36 か月とも回し終えた後は出さない', () => {
+    expect(cycleStall(START, months(...Array.from({ length: 36 }, (_, i) => full(i + 1))), '2031-01-01')).toBeNull();
+    // 36 か月目が途中なら、計画の期間を過ぎても出す。
+    expect(cycleStall(START, months(month(36, { sales: 1 })), '2031-01-01')).toEqual({ t: 36, label: '2030年3月', next: '計画との差の理由を書く' });
   });
 });
 

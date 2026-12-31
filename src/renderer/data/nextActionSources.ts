@@ -57,6 +57,8 @@ import {
 import { overridesFromRecords, PARAMETER_OVERRIDES_COLLECTION, type ParameterOverrideRecord } from './parameterOverrides';
 import { readRecordsNow } from './readCollectionNow';
 import { SALES_COLLECTION, type SalesEntry } from './sales';
+import { cycleMonths, cycleStall, FUND_CYCLE_COLLECTION, fundCycleForm, type FundCycle } from './fundCycle';
+import { FUND_PLAN_COLLECTION, fundPlanForm, type FundPlan } from './fundPlan';
 import { SHIGYO_CONSULTATIONS_COLLECTION, type ShigyoConsultationEntry } from './shigyoDirectory';
 import type { StoredRecord } from './store';
 import { computeTrendAlerts } from './trendAlerts';
@@ -80,6 +82,8 @@ export interface NextActionRecords {
   readonly projectTasks: readonly StoredRecord<ProjectTask>[];
   readonly projectIssues: readonly StoredRecord<ProjectIssue>[];
   readonly projectCosts: readonly StoredRecord<ProjectCost>[];
+  readonly fundPlans: readonly StoredRecord<FundPlan>[];
+  readonly fundCycles: readonly StoredRecord<FundCycle>[];
 }
 
 /** 集めた記録から「今やること」を組む。 */
@@ -117,6 +121,12 @@ export function nextActionsFrom(
     projectDue: projectDueAlert(projects, records.projectTasks.map((r) => readProjectTask(r.data)), today),
     projectIssues: projectIssueAlert(projects, records.projectIssues.map((r) => readProjectIssue(r.data)), today),
     projectBudget: projectBudgetAlert(projects, records.projectCosts.map((r) => readProjectCost(r.data))),
+    // 資金計画の画面と同じ 2 つ (最新の計画・最新の輪の記録) から組む。
+    fundCycle: cycleStall(
+      fundPlanForm(latestRecord(records.fundPlans)?.data ?? null).start,
+      cycleMonths(fundCycleForm(latestRecord(records.fundCycles)?.data ?? null)),
+      today,
+    ),
   });
 }
 
@@ -125,7 +135,7 @@ export function nextActionsFrom(
  * 読めなかった記録を「0 件」として組むと、在る用事を「見つかりませんでした」と言ってしまう。
  */
 export async function readNextActionsNow(today: string): Promise<NextActions | null> {
-  const [sales, kpi, balanceSheets, claims, thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks, projectIssues, projectCosts, parameters] =
+  const [sales, kpi, balanceSheets, claims, thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks, projectIssues, projectCosts, fundPlans, fundCycles, parameters] =
     await Promise.all([
       readRecordsNow<SalesEntry>(SALES_COLLECTION),
       readRecordsNow<KpiActual>(KPI_ACTUALS_COLLECTION),
@@ -146,18 +156,20 @@ export async function readNextActionsNow(today: string): Promise<NextActions | n
       readRecordsNow<ProjectTask>(PROJECT_TASKS_COLLECTION),
       readRecordsNow<ProjectIssue>(PROJECT_ISSUES_COLLECTION),
       readRecordsNow<ProjectCost>(PROJECT_COSTS_COLLECTION),
+      readRecordsNow<FundPlan>(FUND_PLAN_COLLECTION),
+      readRecordsNow<FundCycle>(FUND_CYCLE_COLLECTION),
       readRecordsNow<ParameterOverrideRecord>(PARAMETER_OVERRIDES_COLLECTION),
     ]);
   if (
     sales === null || kpi === null || balanceSheets === null || claims === null || thresholds === null || consultations === null ||
     improvement === null || weekly === null || members === null || assignments === null || hydroSetup === null || hydroCrops === null ||
-    foodPermits === null || checkItems === null || checkLogs === null || projects === null || projectTasks === null || projectIssues === null || projectCosts === null || parameters === null
+    foodPermits === null || checkItems === null || checkLogs === null || projects === null || projectTasks === null || projectIssues === null || projectCosts === null || fundPlans === null || fundCycles === null || parameters === null
   ) {
     return null;
   }
   return nextActionsFrom(
     monthCloseFrom({ sales, kpi, balanceSheets, claims }, today),
-    { thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks, projectIssues, projectCosts },
+    { thresholds, consultations, improvement, weekly, members, assignments, hydroSetup, hydroCrops, foodPermits, checkItems, checkLogs, projects, projectTasks, projectIssues, projectCosts, fundPlans, fundCycles },
     resolveParameters(overridesFromRecords(parameters)),
     today,
   );
