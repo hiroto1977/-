@@ -12,7 +12,9 @@ import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLates
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
+import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
 import { solveGoal, type MixCut } from '../data/fundGoal';
+import { savedPlans, type PlanFieldKey } from '../data/fundPlanHistory';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -90,6 +92,24 @@ const GOAL_SPECS = refusingSpecs<'goal'>('save', {
   goal: { label: '3年後の目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
 });
 
+/** 選ぶ欄と開業の月の呼び名 (欄と、前の計画との差の表が、同じ名前で言う)。 */
+const CHOICE_LABELS: Readonly<Record<FundPlanChoiceKey, string>> = {
+  goalKind: '目標にする数字',
+  costRate: '仕入れる物',
+  growth: '売上の月への分け方',
+  tax1: '1年目の消費税',
+  tax2: '2年目の消費税',
+  tax3: '3年目の消費税',
+  deemed: '簡易課税の業種',
+};
+const START_LABEL = '1 か月目 (開業の月)';
+const FIELD_LABELS: Readonly<Record<PlanFieldKey, string>> = {
+  ...(Object.fromEntries(FUND_PLAN_NUMBER_KEYS.map((k) => [k, SPECS[k].label])) as Record<FundPlanNumberKey, string>),
+  ...CHOICE_LABELS,
+  start: START_LABEL,
+  goal: GOAL_SPECS.goal.label,
+};
+
 /** 数値パラメータ → 税の前提。 */
 function ratesOf(v: ParameterValues): FundPlanRates {
   return {
@@ -102,7 +122,8 @@ function ratesOf(v: ParameterValues): FundPlanRates {
   };
 }
 
-function Choice({ name, label, form, onChange }: { name: FundPlanChoiceKey; label: string; form: FundPlanForm; onChange: (key: FundPlanChoiceKey, v: string) => void }): ReactElement {
+function Choice({ name, form, onChange }: { name: FundPlanChoiceKey; form: FundPlanForm; onChange: (key: FundPlanChoiceKey, v: string) => void }): ReactElement {
+  const label = CHOICE_LABELS[name];
   return (
     <label style={LABEL}>
       {label}
@@ -137,6 +158,7 @@ export function FundPlanPage() {
   // 混ぜる道で、人件費と経費を減らす割合を決めたときの割合 (決めなければ、売上を増やす割合と同じ)。面の状態だけに置く。
   const [mixCut, setMixCut] = useState<MixCut | null>(null);
   const answer = useMemo(() => solveGoal(current, rates, mixCut), [current, rates, mixCut]);
+  const saves = useMemo(() => savedPlans(plan.records), [plan.records]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
   const ready = plan.ready && !blank && refused.length === 0;
@@ -178,7 +200,7 @@ export function FundPlanPage() {
               )}
               <h4 style={{ fontSize: 13, margin: '8px 0 4px' }}>3年後の目標 (先に決める)</h4>
               <div style={ROW} data-fund-goal-input>
-                <Choice name="goalKind" label="目標にする数字" form={form} onChange={change} />
+                <Choice name="goalKind" form={form} onChange={change} />
                 <GuardedNumber spec={GOAL_SPECS.goal} value={form.goal} width={170} onChange={(v) => change('goal', v)} />
               </div>
               <p style={{ ...NOTE, marginTop: 4 }}>目標を入れると、下の欄の計画から、目標に届く数字を逆に求めます。空欄のままでも計画は作れます。</p>
@@ -188,8 +210,8 @@ export function FundPlanPage() {
                   <GuardedNumber key={k} spec={SPECS[k]} value={form[k]} width={150} onChange={(v) => change(k, v)} />
                 ))}
                 <label style={LABEL}>
-                  1 か月目 (開業の月)
-                  <input type="month" style={FIELD} aria-label="1 か月目 (開業の月)" value={form.start} onChange={(e) => change('start', e.target.value)} />
+                  {START_LABEL}
+                  <input type="month" style={FIELD} aria-label={START_LABEL} value={form.start} onChange={(e) => change('start', e.target.value)} />
                 </label>
               </div>
               <h4 style={{ fontSize: 13, margin: '14px 0 4px' }}>年ごとの額 (万円)</h4>
@@ -206,15 +228,15 @@ export function FundPlanPage() {
               <h4 style={{ fontSize: 13, margin: '14px 0 4px' }}>割合と消費税</h4>
               <div style={ROW}>
                 <GuardedNumber spec={SPECS.costPct} value={form.costPct} width={150} onChange={(v) => change('costPct', v)} />
-                <Choice name="costRate" label="仕入れる物" form={form} onChange={change} />
-                <Choice name="growth" label="売上の月への分け方" form={form} onChange={change} />
+                <Choice name="costRate" form={form} onChange={change} />
+                <Choice name="growth" form={form} onChange={change} />
                 <GuardedNumber spec={SPECS.corpTaxPct} value={form.corpTaxPct} width={150} onChange={(v) => change('corpTaxPct', v)} />
               </div>
               <div style={{ ...ROW, marginTop: 8 }}>
-                <Choice name="tax1" label="1年目の消費税" form={form} onChange={change} />
-                <Choice name="tax2" label="2年目の消費税" form={form} onChange={change} />
-                <Choice name="tax3" label="3年目の消費税" form={form} onChange={change} />
-                {[form.tax1, form.tax2, form.tax3].includes('simplified') && <Choice name="deemed" label="簡易課税の業種" form={form} onChange={change} />}
+                <Choice name="tax1" form={form} onChange={change} />
+                <Choice name="tax2" form={form} onChange={change} />
+                <Choice name="tax3" form={form} onChange={change} />
+                {[form.tax1, form.tax2, form.tax3].includes('simplified') && <Choice name="deemed" form={form} onChange={change} />}
               </div>
               <p style={{ ...NOTE, marginTop: 6 }}>
                 新しく始める事業は、1・2 年目が免税になることがあります。インボイスの登録をした場合と、資本金 1,000 万円以上の会社は、1 年目から納めます。
@@ -349,6 +371,21 @@ export function FundPlanPage() {
               </button>
             </Section>
           </>
+        )}
+
+        {plan.ready && (
+          <Section title="前に保存した計画との差">
+            <FundPlanHistoryPanel
+              saved={saves}
+              rates={rates}
+              labels={FIELD_LABELS}
+              restoredNote="欄に戻しました。「計画をこの端末に保存する」を押すまで、保存されている計画は変わりません。"
+              onRestore={(earlier) => {
+                plan.update(() => fundPlanForm(earlier));
+                setSaved(false);
+              }}
+            />
+          </Section>
         )}
 
         <Section title="この計算の前提">

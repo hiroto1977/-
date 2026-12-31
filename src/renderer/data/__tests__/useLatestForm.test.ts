@@ -178,6 +178,25 @@ describe('useLatestForm —— 付いていく先は「最新の行の版」', (
   });
 });
 
+describe('useLatestForm —— 保存した行のすべて (records)', () => {
+  it('答える前は空で、答えたら保存した行を全部持ち、保存のたびに 1 件ずつ増える', async () => {
+    await getRecordStore().insert(C, { declineWarnStreak: 5, laborShareWarnPct: 70 });
+    await getRecordStore().insert(C, { declineWarnStreak: 6, laborShareWarnPct: 71 });
+    holdFirstList();
+    await mount();
+    expect(ref.current.records).toEqual([]);
+    for (const r of releases.splice(0)) r();
+    await settleUntil(() => ref.current.ready, '保管層が答える');
+    expect(ref.current.records.map((r) => r.data.declineWarnStreak).sort()).toEqual([5, 6]);
+    await act(async () => {
+      await ref.current.save({ declineWarnStreak: 7, laborShareWarnPct: 72 });
+    });
+    await settleUntil(() => ref.current.records.length === 3, '保存した行が届く');
+    expect(ref.current.records.map((r) => r.data.declineWarnStreak).sort()).toEqual([5, 6, 7]);
+    expect(latestRecord(ref.current.records)?.data).toEqual({ declineWarnStreak: 7, laborShareWarnPct: 72 });
+  });
+});
+
 describe('useLatestForm —— 保存は欄の元がまだ最新のときだけ', () => {
   it('★ 元のままなら書き、書いた行が新しい元になる (触った印は落ちる)', async () => {
     await getRecordStore().insert(C, { declineWarnStreak: 5, laborShareWarnPct: 70 });

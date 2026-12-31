@@ -1,0 +1,130 @@
+/**
+ * 保存した資金計画どうしを比べる (2026-12-31 · 利用者の依頼「進め続けて」—— 計画を直したときの、前の計画との差)。
+ *
+ * 計画は保存のたびに 1 件ずつ端末に増える (`useLatestForm`)。ここは、その並びから「いま保存されている計画」と
+ * 「前に保存した計画」を取り出し、変えた欄と、結果の数字の差を並べるだけの純関数である。
+ * 何が原因か・どちらが良いかは言わない (数字だけを並べる)。
+ */
+import { parseTimestamp } from '../../shared/isoDate';
+import { localIsoDate } from '../../shared/localDate';
+import {
+  FUND_PLAN_CHOICES,
+  FUND_PLAN_NUMBER_KEYS,
+  fundPlanForm,
+  fundPlanOf,
+  manText,
+  planMonthLabel,
+  type FundPlan,
+  type FundPlanChoiceKey,
+  type FundPlanNumberKey,
+  type FundPlanResult,
+} from './fundPlan';
+
+/** 比べる相手として選べる、前の保存の数 (新しい方から)。 */
+export const MAX_EARLIER_PLANS = 10;
+
+/** 保存した計画 1 件 (壊れた欄は、欄を開くときと同じ読み方で直してある)。 */
+export interface SavedPlan {
+  readonly id: string;
+  /** 保存した時刻 (epoch ミリ秒)。 */
+  readonly at: number;
+  readonly plan: FundPlan;
+}
+
+interface PlanRow {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly data: FundPlan;
+}
+
+/** 保存した行を、新しい順に並べる (同じ時刻なら、渡された並びのまま)。 */
+export function savedPlans(records: readonly PlanRow[]): readonly SavedPlan[] {
+  return [...records]
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((r) => ({ id: r.id, at: r.createdAt, plan: fundPlanOf(fundPlanForm(r.data)) }));
+}
+
+/** 比べる相手に選べる保存 (いま保存されている計画より前の物・新しい方から `MAX_EARLIER_PLANS` 件)。 */
+export function earlierPlans(saved: readonly SavedPlan[]): readonly SavedPlan[] {
+  return saved.slice(1, 1 + MAX_EARLIER_PLANS);
+}
+
+/** 選べない古い保存の数 (0 なら、全部選べる)。 */
+export function hiddenEarlierCount(saved: readonly SavedPlan[]): number {
+  return Math.max(0, saved.length - 1 - MAX_EARLIER_PLANS);
+}
+
+/** 選んだ id の保存を返す。並びに無ければ (保存し直して並びが動いた・まだ選んでいない)、1 つ前の保存。 */
+export function chosenEarlier(earlier: readonly SavedPlan[], id: string | null): SavedPlan | null {
+  return earlier.find((s) => s.id === id) ?? earlier[0] ?? null;
+}
+
+const two = (n: number): string => String(n).padStart(2, '0');
+
+/** 保存した時刻を「年-月-日 時:分」で言う。読めない時刻は時刻を名乗らない。 */
+export function savedAtText(at: number): string {
+  const d = parseTimestamp(at);
+  if (d === null) return '時刻不明';
+  return `${localIsoDate(d)} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+export type PlanFieldKey = FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal';
+
+/** 変えた欄 1 つ。 */
+export interface PlanChange {
+  readonly key: PlanFieldKey;
+  readonly label: string;
+  readonly before: string;
+  readonly after: string;
+}
+
+const NOT_DECIDED = '決めていない';
+const CHOICE_KEYS = Object.keys(FUND_PLAN_CHOICES) as FundPlanChoiceKey[];
+const numberText = (v: number): string => v.toLocaleString('ja-JP');
+const startText = (v: string): string => (v === '' ? NOT_DECIDED : planMonthLabel(v, 1, true));
+const goalText = (v: number): string => (v === 0 ? NOT_DECIDED : numberText(v));
+const choiceText = (key: FundPlanChoiceKey, v: string): string => (FUND_PLAN_CHOICES[key] as Readonly<Record<string, string>>)[v] ?? v;
+
+/**
+ * 2 つの計画で、値の違う欄を並べる (並びは画面の欄の順: 目標 → 始めるときのお金 → 年ごとの額 → 割合と消費税)。
+ * 欄の呼び名は画面が渡す (画面の欄と同じ名前で言うため)。
+ */
+export function planChanges(before: FundPlan, after: FundPlan, labels: Readonly<Record<PlanFieldKey, string>>): readonly PlanChange[] {
+  const out: PlanChange[] = [];
+  const push = (key: PlanFieldKey, b: string, a: string): void => {
+    if (b !== a) out.push({ key, label: labels[key], before: b, after: a });
+  };
+  push('goalKind', choiceText('goalKind', before.goalKind), choiceText('goalKind', after.goalKind));
+  push('goal', goalText(before.goal), goalText(after.goal));
+  push('start', startText(before.start), startText(after.start));
+  for (const k of FUND_PLAN_NUMBER_KEYS) push(k, numberText(before[k]), numberText(after[k]));
+  for (const k of CHOICE_KEYS.filter((c) => c !== 'goalKind')) push(k, choiceText(k, before[k]), choiceText(k, after[k]));
+  return out;
+}
+
+/** 結果の数字 1 行 (前 → 今 と、その差)。 */
+export interface OutcomeRow {
+  readonly key: string;
+  readonly label: string;
+  readonly unit: '万円' | 'か月';
+  readonly before: string;
+  readonly after: string;
+  /** 表に出した数字どうしの差 (同じなら「変わらず」)。 */
+  readonly diff: string;
+}
+
+function outcome(key: string, label: string, unit: OutcomeRow['unit'], before: number, after: number): OutcomeRow {
+  const [b, a] = [Math.round(before), Math.round(after)];
+  const d = a - b;
+  return { key, label, unit, before: manText(b), after: manText(a), diff: d > 0 ? `+${manText(d)}` : d < 0 ? manText(d) : '変わらず' };
+}
+
+/** 2 つの計画の結果を並べる (どちらも計画どおりの数字)。 */
+export function outcomeRows(before: FundPlanResult, after: FundPlanResult): readonly OutcomeRow[] {
+  return [
+    ...after.years.map((y, k) => outcome(`cash${k + 1}`, `${k + 1}年目の終わりの現金`, '万円', before.years[k]!.cash, y.cash)),
+    outcome('lowest', 'いちばん少ないときの現金', '万円', before.lowest.balance, after.lowest.balance),
+    outcome('profit3', '3年目の利益 (税金を引いた後)', '万円', before.years[2]!.afterTax, after.years[2]!.afterTax),
+    outcome('short', '現金が足りない月の数', 'か月', before.shortMonths, after.shortMonths),
+  ];
+}

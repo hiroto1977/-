@@ -1,0 +1,157 @@
+/**
+ * 前に保存した資金計画との差を並べる面 (2026-12-31)。
+ *
+ * 比べるのは、端末に保存してある計画どうし (保存のたびに 1 件ずつ残る)。変えた欄と、結果の数字の差を並べ、
+ * 前の計画の数字を欄へ戻す口を出す。何を並べるかは `data/fundPlanHistory.ts` の純関数が決める。
+ * どちらの計画が良いかは言わない。欄へ戻しても、保存するまで計画は変わらない。
+ */
+import { useMemo, useState, type CSSProperties, type ReactElement } from 'react';
+import { computeFundPlan, type FundPlan, type FundPlanRates } from '../data/fundPlan';
+import {
+  MAX_EARLIER_PLANS,
+  chosenEarlier,
+  earlierPlans,
+  hiddenEarlierCount,
+  outcomeRows,
+  planChanges,
+  savedAtText,
+  type PlanFieldKey,
+  type SavedPlan,
+} from '../data/fundPlanHistory';
+
+const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
+const TABLE: CSSProperties = { borderCollapse: 'collapse', fontSize: 13, width: '100%', maxWidth: 640, margin: '0 0 10px' };
+const CELL: CSSProperties = { padding: '4px 4px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', borderBottom: '1px solid var(--border)', overflowWrap: 'anywhere' };
+const HEAD: CSSProperties = { ...CELL, fontSize: 11 };
+const NAME: CSSProperties = { ...CELL, textAlign: 'left' };
+
+function Diff({ latest, chosen, rates, labels }: { latest: SavedPlan; chosen: SavedPlan; rates: FundPlanRates; labels: Readonly<Record<PlanFieldKey, string>> }): ReactElement {
+  const changes = useMemo(() => planChanges(chosen.plan, latest.plan, labels), [chosen, latest, labels]);
+  const outcomes = useMemo(() => outcomeRows(computeFundPlan(chosen.plan, rates), computeFundPlan(latest.plan, rates)), [chosen, latest, rates]);
+  return (
+    <>
+      <h4 style={{ fontSize: 13, margin: '10px 0 4px' }}>変えた欄</h4>
+      {changes.length === 0 ? (
+        <p data-fund-history-same style={NOTE}>欄の数字と選び方は、どれも同じです。</p>
+      ) : (
+        <table data-fund-history-changes style={TABLE}>
+          <thead>
+            <tr>
+              <th style={{ ...HEAD, textAlign: 'left' }}>欄</th>
+              <th style={HEAD}>前</th>
+              <th style={HEAD}>いま</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changes.map((c) => (
+              <tr key={c.key} data-fund-history-change={c.key}>
+                <td style={NAME}>{c.label}</td>
+                <td style={CELL}>{c.before}</td>
+                <td style={CELL}>{c.after}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <h4 style={{ fontSize: 13, margin: '10px 0 4px' }}>結果の数字</h4>
+      <table data-fund-history-outcomes style={TABLE}>
+        <thead>
+          <tr>
+            <th style={{ ...HEAD, textAlign: 'left' }}>結果</th>
+            <th style={HEAD}>前</th>
+            <th style={HEAD}>いま</th>
+            <th style={HEAD}>差</th>
+          </tr>
+        </thead>
+        <tbody>
+          {outcomes.map((o) => (
+            <tr key={o.key} data-fund-history-outcome={o.key}>
+              <td style={NAME}>{o.label} ({o.unit})</td>
+              <td style={CELL}>{o.before}</td>
+              <td style={CELL}>{o.after}</td>
+              <td style={CELL}>{o.diff}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
+
+export function FundPlanHistoryPanel({
+  saved,
+  rates,
+  labels,
+  restoredNote,
+  onRestore,
+}: {
+  /** 保存した計画 (新しい順)。 */
+  saved: readonly SavedPlan[];
+  rates: FundPlanRates;
+  /** 欄の呼び名 (画面の欄と同じ名前)。 */
+  labels: Readonly<Record<PlanFieldKey, string>>;
+  /** 欄へ戻した後に言う文 (保存の操作子を名指しするので、その操作子を描く画面が渡す)。 */
+  restoredNote: string;
+  /** 前の計画の数字を、欄へ戻す (保存はしない)。 */
+  onRestore: (plan: FundPlan) => void;
+}): ReactElement {
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const [restoredId, setRestoredId] = useState<string | null>(null);
+  const latest = saved[0];
+  const earlier = earlierPlans(saved);
+  const chosen = chosenEarlier(earlier, chosenId);
+  if (latest === undefined || chosen === null) {
+    return (
+      <p data-fund-history-empty style={NOTE}>
+        計画を 2 回保存すると、前に保存した計画との差がここに出ます (いま保存してあるのは {saved.length} 回分です)。
+      </p>
+    );
+  }
+  const hidden = hiddenEarlierCount(saved);
+  return (
+    <div data-fund-history>
+      <p style={NOTE}>
+        いま保存されている計画 ({savedAtText(latest.at)} に保存) を、前に保存した計画と比べます。どちらも、いまの税の前提で計算し直した、計画どおりの数字です。
+        欄に打っただけで保存していない数字は、ここには入りません。
+      </p>
+      <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
+        比べる相手{' '}
+        <select
+          data-fund-history-pick
+          aria-label="比べる相手 (前に保存した計画)"
+          value={chosen.id}
+          onChange={(e) => setChosenId(e.target.value)}
+          style={{ border: '1px solid var(--control-border)', maxWidth: '100%' }}
+        >
+          {earlier.map((s, i) => (
+            <option key={s.id} value={s.id}>
+              {savedAtText(s.at)} に保存{i === 0 ? ' (1 つ前)' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {hidden > 0 && (
+        <p data-fund-history-hidden style={NOTE}>
+          これより古い保存が {hidden} 件ありますが、ここでは選べません (選べるのは、新しい方から {MAX_EARLIER_PLANS} 件までです)。
+        </p>
+      )}
+      <Diff latest={latest} chosen={chosen} rates={rates} labels={labels} />
+      <button
+        type="button"
+        data-fund-history-restore
+        aria-label={`${savedAtText(chosen.at)} に保存した計画の数字を、欄に戻す`}
+        onClick={() => {
+          onRestore(chosen.plan);
+          setRestoredId(chosen.id);
+        }}
+      >
+        この前の計画の数字を、欄に戻す
+      </button>
+      {restoredId === chosen.id && (
+        <p role="status" data-fund-history-restored style={{ ...NOTE, margin: '6px 0 0' }}>
+          {restoredNote}
+        </p>
+      )}
+    </div>
+  );
+}
