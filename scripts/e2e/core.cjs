@@ -2151,7 +2151,7 @@ async function fundPlanSuite(browser) {
   ok(routeKeys === 'sales,costs,both,funds', `fundPlan: 逆算の道は 4 つ (売上・費用・両方を混ぜる・資金) (実際 ${routeKeys})`);
   // 混ぜる道で、人件費と経費を減らす割合を決める (2026-12-31): 決めた割合を言い、売上を増やす割合が変わる。
   const mixSame = await page.locator('[data-goal-route="both"]').innerText();
-  await page.getByLabel('混ぜる道で、人件費と経費を減らす割合').selectOption('20');
+  await page.getByLabel('混ぜる道の割合の決め方').selectOption('20');
   await page.waitForFunction(() => (document.querySelector('[data-goal-route="both"]')?.textContent ?? '').includes('20% 減らすと決めて'), null, { timeout: 15000 });
   const mixCut = await page.locator('[data-goal-route="both"]').innerText();
   // 売上を増やす割合は、計画の数字で決まる (ここでは数字を決め打ちしない)。同じ割合のときと、20% と決めたときで、売上の文が変わることを見る
@@ -2159,6 +2159,12 @@ async function fundPlanSuite(browser) {
   const salesUp = (t) => (/売上を (\d+)% 増やします/.exec(t) ?? [])[1] ?? '無し';
   const mixSales = mixCut.includes('売上は変えません') ? '変えない' : salesUp(mixCut);
   ok(mixCut.includes('20% 減らすと決めて') && salesUp(mixSame) !== '無し' && mixSales !== '無し' && mixSales !== salesUp(mixSame), `fundPlan: 混ぜる道で費用を減らす割合を決めると、その分を減らしたうえで売上を増やす割合を言う (実際 同じ割合のとき ${salesUp(mixSame)}%・20% と決めたとき ${mixSales})`);
+  // 混ぜる道で、売上を増やす割合のほうを決める (2026-12-31): 決めた割合を言い、費用を減らす割合 (か、費用は変えないこと) を言う。
+  await page.getByLabel('混ぜる道の割合の決め方').selectOption('up10');
+  await page.waitForFunction(() => (document.querySelector('[data-goal-route="both"]')?.textContent ?? '').includes('10% 増やすと決めて'), null, { timeout: 15000 });
+  const mixUp = await page.locator('[data-goal-route="both"]').innerText();
+  const costDown = mixUp.includes('人件費と経費は変えません') ? '変えない' : ((/人件費と経費を (\d+%|1% 未満) 減らします/.exec(mixUp) ?? [])[1] ?? '無し');
+  ok(mixUp.includes('売上を、10% 増やすと決めて') && !mixUp.includes('減らすと決めて') && costDown !== '無し', `fundPlan: 混ぜる道で売上を増やす割合を決めると、その分を増やしたうえで費用を減らす割合を言う (実際 費用 ${costDown})`);
   const goalWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-goal] *, [data-fund-goal-input] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(goalWide === 0, `fundPlan: 逆算の道が幅 360px で右へはみ出さない (実際 ${goalWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
@@ -7153,7 +7159,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 28],
+    ['fundPlan', fundPlanSuite, 29],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

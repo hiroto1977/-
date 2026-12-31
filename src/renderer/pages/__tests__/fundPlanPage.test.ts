@@ -366,37 +366,72 @@ describe('3年後の目標から逆算する', () => {
     await seedPlan();
     await mount();
     await set('3年後の目標の額 (万円)', '1000');
-    const cut = (): HTMLSelectElement => q('[data-goal-mix-cut]') as HTMLSelectElement;
-    // 欄は混ぜる道のカードにだけ在る。初めは「売上を増やす割合と同じ」。
-    expect(all('[data-goal-mix-cut]')).toHaveLength(1);
-    expect(q('[data-goal-route="both"] [data-goal-mix-cut]')).not.toBeNull();
+    const cut = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
+    // 欄は混ぜる道のカードにだけ在る。初めは「売上と費用を同じ割合で動かす」。
+    expect(all('[data-goal-mix]')).toHaveLength(1);
+    expect(q('[data-goal-route="both"] [data-goal-mix]')).not.toBeNull();
     expect(cut().value).toBe('');
     expect(Array.from(cut().options).map((o) => `${o.value}:${o.textContent}`)).toEqual([
-      ':売上を増やす割合と同じ', '5:5% と決める', '10:10% と決める', '15:15% と決める', '20:20% と決める', '30:30% と決める', '40:40% と決める', '50:50% と決める',
+      ':売上と費用を同じ割合で動かす',
+      '5:費用を 5% 減らすと決める', '10:費用を 10% 減らすと決める', '15:費用を 15% 減らすと決める', '20:費用を 20% 減らすと決める',
+      '30:費用を 30% 減らすと決める', '40:費用を 40% 減らすと決める', '50:費用を 50% 減らすと決める',
+      'up5:売上を 5% 増やすと決める', 'up10:売上を 10% 増やすと決める', 'up20:売上を 20% 増やすと決める',
+      'up30:売上を 30% 増やすと決める', 'up50:売上を 50% 増やすと決める', 'up100:売上を 100% 増やすと決める',
     ]);
     expect(text('[data-goal-route="both"]')).toContain('売上を 9% 増やします。');
     const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
     const before = others();
 
-    await set('混ぜる道で、人件費と経費を減らす割合', '5');
+    await set('混ぜる道の割合の決め方', '5');
     expect(cut().value).toBe('5');
     expect(text('[data-goal-route="both"]')).toContain('売上を 12% 増やします。');
     expect(text('[data-goal-route="both"]')).toContain('人件費と経費を、5% 減らすと決めて、年ごとに 780・930・1,080 万円から 741・883・1,026 万円へ減らします。');
     expect(others()).toEqual(before);
 
     // 減らすだけで届く割合なら、売上は変えないと言う。
-    await set('混ぜる道で、人件費と経費を減らす割合', '20');
+    await set('混ぜる道の割合の決め方', '20');
     expect(text('[data-goal-route="both"]')).toContain('人件費と経費を決めた割合で減らすだけで届くので、売上は変えません。');
 
     // 「同じ」へ戻せる。
-    await set('混ぜる道で、人件費と経費を減らす割合', '');
+    await set('混ぜる道の割合の決め方', '');
     expect(text('[data-goal-route="both"]')).toContain('売上を 9% 増やします。');
 
     // 決めた割合の数字を、欄へ入れる。
-    await set('混ぜる道で、人件費と経費を減らす割合', '5');
+    await set('混ぜる道の割合の決め方', '5');
     await click('[data-goal-apply="both"]');
     expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['671', '1118', '456', '342']);
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,001 万円です。目標の 1,000 万円に届いています。');
+  });
+
+  it('★ 混ぜる道で、売上を増やす割合を決めると、その分を増やしたうえで費用を減らす数字に変わり、欄へ入れられる', async () => {
+    await seedPlan();
+    await mount();
+    await set('3年後の目標の額 (万円)', '1000');
+    const mix = (): HTMLSelectElement => q('[data-goal-mix]') as HTMLSelectElement;
+    const others = (): string[] => ['sales', 'costs', 'funds'].map((k) => text(`[data-goal-route="${k}"]`));
+    const before = others();
+
+    await set('混ぜる道の割合の決め方', 'up5');
+    expect(mix().value).toBe('up5');
+    expect(text('[data-goal-route="both"]')).toContain('売上を、5% 増やすと決めて、年ごとに 1,260・1,785・2,205 万円 (月の平均 105・149・184 万円) にします。');
+    expect(text('[data-goal-route="both"]')).toContain('人件費と経費を 13% 減らします。年ごとに 780・930・1,080 万円から 681・812・942 万円へ減らします。');
+    expect(others()).toEqual(before);
+
+    // 増やすだけで届く割合なら、費用は変えないと言う。
+    await set('混ぜる道の割合の決め方', 'up20');
+    expect(text('[data-goal-route="both"]')).toContain('売上を決めた割合で増やすだけで届くので、人件費と経費は変えません。');
+
+    // 費用の割合を決めるほうへ切り替えられる (2 つの決め方は、同時に立たない)。
+    await set('混ぜる道の割合の決め方', '5');
+    expect(mix().value).toBe('5');
+    expect(text('[data-goal-route="both"]')).toContain('人件費と経費を、5% 減らすと決めて、');
+    expect(text('[data-goal-route="both"]')).not.toContain('増やすと決めて');
+
+    // 決めた割合の数字を、欄へ入れる。
+    await set('混ぜる道の割合の決め方', 'up5');
+    await click('[data-goal-apply="both"]');
+    expect([field('軽減の売上 1年目').value, field('標準の売上 3年目').value, field('人件費 1年目').value, field('経費 3年目').value]).toEqual(['630', '1050', '419', '314']);
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,000 万円です。目標の 1,000 万円に届いています。');
   });
 
   it('利益の目標を選ぶと、資金の道は出ない。届かない道には、入れるボタンが無い', async () => {

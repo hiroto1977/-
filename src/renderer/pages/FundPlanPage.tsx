@@ -13,7 +13,7 @@ import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../componen
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
 import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
-import { solveGoal, type MixCut } from '../data/fundGoal';
+import { solveGoal } from '../data/fundGoal';
 import { savedPlans, type PlanFieldKey } from '../data/fundPlanHistory';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
@@ -155,9 +155,9 @@ export function FundPlanPage() {
   const result = useMemo(() => computeFundPlan(current, rates, scenario), [current, rates, scenario]);
   // 輪が比べる相手は、いつも計画どおりの数字 (「もし」を選んでも変わらない)。
   const asPlanned = useMemo(() => computeFundPlan(current, rates), [current, rates]);
-  // 混ぜる道で、人件費と経費を減らす割合を決めたときの割合 (決めなければ、売上を増やす割合と同じ)。面の状態だけに置く。
-  const [mixCut, setMixCut] = useState<MixCut | null>(null);
-  const answer = useMemo(() => solveGoal(current, rates, mixCut), [current, rates, mixCut]);
+  // 混ぜる道の割合の決め方 (選択欄の値。空なら、売上を増やす割合と費用を減らす割合が同じ)。面の状態だけに置く。
+  const [mix, setMix] = useState('');
+  const answer = useMemo(() => solveGoal(current, rates, mix), [current, rates, mix]);
   const saves = useMemo(() => savedPlans(plan.records), [plan.records]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
@@ -275,7 +275,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMixCut={setMixCut} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={setMix} />
               </Section>
             )}
             <Section title="現金はどうなるか">
