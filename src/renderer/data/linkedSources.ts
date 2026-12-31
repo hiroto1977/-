@@ -15,7 +15,7 @@ import { nonNeg } from '../../shared/num';
 import { isCalendarMonth } from '../../shared/isoDate';
 import type { LinkedTable } from './linkedCharts';
 
-/** 図に並べる時点の数の上限 (いちばん新しい時点から数える・月でも四半期でも年でも同じ)。横軸に読める字で並ぶ数。 */
+/** 図に並べる時点の数の上限 (1 つの範囲・月でも四半期でも年でも同じ)。横軸に読める字で並ぶ数。 */
 export const LINKED_MONTHS_MAX = 12;
 /** 図に並べる事業の数の上限 (売上の大きい順)。色が 6 つなので、それより多いと見分けられない。 */
 export const LINKED_UNITS_MAX = 6;
@@ -34,6 +34,12 @@ export interface LinkedSource {
   readonly dropped: number;
   /** 並べきれずに入れなかった月・項目についての断り (無ければ '')。 */
   readonly note: string;
+  /** 描いている範囲の前・後にある時点の数と、いくつ前の範囲か (2026-12-31)。年で決まっている題材 (資金計画) はどれも 0。 */
+  readonly older: number;
+  readonly newer: number;
+  readonly back: number;
+  /** 描いている範囲の呼び方 (`2025年4月 〜 2026年3月`)。範囲を動かせない題材は ''。 */
+  readonly range: string;
 }
 
 const toMan = (yen: number): number => Math.round(yen / 1000) / 10;
@@ -67,18 +73,36 @@ function nextPeriod(key: string, by: LinkedPeriod): string {
   return by === 'month' ? head + String(next).padStart(2, '0') : `${head}Q${next}`;
 }
 
+/** 図に並べる時点の範囲。 */
+export interface PeriodSpan {
+  readonly periods: readonly string[];
+  /** この範囲より前にある時点の数。 */
+  readonly cut: number;
+  /** この範囲より後にある時点の数 (いちばん新しい範囲なら 0)。 */
+  readonly after: number;
+  /** いくつ前の範囲か (0 = いちばん新しい範囲)。頼まれた数だけ範囲が無ければ、いちばん古い範囲で止まる。 */
+  readonly back: number;
+}
+
 /**
- * 記録のある月から、図に並べる時点を決める: いちばん新しい時点まで、間も抜かずに、新しいほうから 12 個。
- * 記録の無い時点を抜くと、折れ線の横の間隔が時間と合わなくなる。
+ * 記録のある月から、図に並べる時点を決める: いちばん新しい時点から、間も抜かずに 12 個ずつに区切り、`back` 個前の範囲を返す。
+ * 記録の無い時点を抜くと、折れ線の横の間隔が時間と合わなくなる。記録が 1 つも無い範囲だけは飛ばす (描く物が無い)。
  */
-export function periodSpan(months: readonly string[], by: LinkedPeriod): { readonly periods: readonly string[]; readonly cut: number } {
+export function periodSpan(months: readonly string[], by: LinkedPeriod, back = 0): PeriodSpan {
   // 月として読めない字は入れない (次の時点を数えられず、並べる輪が終わらなくなる)。
   const sorted = [...new Set(months.filter(isCalendarMonth).map((m) => periodOf(m, by)))].sort();
   const all: string[] = [];
   // 記録が 1 つも無ければ、最初も最後も無い (比べても成り立たないので、1 度も回らない)。
   for (let k = sorted[0] as string; k <= (sorted[sorted.length - 1] as string); k = nextPeriod(k, by)) all.push(k);
-  const kept = all.slice(-LINKED_MONTHS_MAX);
-  return { periods: kept, cut: all.length - kept.length };
+  const spans: { periods: readonly string[]; cut: number; after: number }[] = [];
+  for (let end = all.length; end > 0; end -= LINKED_MONTHS_MAX) {
+    const cut = Math.max(0, end - LINKED_MONTHS_MAX);
+    const periods = all.slice(cut, end);
+    if (periods.some((k) => sorted.includes(k))) spans.push({ periods, cut, after: all.length - end });
+  }
+  const at = Math.min(back, spans.length - 1);
+  const hit = spans[at];
+  return hit === undefined ? { periods: [], cut: 0, after: 0, back: 0 } : { ...hit, back: at };
 }
 
 /** 月ごとの並び (`periodSpan` の月の形)。 */
@@ -104,19 +128,36 @@ export function monthLabels(months: readonly string[]): readonly string[] {
   return periodLabels(months, 'month');
 }
 
-const cutNote = (cut: number, by: LinkedPeriod): string => {
+const cutNote = (span: PeriodSpan, by: LinkedPeriod): string => {
   const c = LINKED_PERIOD_WORDS[by].count;
-  return cut > 0 ? `いちばん新しい ${LINKED_MONTHS_MAX} ${c}を描いています（それより前の ${cut} ${c}は入れていません）。` : '';
+  if (span.cut === 0 && span.after === 0) return '';
+  const rest = [span.cut > 0 ? `前に ${span.cut} ${c}` : '', span.after > 0 ? `後に ${span.after} ${c}` : ''].filter((t) => t !== '').join('・');
+  return `${LINKED_MONTHS_MAX} ${c}ずつ描いています（この範囲より${rest}あります。「前の期間」「次の期間」で動かせます。記録が 1 つも無い範囲は飛ばします）。`;
 };
+
+/** 時点の、年を付けた呼び方 (`2026年4月`・`2026年4〜6月`・`2026年`)。 */
+const fullPeriodName = (key: string, by: LinkedPeriod): string => {
+  if (by === 'year') return `${key}年`;
+  const n = Number(key.slice(by === 'month' ? 5 : 6));
+  return `${key.slice(0, 4)}年${by === 'month' ? `${n}月` : `${n * 3 - 2}〜${n * 3}月`}`;
+};
+
+/** 題材が「前の期間」「次の期間」を出すための数。 */
+const moveOf = (span: PeriodSpan, by: LinkedPeriod): Pick<LinkedSource, 'older' | 'newer' | 'back' | 'range'> => ({
+  older: span.cut,
+  newer: span.after,
+  back: span.back,
+  range: `${fullPeriodName(span.periods[0] as string, by)} 〜 ${fullPeriodName(span.periods[span.periods.length - 1] as string, by)}`,
+});
 
 /** 実績が一部の月だけの四半期・年についての断り (月ごとのときは要らない)。 */
 const partNote = (by: LinkedPeriod): string => (by === 'month' ? '' : `実績が一部の月だけの${LINKED_PERIOD_WORDS[by].word}は、入っている月だけの合計です。`);
 
 /** 売上集計の記録 → 売り先 × 時点 の売上。記録のある売り先だけを並べる。読める記録が無ければ null。 */
-export function salesChannelSource(entries: readonly SalesEntry[], by: LinkedPeriod = 'month'): LinkedSource | null {
+export function salesChannelSource(entries: readonly SalesEntry[], by: LinkedPeriod = 'month', back = 0): LinkedSource | null {
   const read = readableSalesRows(entries);
   const at = (e: SalesEntry): string => periodOf(e.date.slice(0, 7), by);
-  const span = periodSpan(read.rows.map((e) => e.date.slice(0, 7)), by);
+  const span = periodSpan(read.rows.map((e) => e.date.slice(0, 7)), by, back);
   if (span.periods.length === 0) return null;
   const inSpan = read.rows.filter((e) => span.periods.includes(at(e)));
   const channels = SALES_CHANNELS.filter((c) => inSpan.some((e) => e.channel === c));
@@ -127,6 +168,7 @@ export function salesChannelSource(entries: readonly SalesEntry[], by: LinkedPer
     description: `「売上集計」に入れた記録を、売り先と${w.word}で合計した表。記録の無い${w.word}は 0。`,
     unit: LINKED_MONEY_UNIT,
     by,
+    ...moveOf(span, by),
     table: {
       rows: channels.map((c) => CHANNEL_LABEL[c]),
       cols: periodLabels(span.periods, by),
@@ -134,14 +176,14 @@ export function salesChannelSource(entries: readonly SalesEntry[], by: LinkedPer
       values: channels.map((c) => span.periods.map((k) => toMan(inSpan.filter((e) => e.channel === c && at(e) === k).reduce((a, e) => a + e.amount, 0)))),
     },
     dropped: read.dropped,
-    note: cutNote(span.cut, by),
+    note: cutNote(span, by),
   };
 }
 
 /** KPI 実績 → 事業 × 時点 の売上高。実績を入れていない時点は「値なし」(0 にしない)。売上の大きい順に 6 事業まで。 */
-export function kpiUnitSource(actuals: readonly KpiActual[], by: LinkedPeriod = 'month'): LinkedSource | null {
+export function kpiUnitSource(actuals: readonly KpiActual[], by: LinkedPeriod = 'month', back = 0): LinkedSource | null {
   const read = readableKpiRows(actuals);
-  const span = periodSpan(read.rows.map((r) => r.period), by);
+  const span = periodSpan(read.rows.map((r) => r.period), by, back);
   if (span.periods.length === 0) return null;
   const inSpan = read.rows.filter((r) => span.periods.includes(periodOf(r.period, by)));
   const total = new Map<string, number>();
@@ -157,6 +199,7 @@ export function kpiUnitSource(actuals: readonly KpiActual[], by: LinkedPeriod = 
     description: `「経営指標・損益分岐点」に入れた実績の売上高を、事業と${w.word}で並べた表。実績を入れていない${w.word}は値なし。${partNote(by)}`,
     unit: LINKED_MONEY_UNIT,
     by,
+    ...moveOf(span, by),
     table: {
       rows: kept,
       cols: periodLabels(span.periods, by),
@@ -168,7 +211,7 @@ export function kpiUnitSource(actuals: readonly KpiActual[], by: LinkedPeriod = 
       ),
     },
     dropped: read.dropped,
-    note: cutNote(span.cut, by) + (more > 0 ? `売上高の大きい ${LINKED_UNITS_MAX} 事業を描いています（ほかの ${more} 事業は入れていません）。` : ''),
+    note: cutNote(span, by) + (more > 0 ? `売上高の大きい ${LINKED_UNITS_MAX} 事業を描いています（ほかの ${more} 事業は入れていません）。` : ''),
   };
 }
 
@@ -182,9 +225,9 @@ const COST_ROWS: readonly { readonly label: string; readonly of: (r: KpiActual) 
 ];
 
 /** KPI 実績 → 費用の項目 × 時点 (全事業の合計)。実績を入れていない時点は「値なし」。 */
-export function kpiCostSource(actuals: readonly KpiActual[], by: LinkedPeriod = 'month'): LinkedSource | null {
+export function kpiCostSource(actuals: readonly KpiActual[], by: LinkedPeriod = 'month', back = 0): LinkedSource | null {
   const read = readableKpiRows(actuals);
-  const span = periodSpan(read.rows.map((r) => r.period), by);
+  const span = periodSpan(read.rows.map((r) => r.period), by, back);
   if (span.periods.length === 0) return null;
   const w = LINKED_PERIOD_WORDS[by];
   return {
@@ -193,6 +236,7 @@ export function kpiCostSource(actuals: readonly KpiActual[], by: LinkedPeriod = 
     description: `「経営指標・損益分岐点」に入れた実績の費用を、項目と${w.word}で合計した表 (全事業の合計)。人件費は販管費の内数なので、販管費からは引いてあります。${partNote(by)}`,
     unit: LINKED_MONEY_UNIT,
     by,
+    ...moveOf(span, by),
     table: {
       rows: COST_ROWS.map((c) => c.label),
       cols: periodLabels(span.periods, by),
@@ -204,7 +248,7 @@ export function kpiCostSource(actuals: readonly KpiActual[], by: LinkedPeriod = 
       ),
     },
     dropped: read.dropped,
-    note: cutNote(span.cut, by),
+    note: cutNote(span, by),
   };
 }
 
@@ -217,11 +261,11 @@ type Row = Readonly<Record<string, unknown>>;
  * プロジェクト管理の「使ったお金」→ プロジェクト × 月 の額。使った額の大きい順に 6 件まで。
  * 日付か金額が読めない行・プロジェクトが見つからない行は入れない (数は返す)。記録の無い月は 0。
  */
-export function projectCostSource(projects: readonly Row[], costs: readonly Row[], by: LinkedPeriod = 'month'): LinkedSource | null {
+export function projectCostSource(projects: readonly Row[], costs: readonly Row[], by: LinkedPeriod = 'month', back = 0): LinkedSource | null {
   const names = new Map(projects.map(readProject).map((p) => [p.key, p.name]));
   const read = costs.map(readProjectCost);
   const ok = read.flatMap((c) => (c.date !== '' && c.amount !== null && names.has(c.project) ? [{ project: c.project, month: c.date.slice(0, 7), at: periodOf(c.date.slice(0, 7), by), amount: c.amount }] : []));
-  const span = periodSpan(ok.map((c) => c.month), by);
+  const span = periodSpan(ok.map((c) => c.month), by, back);
   if (span.periods.length === 0) return null;
   const inSpan = ok.filter((c) => span.periods.includes(c.at));
   const w = LINKED_PERIOD_WORDS[by];
@@ -245,13 +289,14 @@ export function projectCostSource(projects: readonly Row[], costs: readonly Row[
     description: `「プロジェクト管理」に入れた「使ったお金」を、プロジェクトと${w.word}で合計した表。記録の無い${w.word}は 0。`,
     unit: LINKED_MONEY_UNIT,
     by,
+    ...moveOf(span, by),
     table: {
       rows: labels,
       cols: periodLabels(span.periods, by),
       values: kept.map((k) => span.periods.map((t) => toMan(inSpan.filter((c) => c.project === k && c.at === t).reduce((a, c) => a + c.amount, 0)))),
     },
     dropped: read.length - ok.length,
-    note: cutNote(span.cut, by) + (more > 0 ? `使った額の大きい ${LINKED_UNITS_MAX} 件を描いています（ほかの ${more} 件は入れていません）。` : ''),
+    note: cutNote(span, by) + (more > 0 ? `使った額の大きい ${LINKED_UNITS_MAX} 件を描いています（ほかの ${more} 件は入れていません）。` : ''),
   };
 }
 
@@ -281,6 +326,10 @@ export function fundPlanSource(saved: Row | null): LinkedSource | null {
     description: '「3年の資金計画」に保存した計画の、年ごとのお金の出ていく先 (計画に入れた額・税込み)。仕入れは売上 × 原価率。税金と設備の投資は入れていません。',
     unit: LINKED_MONEY_UNIT,
     by: null,
+    older: 0,
+    newer: 0,
+    back: 0,
+    range: '',
     table: { rows: PLAN_ROWS.map((r) => r.label), cols: YEARS.map((y) => `${y}年目`), values },
     dropped: 0,
     note: '',
@@ -297,6 +346,6 @@ export interface OwnRecords {
 }
 
 /** 自分の記録から作れる表の全部 (作れた物だけ・この順)。 */
-export function ownLinkedSources(own: OwnRecords, by: LinkedPeriod = 'month'): readonly LinkedSource[] {
-  return [salesChannelSource(own.sales, by), kpiUnitSource(own.actuals, by), kpiCostSource(own.actuals, by), projectCostSource(own.projects, own.projectCosts, by), fundPlanSource(own.fundPlan)].filter((s): s is LinkedSource => s !== null);
+export function ownLinkedSources(own: OwnRecords, by: LinkedPeriod = 'month', back = 0): readonly LinkedSource[] {
+  return [salesChannelSource(own.sales, by, back), kpiUnitSource(own.actuals, by, back), kpiCostSource(own.actuals, by, back), projectCostSource(own.projects, own.projectCosts, by, back), fundPlanSource(own.fundPlan)].filter((s): s is LinkedSource => s !== null);
 }

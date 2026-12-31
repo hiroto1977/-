@@ -71,7 +71,7 @@ beforeEach(() => {
     // **`keyConfigured: true` を返す** —— 分析ボタンは鍵が無いと押せないので、
     // 天井の判定を見るには鍵が在る状態が要る (同梱スナップショットは false)。
     fetchSnapshot: () =>
-      Promise.resolve({ ok: true, data: { moods: [], analyses: [], keyConfigured: true } }),
+      Promise.resolve({ ok: true, data: { moods: [], analyses: [], past: { moods: [], analyses: [] }, keyConfigured: true } }),
     invoke: (serviceId: string, action: string, payload: unknown) => {
       invoked.push({ serviceId, action, payload });
       return Promise.resolve({ ok: false, code: 'x', message: 'stub' });

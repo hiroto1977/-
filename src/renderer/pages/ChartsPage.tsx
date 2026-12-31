@@ -66,9 +66,12 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   const [period, setPeriod] = useState<LinkedPeriod>(loadedPeriod.period);
   // 読めなかった理由・書けなかった理由 (どちらも無ければ `null`)。選択そのものは画面に残る。
   const [periodNote, setPeriodNote] = useState<string | null>(loadedPeriod.note);
+  // 自分の記録を、いくつ前の範囲まで戻して描くか (0 = いちばん新しい範囲 · 2026-12-31)。題材かまとめ方を替えたら、新しい範囲へ戻る。
+  const [back, setBack] = useState(0);
   const choosePeriod = (raw: string): void => {
     const next = sanitizeLinkedPeriod(raw);
     setPeriod(next);
+    setBack(0);
     const saved = saveLinkedPeriod(next);
     setPeriodNote(saved.ok ? null : saved.message);
   };
@@ -86,8 +89,8 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
         projectCosts: projectCostRecords.map((r) => r.data),
         // 資金計画は、いちばん新しい保存を採る (資金計画の画面と同じ 1 件)。
         fundPlan: latestRecord(fundPlanRecords)?.data ?? null,
-      }, period),
-    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords, period],
+      }, period, back),
+    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords, period, back],
   );
   const choices = useMemo(() => [...own.map((s) => fromTable(s, s.table)), ...datasets], [own, datasets]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -134,7 +137,10 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               <select
                 style={{ minWidth: 0, maxWidth: '100%', flex: '1 1 auto' }}
                 value={dataset.id}
-                onChange={(e) => setPicked(e.target.value)}
+                onChange={(e) => {
+                  setPicked(e.target.value);
+                  setBack(0);
+                }}
                 aria-label="データセット選択"
               >
                 {choices.map((d) => (
@@ -169,6 +175,17 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
               縦軸を 0 起点にする
             </label>
           </div>
+          {ownSource !== null && ownSource.older + ownSource.newer > 0 && (
+            <div role="group" aria-label="描く期間" data-linked-move style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
+              <button type="button" data-linked-older disabled={ownSource.older === 0} onClick={() => setBack(ownSource.back + 1)}>
+                ← 前の期間
+              </button>
+              <span role="status" style={{ fontSize: 12 }}>{ownSource.range}</span>
+              <button type="button" data-linked-newer disabled={ownSource.newer === 0} onClick={() => setBack(ownSource.back - 1)}>
+                次の期間 →
+              </button>
+            </div>
+          )}
           {periodNote !== null && (
             <p role="status" data-linked-period-note style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
               まとめ方の選択を、この端末に残せていません。{periodNote}
@@ -205,7 +222,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
                 <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '0 0 8px' }}>
                   時点と項目を選ぶと、4 つの図が同時に変わります。
                 </p>
-                <LinkedCharts key={`${dataset.id}-${period}`} table={dataset.table} unit={dataset.unit} label={dataset.label} />
+                <LinkedCharts key={`${dataset.id}-${period}-${ownSource?.back ?? 0}`} table={dataset.table} unit={dataset.unit} label={dataset.label} />
                 {ownSource !== null && (ownSource.note !== '' || ownSource.dropped > 0) && (
                   <p data-linked-own-note style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>
                     {ownSource.note}

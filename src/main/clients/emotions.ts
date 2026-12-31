@@ -30,6 +30,9 @@ import {
   analysisExcerpt,
   MAX_ANALYZE_TEXT_CHARS,
   MAX_MOODS,
+  RECENT_ANALYSES,
+  RECENT_MOODS,
+  assertEmotionsRoom,
   MAX_MOOD_NOTE_CHARS,
 } from '../../shared/emotionsLimits';
 import path from 'node:path';
@@ -82,6 +85,8 @@ interface EmotionsStore {
 }
 
 export interface EmotionsSnapshot extends EmotionsStore {
+  /** 残っている記録の全部 (`moods` / `analyses` は直近だけ)。 */
+  past: EmotionsStore;
   keyConfigured: boolean;
 }
 
@@ -115,7 +120,9 @@ async function readStore(opts: { forWrite?: boolean } = {}): Promise<EmotionsSto
       '保存された記録の一部を読めませんでした。上書きすると失われるため、記録を中止しました。「履歴を消去」で作り直せます。',
     );
   }
-  return { moods: moods.items as MoodEntry[], analyses: analyses.items as AnalysisEntry[] };
+  const store = { moods: moods.items as MoodEntry[], analyses: analyses.items as AnalysisEntry[] };
+  if (opts.forWrite) assertEmotionsRoom(store);
+  return store;
 }
 
 /**
@@ -185,8 +192,9 @@ async function writeStore(store: EmotionsStore): Promise<void> {
 export async function fetchEmotionsSnapshot(ctx: FetchContext): Promise<EmotionsSnapshot> {
   const store = await readStore();
   return {
-    moods: store.moods.slice(-30), // last month in the UI by default
-    analyses: store.analyses.slice(0, 10), // most recent 10
+    moods: store.moods.slice(-RECENT_MOODS), // 見立てとトレンドが読む直近
+    analyses: store.analyses.slice(0, RECENT_ANALYSES),
+    past: store, // 過去の全部 (画面が年を選んでさかのぼる)
     keyConfigured: Boolean(ctx.token),
   };
 }

@@ -1,10 +1,12 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it } from 'vitest';
+import { MAX_ANALYSES, MAX_EMOTIONS_STORE_UNITS, MAX_MOODS } from '../../../shared/emotionsLimits';
 import {
   EMOTIONS_STORE_KEY,
   EMOTION_KEYS,
   ANALYZE_SYSTEM,
   loadStore,
+  assertStoreWritable,
   logMood,
   clearHistory,
   extractJson,
@@ -94,14 +96,35 @@ describe('logMood', () => {
     expect(loadStore().moods.map((m) => m.date)).toEqual(['2026-01-01', '2026-02-02']);
   });
   it('caps stored moods at the maximum, dropping the oldest', () => {
-    // 370 distinct days → 上限 365 に切り詰められ、最古が落ちる。
-    for (let i = 0; i < 370; i++) {
-      const d = new Date(Date.UTC(2025, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
-      logMood({ score: 3, date: d });
-    }
+    // 10 年分 (上限ちょうど) を置いてから 1 件足す → いちばん古い 1 件だけが落ちる。
+    const day = (i: number) => new Date(Date.UTC(2016, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const old = Array.from({ length: MAX_MOODS }, (_, i) => ({ date: day(i), score: 3, note: '' }));
+    localStorage.setItem(EMOTIONS_STORE_KEY, JSON.stringify({ moods: old, analyses: [] }));
+    logMood({ score: 3, date: day(MAX_MOODS) });
     const moods = loadStore().moods;
-    expect(moods).toHaveLength(365);
-    expect(moods[0]!.date).toBe('2025-01-06'); // 最初の5日が落ちる
+    expect(moods).toHaveLength(MAX_MOODS);
+    expect(moods[0]!.date).toBe('2016-01-02');
+    expect(moods[moods.length - 1]!.date).toBe(day(MAX_MOODS));
+  });
+  it('★ 1 年を超えても、古い気分ログは消えない', () => {
+    const day = (i: number) => new Date(Date.UTC(2024, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const old = Array.from({ length: 400 }, (_, i) => ({ date: day(i), score: 3, note: '' }));
+    localStorage.setItem(EMOTIONS_STORE_KEY, JSON.stringify({ moods: old, analyses: [] }));
+    logMood({ score: 4, date: day(400) });
+    expect(loadStore().moods).toHaveLength(401);
+    expect(loadStore().moods[0]!.date).toBe('2024-01-01');
+  });
+  it('★ 端末に残せる大きさに達していたら、記録を断り、古い記録を消さない', () => {
+    const day = (i: number) => new Date(Date.UTC(2016, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const old = Array.from({ length: 1300 }, (_, i) => ({ date: day(i), score: 3, note: 'あ'.repeat(2000) }));
+    const raw = JSON.stringify({ moods: old, analyses: [] });
+    expect(raw.length).toBeGreaterThan(MAX_EMOTIONS_STORE_UNITS);
+    localStorage.setItem(EMOTIONS_STORE_KEY, raw);
+    expect(() => logMood({ score: 3, date: '2026-01-01' })).toThrow('これまでの記録は消していません');
+    expect(() => assertStoreWritable()).toThrow('残せる大きさに達している');
+    expect(localStorage.getItem(EMOTIONS_STORE_KEY)).toBe(raw);
+    // 読み出しは今までどおり。
+    expect(buildEmotionsSnapshot(false).past.moods).toHaveLength(1300);
   });
 });
 
@@ -234,10 +257,14 @@ describe('recordAnalysis + buildEmotionsSnapshot', () => {
     expect(loadStore()).toEqual({ moods: [], analyses: [] });
   });
   it('caps stored analyses at the maximum, keeping the newest', () => {
-    for (let i = 0; i < 55; i++) recordAnalysis(`t${i}`, undefined, normalizeAnalysis({}), NOW + i);
+    const first = recordAnalysis('t', undefined, normalizeAnalysis({}), NOW);
+    const old = Array.from({ length: MAX_ANALYSES }, (_, i) => ({ ...first, id: `old${i}` }));
+    localStorage.setItem(EMOTIONS_STORE_KEY, JSON.stringify({ moods: [], analyses: old }));
+    recordAnalysis('newest', undefined, normalizeAnalysis({}), NOW + 1);
     const analyses = loadStore().analyses;
-    expect(analyses).toHaveLength(50);
-    expect(analyses[0]!.excerpt).toBe('t54'); // 最新が先頭
+    expect(analyses).toHaveLength(MAX_ANALYSES);
+    expect(analyses[0]!.excerpt).toBe('newest'); // 最新が先頭
+    expect(analyses[analyses.length - 1]!.id).toBe(`old${MAX_ANALYSES - 2}`);
   });
   it('truncates a long excerpt to 80 characters (+ optional source prefix)', () => {
     // text.slice(0,80) を外す mutant は全文を保持するため、長文で切り詰めを kill。
@@ -255,6 +282,7 @@ describe('recordAnalysis + buildEmotionsSnapshot', () => {
     const snap = buildEmotionsSnapshot(true);
     expect(snap.moods).toHaveLength(30);
     expect(snap.analyses).toHaveLength(10);
+    expect([snap.past.moods.length, snap.past.analyses.length]).toEqual([35, 12]);
     // last-30: 最古5日 (01-01..01-05) が落ち 01-06 始まり。
     expect(snap.moods[0]!.date).toBe('2025-01-06');
   });

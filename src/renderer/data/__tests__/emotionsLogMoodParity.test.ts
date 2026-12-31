@@ -139,8 +139,8 @@ describe('保持件数の上限は共有の 1 つ', () => {
   ] as const;
 
   it('値が共有されている', () => {
-    expect(MAX_MOODS).toBe(365);
-    expect(MAX_ANALYSES).toBe(50);
+    expect(MAX_MOODS).toBe(3653);
+    expect(MAX_ANALYSES).toBe(3653);
   });
 
   it.each(SRC)('%s が自前で宣言していない', (_label, path) => {

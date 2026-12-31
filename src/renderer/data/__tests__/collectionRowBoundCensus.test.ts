@@ -134,9 +134,14 @@ describe('行の数の上限の census (threat: T-203)', () => {
       if (b.kind !== 'window') continue;
       const page = src(b.page);
       expect(page, `${c}: ${b.constant} を読んでいない`).toContain(b.constant);
-      expect(page, `${c}: useRowWindow を通していない`).toContain('useRowWindow(');
+      // 年を選べる窓 (`useYearWindow`) も中で `useRowWindow` を通る (下の検査が見る)。
+      expect(/use(Row|Year)Window\(/.test(page), `${c}: useRowWindow を通していない`).toBe(true);
       expect(page, `${c}: 全行を描く素の map`).not.toMatch(/\{records\.map\(/);
     }
+  });
+
+  it('年を選べる窓も、中で窓を通る (描く行が有界)', () => {
+    expect(src('src/renderer/data/useYearWindow.ts')).toContain('useRowWindow(picked)');
   });
 
   it('★ latest-one: 台帳は最新を採用する collection の集合と一致する (両方向)', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MAX_ANALYZE_TEXT_CHARS, MAX_MOOD_NOTE_CHARS } from '../../../shared/emotionsLimits';
+import { MAX_ANALYSES, MAX_MOODS } from '../../../shared/emotionsLimits';
 // 断りの文は 3 画面と両ビルドで 1 つ (パス 451) —— 字面で写すと片方だけ動かせる。
 import { MISSING_ANTHROPIC_KEY_MESSAGE } from '../../../shared/advisorQuestionLimits';
 import { calendarDateMessage } from '../../../shared/isoDate';
@@ -381,6 +382,9 @@ describe('fetchEmotionsSnapshot', () => {
     expect(snap.moods[29]!.note).toBe('m39');
 
     expect(snap.analyses).toHaveLength(10);
+    // 過去の全部は別に渡す (画面が年を選んでさかのぼる)。
+    expect(snap.past.moods.length).toBeGreaterThan(30);
+    expect(snap.past.analyses.length).toBeGreaterThan(10);
     expect(snap.analyses[0]!.id).toBe('a0');
     expect(snap.analyses[9]!.id).toBe('a9');
   });
@@ -475,10 +479,10 @@ describe('ACTIONS["log-mood"] — 日付と点数', () => {
     expect(stored[0]!.note).toBe('');
   });
 
-  it('365 日を超えたら古いほうから捨てる', async () => {
-    // 366 日ぶんの暦に在る日付 (2025-01-01 〜 2026-01-01)。辞書順 = 時系列順。
-    const moods = Array.from({ length: 366 }, (_, i) => ({
-      date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10),
+  it('★ 1 年を超えても消えず、10 年分を超えたら古いほうから捨てる', async () => {
+    // 上限より 1 件多い、暦に在る日付 (2016-01-01 から)。辞書順 = 時系列順。
+    const moods = Array.from({ length: MAX_MOODS + 1 }, (_, i) => ({
+      date: new Date(Date.UTC(2016, 0, 1 + i)).toISOString().slice(0, 10),
       score: 3,
       note: `old${i}`,
     }));
@@ -487,7 +491,8 @@ describe('ACTIONS["log-mood"] — 日付と点数', () => {
     await ACTIONS['log-mood']!({ token: '', fetch: noFetch(), payload: { date: '2026-05-01', score: 5 } });
 
     const stored = (await readStored()).moods as { note?: string; date: string }[];
-    expect(stored).toHaveLength(365);
+    expect(MAX_MOODS).toBe(3653);
+    expect(stored).toHaveLength(MAX_MOODS);
     // 新しいほう (今入れた分) が残り、いちばん古い 2 件が落ちる。
     expect(stored[stored.length - 1]!.date).toBe('2026-05-01');
     expect(stored.some((m) => m.note === 'old0')).toBe(false);
@@ -715,19 +720,20 @@ describe('ACTIONS["analyze-text"] — 送り先と中身', () => {
     expect(tagged.excerpt).toBe(`[Slack #general] ${'あ'.repeat(80)}`);
   });
 
-  it('50 件を超えたら古い解析から捨てる', async () => {
-    const analyses = Array.from({ length: 50 }, (_, i) => analysisFixture(`old${i}`));
+  it('上限を超えたら古い解析から捨てる', async () => {
+    const analyses = Array.from({ length: MAX_ANALYSES }, (_, i) => analysisFixture(`old${i}`));
     await seed({ moods: [], analyses });
 
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(anthropicOk(okBody));
     await ACTIONS['analyze-text']!({ token: 'sk-ant-x', fetch: fetchMock, payload: { text: 'あ' } });
 
     const stored = (await readStored()).analyses as { id: string }[];
-    expect(stored).toHaveLength(50);
-    // 新しいものが先頭、いちばん古い old49 が落ちる
+    expect(stored).toHaveLength(MAX_ANALYSES);
+    // 新しいものが先頭、いちばん古い 1 件が落ちる
+    expect(stored.some((a) => a.id === `old${MAX_ANALYSES - 1}`)).toBe(false);
+    expect(stored.some((a) => a.id === `old${MAX_ANALYSES - 2}`)).toBe(true);
     expect(stored[0]!.id).not.toBe('old0');
     expect(stored[1]!.id).toBe('old0');
-    expect(stored.some((a) => a.id === 'old49')).toBe(false);
   });
 });
 

@@ -180,7 +180,7 @@ describe('窓は逃げ口を閉じない / 配線 (パス 538)', () => {
   it('★ 2 画面とも、全行を描く素の records.map を持たない (窓を通す)', () => {
     for (const f of ['SalesPage.tsx', 'KpiPage.tsx']) {
       const src = readOriginalSource(path.resolve(__dirname, '..', f));
-      expect(src, f).toContain('useRowWindow(records)');
+      expect(src, f).toMatch(/use(Row|Year)Window\(records/);
       expect(src, f).toContain('<RowWindowMore');
       expect(src, f).toMatch(/\.visible\.map\(/);
     }
@@ -230,7 +230,7 @@ describe('KPI の予算の一覧も窓を通す (threat: T-202)', () => {
 
   it('★ 予算の一覧は全行を描く素の budgets.map を持たない (窓を通す)', () => {
     const src = readOriginalSource(path.resolve(__dirname, '..', 'KpiPage.tsx'));
-    expect(src).toContain('useRowWindow(budgets)');
+    expect(src).toContain('useYearWindow(budgets, ');
     expect(src).toContain('budgetsWindow.visible.map(');
     expect(src).not.toMatch(/\{budgets\.map\(/);
   });
