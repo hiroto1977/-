@@ -5,6 +5,7 @@ import {
   type ConditionalUpdate,
   type LatestInsert,
   type LatestToken,
+  type RemoveUnlessLatest,
   type StoredRecord,
 } from './store';
 import { subscribeCollection } from './collectionChange';
@@ -150,6 +151,12 @@ export interface UseCollection<T extends Record<string, unknown>> {
    */
   replaceLatest: (expected: LatestToken, data: T) => Promise<LatestInsert<T>>;
   remove: (id: string) => Promise<void>;
+  /**
+   * いまの最新でなければ消す (`store.removeUnlessLatest` —— 最新を読むのと消すのが 1 つの取引)。
+   * 最新を採用する記録の、前の保存を消す口はここを使う (素の `remove` は、最新になった行も消す)。
+   * 消さなかった答え (`latest` / `gone`) でも、一覧は読み直す。
+   */
+  removeUnlessLatest: (id: string) => Promise<RemoveUnlessLatest>;
   reload: () => Promise<void>;
 }
 
@@ -322,5 +329,14 @@ export function useCollection<T extends Record<string, unknown>>(collection: str
     [collection, reload],
   );
 
-  return { records, loading, add, addMany, edit, editIfUnchanged, addIfLatest, applyToLatest, replaceLatest, remove, reload };
+  const removeUnlessLatest = useCallback(
+    async (id: string): Promise<RemoveUnlessLatest> => {
+      const result = await reporting('delete', collection, () => getRecordStore().removeUnlessLatest(collection, id));
+      await reload();
+      return result;
+    },
+    [collection, reload],
+  );
+
+  return { records, loading, add, addMany, edit, editIfUnchanged, addIfLatest, applyToLatest, replaceLatest, remove, removeUnlessLatest, reload };
 }
