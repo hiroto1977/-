@@ -4,12 +4,12 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useState, type ReactElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { FundCyclePanel } from '../FundCyclePanel';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
-import { FUND_PLAN_EXAMPLE, computeFundPlan, type FundPlan, type FundPlanMonth, type FundPlanRates, type FundPlanResult } from '../../data/fundPlan';
+import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, computeFundPlan, type FundPlan, type FundPlanMonth, type FundPlanRates, type FundPlanResult } from '../../data/fundPlan';
 import { DEFAULT_SCHEDULE_PARAMS } from '../../../shared/taxConsumptionSchedule';
 import { FUND_CYCLE_COLLECTION, MAX_CYCLE_NOTE_CHARS, type CycleMonth, type FundCycle } from '../../data/fundCycle';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
@@ -27,6 +27,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  applied.mockClear();
   await act(async () => root?.unmount());
   root = null;
   container.remove();
@@ -52,9 +53,12 @@ const field = (label: string): HTMLInputElement | HTMLSelectElement => {
   return el;
 };
 
+/** 欄へ入れる口に渡された計画 (親の代わり)。 */
+const applied = vi.fn<(target: FundPlan) => void>();
+
 async function mount(start = '', today = '2027-08-10', over: Partial<FundPlan> = {}, result: FundPlanResult = RESULT): Promise<void> {
   root = createRoot(container);
-  await act(async () => root!.render(createElement(FundCyclePanel, { plan: { ...planOf(start), ...over }, rates: RATES, result, today })));
+  await act(async () => root!.render(createElement(FundCyclePanel, { plan: { ...planOf(start), ...over }, rates: RATES, result, today, onApply: applied })));
   await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
 }
 
@@ -302,5 +306,63 @@ describe('3 年後の目標までの進み具合', () => {
     expect(lines()[1]).toMatch(/^目標の 300 万円に [0-9,]+ 万円足りません。$/);
     expect(lines()[2]).toMatch(/^この調子から目標に届くには、売上をさらに \d+% 増やすか、人件費と経費をさらに \d+% 減らすことが要ります。/);
     expect(q('[data-goal-track-chart] [data-line-chart]')).toBeNull();
+  });
+  it('利益の目標: いまの調子では足りないとき、届く道ごとに、数字を計画の欄へ入れるボタンを出す', async () => {
+    const over = { goalKind: 'profit', goal: 300 };
+    const base = { ...planOf(), ...over };
+    await mount('', '2027-08-10', over, computeFundPlan(base, RATES));
+    const buttons = (): (string | undefined)[] => all('[data-goal-track-apply-route]').map((e) => e.dataset.goalTrackApplyRoute);
+    // 実績が無い間は、出さない。
+    expect(buttons()).toEqual([]);
+    await set('売上の実績 (万円)', '121.35');
+    // 届く見込みのときも、出さない。
+    expect(buttons()).toEqual([]);
+    await set('売上の実績 (万円)', '64.72');
+    expect(buttons()).toEqual(['sales', 'costs']);
+    expect(all('[data-goal-track-apply-route]').map((e) => [e.textContent, e.getAttribute('aria-label')])).toEqual([
+      ['売上を増やす道を欄に入れる', 'いまの調子から「売上を増やす」道の数字を計画の欄に入れる'],
+      ['人件費と経費を減らす道を欄に入れる', 'いまの調子から「人件費と経費を減らす」道の数字を計画の欄に入れる'],
+    ]);
+    expect(text('[data-goal-track-apply]')).toContain('保存するまで、計画は変わりません。');
+    await click('[data-goal-track-apply-route="costs"]');
+    expect(applied).toHaveBeenCalledTimes(1);
+    const target = applied.mock.calls[0]![0];
+    // 売上は 8 割の調子に置き直し (600 → 480)、人件費と経費を減らした計画。3 年目の利益は目標以上。
+    expect([target.salesReduced1, target.labor1 < base.labor1, target.other1 < base.other1]).toEqual([480, true, true]);
+    expect(computeFundPlan(target, RATES).years[2]!.afterTax).toBeGreaterThanOrEqual(300);
+    // 親が計画を変えていない間は、入れたとは言わない。
+    expect(q('[data-goal-track-applied]')).toBeNull();
+  });
+
+  it('利益の目標: 欄に入れた数字が計画の欄に在る間だけ、入れたことを言う', async () => {
+    const start: FundPlan = { ...planOf(), goalKind: 'profit', goal: 300 };
+    let setPlan: (p: FundPlan) => void = () => undefined;
+    function Parent(): ReactElement {
+      const [plan, set] = useState(start);
+      setPlan = set;
+      return createElement(FundCyclePanel, { plan, rates: RATES, result: computeFundPlan(plan, RATES), today: '2027-08-10', onApply: set });
+    }
+    root = createRoot(container);
+    await act(async () => root!.render(createElement(Parent)));
+    await settleUntil(() => q('[data-cycle-save]') !== null, '輪の欄が開く');
+    await set('売上の実績 (万円)', '64.72');
+    expect(q('[data-goal-track-applied]')).toBeNull();
+    await click('[data-goal-track-apply-route="sales"]');
+    expect(text('[data-goal-track-applied]')).toBe('上の計画の欄に入れました。数字を確かめて、計画を保存すると、次の輪からこの計画と比べます。');
+    expect(q('[data-goal-track-applied]')!.getAttribute('role')).toBe('status');
+    // いまの調子の見込みは、足りないまま (計画だけが、目標に届く数字になった)。
+    expect(lines()[1]).toMatch(/^目標の 300 万円に [0-9,]+ 万円足りません。$/);
+    // 計画の欄の数字を、その後に変えたら、言わない。
+    const k = FUND_PLAN_NUMBER_KEYS[0]!;
+    await act(async () => setPlan({ ...start, [k]: start[k] + 1 }));
+    expect(q('[data-goal-track-applied]')).toBeNull();
+  });
+
+  it('現金の目標では、欄に入れるボタンを出さない', async () => {
+    await mount('2027-04', '2027-08-10', { goal: 2000 });
+    await set('売上の実績 (万円)', '50');
+    await set('月末の現金の実績 (万円)', '100');
+    expect(q('[data-goal-track]')).not.toBeNull();
+    expect(q('[data-goal-track-apply]')).toBeNull();
   });
 });
