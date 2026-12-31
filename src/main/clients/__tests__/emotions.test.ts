@@ -720,6 +720,17 @@ describe('ACTIONS["analyze-text"] — 送り先と中身', () => {
     expect(tagged.excerpt).toBe(`[Slack #general] ${'あ'.repeat(80)}`);
   });
 
+  it('★ 端末に残せる大きさに達していたら、記録を断り、古い記録を消さない。読み出しと全消去は通る', async () => {
+    const day = (i: number): string => new Date(Date.UTC(2016, 0, 1) + i * 86_400_000).toISOString().slice(0, 10);
+    const moods = Array.from({ length: 1300 }, (_, i) => ({ date: day(i), score: 3, note: 'あ'.repeat(2000) }));
+    await fs.writeFile(storeFile(), JSON.stringify({ moods, analyses: [] }));
+    await expect(ACTIONS['log-mood']!({ token: '', payload: { score: 3, date: '2026-01-01' } })).rejects.toThrow('これまでの記録は消していません');
+    expect((await fetchEmotionsSnapshot({ token: '' })).past.moods).toHaveLength(1300);
+    await ACTIONS['clear-history']!({ token: '', payload: {} });
+    await ACTIONS['log-mood']!({ token: '', payload: { score: 3, date: '2026-01-01' } });
+    expect((await readStored()).moods).toHaveLength(1);
+  });
+
   it('上限を超えたら古い解析から捨てる', async () => {
     const analyses = Array.from({ length: MAX_ANALYSES }, (_, i) => analysisFixture(`old${i}`));
     await seed({ moods: [], analyses });

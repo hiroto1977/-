@@ -94,12 +94,12 @@ export function periodSpan(months: readonly string[], by: LinkedPeriod, back = 0
   const all: string[] = [];
   // 記録が 1 つも無ければ、最初も最後も無い (比べても成り立たないので、1 度も回らない)。
   for (let k = sorted[0] as string; k <= (sorted[sorted.length - 1] as string); k = nextPeriod(k, by)) all.push(k);
-  const spans: { periods: readonly string[]; cut: number; after: number }[] = [];
-  for (let end = all.length; end > 0; end -= LINKED_MONTHS_MAX) {
+  const spans = Array.from({ length: Math.ceil(all.length / LINKED_MONTHS_MAX) }, (_, i) => {
+    const after = i * LINKED_MONTHS_MAX;
+    const end = all.length - after;
     const cut = Math.max(0, end - LINKED_MONTHS_MAX);
-    const periods = all.slice(cut, end);
-    if (periods.some((k) => sorted.includes(k))) spans.push({ periods, cut, after: all.length - end });
-  }
+    return { periods: all.slice(cut, end), cut, after };
+  }).filter((s) => s.periods.some((k) => sorted.includes(k)));
   const at = Math.min(back, spans.length - 1);
   const hit = spans[at];
   return hit === undefined ? { periods: [], cut: 0, after: 0, back: 0 } : { ...hit, back: at };

@@ -204,6 +204,8 @@ describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
   it('計画に入れた額をそのまま並べる (売上は並べない)。仕入れは売上 × 原価率。借入は返済と利息の合計', () => {
     const s = fundPlanSource({ ...FUND_PLAN_EXAMPLE, salesReduced1: 600, salesStandard1: 33, costPct: 35, labor1: 240, other1: 120, repay1: 5, interest1: 7 })!;
     expect(s.id).toBe('own-fund-plan');
+    // 年で決まっている題材は、期間を動かせない。
+    expect([s.older, s.newer, s.back, s.range]).toEqual([0, 0, 0, '']);
     expect(s.label).toBe('自分の計画: 3年の資金計画のお金の出ていく先 (年ごと)');
     expect(s.description).toBe('「3年の資金計画」に保存した計画の、年ごとのお金の出ていく先 (計画に入れた額・税込み)。仕入れは売上 × 原価率。税金と設備の投資は入れていません。');
     expect(s.unit).toBe('万円');

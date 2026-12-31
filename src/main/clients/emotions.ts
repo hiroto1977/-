@@ -120,8 +120,13 @@ async function readStore(opts: { forWrite?: boolean } = {}): Promise<EmotionsSto
       '保存された記録の一部を読めませんでした。上書きすると失われるため、記録を中止しました。「履歴を消去」で作り直せます。',
     );
   }
-  const store = { moods: moods.items as MoodEntry[], analyses: analyses.items as AnalysisEntry[] };
-  if (opts.forWrite) assertEmotionsRoom(store);
+  return { moods: moods.items as MoodEntry[], analyses: analyses.items as AnalysisEntry[] };
+}
+
+/** 記録を足すための読み: 読めない物が在るときに加えて、残せる大きさに達しているときも断る (消す側はここを通らない —— 空ける手まで塞がない)。 */
+async function readStoreForAdd(): Promise<EmotionsStore> {
+  const store = await readStore({ forWrite: true });
+  assertEmotionsRoom(store);
   return store;
 }
 
@@ -227,7 +232,7 @@ async function logMoodUnchained(ctx: ActionContext): Promise<ActionData<'emotion
   // 保存され、2026/05/01 は今日の記録に化けていた)。
   const finalDate = date == null ? todayLocal() : date;
   if (!isCalendarDate(finalDate)) throw new Error(calendarDateMessage('date'));
-  const store = await readStore({ forWrite: true });
+  const store = await readStoreForAdd();
   // Replace today's entry if it exists, else append.
   const idx = store.moods.findIndex((m) => m.date === finalDate);
   // note の上限。当初「ブラウザ版だけが持っていた」と書いたが**それは誤り**で、
@@ -322,11 +327,11 @@ async function analyzeText(ctx: ActionContext): Promise<ActionData<'emotions/ana
   // 保存できない保存先なら**送る前に**断る。断るのが保存の直前だと、本文は Anthropic へ渡り
   // API 呼び出しも済んだ後で捨てることになる (2026-09-05 まではそうだった)。
   // 送っている間に壊れる分は、保存の直前でもう一度読んで断る (下)。
-  await readStore({ forWrite: true });
+  await readStoreForAdd();
 
   // 先に LiteLLM の fast。届かなければ従来の高速 Claude。
   const result = await runLocalThenAnthropic({
-    purpose: purposeForEmotionSource(typeof source === 'string' ? source : undefined),
+    purpose: purposeForEmotionSource(source),
     request: {
       system: ANALYZE_SYSTEM,
       messages: [{ role: 'user', content: text }],
@@ -355,7 +360,7 @@ async function analyzeText(ctx: ActionContext): Promise<ActionData<'emotions/ana
 
   // 読む → 直す → 書く を鎖の中で (T-078)。外で読むと、同時の記録・解析・消去が互いの変更を消す。
   return emotionsWrites(async () => {
-    const store = await readStore({ forWrite: true });
+    const store = await readStoreForAdd();
     store.analyses.unshift(entry);
     // 上と同じ理由 — `slice(0, MAX)` は短い配列に対しては恒等。
     store.analyses = store.analyses.slice(0, MAX_ANALYSES);
