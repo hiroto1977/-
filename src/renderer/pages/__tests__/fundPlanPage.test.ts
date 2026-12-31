@@ -10,7 +10,7 @@ import { FundPlanPage } from '../FundPlanPage';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
 import { getRecordStore } from '../../data/store';
 import { FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, type FundPlan } from '../../data/fundPlan';
-import { GOAL_MIX_KEY } from '../../data/fundGoalMixStore';
+import { GOAL_MIX_KEY, GOAL_SPREAD_KEY } from '../../data/fundGoalMixStore';
 import { PARAMETER_OVERRIDES_COLLECTION } from '../../data/parameterOverrides';
 import { FUND_PLAN_NOTES, FUND_PLAN_SCENARIOS } from '../../../shared/fundPlanGuide';
 import { resetRecordStore } from '../../__tests__/recordStoreHarness';
@@ -379,6 +379,25 @@ describe('3年後の目標から逆算する', () => {
     expect(field('標準の売上 1年目').value).toBe(before[0]);
     expect(Number(field('標準の売上 3年目').value)).toBeGreaterThan(Number(before[1]));
     expect(text('[data-goal-headline]')).toContain('届いています');
+  });
+
+  it('選んだ年ごとの動かし方は端末に残り、開き直しても同じ。残せないときは欄の下がそう言う', async () => {
+    await seedPlan();
+    await mount();
+    await set('目標の額 (万円)', '1000');
+    expect(q('[data-goal-spread-note]')).toBeNull();
+    await set('年ごとの動かし方', 'ramp');
+    expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('ramp');
+    await act(async () => root!.unmount());
+    await mount();
+    await set('目標の額 (万円)', '1000');
+    expect((q('[data-goal-spread]') as HTMLSelectElement).value).toBe('ramp');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    await set('年ごとの動かし方', 'later');
+    expect(text('[data-goal-spread-note]')).toContain('年ごとの動かし方を、この端末に残せていません。');
+    expect((q('[data-goal-spread]') as HTMLSelectElement).value).toBe('later');
   });
 
   it('★ 混ぜる道で、人件費と経費を減らす割合を決めると、その分を減らしたうえで売上を増やす数字に変わり、欄へ入れられる', async () => {

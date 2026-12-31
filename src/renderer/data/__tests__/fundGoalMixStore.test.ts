@@ -4,11 +4,12 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MAX_TYPED_CUT, MAX_TYPED_UP, MIX_CUTS, MIX_UPS, mixTypedValue, mixUpValue, typedMix } from '../fundGoal';
-import { DEFAULT_GOAL_MIX, GOAL_MIX_KEY, loadGoalMix, sanitizeGoalMix, saveGoalMix } from '../fundGoalMixStore';
+import { DEFAULT_GOAL_MIX, GOAL_MIX_KEY, GOAL_SPREAD_KEY, loadGoalMix, loadGoalSpread, sanitizeGoalMix, saveGoalMix, saveGoalSpread } from '../fundGoalMixStore';
 
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.removeItem(GOAL_MIX_KEY);
+  localStorage.removeItem(GOAL_SPREAD_KEY);
 });
 
 describe('sanitizeGoalMix', () => {
@@ -92,5 +93,34 @@ describe('load / save', () => {
     });
     const w = saveGoalMix('10');
     expect(w.ok).toBe(false);
+  });
+});
+
+describe('年ごとの動かし方', () => {
+  it('書いた物を読める。無い・壊れた値は「どの年も同じ割合」', () => {
+    expect(GOAL_SPREAD_KEY).toBe('servicehub.fundGoal.spread.v1');
+    expect(loadGoalSpread()).toEqual({ spread: 'even', note: null });
+    expect(saveGoalSpread('ramp')).toEqual({ ok: true });
+    expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('ramp');
+    expect(loadGoalSpread()).toEqual({ spread: 'ramp', note: null });
+    localStorage.setItem(GOAL_SPREAD_KEY, '<script>');
+    expect(loadGoalSpread()).toEqual({ spread: 'even', note: null });
+    saveGoalSpread('kaizen');
+    expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('even');
+  });
+
+  it('保存領域が読めなければ理由を返す。書けなければ成否で返す', () => {
+    localStorage.setItem(GOAL_SPREAD_KEY, 'ramp');
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    const r = loadGoalSpread();
+    expect(r.spread).toBe('even');
+    expect(r.note).toEqual(expect.stringMatching(/./));
+    get.mockRestore();
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    expect(saveGoalSpread('later').ok).toBe(false);
   });
 });

@@ -41,6 +41,7 @@ export function FundGoalPanel({
   onMix,
   onSpread,
   mixNote = null,
+  spreadNote = null,
 }: {
   answer: GoalAnswer;
   base: FundPlan;
@@ -51,6 +52,8 @@ export function FundGoalPanel({
   onSpread: (value: string) => void;
   /** 割合の決め方を端末から読めなかった・端末に残せなかった理由 (無ければ `null`)。決め方そのものは面に残る。 */
   mixNote?: string | null;
+  /** 年ごとの動かし方を端末から読めなかった・端末に残せなかった理由 (無ければ `null`)。 */
+  spreadNote?: string | null;
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
   const typed = answer.mixTyped;
@@ -80,6 +83,11 @@ export function FundGoalPanel({
               ))}
             </select>
           </label>
+          {spreadNote !== null && (
+            <p role="status" data-goal-spread-note style={NOTE}>
+              年ごとの動かし方を、この端末に残せていません。{spreadNote}
+            </p>
+          )}
           <div style={GRID}>
             {answer.routes.map((route) => (
               <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={heldRoute(route) ? 'held' : route.reachable ? 'yes' : 'no'}>

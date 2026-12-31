@@ -25,7 +25,7 @@ if (typeof window !== 'undefined' && typeof window.history !== 'undefined') {
  */
 import { afterEach } from 'vitest';
 
-const SETUP_CLEARED_KEYS = ['servicehub.consumptionInputs.v1', 'servicehub.dailyCheckRest.v1', 'servicehub.charts.period.v1', 'servicehub.fundCycle.mode.v1', 'servicehub.fundGoal.mix.v1'] as const;
+const SETUP_CLEARED_KEYS = ['servicehub.consumptionInputs.v1', 'servicehub.dailyCheckRest.v1', 'servicehub.charts.period.v1', 'servicehub.fundCycle.mode.v1', 'servicehub.fundGoal.mix.v1', 'servicehub.fundGoal.spread.v1'] as const;
 
 afterEach(() => {
   try {
