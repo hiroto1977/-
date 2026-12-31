@@ -141,6 +141,12 @@ describe('solveGoal —— 逆算', () => {
     expect(r.plan.own).toBe(500 + MAX_ADDED_FUNDS);
   });
 
+  it('二分探索の途中の点でちょうど届く目標は、その点を採る (1 万円も余分に足さない)', () => {
+    // 足す資金の幅 0〜10 万の、最初の半分の点 (5 万)。
+    const half = 500 + MAX_ADDED_FUNDS / 2;
+    expect(route(solved({ goal: cash3(planOf({ own: half })) }), 'funds').plan.own).toBe(half);
+  });
+
   it('欄のマイナス・読めない数は 0 として動かす', () => {
     const r = route(solved({ goal: 1000, own: -50 }), 'funds');
     expect(r.plan.own).toBeGreaterThan(0);

@@ -28,7 +28,7 @@ export const MAX_SALES_FACTOR = 20;
 /** 足す資金の天井 (万円)。 */
 export const MAX_ADDED_FUNDS = 100_000;
 /** 二分探索の回数 (幅 10 万を 0.001 より細かくする)。 */
-const STEPS = 30;
+const HALVINGS: readonly number[] = new Array<number>(30).fill(0);
 
 const SALES_KEYS: readonly FundPlanNumberKey[] = YEARS.flatMap((y): FundPlanNumberKey[] => [`salesReduced${y}`, `salesStandard${y}`]);
 const COST_KEYS: readonly FundPlanNumberKey[] = YEARS.flatMap((y): FundPlanNumberKey[] => [`labor${y}`, `other${y}`]);
@@ -96,7 +96,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates): GoalAnswer | null 
     const most = measure(top);
     if (most.reached < goal) return { key, reachable: false, plan: top, ...most };
     let [lo, up] = [0, hi];
-    for (let i = 0; i < STEPS; i++) {
+    for (const _ of HALVINGS) {
       const mid = (lo + up) / 2;
       if (measure(make(p, mid)).reached >= goal) up = mid;
       else lo = mid;
@@ -107,8 +107,9 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates): GoalAnswer | null 
   return { kind, goal, current, met, routes };
 }
 
+const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
-  YEARS.map((y) => keys(y).reduce((a, k) => a + nonNeg(p[k]), 0));
+  YEARS.map((y) => total(keys(y).map((k) => nonNeg(p[k]))));
 const three = (xs: readonly number[]): string => xs.map((v) => manText(v)).join('・');
 const pct = (now: number, before: number): string => `${Math.round((now / before - 1) * 100)}%`;
 
@@ -120,7 +121,6 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
   const lines: string[] = [];
   if (route.key === 'sales') {
     const [before, after] = [yearly(base, (y) => [`salesReduced${y}`, `salesStandard${y}`]), yearly(plan, (y) => [`salesReduced${y}`, `salesStandard${y}`])];
-    const total = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
     lines.push(
       total(before) === 0
         ? '売上の欄がどれも 0 なので、倍率では求められません。先に、おおよその売上を入れてください。'
