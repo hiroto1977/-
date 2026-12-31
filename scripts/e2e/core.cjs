@@ -2174,6 +2174,23 @@ async function fundPlanSuite(browser) {
   ok(cycleCharts === 4, `fundPlan: 輪の 4 つの図 (折れ線・棒・円・レーダー) が描かれる (実際 ${cycleCharts} つ)`);
   const cycleWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-cycle] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(cycleWide === 0, `fundPlan: 輪の面が幅 360px で右へはみ出さない (実際 ${cycleWide} 件)`);
+  // ホームの「今やること」(2026-12-31): 終わった月の輪が途中なら、止まっている月と次に入れる物を言う。
+  // 1 か月目を 2 か月前に置く (今日は 3 か月目 = 2 か月目は終わった月)。2 か月目は実績だけ入れて保存する。
+  const now = new Date();
+  const first = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+  await page.getByLabel('1 か月目 (開業の月)').fill(`${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}`);
+  await page.locator('[data-fund-save]').click();
+  await page.waitForSelector('[data-fund-saved]', { timeout: 15000 });
+  await page.locator('[data-cycle-save]').click();
+  await page.waitForSelector('[data-cycle-saved]', { timeout: 15000 });
+  await gotoService(page, '#home', '[data-next-action="fund-cycle-stalled"]');
+  const stalled = await page.locator('[data-next-action="fund-cycle-stalled"]').innerText();
+  ok(stalled.includes('の輪が止まっています') && stalled.includes('次は「計画との差の理由を書く」です'), `fundPlan: ホームの「今やること」に、止まっている輪と次に入れる物が出る (実際 ${stalled.replace(/\s+/g, ' ').slice(0, 80)})`);
+  const stalledWide = await page.evaluate(() => [...document.querySelectorAll('[data-next-action="fund-cycle-stalled"] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(stalledWide === 0, `fundPlan: 輪の知らせが幅 360px で右へはみ出さない (実際 ${stalledWide} 件)`);
+  await page.locator('[data-next-action="fund-cycle-stalled"] button').first().click();
+  await page.waitForSelector('[data-fund-sheet-open]', { timeout: 15000 });
+  ok(true, 'fundPlan: 輪の知らせを押すと、資金計画の画面へ移る');
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7092,7 +7109,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 14],
+    ['fundPlan', fundPlanSuite, 17],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

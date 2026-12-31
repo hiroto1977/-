@@ -18,6 +18,7 @@ import type { ServiceId } from '../../shared/serviceId';
 import { assignmentImbalanceNote, overStatutoryNote, type AssignmentLoad } from '../../shared/workAssignment';
 import { effectiveClaimLevel } from './claimCases';
 import type { DailyCheckGap } from './dailyChecks';
+import type { CycleStall } from './fundCycle';
 import { MAX_PROJECT_NAME_CHARS, type ProjectBudgetAlert, type ProjectDueAlert, type ProjectIssueAlert } from './projects';
 import { displayField } from '../../shared/apiResponse';
 import { permitDaysText, type FoodPermitAlert } from './foodBusiness';
@@ -155,6 +156,8 @@ export interface NextActionInputs {
   readonly projectIssues: ProjectIssueAlert | null;
   /** 使ったお金が予算を超えたプロジェクト (`projectBudgetAlert`。無ければ `null`)。 */
   readonly projectBudget: ProjectBudgetAlert | null;
+  /** 資金計画の、終わった月の輪の止まり (`fundCycle.ts` の `cycleStall`。止まっていなければ `null`)。 */
+  readonly fundCycle: CycleStall | null;
 }
 
 export interface NextActions {
@@ -462,7 +465,9 @@ function projectsDue(i: NextActionInputs): NextAction | null {
   };
 }
 
-const projectName = (v: string): string => displayField(v, MAX_PROJECT_NAME_CHARS) || '(名前が読めません)';
+function projectName(v: string): string {
+  return displayField(v, MAX_PROJECT_NAME_CHARS) || '(名前が読めません)';
+}
 
 /** プロジェクトの困りごとの、対応の期限 (過ぎた・今日)。 */
 function projectIssuesDue(i: NextActionInputs): NextAction | null {
@@ -492,6 +497,19 @@ function projectsOverBudget(i: NextActionInputs): NextAction | null {
   };
 }
 
+/** 資金計画の輪 (計画と実績) の止まり。やめ方も言う —— 言わないと、いつまでも出続ける。 */
+function fundCycleStalled(i: NextActionInputs): NextAction | null {
+  const c = i.fundCycle;
+  if (c === null) return null;
+  return {
+    id: 'fund-cycle-stalled',
+    level: 'soon',
+    title: `資金計画の ${c.label} の輪が止まっています`,
+    why: `次は「${c.next}」です。回し終えると、次の月の輪へ進みます。輪を回さないなら、資金計画の「1 か月目 (開業の月)」を空にすると、ここに出ません。`,
+    target: 'fund-plan',
+  };
+}
+
 /** 規則 (上が先)。順位はこの並びで決まる。 */
 const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   claimHarassment,
@@ -508,6 +526,7 @@ const RULES: readonly ((i: NextActionInputs) => NextAction | null)[] = [
   projectsOverBudget,
   backup,
   monthCloseLeft,
+  fundCycleStalled,
   deadlineSoon,
   foodPermitSoon,
   dailyCheckToday,

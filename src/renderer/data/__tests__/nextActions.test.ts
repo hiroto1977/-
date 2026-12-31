@@ -78,6 +78,7 @@ const QUIET: NextActionInputs = {
   projectDue: null,
   projectIssues: null,
   projectBudget: null,
+  fundCycle: null,
 };
 
 const ROSTER = [
@@ -868,6 +869,7 @@ describe('順位と上限', () => {
       ...ids({ projectDue: { over: 1, today: 0, task: 'a', project: 'b' } }),
       ...ids({ projectIssues: { over: 1, today: 0, issue: 'a', project: 'b' } }),
       ...ids({ projectBudget: { projects: 1, project: 'b', over: 1 } }),
+      ...ids({ fundCycle: { t: 2, label: '2027年5月', next: 'a' } }),
     ]);
     expect([...seen].sort()).toEqual([
       'assignments-over',
@@ -880,6 +882,7 @@ describe('順位と上限', () => {
       'deadline-soon',
       'food-permit-now',
       'food-permit-soon',
+      'fund-cycle-stalled',
       'goal-before',
       'goal-behind',
       'goal-capacity-short',
@@ -948,6 +951,31 @@ describe('プロジェクト —— 困りごとの対応の期限と、予算�
   });
 });
 
+describe('資金計画の輪の止まり', () => {
+  it('「早めに」で出し、止まっている月・次に入れる物・やめ方を言う。押すと資金計画へ移る', () => {
+    expect(run({ fundCycle: { t: 2, label: '2027年5月', next: '計画との差の理由を書く' } }).actions).toEqual([
+      {
+        id: 'fund-cycle-stalled',
+        level: 'soon',
+        title: '資金計画の 2027年5月 の輪が止まっています',
+        why: '次は「計画との差の理由を書く」です。回し終えると、次の月の輪へ進みます。輪を回さないなら、資金計画の「1 か月目 (開業の月)」を空にすると、ここに出ません。',
+        target: 'fund-plan',
+      },
+    ]);
+  });
+
+  it('順位: 月の締めのすぐ後。止まっていなければ出さない', () => {
+    expect(ids({ fundCycle: null })).toEqual([]);
+    expect(
+      ids({
+        dailyCheck: { items: 3, lastDate: '2026-12-16', days: 1 },
+        fundCycle: { t: 2, label: '2か月目', next: 'a' },
+        projectBudget: { projects: 1, project: 'b', over: 1 },
+      }),
+    ).toEqual(['projects-over-budget', 'fund-cycle-stalled', 'daily-check']);
+  });
+});
+
 describe('定型・定量・判断の仕分け', () => {
   const falling = (streak: number, dropFromPeakPct: number | null): DeclineStreak => ({ streak, hasSeries: true, latest: 80, peak: 100, dropFromPeakPct });
 
@@ -958,6 +986,7 @@ describe('定型・定量・判断の仕分け', () => {
     'projects-due': ['routine', null],
     'projects-issues-due': ['routine', null],
     'projects-over-budget': ['measure', '予算と使ったお金の差'],
+    'fund-cycle-stalled': ['routine', null],
     'deadline-now': ['routine', null],
     'deadline-soon': ['routine', null],
     'food-permit-now': ['routine', null],
@@ -986,7 +1015,7 @@ describe('定型・定量・判断の仕分け', () => {
       expect([id, nextActionKind(id), nextActionMeasure(id)]).toEqual([id, kind, measure]);
     }
     const count = (k: string): number => Object.values(KINDS).filter(([kind]) => kind === k).length;
-    expect([count('measure'), count('judge'), count('routine')]).toEqual([8, 2, 16]);
+    expect([count('measure'), count('judge'), count('routine')]).toEqual([8, 2, 17]);
   });
 
   it('★ 定量は必ず見る数字を名乗り、定量でなければ名乗らない (両方向)', () => {
@@ -1000,7 +1029,7 @@ describe('定型・定量・判断の仕分け', () => {
     const literal = [...src.matchAll(/\bid: '([a-z-]+)'/g)].map((m) => m[1]);
     const found = new Set([...literal, 'deadline-now', 'deadline-soon', 'food-permit-now', 'food-permit-soon']);
     // 針が生きていること: 素の字面の id は 19 個 (deadline と食品の許可はテンプレートで組む)。
-    expect(literal).toHaveLength(22);
+    expect(literal).toHaveLength(23);
     expect(src).toContain('id: `deadline-${level}`');
     expect(src).toContain('id: `food-permit-${level}`');
     expect([...found].sort()).toEqual(Object.keys(KINDS).sort());
@@ -1067,7 +1096,7 @@ describe('★ 読み直しても同じ答え (直下の値をすべて主張す�
       NEXT_ACTIONS_EMPTY_NOTE: '今すぐやることは見つかりませんでした。',
       NEXT_ACTIONS_SCOPE_NOTE:
         'この一覧は、端末の中の記録 (苦情の記録・セキュリティ診断・粗利の目標と見込み・水耕栽培の試算・月の締め・士業への相談・KPI 実績と改善サイクル・期限のカレンダー・見張りアシスタントの週ごとの数字・業務の割当・売上の記録・食品の営業許可と届出の期限・毎日の点検の記録・プロジェクトのタスクの期限) だけを見て並べています。ここに出ない用事までは分かりません。',
-      NEXT_ACTION_RULE_COUNT: 24,
+      NEXT_ACTION_RULE_COUNT: 25,
     });
     expect(Object.isFrozen(m.NEXT_ACTION_LEVEL_LABEL)).toBe(true);
     expect(Object.isFrozen(m.NEXT_ACTION_KIND_LABEL)).toBe(true);

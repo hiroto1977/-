@@ -115,7 +115,7 @@
 
 まだやっていないこと:
 
-- ホームの「今やること」に、輪の止まり (先月の実績がまだ・途中の輪) を出すこと。
+- ホームの「今やること」の輪の止まり (2026-12-31 に足した) が見るのは、途中の輪と、最後に入れた月の次の月だけ。間を飛ばした月 (入れずに先へ進んだ月) は知らせない。輪を 1 度も回していない計画にも知らせない。
 - 呼び方 (PDCA / OODA) の選びは、端末に残していない (開くたびに PDCA)。
 - 計画を直したとき、前の計画との差は残らない (比べる相手は、いつも今の計画)。
 - 「可視化」の画面の題材には、まだ入れていない。
@@ -24382,7 +24382,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 定義が在る構文上の量である。**訂正ではなく、別の量への置き換え。**
 
 <!-- zero-fold-census:begin — scripts/zero-fold-census.cjs が生成する。手で編集しない (再生成は引数なしの node scripts/zero-fold-census.cjs。npm run lint:zero-fold は check だけ) -->
-合計 **128 ファイル / 357 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
+合計 **128 ファイル / 358 件**（構文上の数。正しい 0 と本物の欠陥の両方を含む）
 
 | ファイル | 構文上の 0 倒し |
 | --- | ---: |
@@ -24401,6 +24401,7 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/main/clients/business.ts` | 5 |
 | `src/main/clients/linux.ts` | 5 |
 | `src/renderer/data/cashflowDebtService.ts` | 5 |
+| `src/renderer/data/fundCycle.ts` | 5 |
 | `src/renderer/data/linkedSources.ts` | 5 |
 | `src/renderer/library/library.ts` | 5 |
 | `src/renderer/pages/VillagePage.tsx` | 5 |
@@ -24411,7 +24412,6 @@ aov: totalOrders > 0 ? totalAmount / totalOrders : 0,
 | `src/renderer/data/charts.ts` | 4 |
 | `src/renderer/data/connectionStatus.ts` | 4 |
 | `src/renderer/data/emotionInsights.ts` | 4 |
-| `src/renderer/data/fundCycle.ts` | 4 |
 | `src/renderer/data/members.ts` | 4 |
 | `src/renderer/data/overview.ts` | 4 |
 | `src/shared/depreciation.ts` | 4 |

@@ -34,6 +34,8 @@ import { DAILY_CHECK_ITEMS_COLLECTION, DAILY_CHECK_LOGS_COLLECTION } from '../..
 import { MEMBERS_COLLECTION } from '../../data/members';
 import { WORK_ASSIGNMENTS_COLLECTION } from '../../../shared/workAssignment';
 import { SERVICES } from '../../services';
+import { FUND_CYCLE_COLLECTION } from '../../data/fundCycle';
+import { FUND_PLAN_COLLECTION, fundPlanForm, fundPlanOf } from '../../data/fundPlan';
 
 beforeAll(() => {
   (globalThis as unknown as { serviceHub: unknown }).serviceHub = {
@@ -700,6 +702,34 @@ describe('★ プロジェクト —— 困りごとの対応の期限と、予�
     await getRecordStore().insert(PROJECTS_COLLECTION, project({ status: 'paused', budget: 1 }));
     await getRecordStore().insert(PROJECT_ISSUES_COLLECTION, issue);
     await getRecordStore().insert(PROJECT_COSTS_COLLECTION, cost(500));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
+  });
+});
+
+describe('★ 資金計画の輪 —— 終わった月の輪の止まりを出す', () => {
+  const plan = (start: string) => fundPlanOf({ ...fundPlanForm(null), start });
+  const cycle = (done: boolean) => ({ months: [{ t: 1, sales: 90, cost: null, labor: null, other: null, balance: null, cause: '客数が少なかった', action: 'チラシを配る', done }] });
+
+  it('先月の輪が途中なら「早めに」で出し、押すと資金計画へ移る。やった印を付けると消える', async () => {
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, plan('2026-11'));
+    const row = await getRecordStore().insert(FUND_CYCLE_COLLECTION, cycle(false));
+    await mount('2026-12-09');
+    expect(shown()).toEqual(['security-critical', 'backup', 'fund-cycle-stalled', 'goal-before']);
+    expect(item('fund-cycle-stalled').textContent).toContain('資金計画の 2026年11月 の輪が止まっています');
+    expect(item('fund-cycle-stalled').textContent).toContain('次は「決めた事をやったら、やった印を付ける」です。');
+    const seen: string[] = [];
+    const off = onNavigate((id) => seen.push(id));
+    await act(async () => item('fund-cycle-stalled').querySelector<HTMLButtonElement>('button')!.click());
+    off();
+    expect(seen).toEqual(['fund-plan']);
+    await act(async () => void (await getRecordStore().update(row.id, cycle(true))));
+    await settleUntil(() => !shown().includes('fund-cycle-stalled'), '回し終えた後は用事が無い');
+  });
+
+  it('1 か月目の年月を決めていない計画・輪を回し始めていない計画では出さない', async () => {
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, plan(''));
+    await getRecordStore().insert(FUND_CYCLE_COLLECTION, cycle(false));
     await mount('2026-12-09');
     expect(shown()).toEqual(['security-critical', 'backup', 'goal-before']);
   });
