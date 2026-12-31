@@ -22,6 +22,8 @@ import {
   goalHeadline,
   goalMetric,
   goalRouteLines,
+  MIX_CUTS,
+  sanitizeMixCut,
   solveGoal,
   type GoalAnswer,
   type GoalRoute,
@@ -130,6 +132,68 @@ describe('solveGoal —— 逆算', () => {
     expect(solved({ goal: 1200, goalKind: 'profit' }).routes.map((x) => [x.key, x.reachable])).toEqual([['sales', true], ['costs', false], ['both', true]]);
   });
 
+  it('混ぜる道の、費用を減らす割合の選択肢。知らない値は「売上と同じ割合」(null)', () => {
+    expect(MIX_CUTS).toEqual([5, 10, 15, 20, 30, 40, 50]);
+    for (const c of MIX_CUTS) expect([sanitizeMixCut(c), sanitizeMixCut(String(c))]).toEqual([c, c]);
+    for (const raw of [null, undefined, '', 0, 7, '7', 100, '5 ', '05', 0.05, {}, ['5'], [5], true]) expect(sanitizeMixCut(raw)).toBeNull();
+  });
+
+  it('★ 混ぜる道: 費用を減らす割合を決めると、その分を減らしたうえで、売上を増やす割合を求める', () => {
+    const cutOf = (over: Partial<FundPlan>, cut: unknown): GoalAnswer => solveGoal(planOf(over), RATES, cut) as GoalAnswer;
+    const nums = (r: GoalRoute): number[][] => [
+      [r.plan.salesReduced1, r.plan.salesReduced2, r.plan.salesReduced3, r.plan.salesStandard1, r.plan.salesStandard2, r.plan.salesStandard3],
+      [r.plan.labor1, r.plan.labor2, r.plan.labor3, r.plan.other1, r.plan.other2, r.plan.other3],
+    ];
+    // 決めない (null・知らない値) なら、売上と同じ割合 (今までと同じ答え)。
+    const same = nums(route(solved({ goal: 1000 }), 'both'));
+    expect(same).toEqual([[652, 977, 1194, 652, 869, 1086], [439, 548, 658, 274, 301, 329]]);
+    for (const raw of [null, 7, '', 0]) {
+      const a = cutOf({ goal: 1000 }, raw);
+      expect([a.mixCut, nums(route(a, 'both'))]).toEqual([null, same]);
+    }
+    expect(solved({ goal: 1000 }).mixCut).toBeNull();
+    // 5% 減らすと決める: 費用は 5% 減 (切り捨て)・売上は 12% 増で届く (同じ割合の 9% より多い)。
+    const five = cutOf({ goal: 1000 }, 5);
+    expect(five.mixCut).toBe(5);
+    expect(nums(route(five, 'both'))).toEqual([[671, 1006, 1229, 671, 894, 1118], [456, 570, 684, 285, 313, 342]]);
+    expect([route(five, 'both').reachable, route(five, 'both').reached]).toEqual([true, expect.closeTo(1000.5, 1)]);
+    // 10% 減らすと決める (文字でも同じ): 売上は 7% 増で届く。
+    expect(nums(route(cutOf({ goal: 1000 }, 10), 'both'))).toEqual([[645, 967, 1181, 645, 859, 1074], [432, 540, 648, 270, 297, 324]]);
+    expect(nums(route(cutOf({ goal: 1000 }, '10'), 'both'))).toEqual(nums(route(cutOf({ goal: 1000 }, 10), 'both')));
+    // 混ぜる道のほかの道は、決めた割合で変わらない。
+    for (const key of ['sales', 'costs', 'funds']) expect(route(five, key)).toEqual(route(solved({ goal: 1000 }), key));
+    // 売上と費用の欄のほかは、そのまま。
+    expect({
+      ...route(five, 'both').plan,
+      salesReduced1: 600, salesReduced2: 900, salesReduced3: 1100, salesStandard1: 600, salesStandard2: 800, salesStandard3: 1000,
+      labor1: 480, labor2: 600, labor3: 720, other1: 300, other2: 330, other3: 360,
+    }).toEqual(planOf({ goal: 1000 }));
+  });
+
+  it('混ぜる道: 決めた割合で減らすだけで届くなら、売上は変えない。届かないときは、売上を 20 倍にした計画を持つ', () => {
+    const cutOf = (over: Partial<FundPlan>, cut: unknown): GoalRoute => route(solveGoal(planOf(over), RATES, cut) as GoalAnswer, 'both');
+    const alone = cutOf({ goal: 1000 }, 20);
+    expect([alone.reachable, alone.plan.salesReduced1, alone.plan.salesStandard3, alone.plan.labor1, alone.plan.other3]).toEqual([true, 600, 1000, 384, 288]);
+    expect(alone.reached).toBeCloseTo(1033.08, 2);
+    expect(alone.result).toEqual(computeFundPlan(alone.plan, RATES));
+    // ちょうど目標と同じでも、売上は変えない (30% 減らした計画の現金を、そのまま目標に置く)。
+    const exact = cash3(planOf({ labor1: 336, labor2: 420, labor3: 504, other1: 210, other2: 231, other3: 252 }));
+    expect(exact).toBeCloseTo(1251.53, 2);
+    const edge = cutOf({ goal: exact }, 30);
+    expect([edge.reachable, edge.plan.salesReduced1, edge.plan.labor1, edge.reached]).toEqual([true, 600, 336, exact]);
+    // 目標がそれより少しでも大きければ、売上を増やす。
+    expect(cutOf({ goal: exact + 1 }, 30).plan.salesReduced1).toBeGreaterThan(600);
+    // 50% まで選べる (整数で数えるので、割合の端数で 1 万円ずれない)。
+    const half = cutOf({ goal: 700, goalKind: 'profit' }, 50);
+    expect([half.plan.labor1, half.plan.labor2, half.plan.other2, half.plan.salesReduced1]).toEqual([240, 300, 165, 755]);
+    // 届かないとき。
+    const far = cutOf({ goal: 90_000 }, 20);
+    expect([far.reachable, far.plan.salesReduced1, far.plan.salesStandard3, far.plan.labor1]).toEqual([false, 12_000, 20_000, 384]);
+    expect(far.reached).toBeCloseTo(47_728.86, 2);
+    // 売上の欄に端数が在るとき: 売上は切り上げて欄に入れる。
+    expect(cutOf({ goal: 1000, salesReduced1: 600.4 }, 20).plan.salesReduced1).toBe(601);
+  });
+
   it('混ぜる道は、売上と費用の両方が 0 より大きいときだけ出す (片方が 0 なら、もう片方だけの道と同じ)', () => {
     const NO_COSTS: Partial<FundPlan> = { labor1: 0, labor2: 0, labor3: 0, other1: 0, other2: 0, other3: 0 };
     const keys = (over: Partial<FundPlan>): string[] => {
@@ -235,6 +299,24 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
       '人件費と経費を、年ごとに 780・930・1,080 万円から 713・849・987 万円へ減らします。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
     ]);
+    const cutLines = (over: Partial<FundPlan>, cut: number): readonly string[] => {
+      const a = solveGoal(planOf(over), RATES, cut) as GoalAnswer;
+      return goalRouteLines(route(a, 'both'), planOf(over), a);
+    };
+    // 費用を減らす割合を決めたときは、その割合を言う。減らすだけで届くなら、売上は変えないと言う。
+    expect(cutLines({ goal: 1000 }, 5)).toEqual([
+      '売上を 12% 増やします。年ごとに 1,342・1,900・2,347 万円 (月の平均 112・158・196 万円) です。',
+      '人件費と経費を、5% 減らすと決めて、年ごとに 780・930・1,080 万円から 741・883・1,026 万円へ減らします。',
+      '3年目の終わりの現金は 1,001 万円になります (目標 1,000 万円)。',
+    ]);
+    expect(cutLines({ goal: 1000 }, 20)).toEqual([
+      '人件費と経費を決めた割合で減らすだけで届くので、売上は変えません。',
+      '人件費と経費を、20% 減らすと決めて、年ごとに 780・930・1,080 万円から 624・744・864 万円へ減らします。',
+      '3年目の終わりの現金は 1,033 万円になります (目標 1,000 万円)。',
+    ]);
+    // 割合を決めても、費用だけの道の文は変わらない。
+    const withCut = solveGoal(planOf({ goal: 1000 }), RATES, 20) as GoalAnswer;
+    expect(goalRouteLines(route(withCut, 'costs'), planOf({ goal: 1000 }), withCut)).toEqual(lines({ goal: 1000 }, 'costs'));
     expect(lines({ goal: 90_000 }, 'both')).toEqual([
       '売上を 100% 増やします。年ごとに 2,400・3,400・4,200 万円 (月の平均 200・283・350 万円) です。',
       '人件費と経費を、年ごとに 780・930・1,080 万円から 0・0・0 万円へ減らします。',

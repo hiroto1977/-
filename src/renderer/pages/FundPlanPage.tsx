@@ -12,7 +12,7 @@ import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLates
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
-import { solveGoal } from '../data/fundGoal';
+import { solveGoal, type MixCut } from '../data/fundGoal';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
 import { useLatestForm } from '../data/useLatestForm';
 import { useParameters } from '../data/parameterOverrides';
@@ -134,7 +134,9 @@ export function FundPlanPage() {
   const result = useMemo(() => computeFundPlan(current, rates, scenario), [current, rates, scenario]);
   // 輪が比べる相手は、いつも計画どおりの数字 (「もし」を選んでも変わらない)。
   const asPlanned = useMemo(() => computeFundPlan(current, rates), [current, rates]);
-  const answer = useMemo(() => solveGoal(current, rates), [current, rates]);
+  // 混ぜる道で、人件費と経費を減らす割合を決めたときの割合 (決めなければ、売上を増やす割合と同じ)。面の状態だけに置く。
+  const [mixCut, setMixCut] = useState<MixCut | null>(null);
+  const answer = useMemo(() => solveGoal(current, rates, mixCut), [current, rates, mixCut]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
   const advice = fundPlanAdvice(current, result, rates);
   const ready = plan.ready && !blank && refused.length === 0;
@@ -251,7 +253,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMixCut={setMixCut} />
               </Section>
             )}
             <Section title="現金はどうなるか">

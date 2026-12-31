@@ -5,14 +5,25 @@
  * どの道を選ぶかは利用者が決める。欄へ入れても、保存するまで計画は変わらない。
  */
 import type { CSSProperties, ReactElement } from 'react';
-import { GOAL_ROUTE_LABELS, goalHeadline, goalRouteLines, type GoalAnswer, type GoalRoute } from '../data/fundGoal';
+import { GOAL_ROUTE_LABELS, MIX_CUTS, goalHeadline, goalRouteLines, sanitizeMixCut, type GoalAnswer, type GoalRoute, type MixCut } from '../data/fundGoal';
 import type { FundPlan } from '../data/fundPlan';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
 const CARD: CSSProperties = { border: '1px solid var(--border)', borderRadius: 8, padding: 12, background: 'var(--panel)', minWidth: 0 };
 const GRID: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 };
 
-export function FundGoalPanel({ answer, base, onApply }: { answer: GoalAnswer; base: FundPlan; onApply: (route: GoalRoute) => void }): ReactElement {
+export function FundGoalPanel({
+  answer,
+  base,
+  onApply,
+  onMixCut,
+}: {
+  answer: GoalAnswer;
+  base: FundPlan;
+  onApply: (route: GoalRoute) => void;
+  /** 混ぜる道で、人件費と経費を減らす割合を決める (null = 売上と同じ割合)。 */
+  onMixCut: (cut: MixCut | null) => void;
+}): ReactElement {
   return (
     <div data-fund-goal>
       <p role="status" data-goal-headline style={{ fontSize: 13, margin: '0 0 8px' }}>{goalHeadline(answer)}</p>
@@ -26,6 +37,23 @@ export function FundGoalPanel({ answer, base, onApply }: { answer: GoalAnswer; b
             {answer.routes.map((route) => (
               <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={route.reachable ? 'yes' : 'no'}>
                 <h4 style={{ fontSize: 13, margin: '0 0 6px' }}>{GOAL_ROUTE_LABELS[route.key]}</h4>
+                {route.key === 'both' && (
+                  <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
+                    人件費と経費を減らす割合{' '}
+                    <select
+                      data-goal-mix-cut
+                      aria-label="混ぜる道で、人件費と経費を減らす割合"
+                      value={answer.mixCut ?? ''}
+                      onChange={(e) => onMixCut(sanitizeMixCut(e.target.value))}
+                      style={{ border: '1px solid var(--control-border)', maxWidth: '100%' }}
+                    >
+                      <option value="">売上を増やす割合と同じ</option>
+                      {MIX_CUTS.map((c) => (
+                        <option key={c} value={c}>{c}% と決める</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 {goalRouteLines(route, base, answer).map((line) => (
                   <p key={line} style={{ fontSize: 13, lineHeight: 1.6, margin: '0 0 4px' }}>{line}</p>
                 ))}
