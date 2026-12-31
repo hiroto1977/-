@@ -2214,6 +2214,10 @@ async function fundPlanSuite(browser) {
   await page.locator('[data-next-action="fund-cycle-stalled"] button').first().click();
   await page.waitForSelector('[data-fund-sheet-open]', { timeout: 15000 });
   ok(true, 'fundPlan: 輪の知らせを押すと、資金計画の画面へ移る');
+  // 選んだ呼び方は端末に残る (2026-12-31): 上で OODA を選んだので、画面を開き直しても OODA のまま。
+  await page.waitForSelector('[data-cycle-mode="ooda"]', { timeout: 15000 });
+  const keptMode = await page.locator('[data-cycle-mode="ooda"]').getAttribute('aria-pressed');
+  ok(keptMode === 'true', `fundPlan: 画面を開き直しても、選んだ呼び方 (OODA) のまま (実際 aria-pressed=${keptMode})`);
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
@@ -7132,7 +7136,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 24],
+    ['fundPlan', fundPlanSuite, 25],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 6],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

@@ -16,6 +16,7 @@ import { fireReported } from '../data/deviceStoreFailure';
 import { refusalLabels, refusedFields, refusingSpecs, type NumSpec } from '../data/inputGuards';
 import { clampToCeiling } from '../../shared/inputCeiling';
 import { goalProgress, paceApplies, sameNumbers } from '../data/fundGoal';
+import { CYCLE_MODE_KEYS, loadCycleMode, saveCycleMode } from '../data/fundCycleModeStore';
 import { FUND_PLAN_MONTHS, manText, planMonthLabel, type FundPlan, type FundPlanRates, type FundPlanResult } from '../data/fundPlan';
 import {
   CYCLE_ITEMS,
@@ -70,7 +71,7 @@ const SPECS = refusingSpecs<CycleItem>('save', {
   balance: { label: '月末の現金の実績 (万円)', ...MAN },
 });
 
-const MODES = Object.keys(CYCLE_MODES) as CycleMode[];
+const MODES = CYCLE_MODE_KEYS;
 const STEP_MARK = { done: '✓', now: '▶', todo: '・' } as const;
 const STEP_WORD = { done: '済み', now: 'いまここ', todo: 'これから' } as const;
 
@@ -90,7 +91,16 @@ export function FundCyclePanel({
 }): ReactElement {
   const cycle = useLatestForm<FundCycle, FundCycleForm>(FUND_CYCLE_COLLECTION, fundCycleForm);
   const submit = useSubmitGuard();
-  const [mode, setMode] = useState<CycleMode>('pdca');
+  // 選んだ呼び方は端末に残す (2026-12-31 · `fundCycleModeStore.ts`) —— 開き直しても、前に選んだ呼び方で見る。
+  const [loadedMode] = useState(loadCycleMode);
+  const [mode, setMode] = useState<CycleMode>(loadedMode.mode);
+  // 読めなかった理由・書けなかった理由 (どちらも無ければ `null`)。選択そのものは面に残る。
+  const [modeNote, setModeNote] = useState<string | null>(loadedMode.note);
+  const chooseMode = (next: CycleMode): void => {
+    setMode(next);
+    const written = saveCycleMode(next);
+    setModeNote(written.ok ? null : written.message);
+  };
   const [picked, setPicked] = useState<number | null>(null);
   const [saved, setSaved] = useState(false);
   // 欄へ入れた計画 (その数字が欄に在る間だけ、入れたことを言う)。
@@ -143,13 +153,18 @@ export function FundCyclePanel({
       <div style={ROW}>
         <div role="group" aria-label="輪の呼び方" style={{ display: 'flex', gap: 6 }}>
           {MODES.map((k) => (
-            <button key={k} type="button" data-cycle-mode={k} aria-pressed={mode === k} className={mode === k ? 'primary' : 'ghost'} onClick={() => setMode(k)}>
+            <button key={k} type="button" data-cycle-mode={k} aria-pressed={mode === k} className={mode === k ? 'primary' : 'ghost'} onClick={() => chooseMode(k)}>
               {CYCLE_MODES[k].label}
             </button>
           ))}
         </div>
         <span data-cycle-rotations style={{ fontSize: 12 }}>回し終えた輪: {cycleRotations(months)} 回</span>
       </div>
+      {modeNote !== null && (
+        <p role="status" data-cycle-mode-note style={NOTE}>
+          呼び方の選択を、この端末に残せていません。{modeNote}
+        </p>
+      )}
       <div style={ROW}>
         <button type="button" data-cycle-step-month="prev" aria-label="前の月へ" disabled={t <= 1 || refused.length > 0} onClick={() => go(t - 1)}>
           ◀ 前

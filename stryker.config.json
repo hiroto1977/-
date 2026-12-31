@@ -108,6 +108,7 @@
     "src/renderer/data/linkedCharts.ts",
     "src/renderer/data/linkedSources.ts",
     "src/renderer/data/linkedPeriodStore.ts",
+    "src/renderer/data/fundCycleModeStore.ts",
     "src/renderer/data/chatCalc.ts",
     "src/renderer/data/chatData.ts",
     "src/renderer/data/businessArea.ts",

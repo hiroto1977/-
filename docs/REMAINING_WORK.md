@@ -1,6 +1,17 @@
 # Service Hub — 残りの作業手順書
 
 
+## 2026-12-31 · 資金計画の輪の呼び方 (PDCA / OODA) を端末に残す
+
+- 直す前: 輪の呼び方は面の状態だけに在り、画面を開き直すたびに PDCA へ戻っていた。
+- 直した後: 選ぶたびに localStorage の `servicehub.fundCycle.mode.v1` (中身は `pdca` / `ooda` の 1 語だけ) へ残し、開いたときに読む
+  (`src/renderer/data/fundCycleModeStore.ts`)。読み書きは入口 `localWrite` を通す。壊れた保存値は PDCA で開く。
+  読めない・残せないときは、選択を面に残したまま、ボタンの下で理由を言う (`[data-cycle-mode-note]`)。
+- 保存先が 1 つ増えたので、台帳 (`lint:storage`)・在庫 (`docs/DATA_PROTECTION.md`)・「すべてのデータを削除」(`eraseAll.ts`)・読みの台帳を揃えた (localStorage 32 → 33)。
+  バックアップには入らない (選び直せば戻る設定)。
+- 検査: `fundCycleModeStore.test.ts` (6 件)・`fundCyclePanel.test.ts` (+4 件 —— 開き直しても同じ呼び方・壊れた保存値・残せないときの知らせ・読めないときの知らせ)・
+  実機 fundPlan suite +1 (画面を開き直しても OODA のまま)。
+
 ## 2026-12-30 · 「可視化」で選んだまとめ方を端末に残す
 
 - 直す前: 時点のまとめ方 (月・四半期・年) は画面の状態だけに在り、画面を開き直すたびに「月ごと」へ戻っていた。
