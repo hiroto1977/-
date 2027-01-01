@@ -208,6 +208,21 @@ describe('紙と前提', () => {
     expect(q('[data-fund-sheet]')).toBeNull();
   });
 
+  it('紙に、決めた目標と、届くかが載る (決めていなければ、節ごと無い)', async () => {
+    await seedPlan();
+    await mount();
+    await click('[data-fund-sheet-open]');
+    expect(q('[data-fund-sheet-goals]')).toBeNull();
+    await click('[data-fund-sheet-close]');
+    await set('目標の額 (万円)', '500');
+    await set('もう 1 つの目標の額 (万円)', '300');
+    await click('[data-fund-sheet-open]');
+    expect(all('[data-fund-sheet-goals] tbody tr').map((tr) => [...tr.querySelectorAll('td')].map((e) => e.textContent))).toEqual([
+      ['3年目の終わりの現金', '500', '553', '届く'],
+      ['3年目の利益 (税金を引いた後)', '300', '89', '211 万円足りない'],
+    ]);
+  });
+
   it('紙の各行は、入る・出るを足すと増減になる', async () => {
     await seedPlan({ growth: 'flat' });
     await mount();
