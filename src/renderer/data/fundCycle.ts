@@ -16,6 +16,7 @@ import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
 import { readNumberOrNull } from './inputGuards';
 import { FUND_PLAN_MONTHS, goalYearOf, manText, planMonthLabel, shortOf, shortText, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
 import { purchaseMonthTotals } from './foodBusiness';
+import { readableKpiRows, type KpiActual } from './kpiActuals';
 import { monthlyTotals, readableSalesRows, type SalesEntry } from './sales';
 
 export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
@@ -235,6 +236,32 @@ export function cycleSales(entries: readonly SalesEntry[], start: string, t: num
 export function cyclePurchases(rows: readonly Readonly<Record<string, unknown>>[], start: string, t: number): CycleRecordTotal | null {
   const hit = purchaseMonthTotals(rows).months.find((m) => planMonthIndex(start, m.month) === t);
   return hit === undefined || hit.total === 0 ? null : { man: manField(hit.total), count: hit.count };
+}
+
+/** 「経営指標・損益分岐点」の実績から出す、ある月の人件費と経費。 */
+export interface CycleKpiCosts {
+  /** 人件費の合計。0 か、分けられないときは null。 */
+  readonly labor: CycleRecordTotal | null;
+  /** 経費の合計 (広告宣伝費 + 人件費を除いた販管費)。0 以下か、分けられないときは null。 */
+  readonly other: CycleRecordTotal | null;
+  /** 人件費を入れていない実績の件数。1 件でも在れば、販管費から人件費を分けられない。 */
+  readonly noLabor: number;
+}
+
+/**
+ * 計画の t か月目に当たる月の、全事業の人件費と経費。その月の実績が無ければ null。
+ * 人件費は販管費の内数なので引いて分ける (引かないと、人件費を 2 度数える)。減価償却費は、お金が出ていかないので入れない。
+ */
+export function cycleKpiCosts(actuals: readonly KpiActual[], start: string, t: number): CycleKpiCosts | null {
+  const rows = readableKpiRows(actuals).rows.filter((r) => planMonthIndex(start, r.period) === t);
+  if (rows.length === 0) return null;
+  const split = rows.flatMap((r) => (r.laborCost === undefined ? [] : [{ labor: r.laborCost, other: r.advertising + r.sga - r.laborCost }]));
+  const noLabor = rows.length - split.length;
+  const total = (k: 'labor' | 'other'): CycleRecordTotal | null => {
+    const yen = split.reduce((a, r) => a + r[k], 0);
+    return noLabor > 0 || !(yen > 0) ? null : { man: manField(yen), count: rows.length };
+  };
+  return { labor: total('labor'), other: total('other'), noLabor };
 }
 
 /** 回し終えた輪の数。 */

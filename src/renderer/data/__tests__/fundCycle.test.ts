@@ -25,6 +25,7 @@ import {
   cycleProgress,
   cycleRotations,
   cycleSheet,
+  cycleKpiCosts,
   cyclePurchases,
   cycleSales,
   cycleSkipped,
@@ -41,6 +42,7 @@ import {
   type CycleRowForm,
   type FundCycle,
 } from '../fundCycle';
+import type { KpiActual } from '../kpiActuals';
 import type { SalesEntry } from '../sales';
 import type { FundPlanMonth, FundPlanResult } from '../fundPlan';
 
@@ -307,6 +309,26 @@ describe('cycleSales —— 売上集計の月の合計', () => {
   it('日付か金額の読めない記録は、合計にも件数にも入れない', () => {
     const rows = [sale('2027-05-01', 20_000), sale('2027-05-40', 70_000), sale('2027-05-02', 'x' as unknown as number)];
     expect(cycleSales(rows, '2027-04', 2)).toEqual({ man: '2', count: 1 });
+  });
+});
+
+describe('cycleKpiCosts —— 経営指標の実績の人件費と経費', () => {
+  const kpi = (period: string, over: Partial<KpiActual> = {}): KpiActual => ({ period, unit: '店', revenue: 1, cogs: 7_000_000, advertising: 30_000, sga: 500_000, depreciation: 9_000_000, laborCost: 400_000, ...over });
+
+  it('★ その月の全事業を足し、販管費から人件費を引いて分ける。減価償却費と原価は入れない', () => {
+    const rows = [kpi('2027-05'), kpi('2027-05', { unit: '通販', advertising: 0, sga: 20_000, laborCost: 0 }), kpi('2027-06')];
+    expect(cycleKpiCosts(rows, '2027-04', 2)).toEqual({ labor: { man: '40', count: 2 }, other: { man: '15', count: 2 }, noLabor: 0 });
+  });
+
+  it('人件費を入れていない実績が 1 件でも在れば分けず、件数を返す (人件費を経費に数えない)', () => {
+    expect(cycleKpiCosts([kpi('2027-05'), kpi('2027-05', { unit: '通販', laborCost: undefined })], '2027-04', 2)).toEqual({ labor: null, other: null, noLabor: 1 });
+  });
+
+  it('0 円の側は null。その月の実績が無い・年月が無い・読めない実績だけなら全体が null', () => {
+    expect(cycleKpiCosts([kpi('2027-05', { advertising: 0, sga: 0, laborCost: 0 })], '2027-04', 2)).toEqual({ labor: null, other: null, noLabor: 0 });
+    expect(cycleKpiCosts([kpi('2027-05')], '2027-04', 3)).toBeNull();
+    expect(cycleKpiCosts([kpi('2027-05')], '', 2)).toBeNull();
+    expect(cycleKpiCosts([kpi('2027-05', { sga: 'x' as unknown as number })], '2027-04', 2)).toBeNull();
   });
 });
 

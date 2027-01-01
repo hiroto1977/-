@@ -6,7 +6,7 @@
  * 記録は端末の record store に在り、送信しない。AI も使わない。原因と打ち手は利用者が書く。
  */
 import { useMemo, useState, type CSSProperties, type ReactElement } from 'react';
-import { CyclePurchaseFill, CycleSalesFill } from './CycleRecordFill';
+import { CycleKpiFill, CyclePurchaseFill, CycleSalesFill } from './CycleRecordFill';
 import { BarChartView, LineChartView, PieChartView, RadarChartView } from './Charts';
 import { GuardedNumber } from './GuardedNumber';
 import { RefusedFieldsNote } from './RefusedFieldsNote';
@@ -244,6 +244,7 @@ export function FundCyclePanel({
       </div>
       <CycleSalesFill start={plan.start} t={t} name={name} value={row.sales} onFill={(man) => change({ sales: man })} />
       <CyclePurchaseFill start={plan.start} t={t} name={name} value={row.cost} onFill={(man) => change({ cost: man })} />
+      <CycleKpiFill start={plan.start} t={t} name={name} labor={row.labor} other={row.other} onFill={(item, man) => change({ [item]: man })} />
       <table data-cycle-gaps style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%', maxWidth: 480, margin: '8px 0' }}>
         <thead>
           <tr>

@@ -242,6 +242,30 @@ describe('入れて、回す', () => {
     expect(text('[data-cycle-record-same]')).toBe('仕入れの実績の欄は、この合計と同じです。');
   });
 
+  it('★ 経営指標の実績から、人件費と経費をそれぞれの欄に入れられる。人件費を入れていない実績が在れば、分けずにそう言う', async () => {
+    const store = getRecordStore();
+    const kpi = { period: '2027-04', unit: '店', revenue: 1, cogs: 1, advertising: 30_000, sga: 500_000, depreciation: 0, laborCost: 400_000 };
+    await store.insert('kpi-actuals', kpi);
+    await mount('2027-04', '2027-05-10');
+    await settleUntil(() => q('[data-cycle-record="labor"]') !== null, '人件費の合計が届く');
+    expect(text('[data-cycle-record="labor"]')).toContain('「経営指標・損益分岐点」に入れた2027年4月の人件費の合計は 40 万円です (1 件)。全事業の合計です。');
+    expect(text('[data-cycle-record="labor"]')).not.toContain('税込み');
+    expect(text('[data-cycle-record="other"]')).toContain('経費の合計は 13 万円です (1 件)。全事業の合計で、');
+    expect(text('[data-cycle-record="other"]')).toContain('輪の金額は税込みです。');
+    await click('[data-cycle-record-fill="labor"]');
+    await click('[data-cycle-record-fill="other"]');
+    expect((field('人件費の実績 (万円)') as HTMLInputElement).value).toBe('40');
+    expect((field('経費の実績 (万円)') as HTMLInputElement).value).toBe('13');
+    expect(all('[data-cycle-record-same]')).toHaveLength(2);
+    expect(q('[data-cycle-record-nolabor]')).toBeNull();
+    await act(async () => {
+      await store.insert('kpi-actuals', { ...kpi, unit: '通販', laborCost: undefined });
+    });
+    await settleUntil(() => q('[data-cycle-record-nolabor]') !== null, '人件費の無い実績を言う');
+    expect(text('[data-cycle-record-nolabor]')).toContain('2027年4月の実績のうち 1 件は、人件費を入れていません。');
+    expect(q('[data-cycle-record="other"]')).toBeNull();
+  });
+
   it('★ 間を飛ばした月を言い、いちばん古い月の輪を開ける。入れると減り、無くなれば出ない', async () => {
     await seed({ t: 1, sales: 90 }, { t: 4, sales: 90 });
     await mount();
