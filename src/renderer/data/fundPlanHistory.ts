@@ -7,6 +7,7 @@
  */
 import { parseTimestamp } from '../../shared/isoDate';
 import { localIsoDate } from '../../shared/localDate';
+import { rowsOfYear } from '../../shared/recordYears';
 import { unreadableForJudgementNote } from './readCollectionNow';
 import type { EarlierRemoval, EarlierSweep } from './useLatestForm';
 import {
@@ -23,8 +24,10 @@ import {
   type FundPlanResult,
 } from './fundPlan';
 
-/** 比べる相手として選べる、前の保存の数 (新しい方から)。 */
+/** 年を選んでいないとき、比べる相手として選べる前の保存の数 (新しい方から)。 */
 export const MAX_EARLIER_PLANS = 10;
+/** 年を選んだとき、その年の中で選べる数 (新しい方から · 2026-12-31)。 */
+export const MAX_EARLIER_PLANS_IN_YEAR = 200;
 
 /** 保存した計画 1 件 (壊れた欄は、欄を開くときと同じ読み方で直してある)。 */
 export interface SavedPlan {
@@ -47,14 +50,29 @@ export function savedPlans(records: readonly PlanRow[]): readonly SavedPlan[] {
     .map((r) => ({ id: r.id, at: r.createdAt, plan: fundPlanOf(fundPlanForm(r.data)) }));
 }
 
-/** 比べる相手に選べる保存 (いま保存されている計画より前の物・新しい方から `MAX_EARLIER_PLANS` 件)。 */
-export function earlierPlans(saved: readonly SavedPlan[]): readonly SavedPlan[] {
-  return saved.slice(1, 1 + MAX_EARLIER_PLANS);
+/** 保存した日 (利用者の時計の日付)。読めない時刻は null。 */
+export function savedDay(s: SavedPlan): string | null {
+  const d = parseTimestamp(s.at);
+  return d === null ? null : localIsoDate(d);
 }
 
-/** 選べない古い保存の数 (0 なら、全部選べる)。 */
-export function hiddenEarlierCount(saved: readonly SavedPlan[]): number {
-  return Math.max(0, saved.length - 1 - MAX_EARLIER_PLANS);
+/** 比べる相手に選べる保存と、選べない古い保存の数。 */
+export interface EarlierChoice {
+  readonly plans: readonly SavedPlan[];
+  /** 選べない古い保存の数 (0 なら、全部選べる)。 */
+  readonly hidden: number;
+  /** 選べる数の上限。 */
+  readonly max: number;
+}
+
+/**
+ * 比べる相手に選べる保存 (いま保存されている計画より前の物・新しい方から)。
+ * 年を選んでいなければ新しい `MAX_EARLIER_PLANS` 件、選んでいればその年の `MAX_EARLIER_PLANS_IN_YEAR` 件まで。
+ */
+export function earlierPlans(saved: readonly SavedPlan[], year: number | null = null): EarlierChoice {
+  const rows = rowsOfYear(saved.slice(1), savedDay, year);
+  const max = year === null ? MAX_EARLIER_PLANS : MAX_EARLIER_PLANS_IN_YEAR;
+  return { plans: rows.slice(0, max), hidden: Math.max(0, rows.length - max), max };
 }
 
 /** 選んだ id の保存を返す。並びに無ければ (保存し直して並びが動いた・まだ選んでいない)、1 つ前の保存。 */

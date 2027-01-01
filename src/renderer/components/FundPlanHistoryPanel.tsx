@@ -12,13 +12,14 @@ import {
   MAX_EARLIER_PLANS,
   chosenEarlier,
   earlierPlans,
-  hiddenEarlierCount,
   outcomeRows,
   planChanges,
   savedAtText,
+  savedDay,
   type PlanFieldKey,
   type SavedPlan,
 } from '../data/fundPlanHistory';
+import { YearPick } from './YearPick';
 
 const NOTE: CSSProperties = { fontSize: 12, color: 'var(--text-mute)', lineHeight: 1.6, margin: '0 0 8px' };
 const TABLE: CSSProperties = { borderCollapse: 'collapse', fontSize: 13, width: '100%', maxWidth: 640, margin: '0 0 10px' };
@@ -110,15 +111,19 @@ export function FundPlanHistoryPanel({
 }): ReactElement {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<string | null>(null);
+  // 前の保存が、年を選ばずに選べる数より多いときだけ、「見る年」を出す (2026-12-31)。
+  const [pickedYear, setPickedYear] = useState<number | null>(null);
+  const many = saved.length - 1 > MAX_EARLIER_PLANS;
+  const year = many ? pickedYear : null;
   const latest = saved[0];
-  const earlier = earlierPlans(saved);
+  const { plans: earlier, hidden, max } = earlierPlans(saved, year);
   const chosen = chosenEarlier(earlier, chosenId);
   const removed = removedNote !== null && (
     <p role="status" data-fund-history-removed style={{ ...NOTE, margin: '6px 0 0' }}>
       {removedNote}
     </p>
   );
-  if (latest === undefined || chosen === null) {
+  if (latest === undefined || saved.length < 2) {
     return (
       <>
         <p data-fund-history-empty style={NOTE}>
@@ -128,13 +133,17 @@ export function FundPlanHistoryPanel({
       </>
     );
   }
-  const hidden = hiddenEarlierCount(saved);
   return (
     <div data-fund-history>
       <p style={NOTE}>
         いま保存されている計画 ({savedAtText(latest.at)} に保存) を、前に保存した計画と比べます。どちらも、いまの税の前提で計算し直した、計画どおりの数字です。
         欄に打っただけで保存していない数字は、ここには入りません。
       </p>
+      {many && <YearPick label="前に保存した計画" dates={saved.slice(1).map(savedDay)} year={year} onPick={setPickedYear} />}
+      {chosen === null ? (
+        <p role="status" data-fund-history-no-year style={NOTE}>この年に保存した前の計画はありません。</p>
+      ) : (
+      <>
       <label style={{ display: 'block', fontSize: 12, margin: '0 0 6px' }}>
         比べる相手{' '}
         <select
@@ -144,16 +153,18 @@ export function FundPlanHistoryPanel({
           onChange={(e) => setChosenId(e.target.value)}
           style={{ border: '1px solid var(--control-border)', maxWidth: '100%' }}
         >
-          {earlier.map((s, i) => (
+          {earlier.map((s) => (
             <option key={s.id} value={s.id}>
-              {savedAtText(s.at)} に保存{i === 0 ? ' (1 つ前)' : ''}
+              {savedAtText(s.at)} に保存{s.id === saved[1]?.id ? ' (1 つ前)' : ''}
             </option>
           ))}
         </select>
       </label>
       {hidden > 0 && (
         <p data-fund-history-hidden style={NOTE}>
-          これより古い保存が {hidden} 件ありますが、ここでは選べません (選べるのは、新しい方から {MAX_EARLIER_PLANS} 件までです)。
+          {year === null
+            ? `これより古い保存が ${hidden} 件あります。「見る年」で年を選ぶと、その年の保存から選べます (選ばないときは、新しい方から ${max} 件までです)。`
+            : `この年の、これより古い保存 ${hidden} 件は、ここでは選べません (選べるのは、新しい方から ${max} 件までです)。`}
         </p>
       )}
       <Diff latest={latest} chosen={chosen} rates={rates} labels={labels} />
@@ -186,6 +197,8 @@ export function FundPlanHistoryPanel({
       >
         この前の保存を消す
       </button>
+      </>
+      )}
       {saved.length > 2 && (
         <>
           {' '}

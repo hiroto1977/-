@@ -5,9 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { FUND_PLAN_EXAMPLE, FUND_PLAN_NUMBER_KEYS, FUND_PLAN_CHOICES, type FundPlan, type FundPlanResult } from '../fundPlan';
 import {
   MAX_EARLIER_PLANS,
+  MAX_EARLIER_PLANS_IN_YEAR,
   chosenEarlier,
   earlierPlans,
-  hiddenEarlierCount,
   outcomeRows,
   planChanges,
   removeAllEarlierConfirm,
@@ -15,6 +15,7 @@ import {
   removeEarlierConfirm,
   removeEarlierNote,
   savedAtText,
+  savedDay,
   savedPlans,
   type PlanFieldKey,
   type SavedPlan,
@@ -56,26 +57,33 @@ describe('savedPlans —— 保存した行を新しい順に', () => {
 });
 
 describe('比べる相手を選ぶ', () => {
-  it('いちばん新しい保存は相手にせず、その前から MAX 件まで', () => {
-    expect(earlierPlans(many(0))).toEqual([]);
-    expect(earlierPlans(many(1))).toEqual([]);
-    expect(earlierPlans(many(3)).map((s) => s.id)).toEqual(['s1', 's2']);
+  it('いちばん新しい保存は相手にせず、その前から MAX 件まで。選べない古い保存の数も返す', () => {
+    expect([MAX_EARLIER_PLANS, MAX_EARLIER_PLANS_IN_YEAR]).toEqual([10, 200]);
+    expect(earlierPlans(many(0))).toEqual({ plans: [], hidden: 0, max: 10 });
+    expect(earlierPlans(many(1))).toEqual({ plans: [], hidden: 0, max: 10 });
+    expect(earlierPlans(many(3)).plans.map((s) => s.id)).toEqual(['s1', 's2']);
+    expect(earlierPlans(many(MAX_EARLIER_PLANS + 1))).toMatchObject({ hidden: 0 });
     const twelve = earlierPlans(many(MAX_EARLIER_PLANS + 2));
-    expect(twelve).toHaveLength(MAX_EARLIER_PLANS);
-    expect([twelve[0]!.id, twelve.at(-1)!.id]).toEqual(['s1', `s${MAX_EARLIER_PLANS}`]);
+    expect(twelve.plans).toHaveLength(MAX_EARLIER_PLANS);
+    expect([twelve.plans[0]!.id, twelve.plans.at(-1)!.id, twelve.hidden]).toEqual(['s1', `s${MAX_EARLIER_PLANS}`, 1]);
   });
 
-  it('選べない古い保存の数', () => {
-    expect(MAX_EARLIER_PLANS).toBe(10);
-    expect(hiddenEarlierCount(many(0))).toBe(0);
-    expect(hiddenEarlierCount(many(1))).toBe(0);
-    expect(hiddenEarlierCount(many(MAX_EARLIER_PLANS + 1))).toBe(0);
-    expect(hiddenEarlierCount(many(MAX_EARLIER_PLANS + 2))).toBe(1);
-    expect(hiddenEarlierCount(many(MAX_EARLIER_PLANS + 5))).toBe(4);
+  it('★ 年を選ぶと、その年に保存した前の計画だけから選べる (新しい方から 200 件まで)', () => {
+    const at = (id: string, y: number, mo: number, d: number): SavedPlan => ({ id, at: new Date(y, mo - 1, d, 12).getTime(), plan: many(1)[0]!.plan });
+    const saved = [at('now', 2026, 12, 31), at('a', 2026, 3, 1), at('b', 2016, 12, 31), at('c', 2016, 1, 1), at('d', 2015, 12, 31), { ...at('e', 2015, 1, 1), at: Number.NaN }];
+    expect(savedDay(saved[2]!)).toBe('2016-12-31');
+    expect(savedDay(saved[5]!)).toBeNull();
+    expect(earlierPlans(saved, 2016)).toEqual({ plans: [saved[2], saved[3]], hidden: 0, max: 200 });
+    // いま保存されている計画は、その年を選んでも相手にしない。
+    expect(earlierPlans(saved, 2026).plans.map((s) => s.id)).toEqual(['a']);
+    expect(earlierPlans(saved, 2020)).toEqual({ plans: [], hidden: 0, max: 200 });
+    const lots = [at('now', 2026, 12, 31), ...Array.from({ length: 203 }, (_, i) => at(`x${i}`, 2016, 5, 1))];
+    expect(earlierPlans(lots, 2016)).toMatchObject({ hidden: 3 });
+    expect(earlierPlans(lots, 2016).plans).toHaveLength(200);
   });
 
   it('選んだ id の保存を返す。並びに無い id・まだ選んでいないときは 1 つ前', () => {
-    const earlier = earlierPlans(many(4));
+    const earlier = earlierPlans(many(4)).plans;
     expect(chosenEarlier(earlier, 's3')!.id).toBe('s3');
     expect(chosenEarlier(earlier, 's0')!.id).toBe('s1');
     expect(chosenEarlier(earlier, null)!.id).toBe('s1');
