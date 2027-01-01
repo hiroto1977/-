@@ -9,7 +9,8 @@
  */
 import type { FundPlan, FundPlanResult } from './fundPlan';
 import { FUND_PLAN_YEARS, YEARS } from './fundPlan';
-import { computeFinancialRatios, radarAxes, type FinancialInputs, type RadarAxis } from './financialRatios';
+import type { FinancialInputs } from './financialRatios';
+import { indicatorTable, noEquityNotes, type IndicatorTable } from './indicatorTable';
 import type { RadarBands } from '../../shared/financialHealthBands';
 import { nonNeg } from '../../shared/num';
 
@@ -65,48 +66,20 @@ export function fundPlanStatements(p: FundPlan, r: FundPlanResult): readonly Fin
   });
 }
 
-/** 指標 1 つの 3 年分。並びと呼び名は財務分析と同じ。 */
-export interface FundIndicatorRow {
-  readonly key: string;
-  readonly label: string;
-  readonly unit: string;
-  /** 大きいほど良いか (小さいほど良い指標もある)。 */
-  readonly higherIsBetter: boolean;
-  readonly years: readonly Pick<RadarAxis, 'raw' | 'score'>[];
-}
-
-export interface FundIndicators {
-  readonly rows: readonly FundIndicatorRow[];
-  /** 年ごとの点数の平均 (出せた指標だけ・1 つも無ければ null) と、数えた指標の数。 */
-  readonly averages: readonly { readonly score: number | null; readonly count: number }[];
+export interface FundIndicators extends IndicatorTable {
   readonly notes: readonly string[];
 }
 
-/** 自己資本がマイナスの年は、割る相手がマイナスになって符号が裏返る (赤字が良い数字に見える) ので出さない。 */
-const NEEDS_EQUITY: readonly string[] = ['roe', 'fixedLongTermFit'];
-
 export function fundIndicators(p: FundPlan, r: FundPlanResult, bands: RadarBands): FundIndicators {
   const statements = fundPlanStatements(p, r);
-  const axes = statements.map((f) =>
-    radarAxes(computeFinancialRatios(f), bands).map((a) => (f.equity <= 0 && NEEDS_EQUITY.includes(a.key) ? { ...a, raw: null, score: null } : a)),
-  );
-  const rows = axes[0]!.map((a, i) => {
-    const band = bands[a.key as keyof RadarBands];
-    return { key: a.key, label: a.label, unit: a.unit, higherIsBetter: band.good > band.bad, years: axes.map((year) => year[i]!) };
-  });
-  const averages = axes.map((year) => {
-    const scores = year.flatMap((a) => (a.score === null ? [] : [a.score]));
-    return { score: scores.length === 0 ? null : Math.round(sum(scores) / scores.length), count: scores.length };
-  });
   const last = statements[FUND_PLAN_YEARS - 1]!;
   const notes = [
     '在庫と、仕入れの後払いは計画に無いので、0 として数えています (棚卸資産回転率は出ません)。',
     '3 年目の「1 年以内に返すお金」は、3 年目の返済と同じ額と見ています。',
     '売上の代金が売れた月に入る計画では、売上債権回転率は出ません。',
+    ...noEquityNotes(statements, YEARS.map((y) => `${y}年目`)),
   ];
-  const short = statements.flatMap((f, k) => (f.equity <= 0 ? [`${k + 1}年目`] : []));
-  if (short.length > 0) notes.push(`${short.join('・')}は、負債が資産より多いか同じです (自己資本が残りません)。自己資本利益率と固定長期適合率は出しません。`);
   if (last.fixedAssets < 0) notes.push('減価償却の 3 年分が、投資の額より大きくなっています。どちらかの欄を確かめてください。');
   if (last.interestBearingDebt < 0) notes.push('返済の 3 年分が、借入の額より大きくなっています。どちらかの欄を確かめてください。');
-  return { rows, averages, notes };
+  return { ...indicatorTable(statements, bands), notes };
 }

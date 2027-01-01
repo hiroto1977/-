@@ -25,7 +25,7 @@ const SIMPLE: Partial<FundPlan> = {
   labor1: 240, labor2: 240, labor3: 240, other1: 120, other2: 120, other3: 120, interest1: 12, interest2: 12, interest3: 12,
   repay1: 0, repay2: 100, repay3: 200, tax1: 'exempt', tax2: 'exempt', tax3: 'exempt',
 };
-const raw = (shown: ReturnType<typeof run>['shown'], key: string) => shown.rows.find((r) => r.key === key)!.years.map((y) => y.raw);
+const raw = (shown: ReturnType<typeof run>['shown'], key: string) => shown.rows.find((r) => r.key === key)!.cells.map((y) => y.raw);
 
 describe('年の終わりの貸借対照表', () => {
   it('自己資本は、自己資金と税引き後の利益の合計と同じ (どの「もし」・どの消費税でも)', () => {
@@ -118,7 +118,7 @@ describe('15 種類の指標', () => {
     const { shown } = run(SIMPLE);
     expect(shown.rows.filter((r) => !r.higherIsBetter).map((r) => r.key)).toEqual(['fixedLongTermFit', 'debtToMonthlySales', 'debtRepaymentYears', 'laborShare', 'ccc']);
     shown.averages.forEach((a, k) => {
-      const scores = shown.rows.map((r) => r.years[k]!.score).filter((v): v is number => v !== null);
+      const scores = shown.rows.map((r) => r.cells[k]!.score).filter((v): v is number => v !== null);
       expect(scores).toHaveLength(13);
       expect(a).toEqual({ score: Math.round(scores.reduce((x, y) => x + y, 0) / 13), count: 13 });
     });
