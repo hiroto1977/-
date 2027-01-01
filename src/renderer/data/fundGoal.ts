@@ -461,6 +461,34 @@ export function goalFundsNote(answer: GoalAnswer): string | null {
   return `「${GOAL_ROUTE_LABELS.funds}」道は出していません。資金を足しても利益は変わらないので、利益の目標に届かないためです。`;
 }
 
+/** 紙に載せる目標 1 つ。 */
+export interface GoalRow {
+  readonly key: 'profit' | 'cash';
+  /** どの数字の目標か (「3年目の利益 (税金を引いた後)」)。 */
+  readonly label: string;
+  readonly goal: number;
+  /** 渡された計算での数 (万円)。 */
+  readonly reached: number;
+  /** 届くか・いくら足りないか。 */
+  readonly said: string;
+}
+
+/**
+ * 決めた目標を、渡された計算 (「もし」を選んでいれば、その計算) と比べて並べる (紙のため · 2027-01-01)。
+ * 先に選んだ側が先。目標を決めていなければ空。
+ */
+export function goalRows(p: FundPlan, result: FundPlanResult): readonly GoalRow[] {
+  const goals = goalsOf(p);
+  const year = goalYearOf(p);
+  const keys: readonly GoalRow['key'][] = p.goalKind === 'profit' ? ['profit', 'cash'] : ['cash', 'profit'];
+  return keys.flatMap((key) => {
+    if (goals[key] === 0) return [];
+    const reached = goalMetric(result, key, year);
+    const short = shortOf(goals[key], reached);
+    return [{ key, label: `${goalWhat(key, year)}${key === 'profit' ? ' (税金を引いた後)' : ''}`, goal: goals[key], reached, said: short > 0 ? `${shortText(short)}足りない` : '届く' }];
+  });
+}
+
 /** 実績の調子を比べる項目 (月末の現金は、利益に入らないので比べない)。 */
 export const PACE_ITEMS = ['sales', 'cost', 'labor', 'other'] as const;
 export type PaceItem = (typeof PACE_ITEMS)[number];

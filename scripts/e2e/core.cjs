@@ -2340,6 +2340,17 @@ async function fundPlanSuite(browser) {
   await page.locator('[data-fund-sheet-open]').click();
   const rows = await page.locator('[data-fund-sheet-months] tbody tr').count();
   ok(rows === 36, `fundPlan: 紙に 36 か月分の行が並ぶ (実際 ${rows} 行)`);
+  // 紙は 2 枚に収まる (2027-01-01): 2 つの目標を決めても、目標の表のせいで 3 枚に割れない。
+  await page.locator('[data-fund-sheet-close]').click();
+  await page.getByLabel('目標の額 (万円)', { exact: true }).fill('500');
+  await page.getByLabel('もう 1 つの目標の額 (万円)', { exact: true }).fill('300');
+  await page.locator('[data-fund-sheet-open]').click();
+  const sheetGoals = await page.locator('[data-fund-sheet-goals] tbody tr').count();
+  await page.evaluate(() => document.body.classList.add('ds-printing'));
+  const paper = await page.pdf({ format: 'A4', preferCSSPageSize: true });
+  await page.evaluate(() => document.body.classList.remove('ds-printing'));
+  const pages = (paper.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  ok(sheetGoals === 2 && pages === 2, `fundPlan: 目標を 2 つ決めても、紙は 2 枚に収まる (実際 目標 ${sheetGoals} 行・${pages} 枚)`);
   ok(errs.length === 0, `fundPlan: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
   await ctx.close();
 }
@@ -7270,7 +7281,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 38],
+    ['fundPlan', fundPlanSuite, 39],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

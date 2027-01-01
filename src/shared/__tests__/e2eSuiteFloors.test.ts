@@ -241,7 +241,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 2027-01-01: 逆算の年ごとの強さを自分で決めるのをスマホ幅で見て fundPlan suite +1 = 869
     // 2027-01-01: 利益と現金の目標を同時に決めるのをスマホ幅で見て fundPlan suite +1 = 870
     // 2027-01-01: 保存する前に保存してある計画との差を見るのをスマホ幅で見て fundPlan suite +1 = 871
-    expect(sumMeasured).toBe(871);
+    // 2027-01-01: 資金計画の紙が、目標を 2 つ決めても 2 枚に収まるのを見て fundPlan suite +1 = 872
+    expect(sumMeasured).toBe(872);
   });
 });
 

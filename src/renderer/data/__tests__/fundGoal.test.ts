@@ -31,6 +31,7 @@ import {
   goalHeadline,
   goalMetric,
   goalRouteLines,
+  goalRows,
   goalTaxNote,
   goalWhat,
   goalsOf,
@@ -1432,5 +1433,36 @@ describe('利益と現金の目標を、同時に決める', () => {
     expect(nums(paceApplies(planOf({ goalKind: 'cash', goal: 9000, goalOther: 300 }), RATES, R0, months))).toEqual(nums(only));
     expect(nums(paceApplies(planOf({ goalKind: 'profit', goal: 300, goalOther: 9000 }), RATES, R0, months))).toEqual(nums(only));
     expect(paceApplies(planOf({ goalKind: 'cash', goal: 900 }), RATES, R0, months)).toEqual([]);
+  });
+});
+
+describe('紙に載せる目標', () => {
+  it('★ 決めた目標だけを、先に選んだ側から並べ、届くか・いくら足りないかを言う', () => {
+    const rows = (over: Partial<FundPlan>) => {
+      const p = planOf(over);
+      return goalRows(p, computeFundPlan(p, RATES)).map((r) => [r.key, r.label, r.goal, Math.round(r.reached), r.said]);
+    };
+    expect(rows({ goal: 0, goalOther: 300 })).toEqual([]);
+    expect(rows({ goalKind: 'cash', goal: 500 })).toEqual([['cash', '3年目の終わりの現金', 500, 553, '届く']]);
+    expect(rows({ goalKind: 'profit', goal: 300, goalOther: 600 })).toEqual([
+      ['profit', '3年目の利益 (税金を引いた後)', 300, 89, '211 万円足りない'],
+      ['cash', '3年目の終わりの現金', 600, 553, '47 万円足りない'],
+    ]);
+    expect(rows({ goalKind: 'cash', goal: 600, goalOther: 50, goalYear: '2' }).map((r) => [r[0], r[1]])).toEqual([['cash', '2年目の終わりの現金'], ['profit', '2年目の利益 (税金を引いた後)']]);
+  });
+
+  it('ちょうどの額は届く。1 万円に満たない不足も、届くとは言わない', () => {
+    const p = planOf();
+    const r = computeFundPlan(p, RATES);
+    const exact = r.years[2]!.cash;
+    expect(goalRows({ ...p, goal: exact }, r)[0]!.said).toBe('届く');
+    expect(goalRows({ ...p, goal: exact + 0.2 }, r)[0]!.said).toBe('1 万円未満足りない');
+  });
+
+  it('「もし」の計算を渡すと、その数字で比べる', () => {
+    const p = planOf({ goal: 500 });
+    const bad = computeFundPlan(p, RATES, { salesPct: 80, lagMonths: 0, delayMonths: 0 });
+    expect(goalRows(p, bad)[0]!.reached).toBe(bad.years[2]!.cash);
+    expect(goalRows(p, bad)[0]!.said).toContain('足りない');
   });
 });

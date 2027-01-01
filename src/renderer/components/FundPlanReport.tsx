@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { printDocument } from '../data/printDocument';
 import { manText, planMonthLabel, type FundPlan, type FundPlanAdvice, type FundPlanMonth, type FundPlanResult, type FundPlanYear } from '../data/fundPlan';
+import { goalRows } from '../data/fundGoal';
 import { FUND_PLAN_NOTES } from '../../shared/fundPlanGuide';
 
 /** 3 年の資金計画の表・グラフ・紙 (2026-12-30)。計算は `data/fundPlan.ts` で、ここは見せるだけ。 */
@@ -107,7 +108,7 @@ export function YearTable({ years }: { years: readonly FundPlanYear[] }): ReactE
   );
 }
 
-const PAPER: CSSProperties = { fontSize: '8pt', padding: '2px 3px' };
+const PAPER: CSSProperties = { fontSize: '8pt', padding: '1px 3px', lineHeight: 1.35 };
 const PAPER_NUM: CSSProperties = { ...PAPER, textAlign: 'right', whiteSpace: 'nowrap' };
 
 const MONTH_COLUMNS: readonly { readonly label: string; readonly of: (m: FundPlanMonth) => number }[] = [
@@ -124,8 +125,9 @@ const MONTH_COLUMNS: readonly { readonly label: string; readonly of: (m: FundPla
   { label: '月末', of: (m) => m.balance },
 ];
 
-/** 紙に刷る資金計画 (1 枚目に年の表・気をつける所・前提、2 枚目に 36 か月)。 */
+/** 紙に刷る資金計画 (1 枚目に目標・年の表・気をつける所、2 枚目に 36 か月と前提。前提を 1 枚目に置くと、目標の表の分で 3 枚に割れる)。 */
 export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }: { plan: FundPlan; result: FundPlanResult; advice: readonly FundPlanAdvice[]; scenario: string; today: string; onClose: () => void }): ReactElement {
+  const goals = goalRows(plan, result);
   return (
     <div data-fund-sheet>
       <div className="bank-toolbar">
@@ -158,6 +160,31 @@ export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }
             </tr>
           </tbody>
         </table>
+        {goals.length > 0 && (
+          <>
+            <h2>目標</h2>
+            <table className="bank-table" data-fund-sheet-goals>
+              <thead>
+                <tr>
+                  <th>目標にする数字</th>
+                  <th>目標</th>
+                  <th>この計画</th>
+                  <th>届くか</th>
+                </tr>
+              </thead>
+              <tbody>
+                {goals.map((g) => (
+                  <tr key={g.key}>
+                    <td>{g.label}</td>
+                    <td className="bank-num" style={{ width: '18%' }}>{manText(g.goal)}</td>
+                    <td className="bank-num" style={{ width: '18%' }}>{manText(g.reached)}</td>
+                    <td className="bank-num" style={{ width: '24%' }}>{g.said}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
         <h2>年ごとの利益と現金</h2>
         <table className="bank-table">
           <thead>
@@ -181,10 +208,6 @@ export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }
             <ol>{advice.map((a) => <li key={a.key}>{a.text}</li>)}</ol>
           </div>
         )}
-        <div className="bank-notes">
-          <h2>計算の前提</h2>
-          <ol>{FUND_PLAN_NOTES.map((t) => <li key={t}>{t}</li>)}</ol>
-        </div>
         <h2 style={{ breakBefore: 'page' }}>月ごとの現金 (単位: 万円)</h2>
         <table className="bank-table" data-fund-sheet-months>
           <thead>
@@ -203,6 +226,10 @@ export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }
           </tbody>
         </table>
         <p className="bank-caption">端数は四捨五入して見せているので、足し算が 1 ずれることがあります。</p>
+        <div className="bank-notes">
+          <h2>計算の前提</h2>
+          <ol>{FUND_PLAN_NOTES.map((t) => <li key={t}>{t}</li>)}</ol>
+        </div>
       </div>
     </div>
   );
