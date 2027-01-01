@@ -205,26 +205,41 @@ describe('入れて、回す', () => {
     await sale('2027-06-01', 10_000);
     await seed({ t: 1, sales: 90, cause: '理由', action: 'やる事', done: true });
     await mount('2027-04');
-    await settleUntil(() => q('[data-cycle-sales]') !== null, '売上集計の合計が届く');
+    await settleUntil(() => q('[data-cycle-record="sales"]') !== null, '売上集計の合計が届く');
     expect(month()).toBe('2');
-    expect(text('[data-cycle-sales]')).toContain('「売上集計」に入れた2027年5月の売上の合計は 95 万円です (2 件)。');
-    expect(text('[data-cycle-sales]')).toContain('税抜きで入れているときは');
+    expect(text('[data-cycle-record="sales"]')).toContain('「売上集計」に入れた2027年5月の売上の合計は 95 万円です (2 件)。');
+    expect(text('[data-cycle-record="sales"]')).toContain('税抜きで入れた記録のときは');
     expect((field('売上の実績 (万円)') as HTMLInputElement).value).toBe('');
-    await click('[data-cycle-sales-fill]');
+    await click('[data-cycle-record-fill="sales"]');
     expect((field('売上の実績 (万円)') as HTMLInputElement).value).toBe('95');
-    expect(q('[data-cycle-sales-fill]')).toBeNull();
-    expect(text('[data-cycle-sales-same]')).toBe('売上の実績の欄は、この合計と同じです。');
+    expect(q('[data-cycle-record-fill="sales"]')).toBeNull();
+    expect(text('[data-cycle-record-same]')).toBe('売上の実績の欄は、この合計と同じです。');
     expect(gapRow('sales')).toEqual(['売上', '100', '95', '△5']);
     expect(await stored()).toHaveLength(1);
     // 記録の無い月では何も出さない。読めない記録が在れば、除いたことを言う。
     await click('[data-cycle-step-month="prev"]');
-    expect(q('[data-cycle-sales]')).toBeNull();
+    expect(q('[data-cycle-record="sales"]')).toBeNull();
     await act(async () => {
       await sale('2027-05-21', 'x');
     });
     await click('[data-cycle-step-month="next"]');
-    await settleUntil(() => text('[data-cycle-sales]').includes('1 件は金額'), '読めない記録の件数を言う');
-    expect(text('[data-cycle-sales]')).toContain('合計は 95 万円です (2 件)');
+    await settleUntil(() => text('[data-cycle-record="sales"]').includes('1 件は金額'), '読めない記録の件数を言う');
+    expect(text('[data-cycle-record="sales"]')).toContain('合計は 95 万円です (2 件)');
+  });
+
+  it('★ 仕入れの記録の月の合計も、押したときだけ仕入れの実績の欄に入る。読めない記録の数を言う', async () => {
+    const store = getRecordStore();
+    await store.insert('food-purchases', { date: '2027-04-03', item: '粉', qty: 1, cost: 123_400 });
+    await store.insert('food-purchases', { date: '2027-04-09', item: '油', qty: 1, cost: 'x' });
+    await mount('2027-04', '2027-05-10');
+    await settleUntil(() => q('[data-cycle-record="cost"]') !== null, '仕入れの合計が届く');
+    expect(text('[data-cycle-record="cost"]')).toContain('「品の原価と仕入れ」に入れた2027年4月の仕入れの合計は 12.34 万円です (1 件)。');
+    expect(text('[data-cycle-record="cost"]')).toContain('読めない仕入れの記録 1 件は、入れていません。');
+    expect(q('[data-cycle-record="sales"]')).toBeNull();
+    await click('[data-cycle-record-fill="cost"]');
+    expect((field('仕入れの実績 (万円)') as HTMLInputElement).value).toBe('12.34');
+    expect((field('売上の実績 (万円)') as HTMLInputElement).value).toBe('');
+    expect(text('[data-cycle-record-same]')).toBe('仕入れの実績の欄は、この合計と同じです。');
   });
 
   it('★ 間を飛ばした月を言い、いちばん古い月の輪を開ける。入れると減り、無くなれば出ない', async () => {

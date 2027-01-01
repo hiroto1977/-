@@ -25,6 +25,7 @@ import {
   cycleProgress,
   cycleRotations,
   cycleSheet,
+  cyclePurchases,
   cycleSales,
   cycleSkipped,
   cycleSkippedNote,
@@ -306,6 +307,16 @@ describe('cycleSales —— 売上集計の月の合計', () => {
   it('日付か金額の読めない記録は、合計にも件数にも入れない', () => {
     const rows = [sale('2027-05-01', 20_000), sale('2027-05-40', 70_000), sale('2027-05-02', 'x' as unknown as number)];
     expect(cycleSales(rows, '2027-04', 2)).toEqual({ man: '2', count: 1 });
+  });
+});
+
+describe('cyclePurchases —— 仕入れの記録の月の合計', () => {
+  it('★ 計画の何か月目かに当たる月の、読める行だけを合計する。年月が無い・記録が無い・合計 0 なら null', () => {
+    const rows = [{ date: '2027-05-01', cost: 120_000 }, { date: '2027-05-31', cost: 3_456 }, { date: '2027-05-02', cost: 'x' }, { date: '2027-06-01', cost: 0 }];
+    expect(cyclePurchases(rows, '2027-04', 2)).toEqual({ man: '12.35', count: 2 });
+    expect(cyclePurchases(rows, '2027-04', 3)).toBeNull();
+    expect(cyclePurchases(rows, '2027-04', 1)).toBeNull();
+    expect(cyclePurchases(rows, '', 2)).toBeNull();
   });
 });
 
