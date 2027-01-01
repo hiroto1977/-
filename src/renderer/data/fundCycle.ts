@@ -15,6 +15,7 @@ import { clampToCeiling } from '../../shared/inputCeiling';
 import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
 import { readNumberOrNull } from './inputGuards';
 import { FUND_PLAN_MONTHS, goalYearOf, manText, planMonthLabel, shortOf, shortText, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
+import { purchaseMonthTotals } from './foodBusiness';
 import { monthlyTotals, readableSalesRows, type SalesEntry } from './sales';
 
 export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
@@ -208,23 +209,32 @@ export function cycleSkippedNote(skipped: readonly number[], start: string): str
   return `記録を飛ばしている月が ${skipped.length} か月あります: ${named}${rest}。休んだ月は、実績に 0 を入れると、飛ばした月に数えません。`;
 }
 
-/** 売上集計の、ある月の合計 (輪の「売上の実績」へ入れる候補)。 */
-export interface CycleSales {
+/** ほかの画面の記録の、ある月の合計 (輪の実績の欄へ入れる候補)。 */
+export interface CycleRecordTotal {
   /** 欄へ入れる字 (万円・小数 2 桁まで)。 */
   readonly man: string;
   /** 合計した記録の件数。 */
   readonly count: number;
 }
 
+/** 円 → 万円の欄へ入れる字。 */
+const manField = (yen: number): string => String(Math.round(yen / 100) / 100);
+
 /**
  * 計画の t か月目に当たる暦の月の、売上集計の合計。1 か月目の年月を決めていない・その月の記録が無い・合計が 0 以下なら null。
  * 日付か金額が読めない記録は入らない (漏斗は `sales.ts` の 1 つ)。税込みかどうかは、記録からは分からない (面がそう言う)。
  */
-export function cycleSales(entries: readonly SalesEntry[], start: string, t: number): CycleSales | null {
+export function cycleSales(entries: readonly SalesEntry[], start: string, t: number): CycleRecordTotal | null {
   const hit = monthlyTotals(entries).find((m) => planMonthIndex(start, m.month) === t);
   if (hit === undefined || !(hit.amount > 0)) return null;
   const count = readableSalesRows(entries).rows.filter((e) => e.date.startsWith(hit.month)).length;
-  return { man: String(Math.round(hit.amount / 100) / 100), count };
+  return { man: manField(hit.amount), count };
+}
+
+/** 同じことを、仕入れの記録 (「品の原価と仕入れ」・「食品の製造販売・飲食店」の画面で入れる 1 つの記録) で。読めない行の選び方も、その画面と同じ。 */
+export function cyclePurchases(rows: readonly Readonly<Record<string, unknown>>[], start: string, t: number): CycleRecordTotal | null {
+  const hit = purchaseMonthTotals(rows).months.find((m) => planMonthIndex(start, m.month) === t);
+  return hit === undefined || hit.total === 0 ? null : { man: manField(hit.total), count: hit.count };
 }
 
 /** 回し終えた輪の数。 */
