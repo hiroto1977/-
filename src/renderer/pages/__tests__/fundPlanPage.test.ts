@@ -775,6 +775,43 @@ describe('3年後の目標から逆算する', () => {
   });
 });
 
+describe('保存する前に、保存してある計画との差を見る', () => {
+  const cells = (sel: string): string[][] => all(sel).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent ?? ''));
+
+  it('★ 欄を変えると、変えた所の数と差が出る。元に戻すか、保存すると消える', async () => {
+    await seedPlan({ goal: 1000 });
+    await mount();
+    expect(q('[data-fund-unsaved]')).toBeNull();
+    await click('[data-goal-apply="funds"]');
+    expect(text('[data-fund-unsaved] summary')).toBe('まだ保存していない変更が 1 か所あります (押すと、保存してある計画との差を見る)');
+    expect(cells('[data-fund-unsaved-change]')).toEqual([['自己資金 (万円)', '500', '947']]);
+    expect(all('[data-fund-unsaved-changes] th').map((e) => e.textContent)).toEqual(['欄', '保存した計画', 'いまの欄']);
+    expect(all('[data-fund-unsaved-outcomes] th').map((e) => e.textContent)).toEqual(['結果', '保存した計画', 'いまの欄', '差']);
+    expect(cells('[data-fund-unsaved-outcome]')[2]).toEqual(['3年目の終わりの現金 (万円)', '553', '1,000', '+447']);
+    await set('2年目の消費税', 'exempt');
+    expect(text('[data-fund-unsaved] summary')).toContain('2 か所');
+    await set('2年目の消費税', 'standard');
+    await set('自己資金 (万円)', '500');
+    expect(q('[data-fund-unsaved]')).toBeNull();
+    await set('自己資金 (万円)', '600');
+    expect(q('[data-fund-unsaved]')).not.toBeNull();
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null && q('[data-fund-unsaved]') === null, '保存すると、差が消える');
+  });
+
+  it('まだ 1 度も保存していない間と、読めない欄が在る間は出さない', async () => {
+    await mount();
+    await click('[data-fund-example]');
+    expect(q('[data-fund-unsaved]')).toBeNull();
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    await set('自己資金 (万円)', 'abc');
+    expect(q('[data-fund-unsaved]')).toBeNull();
+    await set('自己資金 (万円)', '501');
+    expect(q('[data-fund-unsaved]')).not.toBeNull();
+  });
+});
+
 describe('前に保存した計画との差', () => {
   const rowTexts = (sel: string): string[][] => all(sel).map((tr) => Array.from(tr.querySelectorAll('td')).map((td) => td.textContent ?? ''));
 

@@ -2257,6 +2257,11 @@ async function fundPlanSuite(browser) {
   ok(appliedSaid.includes('上の計画の欄に入れました'), `fundPlan: 欄に入れたことを言う (実際 ${appliedSaid})`);
   const applyWide = await page.evaluate(() => [...document.querySelectorAll('[data-goal-track-apply], [data-goal-track-apply] *, [data-goal-track-applied]')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
   ok(applyWide === 0, `fundPlan: 欄に入れるボタンと知らせが幅 360px で右へはみ出さない (実際 ${applyWide} 件)`);
+  // 保存する前に、保存してある計画との差を見る (2027-01-01): 開くと、変えた欄の表が幅 360px に収まる。
+  await page.locator('[data-fund-unsaved] summary').click();
+  const unsavedRows = await page.locator('[data-fund-unsaved-change]').count();
+  const unsavedWide = await page.evaluate(() => [...document.querySelectorAll('[data-fund-unsaved], [data-fund-unsaved] *')].filter((e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > window.innerWidth + 1).length);
+  ok(unsavedRows > 0 && unsavedWide === 0, `fundPlan: 保存する前に、保存してある計画との差を見られ、幅 360px に収まる (実際 ${unsavedRows} か所・はみ出し ${unsavedWide} 件)`);
   // ホームの「今やること」(2026-12-31): 終わった月の輪が途中なら、止まっている月と次に入れる物を言う。
   // 1 か月目を 2 か月前に置く (今日は 3 か月目 = 2 か月目は終わった月)。2 か月目は実績だけ入れて保存する。
   const now = new Date();
@@ -7265,7 +7270,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 37],
+    ['fundPlan', fundPlanSuite, 38],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

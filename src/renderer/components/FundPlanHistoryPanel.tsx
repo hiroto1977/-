@@ -1,7 +1,7 @@
 /**
  * 前に保存した資金計画との差を並べる面 (2026-12-31)。
  *
- * 比べるのは、端末に保存してある計画どうし (保存のたびに 1 件ずつ残る)。変えた欄と、結果の数字の差を並べ、
+ * `FundPlanHistoryPanel` が比べるのは、端末に保存してある計画どうし (保存のたびに 1 件ずつ残る)。変えた欄と、結果の数字の差を並べ、
  * 前の計画の数字を欄へ戻す口と、前の保存を 1 件消す口を出す。何を並べるかは `data/fundPlanHistory.ts` の純関数が決める。
  * どちらの計画が良いかは言わない。欄へ戻しても、保存するまで計画は変わらない。
  * 消せるのは前の保存だけ (いま保存されている計画は、選ぶ欄に出ない)。消す前の確かめと、消した後の文は、画面が持つ。
@@ -27,26 +27,37 @@ const CELL: CSSProperties = { padding: '4px 4px', textAlign: 'right', fontVarian
 const HEAD: CSSProperties = { ...CELL, fontSize: 11 };
 const NAME: CSSProperties = { ...CELL, textAlign: 'left' };
 
-function Diff({ latest, chosen, rates, labels }: { latest: SavedPlan; chosen: SavedPlan; rates: FundPlanRates; labels: Readonly<Record<PlanFieldKey, string>> }): ReactElement {
-  const changes = useMemo(() => planChanges(chosen.plan, latest.plan, labels), [chosen, latest, labels]);
-  const outcomes = useMemo(() => outcomeRows(computeFundPlan(chosen.plan, rates), computeFundPlan(latest.plan, rates)), [chosen, latest, rates]);
+interface DiffProps {
+  readonly before: FundPlan;
+  readonly after: FundPlan;
+  /** 表の見出し (前の側・後の側)。 */
+  readonly heads: readonly [string, string];
+  /** どちらの面の表か (要素の印に入れる)。 */
+  readonly mark: 'history' | 'unsaved';
+  readonly rates: FundPlanRates;
+  readonly labels: Readonly<Record<PlanFieldKey, string>>;
+}
+
+function Diff({ before, after, heads, mark, rates, labels }: DiffProps): ReactElement {
+  const changes = useMemo(() => planChanges(before, after, labels), [before, after, labels]);
+  const outcomes = useMemo(() => outcomeRows(computeFundPlan(before, rates), computeFundPlan(after, rates)), [before, after, rates]);
+  const tag = (name: string, value = ''): Record<string, string> => ({ [`data-fund-${mark}-${name}`]: value });
   return (
     <>
       <h4 style={{ fontSize: 13, margin: '10px 0 4px' }}>変えた欄</h4>
       {changes.length === 0 ? (
-        <p data-fund-history-same style={NOTE}>欄の数字と選び方は、どれも同じです。</p>
+        <p {...tag('same')} style={NOTE}>欄の数字と選び方は、どれも同じです。</p>
       ) : (
-        <table data-fund-history-changes style={TABLE}>
+        <table {...tag('changes')} style={TABLE}>
           <thead>
             <tr>
               <th style={{ ...HEAD, textAlign: 'left' }}>欄</th>
-              <th style={HEAD}>前</th>
-              <th style={HEAD}>いま</th>
+              {heads.map((h) => <th key={h} style={HEAD}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
             {changes.map((c) => (
-              <tr key={c.key} data-fund-history-change={c.key}>
+              <tr key={c.key} {...tag('change', c.key)}>
                 <td style={NAME}>{c.label}</td>
                 <td style={CELL}>{c.before}</td>
                 <td style={CELL}>{c.after}</td>
@@ -56,18 +67,17 @@ function Diff({ latest, chosen, rates, labels }: { latest: SavedPlan; chosen: Sa
         </table>
       )}
       <h4 style={{ fontSize: 13, margin: '10px 0 4px' }}>結果の数字</h4>
-      <table data-fund-history-outcomes style={TABLE}>
+      <table {...tag('outcomes')} style={TABLE}>
         <thead>
           <tr>
             <th style={{ ...HEAD, textAlign: 'left' }}>結果</th>
-            <th style={HEAD}>前</th>
-            <th style={HEAD}>いま</th>
+            {heads.map((h) => <th key={h} style={HEAD}>{h}</th>)}
             <th style={HEAD}>差</th>
           </tr>
         </thead>
         <tbody>
           {outcomes.map((o) => (
-            <tr key={o.key} data-fund-history-outcome={o.key}>
+            <tr key={o.key} {...tag('outcome', o.key)}>
               <td style={NAME}>{o.label} ({o.unit})</td>
               <td style={CELL}>{o.before}</td>
               <td style={CELL}>{o.after}</td>
@@ -77,6 +87,21 @@ function Diff({ latest, chosen, rates, labels }: { latest: SavedPlan; chosen: Sa
         </tbody>
       </table>
     </>
+  );
+}
+
+/**
+ * 保存する前に、いまの欄が、保存してある計画からどう変わったかを見る面 (2027-01-01)。
+ * 欄を直した後・逆算した道を欄に入れた後に、保存してよいかを確かめるため。欄が保存した計画と同じ間は、何も出さない。
+ */
+export function FundPlanUnsaved({ saved, current, rates, labels }: { saved: FundPlan; current: FundPlan; rates: FundPlanRates; labels: Readonly<Record<PlanFieldKey, string>> }): ReactElement | null {
+  const count = useMemo(() => planChanges(saved, current, labels).length, [saved, current, labels]);
+  if (count === 0) return null;
+  return (
+    <details data-fund-unsaved style={{ margin: '8px 0' }}>
+      <summary style={{ fontSize: 13, minHeight: 24 }}>まだ保存していない変更が {count} か所あります (押すと、保存してある計画との差を見る)</summary>
+      <Diff before={saved} after={current} heads={['保存した計画', 'いまの欄']} mark="unsaved" rates={rates} labels={labels} />
+    </details>
   );
 }
 
@@ -167,7 +192,7 @@ export function FundPlanHistoryPanel({
             : `この年の、これより古い保存 ${hidden} 件は、ここでは選べません (選べるのは、新しい方から ${max} 件までです)。`}
         </p>
       )}
-      <Diff latest={latest} chosen={chosen} rates={rates} labels={labels} />
+      <Diff before={chosen.plan} after={latest.plan} heads={['前', 'いま']} mark="history" rates={rates} labels={labels} />
       <button
         type="button"
         data-fund-history-restore
