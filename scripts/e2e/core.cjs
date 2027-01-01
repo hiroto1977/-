@@ -2349,8 +2349,16 @@ async function fundPlanSuite(browser) {
   await page.evaluate(() => document.body.classList.add('ds-printing'));
   const paper = await page.pdf({ format: 'A4', preferCSSPageSize: true });
   await page.evaluate(() => document.body.classList.remove('ds-printing'));
-  const pages = (paper.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  const pagesOf = (pdf) => (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+  const pages = pagesOf(paper);
   ok(sheetGoals === 2 && pages === 2, `fundPlan: 目標を 2 つ決めても、紙は 2 枚に収まる (実際 目標 ${sheetGoals} 行・${pages} 枚)`);
+  // 保存した計画と実績を選ぶと、3 枚目に載る (2027-01-01)。
+  await page.locator('[data-fund-sheet-cycle-pick]').click();
+  const cycleRows = await page.locator('[data-fund-sheet-cycle-row]').count();
+  await page.evaluate(() => document.body.classList.add('ds-printing'));
+  const withCycle = pagesOf(await page.pdf({ format: 'A4', preferCSSPageSize: true }));
+  await page.evaluate(() => document.body.classList.remove('ds-printing'));
+  ok(cycleRows > 0 && withCycle === 3, `fundPlan: 保存した計画と実績を選ぶと、紙の 3 枚目に載る (実際 ${cycleRows} か月分・${withCycle} 枚)`);
   ok(errs.length === 0, `fundPlan: console エラーが 0 件 (実際 ${errs.length} 件: ${errs.slice(0, 2).join(' / ')})`);
   await ctx.close();
 }
@@ -7281,7 +7289,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 39],
+    ['fundPlan', fundPlanSuite, 40],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

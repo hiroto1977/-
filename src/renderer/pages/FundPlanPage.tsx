@@ -218,7 +218,7 @@ export function FundPlanPage() {
   return (
     <div data-fund-plan>
       {sheet && ready && (
-        <FundPlanSheet plan={current} result={result} advice={advice} scenario={scenarioText} today={localIsoDate()} onClose={() => setSheet(false)} />
+        <FundPlanSheet plan={current} result={result} planned={asPlanned} advice={advice} scenario={scenarioText} today={localIsoDate()} onClose={() => setSheet(false)} />
       )}
       <div hidden={sheet && ready}>
         <Section title="計画を入れる">

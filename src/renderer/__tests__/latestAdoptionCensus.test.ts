@@ -210,6 +210,10 @@ const SITES: readonly Site[] = [
     why: '計画と実績の輪の欄 (保管層が答えてから開き、保存は開いた時の最新のままなら)。',
   },
   {
+    file: 'src/renderer/components/FundPlanReport.tsx', fn: 'FundPlanSheet', callee: L, arg: null, kind: 'adopts', constant: 'FUND_CYCLE_COLLECTION',
+    why: '資金計画の紙に、保存した計画と実績を載せる (輪の面と同じ、いちばん新しい 1 件)。読むだけで、書かない。',
+  },
+  {
     file: 'src/renderer/pages/ChartsPage.tsx', fn: 'ChartsPage', callee: L, arg: null, kind: 'adopts', constant: 'FUND_PLAN_COLLECTION',
     why: '可視化の「連携」の面が、保存した資金計画を描く (資金計画の画面と同じ、いちばん新しい 1 件)。読むだけで、書かない。',
   },

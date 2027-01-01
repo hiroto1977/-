@@ -1,7 +1,10 @@
-import type { CSSProperties, ReactElement } from 'react';
+import { useState, type CSSProperties, type ReactElement } from 'react';
 import { printDocument } from '../data/printDocument';
 import { manText, planMonthLabel, type FundPlan, type FundPlanAdvice, type FundPlanMonth, type FundPlanResult, type FundPlanYear } from '../data/fundPlan';
+import { CYCLE_ACTUAL_LABEL, CYCLE_ITEMS, CYCLE_ITEM_LABELS, CYCLE_PLAN_LABEL, FUND_CYCLE_COLLECTION, cycleMonths, cycleSheet, fundCycleForm, type CycleSheet, type FundCycle } from '../data/fundCycle';
 import { goalRows } from '../data/fundGoal';
+import { latestRecord } from '../data/latestRecord';
+import { useCollection } from '../data/useCollection';
 import { FUND_PLAN_NOTES } from '../../shared/fundPlanGuide';
 
 /** 3 年の資金計画の表・グラフ・紙 (2026-12-30)。計算は `data/fundPlan.ts` で、ここは見せるだけ。 */
@@ -125,9 +128,74 @@ const MONTH_COLUMNS: readonly { readonly label: string; readonly of: (m: FundPla
   { label: '月末', of: (m) => m.balance },
 ];
 
+/** 紙の 3 枚目から: 計画と実績 (月ごとの表と、差の理由・次にやる事)。 */
+function CycleSheetPart({ sheet }: { sheet: CycleSheet }): ReactElement {
+  const said = sheet.rows.filter((r) => r.cause !== '' || r.action !== '');
+  return (
+    <div data-fund-sheet-cycle style={{ breakBefore: 'page' }}>
+      <h2>計画と実績 (単位: 万円)</h2>
+      <table className="bank-table">
+        <thead>
+          <tr>
+            <th style={PAPER} rowSpan={2}>月</th>
+            {CYCLE_ITEMS.map((k) => <th key={k} style={PAPER} colSpan={2}>{CYCLE_ITEM_LABELS[k]}</th>)}
+          </tr>
+          <tr>
+            {CYCLE_ITEMS.flatMap((k) => [CYCLE_PLAN_LABEL, CYCLE_ACTUAL_LABEL].map((h) => <th key={`${k}${h}`} style={PAPER}>{h}</th>))}
+          </tr>
+        </thead>
+        <tbody>
+          {sheet.rows.map((r) => (
+            <tr key={r.t} data-fund-sheet-cycle-row={r.t}>
+              <td style={{ ...PAPER, whiteSpace: 'nowrap' }}>{r.name}</td>
+              {r.gaps.flatMap((g) => [
+                <td key={`${g.item}p`} style={PAPER_NUM}>{manText(g.plan)}</td>,
+                <td key={`${g.item}a`} style={PAPER_NUM}>{g.actual === null ? '―' : manText(g.actual)}</td>,
+              ])}
+            </tr>
+          ))}
+          {sheet.totals.length > 0 && (
+            <tr data-fund-sheet-cycle-total>
+              <td style={{ ...PAPER, whiteSpace: 'nowrap' }}>入れた月の計</td>
+              {CYCLE_ITEMS.flatMap((k) => {
+                const sum = sheet.totals.find((x) => x.item === k);
+                return [
+                  <td key={`${k}p`} style={PAPER_NUM}>{sum === undefined ? '―' : manText(sum.plan)}</td>,
+                  <td key={`${k}a`} style={PAPER_NUM}>{sum === undefined ? '―' : manText(sum.actual)}</td>,
+                ];
+              })}
+            </tr>
+          )}
+        </tbody>
+      </table>
+      <p className="bank-caption">
+        計画は「計画どおり」の数字です。「―」は、実績を入れていない所です。合計は、項目ごとに、実績を入れた月だけを足しています (月末の現金は足しません)。
+      </p>
+      {said.length > 0 && (
+        <div className="bank-notes">
+          <h2>差の理由と、次にやる事</h2>
+          <ol style={{ listStyle: 'none', paddingLeft: 0 }}>
+            {said.map((r) => (
+              <li key={r.t} style={{ overflowWrap: 'anywhere' }}>
+                {r.name}: {r.cause !== '' && `理由「${r.cause}」`}
+                {r.cause !== '' && r.action !== '' && '・'}
+                {r.action !== '' && `やる事「${r.action}」(${r.done ? 'やった' : 'まだ'})`}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 紙に刷る資金計画 (1 枚目に目標・年の表・気をつける所、2 枚目に 36 か月と前提。前提を 1 枚目に置くと、目標の表の分で 3 枚に割れる)。 */
-export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }: { plan: FundPlan; result: FundPlanResult; advice: readonly FundPlanAdvice[]; scenario: string; today: string; onClose: () => void }): ReactElement {
+export function FundPlanSheet({ plan, result, planned, advice, scenario, today, onClose }: { plan: FundPlan; result: FundPlanResult; /** 計画どおりの計算 (実績と比べる相手)。 */ planned: FundPlanResult; advice: readonly FundPlanAdvice[]; scenario: string; today: string; onClose: () => void }): ReactElement {
   const goals = goalRows(plan, result);
+  // 実績は、端末に保存した記録から読む (見せるだけ)。載せるかは、刷る人が選ぶ (差の理由まで人に渡ることがあるので、初めは載せない)。
+  const cycles = useCollection<FundCycle>(FUND_CYCLE_COLLECTION);
+  const cycle = cycleSheet(planned, cycleMonths(fundCycleForm(latestRecord(cycles.records)?.data ?? null)), plan.start);
+  const [withCycle, setWithCycle] = useState(false);
   return (
     <div data-fund-sheet>
       <div className="bank-toolbar">
@@ -139,6 +207,12 @@ export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }
             印刷 / 文書ファイル (PDF) に保存
           </button>
         </div>
+        {cycle.rows.length > 0 && (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 24 }}>
+            <input type="checkbox" data-fund-sheet-cycle-pick checked={withCycle} onChange={(e) => setWithCycle(e.target.checked)} />
+            保存した計画と実績も載せる ({cycle.rows.length} か月分。差の理由と、次にやる事も載ります)
+          </label>
+        )}
       </div>
       <div className="bank-sheet">
         <h1>3年の資金計画</h1>
@@ -230,6 +304,7 @@ export function FundPlanSheet({ plan, result, advice, scenario, today, onClose }
           <h2>計算の前提</h2>
           <ol>{FUND_PLAN_NOTES.map((t) => <li key={t}>{t}</li>)}</ol>
         </div>
+        {withCycle && cycle.rows.length > 0 && <CycleSheetPart sheet={cycle} />}
       </div>
     </div>
   );

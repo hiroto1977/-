@@ -223,6 +223,33 @@ describe('紙と前提', () => {
     ]);
   });
 
+  it('★ 保存した計画と実績は、選んだときだけ紙に載る (記録が無ければ、選ぶ欄も無い)', async () => {
+    await seedPlan();
+    await mount();
+    await click('[data-fund-sheet-open]');
+    expect(q('[data-fund-sheet-cycle-pick]')).toBeNull();
+    await click('[data-fund-sheet-close]');
+    await getRecordStore().insert('fund-plan-cycle', {
+      months: [
+        { t: 1, sales: 64, cost: null, labor: null, other: null, balance: 300, cause: '雨が多かった', action: '持ち帰りを試す', done: true },
+        { t: 2, sales: 90, cost: null, labor: null, other: null, balance: null, cause: '', action: '', done: false },
+      ],
+    });
+    // 「もし」を選んでいても、実績と比べるのは計画どおりの数字。
+    await set('売上は計画の何パーセントか', '80');
+    await click('[data-fund-sheet-open]');
+    await settleUntil(() => q('[data-fund-sheet-cycle-pick]') !== null, '実績を載せる欄');
+    expect(q('[data-fund-sheet-cycle]')).toBeNull();
+    await click('[data-fund-sheet-cycle-pick]');
+    const cells = (sel: string): (string | null)[] => [...q(sel)!.querySelectorAll('td')].map((e) => e.textContent);
+    expect(cells('[data-fund-sheet-cycle-row="1"]')).toEqual(['1か月目', '81', '64', '28', '―', '40', '―', '25', '―', '386', '300']);
+    expect(all('[data-fund-sheet-cycle-row]')).toHaveLength(2);
+    expect(cells('[data-fund-sheet-cycle-total]')).toEqual(['入れた月の計', '165', '154', '―', '―', '―', '―', '―', '―', '―', '―']);
+    expect(all('[data-fund-sheet-cycle] li').map((e) => e.textContent)).toEqual(['1か月目: 理由「雨が多かった」・やる事「持ち帰りを試す」(やった)']);
+    await click('[data-fund-sheet-cycle-pick]');
+    expect(q('[data-fund-sheet-cycle]')).toBeNull();
+  });
+
   it('紙の各行は、入る・出るを足すと増減になる', async () => {
     await seedPlan({ growth: 'flat' });
     await mount();
