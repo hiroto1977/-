@@ -195,8 +195,8 @@ const SKIPPED_NAMED = 6;
 
 /** 間を飛ばした月 (前にも後にも記録が在るのに、何も入っていない月)。古い順。最初の記録より前の月は、回し始める前なので数えない。 */
 export function cycleSkipped(months: readonly (CycleMonth | null)[]): readonly number[] {
-  const filled = months.flatMap((m) => (m === null ? [] : [m.t]));
-  return months.flatMap((m, i) => (m === null && filled.some((t) => t <= i) && filled.some((t) => t > i) ? [i + 1] : []));
+  const entered = (part: readonly (CycleMonth | null)[]): boolean => part.some((m) => m !== null);
+  return months.flatMap((m, i) => (m === null && entered(months.slice(0, i)) && entered(months.slice(i)) ? [i + 1] : []));
 }
 
 /** 飛ばした月を言う文。無ければ null。飛ばした理由は決めつけない (休んだ月の入れ方だけを言う)。 */
