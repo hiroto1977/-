@@ -38,6 +38,7 @@ import { CSV_BOM } from '../data/csv';
 import { useYearWindow } from '../data/useYearWindow';
 import { KpiImprovementPanel } from '../components/KpiImprovementPanel';
 import { takeNavigationIntent } from '../navigate';
+import { RecordIndicators } from '../components/RecordIndicators';
 import { KPI_VIEWS, type KpiViewKey } from '../data/screenViews';
 import { RowWindowMore } from '../components/RowWindowMore';
 import { YearPick } from '../components/YearPick';
@@ -1245,6 +1246,10 @@ export function KpiPage() {
 
       <Section title="財政状態入力 — 貸借対照表 (総資産利益率/自己資本利益率/自己資本比率/流動比率)">
         <BalanceSheetPanel />
+      </Section>
+
+      <Section title="決算ごとの財務指標 (15 種類)">
+        <RecordIndicators />
       </Section>
       </div>
 

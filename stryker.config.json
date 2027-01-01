@@ -171,6 +171,8 @@
     "src/renderer/data/fundCycle.ts",
     "src/renderer/data/fundGoal.ts",
     "src/renderer/data/fundIndicators.ts",
+    "src/renderer/data/indicatorTable.ts",
+    "src/renderer/data/recordIndicators.ts",
     "src/renderer/data/financeMap.ts",
     "src/renderer/data/resume.ts",
     "src/renderer/data/templateGuide.ts",
