@@ -11,6 +11,7 @@ import { RefusedFieldsNote } from '../components/RefusedFieldsNote';
 import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLatestNote';
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
+import { FundIndicators } from '../components/FundIndicators';
 import { FundGoalPanel } from '../components/FundGoalPanel';
 import { loadGoalMix, loadGoalSpread, saveGoalMix, saveGoalSpread } from '../data/fundGoalMixStore';
 import { FundPlanHistoryPanel, FundPlanUnsaved } from '../components/FundPlanHistoryPanel';
@@ -425,6 +426,12 @@ export function FundPlanPage() {
               </button>
             </Section>
           </>
+        )}
+
+        {ready && (
+          <Section title="計画の財務指標 (15 種類)">
+            <FundIndicators plan={current} result={result} />
+          </Section>
         )}
 
         {plan.ready && (

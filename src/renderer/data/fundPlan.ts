@@ -175,6 +175,9 @@ export interface FundPlanYear {
   /** 売上で預かった消費税・払った消費税 (免税の年は 0)。 */
   readonly vatOut: number;
   readonly vatIn: number;
+  /** 払った消費税のうち、仕入れの分と設備の分 (免税の年は 0・設備は 1 年目だけ)。 */
+  readonly costVat: number;
+  readonly assetVat: number;
   /** その年の分の消費税 (マイナスは戻る)。 */
   readonly vat: number;
   readonly depreciation: number;
@@ -296,7 +299,7 @@ export function computeFundPlan(p: FundPlan, rates: FundPlanRates, s: FundPlanSc
     priorVat = nonNeg(vat);
     priorCorp = corp;
     years.push({
-      sales: gross, cost, labor: labor[k]!, other: other[k]!, vatOut, vatIn, vat, depreciation, operating,
+      sales: gross, cost, labor: labor[k]!, other: other[k]!, vatOut, vatIn, costVat, assetVat, vat, depreciation, operating,
       interest: interest[k]!, beforeTax, lossUsed, corp, afterTax: beforeTax - corp, repay: repay[k]!, cash: 0,
     });
   }
