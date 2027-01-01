@@ -25,6 +25,7 @@ import {
   cycleProgress,
   cycleRotations,
   cycleSheet,
+  cycleSales,
   cycleSkipped,
   cycleSkippedNote,
   cycleStall,
@@ -39,6 +40,7 @@ import {
   type CycleRowForm,
   type FundCycle,
 } from '../fundCycle';
+import type { SalesEntry } from '../sales';
 import type { FundPlanMonth, FundPlanResult } from '../fundPlan';
 
 /** 計画: 毎月 売上 100・仕入れ 30・人件費 40・経費 20、月末の現金は 500 から毎月 10 ずつ減る (36 か月目は 150)。 */
@@ -280,6 +282,30 @@ describe('cycleStall —— 終わった月の輪の止まり (ホームの「�
     expect(cycleStall(START, months(...Array.from({ length: 36 }, (_, i) => full(i + 1))), '2031-01-01')).toBeNull();
     // 36 か月目が途中なら、計画の期間を過ぎても出す。
     expect(cycleStall(START, months(month(36, { sales: 1 })), '2031-01-01')).toEqual({ t: 36, label: '2030年3月', next: '計画との差の理由を書く' });
+  });
+});
+
+describe('cycleSales —— 売上集計の月の合計', () => {
+  const sale = (date: string, amount: number, over: Partial<SalesEntry> = {}): SalesEntry => ({ date, channel: 'shopify', amount, orders: 1, ...over });
+  const SALES = [sale('2027-05-01', 1_000_000), sale('2027-05-31', 234_567), sale('2027-06-01', 50_000), sale('2026-05-10', 9_000_000)];
+
+  it('★ 計画の何か月目かに当たる暦の月だけを合計し、万円 (小数 2 桁) の字と件数で返す', () => {
+    expect(cycleSales(SALES, '2027-04', 2)).toEqual({ man: '123.46', count: 2 });
+    expect(cycleSales(SALES, '2027-04', 3)).toEqual({ man: '5', count: 1 });
+    expect(cycleSales(SALES, '2027-05', 1)).toEqual({ man: '123.46', count: 2 });
+  });
+
+  it('1 か月目の年月が無い・その月の記録が無い・合計が 0 以下なら null', () => {
+    expect(cycleSales(SALES, '', 2)).toBeNull();
+    expect(cycleSales(SALES, '2027-04', 1)).toBeNull();
+    expect(cycleSales([], '2027-04', 2)).toBeNull();
+    expect(cycleSales([sale('2027-05-01', 0)], '2027-04', 2)).toBeNull();
+    expect(cycleSales([sale('2027-05-01', -5)], '2027-04', 2)).toBeNull();
+  });
+
+  it('日付か金額の読めない記録は、合計にも件数にも入れない', () => {
+    const rows = [sale('2027-05-01', 20_000), sale('2027-05-40', 70_000), sale('2027-05-02', 'x' as unknown as number)];
+    expect(cycleSales(rows, '2027-04', 2)).toEqual({ man: '2', count: 1 });
   });
 });
 

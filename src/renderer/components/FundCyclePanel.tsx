@@ -6,6 +6,7 @@
  * 記録は端末の record store に在り、送信しない。AI も使わない。原因と打ち手は利用者が書く。
  */
 import { useMemo, useState, type CSSProperties, type ReactElement } from 'react';
+import { CycleSalesFill } from './CycleSalesFill';
 import { BarChartView, LineChartView, PieChartView, RadarChartView } from './Charts';
 import { GuardedNumber } from './GuardedNumber';
 import { RefusedFieldsNote } from './RefusedFieldsNote';
@@ -241,6 +242,7 @@ export function FundCyclePanel({
           <GuardedNumber key={k} spec={SPECS[k]} value={row[k]} style={{ width: '100%' }} onChange={(v) => change({ [k]: v })} />
         ))}
       </div>
+      <CycleSalesFill start={plan.start} t={t} name={name} value={row.sales} onFill={(man) => change({ sales: man })} />
       <table data-cycle-gaps style={{ borderCollapse: 'collapse', fontSize: 13, width: '100%', maxWidth: 480, margin: '8px 0' }}>
         <thead>
           <tr>

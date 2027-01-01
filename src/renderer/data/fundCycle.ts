@@ -15,6 +15,7 @@ import { clampToCeiling } from '../../shared/inputCeiling';
 import type { BarInput, LineSeries, PieSlice, RadarSeries } from './charts';
 import { readNumberOrNull } from './inputGuards';
 import { FUND_PLAN_MONTHS, goalYearOf, manText, planMonthLabel, shortOf, shortText, type FundPlan, type FundPlanMonth, type FundPlanResult } from './fundPlan';
+import { monthlyTotals, readableSalesRows, type SalesEntry } from './sales';
 
 export const FUND_CYCLE_COLLECTION = 'fund-plan-cycle';
 
@@ -205,6 +206,25 @@ export function cycleSkippedNote(skipped: readonly number[], start: string): str
   const named = skipped.slice(0, SKIPPED_NAMED).map((t) => planMonthLabel(start, t, true)).join('・');
   const rest = skipped.length > SKIPPED_NAMED ? ` ほか ${skipped.length - SKIPPED_NAMED} か月` : '';
   return `記録を飛ばしている月が ${skipped.length} か月あります: ${named}${rest}。休んだ月は、実績に 0 を入れると、飛ばした月に数えません。`;
+}
+
+/** 売上集計の、ある月の合計 (輪の「売上の実績」へ入れる候補)。 */
+export interface CycleSales {
+  /** 欄へ入れる字 (万円・小数 2 桁まで)。 */
+  readonly man: string;
+  /** 合計した記録の件数。 */
+  readonly count: number;
+}
+
+/**
+ * 計画の t か月目に当たる暦の月の、売上集計の合計。1 か月目の年月を決めていない・その月の記録が無い・合計が 0 以下なら null。
+ * 日付か金額が読めない記録は入らない (漏斗は `sales.ts` の 1 つ)。税込みかどうかは、記録からは分からない (面がそう言う)。
+ */
+export function cycleSales(entries: readonly SalesEntry[], start: string, t: number): CycleSales | null {
+  const hit = monthlyTotals(entries).find((m) => planMonthIndex(start, m.month) === t);
+  if (hit === undefined || !(hit.amount > 0)) return null;
+  const count = readableSalesRows(entries).rows.filter((e) => e.date.startsWith(hit.month)).length;
+  return { man: String(Math.round(hit.amount / 100) / 100), count };
 }
 
 /** 回し終えた輪の数。 */
