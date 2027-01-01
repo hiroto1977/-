@@ -16,6 +16,7 @@ import { useCollection } from '../data/useCollection';
 import { SALES_COLLECTION, type SalesEntry } from '../data/sales';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
 import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../data/projects';
+import { FUND_CYCLE_COLLECTION } from '../data/fundCycle';
 import { FUND_PLAN_COLLECTION } from '../data/fundPlan';
 import { latestRecord } from '../data/latestRecord';
 import { LINKED_PERIODS, LINKED_PERIOD_WORDS, ownLinkedSources, type LinkedPeriod } from '../data/linkedSources';
@@ -80,6 +81,7 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
   const { records: projectRecords } = useCollection<Record<string, unknown>>(PROJECTS_COLLECTION);
   const { records: projectCostRecords } = useCollection<Record<string, unknown>>(PROJECT_COSTS_COLLECTION);
   const { records: fundPlanRecords } = useCollection<Record<string, unknown>>(FUND_PLAN_COLLECTION);
+  const { records: fundCycleRecords } = useCollection<Record<string, unknown>>(FUND_CYCLE_COLLECTION);
   const own = useMemo(
     () =>
       ownLinkedSources({
@@ -89,8 +91,9 @@ export function ChartsPage({ datasets = CHART_DATASETS }: ChartsPageProps): Reac
         projectCosts: projectCostRecords.map((r) => r.data),
         // 資金計画は、いちばん新しい保存を採る (資金計画の画面と同じ 1 件)。
         fundPlan: latestRecord(fundPlanRecords)?.data ?? null,
+        fundCycle: latestRecord(fundCycleRecords)?.data ?? null,
       }, period, back),
-    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords, period, back],
+    [salesRecords, kpiRecords, projectRecords, projectCostRecords, fundPlanRecords, fundCycleRecords, period, back],
   );
   const choices = useMemo(() => [...own.map((s) => fromTable(s, s.table)), ...datasets], [own, datasets]);
   const [picked, setPicked] = useState<string | null>(null);

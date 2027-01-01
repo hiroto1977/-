@@ -17,6 +17,7 @@ import { LINKED_PERIOD_KEY } from '../../data/linkedPeriodStore';
 import { SALES_COLLECTION, type SalesEntry } from '../../data/sales';
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../../data/kpiActuals';
 import { PROJECTS_COLLECTION, PROJECT_COSTS_COLLECTION } from '../../data/projects';
+import { FUND_CYCLE_COLLECTION } from '../../data/fundCycle';
 import { FUND_PLAN_COLLECTION, FUND_PLAN_EXAMPLE } from '../../data/fundPlan';
 import { getRecordStore } from '../../data/store';
 import { _resetCollectionSubscribersForTests } from '../../data/useCollection';
@@ -86,7 +87,7 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
   it('★ 記録があれば「自分の記録」が見本より先に並び、選ぶ前から最初の 1 つ (売り先ごとの売上) を描く', async () => {
     await seed(SALES, KPI);
     await mount();
-    const own = ownLinkedSources({ sales: SALES, actuals: KPI, projects: [], projectCosts: [], fundPlan: null });
+    const own = ownLinkedSources({ sales: SALES, actuals: KPI, projects: [], projectCosts: [], fundPlan: null, fundCycle: null });
     expect(own.map((s) => s.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs']);
     await settleUntil(() => options().length === CHART_DATASETS.length + 3, '自分の記録の題材');
     expect(options()).toEqual([...own.map((s) => s.label), ...CHART_DATASETS.map((d) => d.label)]);
@@ -173,6 +174,16 @@ describe('可視化 —— 自分の記録で連携して描く', () => {
     expect(text('[data-linked-summary]')).toContain('3年目: 合計 1,045 万円。いちばん大きいのは「仕入れ」の 385 万円');
     expect(q('[data-linked-own-note]')).toBeNull();
     expect(q('[data-linked-own-hint]')).toBeNull();
+  });
+
+  it('★ 資金計画の輪に入れた実績も題材になる (計画の 1 か月目の年月が決まっているとき)', async () => {
+    await getRecordStore().insert(FUND_PLAN_COLLECTION, { ...FUND_PLAN_EXAMPLE, start: '2027-04' });
+    await getRecordStore().insert(FUND_CYCLE_COLLECTION, { months: [{ t: 2, sales: 90, cost: 30, labor: 40, other: 20, balance: null, cause: '', action: '', done: false }] });
+    await mount();
+    await settleUntil(() => options().length === CHART_DATASETS.length + 2, '計画と輪の題材');
+    expect(options()[1]).toBe('自分の記録: 資金計画の輪に入れた、出ていったお金 (月次)');
+    await choose('own-fund-cycle');
+    expect(text('[data-linked-summary]')).toContain('27/5月: 合計 90 万円。いちばん大きいのは「人件費」の 40 万円');
   });
 
   it('★ まとめ方を「四半期ごと」「年ごと」に替えると、同じ題材のまま描き直す。見本と資金計画では欄を出さない', async () => {
