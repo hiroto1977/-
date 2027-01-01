@@ -31,6 +31,8 @@ import {
   cycleMonths,
   cycleProgress,
   cycleRotations,
+  cycleSkipped,
+  cycleSkippedNote,
   cycleSummary,
   cycleViews,
   fundCycleForm,
@@ -117,6 +119,10 @@ export function FundCyclePanel({
   const monthPlan = result.months[t - 1];
   const gaps = monthPlan ? cycleGaps(monthPlan, months[t - 1] ?? null) : [];
   const views = cycleViews(result, months, t, mode, plan.start);
+  const skipped = cycleSkipped(months);
+  const skippedNote = cycleSkippedNote(skipped, plan.start);
+  // 見ている月を除いた、いちばん古い飛ばした月へ進む。
+  const nextSkipped = skipped.find((s) => s !== t);
   const summary = cycleSummary(result, months, t, mode, plan.start);
   // 利益の目標は、資金計画の計算をくり返し呼ぶ (逆算)。打つたびに数え直さないよう、入力が変わったときだけ。
   const track = useMemo(() => goalProgress(plan, rates, result, months), [plan, rates, result, months]);
@@ -189,6 +195,17 @@ export function FundCyclePanel({
           </button>
         )}
       </div>
+
+      {skippedNote !== null && (
+        <div role="status" data-cycle-skipped style={{ fontSize: 13, margin: '0 0 8px' }}>
+          <p style={{ margin: '0 0 4px' }}>{skippedNote}</p>
+          {nextSkipped !== undefined && (
+            <button type="button" className="ghost" data-cycle-to-skipped disabled={refused.length > 0} onClick={() => go(nextSkipped)}>
+              {planMonthLabel(plan.start, nextSkipped, true)}の輪を開く
+            </button>
+          )}
+        </div>
+      )}
 
       <ol data-cycle-steps aria-label={`${name}の輪の段`} style={{ display: 'flex', flexWrap: 'wrap', gap: 6, listStyle: 'none', padding: 0, margin: '0 0 8px' }}>
         {steps.map((s, i) => {

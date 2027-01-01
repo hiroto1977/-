@@ -197,6 +197,24 @@ describe('入れて、回す', () => {
     expect(q('[data-cycle-to-focus]')).toBeNull();
   });
 
+  it('★ 間を飛ばした月を言い、いちばん古い月の輪を開ける。入れると減り、無くなれば出ない', async () => {
+    await seed({ t: 1, sales: 90 }, { t: 4, sales: 90 });
+    await mount();
+    expect(text('[data-cycle-skipped]')).toContain('記録を飛ばしている月が 2 か月あります: 2か月目・3か月目。');
+    expect(text('[data-cycle-to-skipped]')).toBe('2か月目の輪を開く');
+    await click('[data-cycle-to-skipped]');
+    expect(month()).toBe('2');
+    // 見ている月のほかに飛ばした月が在れば、そこへ進む口になる。
+    expect(text('[data-cycle-to-skipped]')).toBe('3か月目の輪を開く');
+    await set('売上の実績 (万円)', '0');
+    expect(text('[data-cycle-skipped]')).toContain('1 か月あります: 3か月目。');
+    await click('[data-cycle-to-skipped]');
+    expect(month()).toBe('3');
+    expect(q('[data-cycle-to-skipped]')).toBeNull();
+    await set('売上の実績 (万円)', '80');
+    expect(q('[data-cycle-skipped]')).toBeNull();
+  });
+
   it('月の端では、前・次のボタンが押せない', async () => {
     await mount();
     expect((q('[data-cycle-step-month="prev"]') as HTMLButtonElement).disabled).toBe(true);
