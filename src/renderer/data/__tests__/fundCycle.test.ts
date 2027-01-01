@@ -24,6 +24,7 @@ import {
   cycleOutlook,
   cycleProgress,
   cycleRotations,
+  cycleSheet,
   cycleStall,
   cycleSummary,
   cycleViews,
@@ -643,5 +644,23 @@ describe('goalTrack —— 目標までの進み具合', () => {
     // 図は、過ぎた後も描く (折れ線だけ・棒は無い)。
     const passed = goalTrack(plan(400, 'cash', '2027-04', '1'), RESULT, both)!;
     expect([passed.series.length, passed.labels.length, passed.bars]).toEqual([3, 36, []]);
+  });
+});
+
+describe('紙に載せる計画と実績', () => {
+  it('★ 何か入れた月だけを月の順に並べ、計画と実績・理由・やる事をそのまま持つ', () => {
+    const s = cycleSheet(RESULT, months(month(3, { cause: '雨', action: '店の前に立つ' }), full(1, { sales: 80 })), '2027-04');
+    expect(s.rows.map((r) => [r.t, r.name, r.cause, r.action, r.done])).toEqual([[1, '2027/4', '理由', 'やる事', true], [3, '2027/6', '雨', '店の前に立つ', false]]);
+    expect(s.rows[0]!.gaps.map((g) => [g.item, g.plan, g.actual])).toEqual([['sales', 100, 80], ['cost', 30, null], ['labor', 40, null], ['other', 20, null], ['balance', 500, null]]);
+  });
+
+  it('★ 合計は、項目ごとに、実績を入れた月だけの計画と実績を足す。月末の現金は足さない', () => {
+    const s = cycleSheet(RESULT, months(month(1, { sales: 80, cost: 20, balance: 300 }), month(2, { sales: 130, balance: 320 }), month(5, { cause: '雨' })), '');
+    expect(s.totals).toEqual([{ item: 'sales', plan: 200, actual: 210 }, { item: 'cost', plan: 30, actual: 20 }]);
+  });
+
+  it('実績の 0 は入れた月として数える。何も入れていなければ空', () => {
+    expect(cycleSheet(RESULT, months(month(1, { labor: 0 })), '').totals).toEqual([{ item: 'labor', plan: 40, actual: 0 }]);
+    expect(cycleSheet(RESULT, months(), '')).toEqual({ rows: [], totals: [] });
   });
 });

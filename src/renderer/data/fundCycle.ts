@@ -225,6 +225,38 @@ export function cycleGaps(plan: FundPlanMonth, m: CycleMonth | null): readonly C
   });
 }
 
+/** 紙に載せる 1 か月分 (計画と実績・差の理由と次にやる事)。 */
+export interface CycleSheetRow {
+  readonly t: number;
+  readonly name: string;
+  readonly gaps: readonly CycleGap[];
+  readonly cause: string;
+  readonly action: string;
+  readonly done: boolean;
+}
+
+/** 紙に載せる計画と実績 (2027-01-01)。 */
+export interface CycleSheet {
+  /** 何か入れた月だけ (月の順)。 */
+  readonly rows: readonly CycleSheetRow[];
+  /** 実績を入れた月の合計 (項目ごと。計画も、その項目の実績を入れた月だけを足す)。月末の現金は足さない。実績が無い項目は並べない。 */
+  readonly totals: readonly { readonly item: CycleItem; readonly plan: number; readonly actual: number }[];
+}
+
+/** 保存した輪の記録を、紙に載せる形にする。何も入れていなければ、行も合計も空。 */
+export function cycleSheet(result: FundPlanResult, months: readonly (CycleMonth | null)[], start: string): CycleSheet {
+  const rows = result.months.flatMap((p): CycleSheetRow[] => {
+    const m = months[p.t - 1] ?? null;
+    return m === null ? [] : [{ t: p.t, name: planMonthLabel(start, p.t), gaps: cycleGaps(p, m), cause: m.cause, action: m.action, done: m.done }];
+  });
+  const totals = CYCLE_ITEMS.flatMap((item) => {
+    const entered = rows.flatMap((r) => r.gaps.flatMap((g) => (g.item === item && g.actual !== null ? [{ plan: g.plan, actual: g.actual }] : [])));
+    if (item === 'balance' || entered.length === 0) return [];
+    return [{ item, plan: entered.reduce((a, e) => a + e.plan, 0), actual: entered.reduce((a, e) => a + e.actual, 0) }];
+  });
+  return { rows, totals };
+}
+
 /** 実績の現金と計画の差が、そのまま続いたときの見通し。月末の現金の実績が 1 つも無ければ null。 */
 export interface CycleOutlook {
   /** 月末の現金の実績が在る、いちばん新しい月。 */
