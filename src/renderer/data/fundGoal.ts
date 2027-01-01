@@ -49,6 +49,9 @@ export function goalMetric(r: FundPlanResult, kind: string, year: PlanYear): num
   return kind === 'profit' ? y.afterTax : y.cash;
 }
 
+/** 目標にしていない側の種類。 */
+const otherKind = (kind: string): 'cash' | 'profit' => (kind === 'profit' ? 'cash' : 'profit');
+
 /**
  * 目標の年の終わりの現金に入っている、まだ納めていない税金 (万円)。
  * その年の消費税と法人の税金のうち、年の終わりより後に出る分 (決算の 2 か月後の納付・3 か月後の戻り・年をまたぐ途中の納付)。
@@ -293,7 +296,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   const now = measure(p);
   const current = now.reached;
   const unpaid = unpaidAtYearEnd(now.result, year);
-  const otherNow = goalMetric(now.result, kind === 'profit' ? 'cash' : 'profit', year);
+  const otherNow = goalMetric(now.result, otherKind(kind), year);
   const met = current >= goal;
   // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
   const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
@@ -347,7 +350,7 @@ const perYear = (now: readonly number[], before: readonly number[]): string =>
  * 目標だけを見て道を選ぶと、もう片方がどう変わるか分からないため。現金には、まだ納めていない税金が入っていれば添える。
  */
 function otherSideLine(result: FundPlanResult, answer: GoalAnswer): string {
-  const kind = answer.kind === 'profit' ? 'cash' : 'profit';
+  const kind = otherKind(answer.kind);
   const [now, before] = [manText(goalMetric(result, kind, answer.year)), manText(answer.otherNow)];
   const unpaid = unpaidAtYearEnd(result, answer.year);
   const tax = kind === 'cash' && Math.round(unpaid) > 0 ? `まだ納めていない税金 ${manText(unpaid)} 万円も入っています。` : '';
