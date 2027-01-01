@@ -25,6 +25,8 @@ import {
   cycleProgress,
   cycleRotations,
   cycleSheet,
+  cycleSkipped,
+  cycleSkippedNote,
   cycleStall,
   cycleSummary,
   cycleViews,
@@ -278,6 +280,27 @@ describe('cycleStall —— 終わった月の輪の止まり (ホームの「�
     expect(cycleStall(START, months(...Array.from({ length: 36 }, (_, i) => full(i + 1))), '2031-01-01')).toBeNull();
     // 36 か月目が途中なら、計画の期間を過ぎても出す。
     expect(cycleStall(START, months(month(36, { sales: 1 })), '2031-01-01')).toEqual({ t: 36, label: '2030年3月', next: '計画との差の理由を書く' });
+  });
+});
+
+describe('cycleSkipped —— 間を飛ばした月', () => {
+  it('★ 前にも後にも記録が在る、空の月だけを古い順に返す。回し始める前・最後の記録より後は数えない', () => {
+    expect(cycleSkipped(months(full(2), month(5, { sales: 1 }), full(7)))).toEqual([3, 4, 6]);
+    expect(cycleSkipped(months(full(1), full(2)))).toEqual([]);
+    expect(cycleSkipped(months(full(36)))).toEqual([]);
+    expect(cycleSkipped(months())).toEqual([]);
+    expect(cycleSkipped([])).toEqual([]);
+    // 0 を入れた月・理由だけの月は、飛ばしていない。
+    expect(cycleSkipped(months(full(1), month(2, { sales: 0 }), month(3, { cause: '理由' }), full(4)))).toEqual([]);
+  });
+
+  it('文: 数と月の名前を言い、6 つを超えた分は数で言う。無ければ何も言わない', () => {
+    const tail = '休んだ月は、実績に 0 を入れると、飛ばした月に数えません。';
+    expect(cycleSkippedNote([], '2027-04')).toBeNull();
+    expect(cycleSkippedNote([2], '')).toBe(`記録を飛ばしている月が 1 か月あります: 2か月目。${tail}`);
+    expect(cycleSkippedNote([2, 3], '2027-04')).toBe(`記録を飛ばしている月が 2 か月あります: 2027年5月・2027年6月。${tail}`);
+    expect(cycleSkippedNote([1, 2, 3, 4, 5, 6], '')).toBe(`記録を飛ばしている月が 6 か月あります: 1か月目・2か月目・3か月目・4か月目・5か月目・6か月目。${tail}`);
+    expect(cycleSkippedNote([1, 2, 3, 4, 5, 6, 7, 8], '')).toContain('・6か月目 ほか 2 か月。');
   });
 });
 

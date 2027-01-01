@@ -190,6 +190,23 @@ export function cycleStall(start: string, months: readonly (CycleMonth | null)[]
   return { t, label: planMonthLabel(start, t, true), next: NEXT_THINGS[missing(m)]! };
 }
 
+/** 飛ばした月を 1 行で言うときに、名前を並べる数。 */
+const SKIPPED_NAMED = 6;
+
+/** 間を飛ばした月 (前にも後にも記録が在るのに、何も入っていない月)。古い順。最初の記録より前の月は、回し始める前なので数えない。 */
+export function cycleSkipped(months: readonly (CycleMonth | null)[]): readonly number[] {
+  const filled = months.flatMap((m) => (m === null ? [] : [m.t]));
+  return months.flatMap((m, i) => (m === null && filled.some((t) => t <= i) && filled.some((t) => t > i) ? [i + 1] : []));
+}
+
+/** 飛ばした月を言う文。無ければ null。飛ばした理由は決めつけない (休んだ月の入れ方だけを言う)。 */
+export function cycleSkippedNote(skipped: readonly number[], start: string): string | null {
+  if (skipped.length === 0) return null;
+  const named = skipped.slice(0, SKIPPED_NAMED).map((t) => planMonthLabel(start, t, true)).join('・');
+  const rest = skipped.length > SKIPPED_NAMED ? ` ほか ${skipped.length - SKIPPED_NAMED} か月` : '';
+  return `記録を飛ばしている月が ${skipped.length} か月あります: ${named}${rest}。休んだ月は、実績に 0 を入れると、飛ばした月に数えません。`;
+}
+
 /** 回し終えた輪の数。 */
 export function cycleRotations(months: readonly (CycleMonth | null)[]): number {
   return months.filter(cycleDone).length;
