@@ -54,7 +54,12 @@ async function mount(rows: number): Promise<void> {
   await settleUntil(() => bsRows() === rows, `貸借対照表の一覧が ${rows} 行になる`);
 }
 
-const text = (): string => (container.textContent ?? '').replace(/\s+/g, ' ');
+/** 画面の字。「決算ごとの財務指標」の表は除く —— 古い控えの数字もわざと並べる表で、「現在」の控えを見る所ではない。 */
+const text = (): string => {
+  const copy = container.cloneNode(true) as HTMLElement;
+  copy.querySelector('[data-record-indicators]')!.remove();
+  return (copy.textContent ?? '').replace(/\s+/g, ' ');
+};
 
 /** 純資産 = 流動資産 + 固定資産 − 流動負債 − 固定負債。自己資本比率 = 純資産 ÷ 総資産。 */
 const NEW_BS: BalanceSheet = { asOf: '2026-03-31', currentAssets: 1_000_000, fixedAssets: 500_000, currentLiabilities: 300_000, fixedLiabilities: 200_000, netIncome: 0 }; // 純資産 1,000,000 / 総資産 1,500,000 → 66.7%
