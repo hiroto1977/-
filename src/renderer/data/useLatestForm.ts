@@ -107,8 +107,9 @@ export interface LatestForm<T extends Record<string, unknown>, F> {
    * 消す件数は、写し (`records`) ではなく保管層の今で数え、その件数を `ask` に渡して確かめる (無ければ、訊かずに `none`)。
    * 消すのは 1 件ずつ、`removeEarlier` と同じ「最新でなければ消す」の口 —— 訊いている間に最新が入れ替わっても、
    * その時の最新は消さない。欄も、欄の元も触らない。
+   * `upTo` (epoch ミリ秒) を渡すと、その時刻までに保存した物だけを数えて消す (2027-01-01 · 古い物だけを消す)。
    */
-  removeAllEarlier(ask: (count: number) => boolean): Promise<EarlierSweep>;
+  removeAllEarlier(ask: (count: number) => boolean, upTo?: number): Promise<EarlierSweep>;
 }
 
 interface State<T, F> {
@@ -198,11 +199,11 @@ export function useLatestForm<T extends Record<string, unknown>, F>(
       const answered = await col.removeUnlessLatest(id);
       return answered;
     },
-    async removeAllEarlier(ask) {
+    async removeAllEarlier(ask, upTo = Infinity) {
       const rows = await readRecordsNow<T>(collection);
       if (rows === null) return { status: 'unreadable' };
       const latestId = latestRecord(rows)?.id;
-      const earlier = rows.filter((r) => r.id !== latestId);
+      const earlier = rows.filter((r) => r.id !== latestId && r.createdAt <= upTo);
       if (earlier.length === 0) {
         // 消す物が無いのに押せたのは、写しが保管層とずれているとき。読み直して、面を今に合わせる。
         await col.reload();

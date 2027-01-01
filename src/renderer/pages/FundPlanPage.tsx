@@ -198,10 +198,11 @@ export function FundPlanPage() {
   };
 
   // 前の保存を全部消す: 件数は保管層の今で数え、その件数を言って訊く (`removeAllEarlier`)。いま保存されている計画は消さない。
-  const removeAllSaved = async (): Promise<void> => {
+  // `upTo` を渡すと、その時刻までに保存した物だけ (2027-01-01)。
+  const removeAllSaved = async (upTo?: number): Promise<void> => {
     setHistoryNote(null);
-    const answered = await plan.removeAllEarlier((count) => window.confirm(removeAllEarlierConfirm(count)));
-    setHistoryNote(removeAllEarlierNote(answered));
+    const answered = await plan.removeAllEarlier((count) => window.confirm(removeAllEarlierConfirm(count, upTo)), upTo);
+    setHistoryNote(removeAllEarlierNote(answered, upTo));
   };
 
   const change = (key: keyof FundPlanForm, v: string): void => {
@@ -441,6 +442,7 @@ export function FundPlanPage() {
               busy={submit.busy}
               onRemove={(s) => fireReported(submit.run(() => removeSaved(s)))}
               onRemoveAll={() => fireReported(submit.run(removeAllSaved))}
+              onRemoveUpTo={(at) => fireReported(submit.run(() => removeAllSaved(at)))}
             />
           </Section>
         )}

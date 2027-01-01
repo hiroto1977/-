@@ -562,10 +562,10 @@ describe('useLatestForm —— 最新より前の保存を全部消す (removeAl
     return ids;
   }
   const streaks = async (): Promise<number[]> => (await getRecordStore().list<Saved>(C)).map((r) => r.data.declineWarnStreak).sort();
-  async function sweep(ask: (count: number) => boolean): Promise<unknown> {
+  async function sweep(ask: (count: number) => boolean, upTo?: number): Promise<unknown> {
     let answer: unknown = null;
     await act(async () => {
-      answer = await ref.current.removeAllEarlier(ask);
+      answer = await ref.current.removeAllEarlier(ask, upTo);
     });
     return answer;
   }
@@ -582,6 +582,20 @@ describe('useLatestForm —— 最新より前の保存を全部消す (removeAl
     expect(ref.current.base).toBe(base);
     expect(ref.current.form).toBe(form);
     expect([ref.current.dirty, ref.current.changed]).toEqual([false, false]);
+  });
+
+  it('★ 時刻を渡すと、その時刻までに保存した物だけを数えて消す (ちょうどの時刻は入る)。最新は、時刻の内でも消さない', async () => {
+    const ids = await saves([5, 6, 7, 8]);
+    const at = (id: string): number => ref.current.records.find((r) => r.id === id)!.createdAt;
+    const ask = vi.fn((_count: number) => true);
+    expect(await sweep(ask, at(ids[0]!) - 1)).toEqual({ status: 'none' });
+    expect(ask).not.toHaveBeenCalled();
+    expect(await sweep(ask, at(ids[1]!))).toEqual({ status: 'removed', removed: 2, asked: 2 });
+    expect(ask.mock.calls).toEqual([[2]]);
+    expect(await streaks()).toEqual([7, 8]);
+    await settleUntil(() => ref.current.records.length === 2, '消した行が写しから消える');
+    expect(await sweep(ask, at(ids[3]!))).toEqual({ status: 'removed', removed: 1, asked: 1 });
+    expect(await streaks()).toEqual([8]);
   });
 
   it('訊かれて、やめたら 1 件も消さない', async () => {
