@@ -341,13 +341,13 @@ describe('計画と実績の輪 (PDCA / OODA)', () => {
 describe('3年後の目標から逆算する', () => {
   const field = (label: string): HTMLInputElement => container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
 
-  it('目標を入れていなければ、逆算の節は出ない。入れると、いまの計画との差と 4 つの道が出る', async () => {
+  it('目標を入れていなければ、逆算の節は出ない。入れると、いまの計画との差と 5 つの道が出る', async () => {
     await seedPlan();
     await mount();
     expect(q('[data-fund-goal]')).toBeNull();
     await set('目標の額 (万円)', '1000');
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 1,000 万円まで、あと 447 万円です。');
-    expect(all('[data-goal-route]').map((e) => `${e.dataset.goalRoute}:${e.dataset.goalReachable}`)).toEqual(['sales:yes', 'costs:yes', 'both:yes', 'funds:yes']);
+    expect(all('[data-goal-route]').map((e) => `${e.dataset.goalRoute}:${e.dataset.goalReachable}`)).toEqual(['sales:yes', 'costs:yes', 'rate:yes', 'both:yes', 'funds:yes']);
     expect(text('[data-goal-route="funds"]')).toContain('自己資金を 447 万円足します');
   });
 
@@ -704,7 +704,7 @@ describe('3年後の目標から逆算する', () => {
     await set('目標の額 (万円)', '300');
     await set('目標にする数字', 'profit');
     expect(text('[data-goal-headline]')).toContain('3年目の利益は 89 万円です。');
-    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'both']);
+    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'rate', 'both']);
     await set('目標にする数字', 'cash');
     await set('目標の額 (万円)', '90000');
     expect(q('[data-goal-route="sales"]')!.dataset.goalReachable).toBe('no');
@@ -775,7 +775,7 @@ describe('3年後の目標から逆算する', () => {
     await set('目標の額 (万円)', '900');
     expect(text('[data-goal-other-hint]')).not.toContain('先に「目標の額」を入れてください。');
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 900 万円まで、あと 347 万円です。3年目の利益は 89 万円です。目標の 300 万円まで、あと 211 万円です。');
-    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'both']);
+    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'rate', 'both']);
     expect(text('[data-goal-funds-note]')).toContain('資金を足しても利益は変わらない');
     await click('[data-goal-apply="sales"]');
     expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,215 万円です。目標の 900 万円に届いています。3年目の利益は 300 万円です。目標の 300 万円に届いています。');

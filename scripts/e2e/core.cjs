@@ -2148,7 +2148,7 @@ async function fundPlanSuite(browser) {
   const goalGap = await page.locator('[data-goal-headline]').innerText();
   ok(goalGap.includes('目標の 1,000 万円まで、あと'), `fundPlan: 目標を入れると、いまの計画との差を言う (実際 ${goalGap})`);
   const routeKeys = await page.locator('[data-goal-route]').evaluateAll((els) => els.map((e) => e.dataset.goalRoute).join(','));
-  ok(routeKeys === 'sales,costs,both,funds', `fundPlan: 逆算の道は 4 つ (売上・費用・両方を混ぜる・資金) (実際 ${routeKeys})`);
+  ok(routeKeys === 'sales,costs,rate,both,funds', `fundPlan: 逆算の道は 5 つ (売上・費用・原価率・両方を混ぜる・資金) (実際 ${routeKeys})`);
   // 目標にする年を選ぶ (2026-12-31): 1 年目にすると 1 年目の終わりの現金で言い、3 年目へ戻すと 3 年目で言う。
   const headlineHas = (word) => page.waitForFunction((w) => (document.querySelector('[data-goal-headline]')?.textContent ?? '').includes(w), word, { timeout: 15000 });
   await page.getByLabel('目標にする年').selectOption('1');
