@@ -327,6 +327,7 @@ describe('solveGoal —— 逆算', () => {
       '売上を 5% 増やします。年ごとに 1,262・1,787・2,209 万円 (月の平均 105・149・184 万円) です。',
       '人件費と経費を、12.5% 減らすと決めて、年ごとに 780・930・1,080 万円から 682・813・945 万円へ減らします。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 213 万円です (いまの計画では 89 万円)。',
     ]);
     // 売上を 7.5% 増やす → 費用は 10% 減で届く。
     const upFrac = of({ goal: 1000 }, 'up:7.5');
@@ -511,6 +512,7 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
     expect(lines({ goal: 1000 }, 'sales')).toEqual([
       '売上を 16% 増やします。年ごとに 1,394・1,974・2,440 万円 (月の平均 116・165・203 万円) です。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 218 万円です (いまの計画では 89 万円)。',
     ]);
   });
 
@@ -518,10 +520,12 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
     expect(lines({ goal: 1000 }, 'costs')).toEqual([
       '人件費と経費を、年ごとに 780・930・1,080 万円から 635・758・880 万円へ減らします。',
       '3年目の終わりの現金は 1,002 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 212 万円です (いまの計画では 89 万円)。',
     ]);
     expect(lines({ goal: 1000 }, 'funds')).toEqual([
       '自己資金を 447 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 89 万円のまま変わりません。',
     ]);
   });
 
@@ -530,6 +534,7 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
       '売上を 9% 増やします。年ごとに 1,304・1,846・2,280 万円 (月の平均 109・154・190 万円) です。',
       '人件費と経費を、年ごとに 780・930・1,080 万円から 713・849・987 万円へ減らします。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 214 万円です (いまの計画では 89 万円)。',
     ]);
     const cutLines = (over: Partial<FundPlan>, cut: number): readonly string[] => {
       const a = solveGoal(planOf(over), RATES, cut) as GoalAnswer;
@@ -540,11 +545,13 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
       '売上を 12% 増やします。年ごとに 1,342・1,900・2,347 万円 (月の平均 112・158・196 万円) です。',
       '人件費と経費を、5% 減らすと決めて、年ごとに 780・930・1,080 万円から 741・883・1,026 万円へ減らします。',
       '3年目の終わりの現金は 1,001 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 216 万円です (いまの計画では 89 万円)。',
     ]);
     expect(cutLines({ goal: 1000 }, 20)).toEqual([
       '人件費と経費を決めた割合で減らすだけで届くので、売上は変えません。',
       '人件費と経費を、20% 減らすと決めて、年ごとに 780・930・1,080 万円から 624・744・864 万円へ減らします。',
       '3年目の終わりの現金は 1,033 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 224 万円です (いまの計画では 89 万円)。',
     ]);
     // 売上を増やす割合を決めたときは、その割合を言い、費用を減らす割合を言う。増やすだけで届くなら、費用は変えないと言う。
     const mixLines = (over: Partial<FundPlan>, mix: string, key = 'both'): readonly string[] => {
@@ -555,11 +562,13 @@ describe('goalHeadline / goalRouteLines —— 文で言う', () => {
       '売上を、5% 増やすと決めて、年ごとに 1,260・1,785・2,205 万円 (月の平均 105・149・184 万円) にします。',
       '人件費と経費を 13% 減らします。年ごとに 780・930・1,080 万円から 681・812・942 万円へ減らします。',
       '3年目の終わりの現金は 1,000 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 214 万円です (いまの計画では 89 万円)。',
     ]);
     expect(mixLines({ goal: 1000 }, 'up20')).toEqual([
       '売上を、20% 増やすと決めて、年ごとに 1,440・2,040・2,520 万円 (月の平均 120・170・210 万円) にします。',
       '売上を決めた割合で増やすだけで届くので、人件費と経費は変えません。',
       '3年目の終わりの現金は 1,092 万円になります (目標 1,000 万円)。',
+      'このとき、3年目の利益は 254 万円です (いまの計画では 89 万円)。',
     ]);
     expect(mixLines({ goal: 90_000 }, 'up20')).toEqual([
       '売上を、20% 増やすと決めて、年ごとに 1,440・2,040・2,520 万円 (月の平均 120・170・210 万円) にします。',
@@ -653,10 +662,12 @@ describe('目標にする年 (1〜3 年目)', () => {
     expect(lines({ goal: 700, goalYear: '1' }, 'funds')).toEqual([
       '自己資金を 317 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。',
       '1年目の終わりの現金は 701 万円になります (目標 700 万円)。',
+      'このとき、1年目の利益は △157 万円のまま変わりません。',
     ]);
     expect(lines({ goal: 200, goalKind: 'profit', goalYear: '2' }, 'costs')).toEqual([
       '人件費と経費を、年ごとに 780・930・1,080 万円から 544・649・754 万円へ減らします。',
       '2年目の利益は 201 万円になります (目標 200 万円)。',
+      'このとき、2年目の終わりの現金は 968 万円です (いまの計画では 477 万円)。まだ納めていない税金 141 万円も入っています。',
     ]);
     expect(lines({ goal: 90_000, goalYear: '2' }, 'sales')[1]).toMatch(/^この道だけでは届きません \(いちばん大きく動かしても、2年目の終わりの現金は [\d,]+ 万円\)。$/);
   });
@@ -773,6 +784,7 @@ describe('道の文: 現金が足りなくなる月が、目標の年の終わ�
     expect(lines({ ...LATE, goal: 200, goalYear: '1' }, 'funds')).toEqual([
       '自己資金を 100 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。',
       '1年目の終わりの現金は 200 万円になります (目標 200 万円)。',
+      'このとき、1年目の利益は 0 万円のまま変わりません。',
       '目標の1年目より後の15か月目に、現金が足りなくなります (いちばん少ない24か月目で △1,000 万円)。',
     ]);
     // 2 年目の目標 (24 か月目まで): 14 か月目は途中。
@@ -1129,6 +1141,47 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(cash.series.map((s) => s.label)).toEqual(['計画', '実績', '目標']);
     expect(cash.lines[1]).toContain('計画との差がそのまま続くと、3年目の終わりは');
     expect(goalProgress(planOf({ goalKind: 'cash', goal: 0 }), RATES, R, AS_PLANNED)).toBeNull();
+  });
+});
+
+describe('道の文: 目標にしていない側の数 (2027-01-01)', () => {
+  const man = (v: number): string => `${Math.round(Math.abs(v)).toLocaleString('ja-JP')}`;
+  const otherOf = (ls: readonly string[]): string | undefined => ls.find((l) => l.startsWith('このとき、'));
+
+  it('★ 利益の目標なら、その年の終わりの現金を言う。入っている納める前の税金も言う', () => {
+    const base = planOf({ goal: 200, goalKind: 'profit', goalYear: '2' });
+    const a = solveGoal(base, RATES) as GoalAnswer;
+    const now = computeFundPlan(base, RATES);
+    expect(a.otherNow).toBe(now.years[1]!.cash);
+    for (const k of ['sales', 'costs', 'both'] as const) {
+      const r = computeFundPlan(route(a, k).plan, RATES);
+      const tax = unpaidAtYearEnd(r, 2);
+      expect(tax).toBeGreaterThan(1);
+      expect(otherOf(goalRouteLines(route(a, k), base, a)), k).toBe(
+        `このとき、2年目の終わりの現金は ${man(r.years[1]!.cash)} 万円です (いまの計画では ${man(now.years[1]!.cash)} 万円)。まだ納めていない税金 ${man(tax)} 万円も入っています。`,
+      );
+    }
+  });
+
+  it('★ 現金の目標なら、その年の利益を言い、税金は添えない。資金を足す道では、利益は変わらないと言う', () => {
+    const base = planOf({ goal: 1000 });
+    const a = solveGoal(base, RATES) as GoalAnswer;
+    expect(a.otherNow).toBe(computeFundPlan(base, RATES).years[2]!.afterTax);
+    const r = route(a, 'sales').result;
+    expect(unpaidAtYearEnd(r, 3)).toBeGreaterThan(1);
+    expect(otherOf(goalRouteLines(route(a, 'sales'), base, a))).toBe(`このとき、3年目の利益は ${man(r.years[2]!.afterTax)} 万円です (いまの計画では ${man(a.otherNow)} 万円)。`);
+    expect(otherOf(goalRouteLines(route(a, 'funds'), base, a))).toBe(`このとき、3年目の利益は ${man(a.otherNow)} 万円のまま変わりません。`);
+  });
+
+  it('届かない道では言わない。納める税金が無ければ、税金は添えない', () => {
+    const far = planOf({ goal: 90_000 });
+    const a = solveGoal(far, RATES) as GoalAnswer;
+    expect(route(a, 'costs').reachable).toBe(false);
+    expect(otherOf(goalRouteLines(route(a, 'costs'), far, a))).toBeUndefined();
+    const p1 = planOf({ goal: 200, goalKind: 'profit', goalYear: '2' });
+    const b = solveGoal(p1, RATES) as GoalAnswer;
+    const none = { ...route(b, 'sales'), result: { ...route(b, 'sales').result, months: route(b, 'sales').result.months.map((x) => ({ ...x, vat: 0, corp: 0 })) } };
+    expect(otherOf(goalRouteLines(none, p1, b))).toMatch(/万円\)。$/);
   });
 });
 
