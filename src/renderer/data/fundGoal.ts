@@ -238,6 +238,8 @@ export interface GoalAnswer {
   readonly current: number;
   /** いまの計画の、目標の年の終わりの現金に入っている、まだ納めていない税金 (万円)。 */
   readonly unpaid: number;
+  /** いまの計画の、目標にしていない側の数 (現金の目標なら利益・利益の目標なら現金)。 */
+  readonly otherNow: number;
   /** いまの計画で、もう届いているか。 */
   readonly met: boolean;
   /** 届いていないときの、道ごとの逆算 (届いていれば空)。 */
@@ -291,6 +293,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   const now = measure(p);
   const current = now.reached;
   const unpaid = unpaidAtYearEnd(now.result, year);
+  const otherNow = goalMetric(now.result, kind === 'profit' ? 'cash' : 'profit', year);
   const met = current >= goal;
   // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
   const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
@@ -319,7 +322,7 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
     const plan = make(p, up, weights);
     return { key, reachable: true, plan, ...measure(plan) };
   });
-  return { kind, year, goal, current, unpaid, met, routes, mixCut: cut, mixUp: up, mixTyped: typed, spread, weights };
+  return { kind, year, goal, current, unpaid, otherNow, met, routes, mixCut: cut, mixUp: up, mixTyped: typed, spread, weights };
 }
 
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
@@ -339,7 +342,19 @@ const cutPct = (now: number, before: number): string => share(1 - now / before);
 const perYear = (now: readonly number[], before: readonly number[]): string =>
   YEARS.map((y, i) => `${y}年目 ${now[i] === before[i] ? '変えない' : share(Math.abs((now[i] as number) / (before[i] as number) - 1))}`).join('・');
 
-/** 道を文で言う。初めに何をどれだけ動かすか (混ぜる道は 2 行)・次に届く数・最後に途中で足りなくなる月 (在れば)。 */
+/**
+ * 目標にしていない側の数字を言う (現金の目標なら、その年の利益・利益の目標なら、その年の終わりの現金 · 2027-01-01)。
+ * 目標だけを見て道を選ぶと、もう片方がどう変わるか分からないため。現金には、まだ納めていない税金が入っていれば添える。
+ */
+function otherSideLine(result: FundPlanResult, answer: GoalAnswer): string {
+  const kind = answer.kind === 'profit' ? 'cash' : 'profit';
+  const [now, before] = [manText(goalMetric(result, kind, answer.year)), manText(answer.otherNow)];
+  const unpaid = unpaidAtYearEnd(result, answer.year);
+  const tax = kind === 'cash' && Math.round(unpaid) > 0 ? `まだ納めていない税金 ${manText(unpaid)} 万円も入っています。` : '';
+  return `このとき、${goalWhat(kind, answer.year)}は ${now} 万円${now === before ? 'のまま変わりません' : `です (いまの計画では ${before} 万円)`}。${tax}`;
+}
+
+/** 道を文で言う。初めに何をどれだけ動かすか (混ぜる道は 2 行)・次に届く数 (届くときは、目標にしていない側の数も)・最後に途中で足りなくなる月 (在れば)。 */
 export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAnswer): readonly string[] {
   const { plan, result } = route;
   const label = (t: number): string => planMonthLabel(base.start, t, true);
@@ -381,6 +396,7 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
       ? `${what}は ${manText(route.reached)} 万円になります (目標 ${manText(answer.goal)} 万円)。`
       : `この道だけでは届きません (いちばん大きく動かしても、${what}は ${manText(route.reached)} 万円)。`,
   );
+  if (route.reachable) lines.push(otherSideLine(result, answer));
   if (result.firstShort > 0) {
     // 目標の年の終わりまでの月は「途中」・その後の月は「目標の年より後」と言う。
     const when = result.firstShort > answer.year * 12 ? `目標の${answer.year}年目より後の` : '途中の';
