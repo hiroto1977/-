@@ -238,7 +238,9 @@ describe('入力欄と保存', () => {
     expect([f.growth, f.costRate, f.deemed, f.tax1, f.tax2, f.tax3, f.start]).toEqual(['up', 'reduced', '60', 'standard', 'standard', 'standard', '']);
     // 目標 (年・種類・額) の 3 つを足した。年の既定は 3 年目。
     expect([f.goalYear, f.goalKind, f.goal]).toEqual(['3', 'cash', '']);
-    expect(Object.keys(f)).toHaveLength(25 + 7 + 3);
+    // もう 1 つの目標の額 (2027-01-01)。
+    expect(f.goalOther).toBe('');
+    expect(Object.keys(f)).toHaveLength(25 + 7 + 3 + 1);
   });
 
   it('3 年後の目標: 額は 0 より大きいときだけ欄に出し、読めない額・マイナスは 0 として保存する', () => {
@@ -251,6 +253,14 @@ describe('入力欄と保存', () => {
     const of = (goal: string, goalKind = 'cash') => fundPlanOf({ ...fundPlanForm(null), goal, goalKind });
     expect([of('1,200').goal, of('').goal, of('abc').goal, of('-5').goal]).toEqual([1200, 0, 0, 0]);
     expect([of('1', 'profit').goalKind, of('1', 'x').goalKind]).toEqual(['profit', 'cash']);
+  });
+
+  it('もう 1 つの目標の額: 目標の額と同じ規則で、欄に出し、保存する (前の版の記録は空欄)', () => {
+    expect(fundPlanForm(planOf({ goal: 800, goalOther: 300 }))).toMatchObject({ goal: '800', goalOther: '300' });
+    for (const goalOther of [0, -3, Number.NaN, undefined, '800', null]) expect(fundPlanForm({ ...planOf(), goalOther } as unknown as FundPlan).goalOther).toBe('');
+    const of = (goalOther: string) => fundPlanOf({ ...fundPlanForm(null), goalOther });
+    expect([of('1,200').goalOther, of('').goalOther, of('abc').goalOther, of('-5').goalOther]).toEqual([1200, 0, 0, 0]);
+    expect(of('1,200').goal).toBe(0);
   });
 
   it('目標にする年: 1〜3 年目から選ぶ (既定は 3 年目)。知らない値・前の版の記録は 3 年目', () => {
@@ -447,7 +457,7 @@ describe('モジュールの直下の値', () => {
       goalKind: { cash: 'その年の終わりの現金', profit: 'その年の利益 (税金を引いた後)' },
       goalYear: { 1: '1年目', 2: '2年目', 3: '3年目' },
     });
-    expect([m.FUND_PLAN_EXAMPLE.goalKind, m.FUND_PLAN_EXAMPLE.goalYear, m.FUND_PLAN_EXAMPLE.goal]).toEqual(['cash', '3', 0]);
+    expect([m.FUND_PLAN_EXAMPLE.goalKind, m.FUND_PLAN_EXAMPLE.goalYear, m.FUND_PLAN_EXAMPLE.goal, m.FUND_PLAN_EXAMPLE.goalOther]).toEqual(['cash', '3', 0, 0]);
     expect(m.goalYearOf({ goalYear: '2' })).toBe(2);
     expect(m.fundPlanForm(null)).toEqual(fundPlanForm(null));
     expect(m.fundPlanOf(m.fundPlanForm(m.FUND_PLAN_EXAMPLE))).toEqual(FUND_PLAN_EXAMPLE);

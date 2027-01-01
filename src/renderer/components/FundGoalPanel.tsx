@@ -21,6 +21,7 @@ import {
   MIX_CUTS,
   MIX_TYPED_SPECS,
   MIX_UPS,
+  goalFundsNote,
   goalHeadline,
   goalRouteLines,
   goalTaxNote,
@@ -61,6 +62,7 @@ export function FundGoalPanel({
   spreadNote?: string | null;
 }): ReactElement {
   const taxNote = goalTaxNote(answer);
+  const fundsNote = goalFundsNote(answer);
   const typed = answer.mixTyped;
   // 止めるのは、混ぜる道のカードだけ。
   const heldRoute = (route: GoalRoute): boolean => route.key === 'both' && mixHeld(answer);
@@ -119,6 +121,7 @@ export function FundGoalPanel({
               年ごとの動かし方を、この端末に残せていません。{spreadNote}
             </p>
           )}
+          {fundsNote !== null && <p data-goal-funds-note style={NOTE}>{fundsNote}</p>}
           <div style={GRID}>
             {answer.routes.map((route) => (
               <div key={route.key} style={CARD} data-goal-route={route.key} data-goal-reachable={heldRoute(route) ? 'held' : route.reachable ? 'yes' : 'no'}>

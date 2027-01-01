@@ -89,8 +89,9 @@ const SPECS = refusingSpecs<FundPlanNumberKey>('save', {
 });
 
 /** 目標の額 (計画の数の欄とは別に持つ —— 計算には入らず、逆算の相手になる)。どの年の目標かは「目標にする年」で選ぶ。 */
-const GOAL_SPECS = refusingSpecs<'goal'>('save', {
+const GOAL_SPECS = refusingSpecs<'goal' | 'goalOther'>('save', {
   goal: { label: '目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
+  goalOther: { label: 'もう 1 つの目標の額 (万円)', kind: 'manYen', allowEmpty: true, allowZero: true },
 });
 
 /** 選ぶ欄と開業の月の呼び名 (欄と、前の計画との差の表が、同じ名前で言う)。 */
@@ -110,6 +111,7 @@ const FIELD_LABELS: Readonly<Record<PlanFieldKey, string>> = {
   ...CHOICE_LABELS,
   start: START_LABEL,
   goal: GOAL_SPECS.goal.label,
+  goalOther: GOAL_SPECS.goalOther.label,
 };
 
 /** 数値パラメータ → 税の前提。 */
@@ -152,7 +154,7 @@ export function FundPlanPage() {
   const form = plan.form;
   const goalRefused = refusedFields(GOAL_SPECS, form);
   const refused = [...refusedFields(SPECS, form), ...goalRefused];
-  const labels = [...refusalLabels(GOAL_SPECS, goalRefused, ['goal']), ...refusalLabels(SPECS, refusedFields(SPECS, form), FUND_PLAN_NUMBER_KEYS)];
+  const labels = [...refusalLabels(GOAL_SPECS, goalRefused, ['goal', 'goalOther']), ...refusalLabels(SPECS, refusedFields(SPECS, form), FUND_PLAN_NUMBER_KEYS)];
   const blank = FUND_PLAN_NUMBER_KEYS.every((k) => form[k].trim() === '');
   const current = useMemo(() => fundPlanOf(form), [form]);
   const rates = useMemo(() => ratesOf(values), [values]);
@@ -240,8 +242,13 @@ export function FundPlanPage() {
                 <Choice name="goalYear" form={form} onChange={change} />
                 <Choice name="goalKind" form={form} onChange={change} />
                 <GuardedNumber spec={GOAL_SPECS.goal} value={form.goal} width={170} onChange={(v) => change('goal', v)} />
+                <GuardedNumber spec={GOAL_SPECS.goalOther} value={form.goalOther} width={190} onChange={(v) => change('goalOther', v)} />
               </div>
               <p style={{ ...NOTE, marginTop: 4 }}>目標にする年 (1〜3 年目) と数字を選んで額を入れると、下の欄の計画から、目標に届く数字を逆に求めます。空欄のままでも計画は作れます。</p>
+              <p data-goal-other-hint style={{ ...NOTE, marginTop: 4 }}>
+                「もう 1 つの目標の額」は、いまの選び方では<strong>{form.goalKind === 'profit' ? FUND_PLAN_CHOICES.goalKind.cash : FUND_PLAN_CHOICES.goalKind.profit}</strong>の目標です。入れると、2 つの目標の両方に届く数字を求めます (入れなくてもかまいません)。
+                {current.goal === 0 && current.goalOther > 0 && ' 先に「目標の額」を入れてください。入れるまで、逆算はしません。'}
+              </p>
               <h4 style={{ fontSize: 13, margin: '14px 0 4px' }}>始めるときのお金</h4>
               <div style={ROW}>
                 {(['own', 'loan', 'investUntaxed', 'investTaxed', 'depreciation'] as const).map((k) => (

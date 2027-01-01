@@ -239,7 +239,8 @@ describe('e2e の suite ごとの床 (パス 303 · 346)', () => {
     // 同じ日: 可視化の「前の期間」と、販売記録の「見る年」をスマホ幅で見て charts suite +2 = 867
     // 同じ日: 逆算の年ごとの動かし方をスマホ幅で見て fundPlan suite +1 = 868
     // 2027-01-01: 逆算の年ごとの強さを自分で決めるのをスマホ幅で見て fundPlan suite +1 = 869
-    expect(sumMeasured).toBe(869);
+    // 2027-01-01: 利益と現金の目標を同時に決めるのをスマホ幅で見て fundPlan suite +1 = 870
+    expect(sumMeasured).toBe(870);
   });
 });
 

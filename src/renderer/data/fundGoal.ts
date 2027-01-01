@@ -12,6 +12,9 @@
  * - 始めるときの資金を足す (現金の目標のときだけ —— 資金を足しても利益は変わらない)
  *
  * 求め方は、資金計画の計算 (`computeFundPlan`) をくり返し呼ぶ二分探索。税金・消費税・入金の月も、いつもの計算と同じに数える。
+ * 目標は 2 つ同時にも置ける (2027-01-01 · `goalOther`): 利益と現金の両方に届く、いちばん小さい動かし方を求める。
+ * 資金を足す道は、利益の側がもう届いているときだけ出す (足しても利益は変わらない)。
+ *
  * どの道を選ぶかはアプリが決めない (届く数字と、途中で現金が足りなくなる月を並べるだけ)。
  */
 
@@ -51,6 +54,15 @@ export function goalMetric(r: FundPlanResult, kind: string, year: PlanYear): num
 
 /** 目標にしていない側の種類。 */
 const otherKind = (kind: string): 'cash' | 'profit' => (kind === 'profit' ? 'cash' : 'profit');
+
+/** 決めた目標の額を、利益と現金に分けた物 (万円・決めていない側は 0)。「目標の額」が無ければ、もう 1 つの額は数えない。 */
+export function goalsOf(p: Pick<FundPlan, 'goal' | 'goalOther' | 'goalKind'>): { readonly profit: number; readonly cash: number } {
+  const main = nonNeg(p.goal);
+  const second = nonNeg(main > 0 ? p.goalOther : undefined);
+  return p.goalKind === 'profit' ? { profit: main, cash: second } : { profit: second, cash: main };
+}
+/** 目標に届いているか。決めていない (0) 側は問わない (赤字でも止めない)。 */
+const hits = (reached: number, goal: number): boolean => goal === 0 || reached >= goal;
 
 /**
  * 目標の年の終わりの現金に入っている、まだ納めていない税金 (万円)。
@@ -243,7 +255,9 @@ export interface GoalAnswer {
   readonly unpaid: number;
   /** いまの計画の、目標にしていない側の数 (現金の目標なら利益・利益の目標なら現金)。 */
   readonly otherNow: number;
-  /** いまの計画で、もう届いているか。 */
+  /** 目標にしていない側にも決めた、もう 1 つの目標の額 (万円)。決めていなければ 0。 */
+  readonly otherGoal: number;
+  /** いまの計画で、もう届いているか (2 つ決めたときは、両方に)。 */
   readonly met: boolean;
   /** 届いていないときの、道ごとの逆算 (届いていれば空)。 */
   readonly routes: readonly GoalRoute[];
@@ -289,19 +303,27 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   const kind = p.goalKind;
   const year = goalYearOf(p);
   const { spread, weights } = goalSpreadOf(spreadRaw);
+  const goals = goalsOf(p);
+  const otherGoal = goals[otherKind(kind)];
   const measure = (plan: FundPlan): { result: FundPlanResult; reached: number } => {
     const result = computeFundPlan(plan, rates);
     return { result, reached: goalMetric(result, kind, year) };
+  };
+  const arrived = ({ result }: { result: FundPlanResult }): boolean => {
+    const y = result.years[year - 1]!;
+    return hits(y.afterTax, goals.profit) && hits(y.cash, goals.cash);
   };
   const now = measure(p);
   const current = now.reached;
   const unpaid = unpaidAtYearEnd(now.result, year);
   const otherNow = goalMetric(now.result, otherKind(kind), year);
-  const met = current >= goal;
+  const met = arrived(now);
+  // 資金を足す道は、足りないのが現金だけのとき (足しても利益は変わらない)。
+  const fundable = hits(goalMetric(now.result, 'profit', year), goals.profit);
   // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
   const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
   const moves = Math.max(...weights) > 0;
-  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k === 'funds' || moves) && (k !== 'funds' || kind !== 'profit') && (k !== 'both' || mixable));
+  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k === 'funds' || moves) && (k !== 'funds' || fundable) && (k !== 'both' || mixable));
   // 自分で打った割合が決まっていない間は、同じ割合の道を数えておく (面は、その数字を出さない —— `mixHeld`)。
   const typed = typedMix(mix);
   const cut = typed === null ? sanitizeMixCut(mix) : typed.side === 'cut' ? typed.pct : null;
@@ -312,20 +334,20 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
     // 何も動かさない形で届くなら、それが答え (決めた割合で動かすだけで届くとき)。
     const least = make(p, 0, weights);
     const still = measure(least);
-    if (still.reached >= goal) return { key, reachable: true, plan: least, ...still };
+    if (arrived(still)) return { key, reachable: true, plan: least, ...still };
     const top = make(p, hi, weights);
     const most = measure(top);
-    if (most.reached < goal) return { key, reachable: false, plan: top, ...most };
+    if (!arrived(most)) return { key, reachable: false, plan: top, ...most };
     let [lo, up] = [0, hi];
     for (const _ of HALVINGS) {
       const mid = (lo + up) / 2;
-      if (measure(make(p, mid, weights)).reached >= goal) up = mid;
+      if (arrived(measure(make(p, mid, weights)))) up = mid;
       else lo = mid;
     }
     const plan = make(p, up, weights);
     return { key, reachable: true, plan, ...measure(plan) };
   });
-  return { kind, year, goal, current, unpaid, otherNow, met, routes, mixCut: cut, mixUp: up, mixTyped: typed, spread, weights };
+  return { kind, year, goal, current, unpaid, otherNow, otherGoal, met, routes, mixCut: cut, mixUp: up, mixTyped: typed, spread, weights };
 }
 
 const yearly = (p: FundPlan, keys: (y: 1 | 2 | 3) => readonly FundPlanNumberKey[]): number[] =>
@@ -354,7 +376,9 @@ function otherSideLine(result: FundPlanResult, answer: GoalAnswer): string {
   const [now, before] = [manText(goalMetric(result, kind, answer.year)), manText(answer.otherNow)];
   const unpaid = unpaidAtYearEnd(result, answer.year);
   const tax = kind === 'cash' && Math.round(unpaid) > 0 ? `まだ納めていない税金 ${manText(unpaid)} 万円も入っています。` : '';
-  return `このとき、${goalWhat(kind, answer.year)}は ${now} 万円${now === before ? 'のまま変わりません' : `です (いまの計画では ${before} 万円)`}。${tax}`;
+  const aim = answer.otherGoal > 0 ? `目標 ${manText(answer.otherGoal)} 万円` : '';
+  const said = now === before ? `のまま変わりません${aim === '' ? '' : ` (${aim})`}` : `です (${aim === '' ? '' : `${aim}・`}いまの計画では ${before} 万円)`;
+  return `このとき、${goalWhat(kind, answer.year)}は ${now} 万円${said}。${tax}`;
 }
 
 /** 道を文で言う。初めに何をどれだけ動かすか (混ぜる道は 2 行)・次に届く数 (届くときは、目標にしていない側の数も)・最後に途中で足りなくなる月 (在れば)。 */
@@ -397,7 +421,9 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
   lines.push(
     route.reachable
       ? `${what}は ${manText(route.reached)} 万円になります (目標 ${manText(answer.goal)} 万円)。`
-      : `この道だけでは届きません (いちばん大きく動かしても、${what}は ${manText(route.reached)} 万円)。`,
+      : answer.otherGoal > 0
+        ? `この道だけでは、2 つの目標の両方には届きません。いちばん大きく動かしても、${what}は ${manText(route.reached)} 万円 (目標 ${manText(answer.goal)} 万円)、${goalWhat(otherKind(answer.kind), answer.year)}は ${manText(goalMetric(result, otherKind(answer.kind), answer.year))} 万円 (目標 ${manText(answer.otherGoal)} 万円) です。`
+        : `この道だけでは届きません (いちばん大きく動かしても、${what}は ${manText(route.reached)} 万円)。`,
   );
   if (route.reachable) lines.push(otherSideLine(result, answer));
   if (result.firstShort > 0) {
@@ -410,22 +436,29 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
 
 /**
  * 現金の目標のとき、目標の年の終わりの現金に、まだ納めていない税金が入っていれば言う (万円に丸めて 0 になる額 = 5,000 円未満は言わない)。
- * 年の終わりの現金が目標に届いていても、その後すぐ税金が出ていくことを、目標の隣で言う。利益の目標では言わない。
+ * 年の終わりの現金が目標に届いていても、その後すぐ税金が出ていくことを、目標の隣で言う。利益だけの目標では言わない。
  */
 export function goalTaxNote(answer: GoalAnswer): string | null {
-  if (answer.kind === 'profit' || Math.round(answer.unpaid) <= 0) return null;
+  const second = answer.kind === 'profit';
+  if ((second && answer.otherGoal === 0) || Math.round(answer.unpaid) <= 0) return null;
+  const cash = second ? answer.otherNow : answer.current;
   // 見出しの現金・税金・引いた後を、それぞれ万円に丸めて言うので、引き算が 1 万円合わないことがある。そのときは断る (「気をつける所」の同じ文と同じ断り)。
-  const rounded = roundingGap(answer.current, answer.unpaid);
-  return `いまの計画の、${answer.year}年目の終わりの現金には、まだ納めていない税金 ${manText(answer.unpaid)} 万円が入っています。引いた後は ${manText(answer.current - answer.unpaid)} 万円です${rounded}。`;
+  const rounded = roundingGap(cash, answer.unpaid);
+  return `いまの計画の、${answer.year}年目の終わりの現金には、まだ納めていない税金 ${manText(answer.unpaid)} 万円が入っています。引いた後は ${manText(cash - answer.unpaid)} 万円です${rounded}。`;
 }
 
-/** 目標といまの計画の差を、1 行で言う。 */
+/** 目標といまの計画の差を言う (もう 1 つの目標も決めていれば、その差も続けて)。 */
 export function goalHeadline(answer: GoalAnswer): string {
-  const what = goalWhat(answer.kind, answer.year);
-  const now = `いまの計画では、${what}は ${manText(answer.current)} 万円です。`;
-  return answer.met
-    ? `${now}目標の ${manText(answer.goal)} 万円に届いています。`
-    : `${now}目標の ${manText(answer.goal)} 万円まで、あと ${shortText(answer.goal - answer.current)}です。`;
+  const said = (kind: string, current: number, goal: number): string =>
+    `${goalWhat(kind, answer.year)}は ${manText(current)} 万円です。目標の ${manText(goal)} 万円${current >= goal ? 'に届いています' : `まで、あと ${shortText(goal - current)}です`}。`;
+  const main = `いまの計画では、${said(answer.kind, answer.current, answer.goal)}`;
+  return answer.otherGoal > 0 ? `${main}${said(otherKind(answer.kind), answer.otherNow, answer.otherGoal)}` : main;
+}
+
+/** 目標を 2 つ決めて、利益の側が足りないとき、資金を足す道が無い理由を言う。 */
+export function goalFundsNote(answer: GoalAnswer): string | null {
+  if (answer.otherGoal === 0 || answer.met || answer.routes.some((r) => r.key === 'funds')) return null;
+  return `「${GOAL_ROUTE_LABELS.funds}」道は出していません。資金を足しても利益は変わらないので、利益の目標に届かないためです。`;
 }
 
 /** 実績の調子を比べる項目 (月末の現金は、利益に入らないので比べない)。 */
@@ -490,7 +523,7 @@ function atPace(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, month
   const said = PACE_ITEMS.flatMap((k) => (pace[k] === null ? [] : [`${PACE_ITEM_LABELS[k]}は計画の ${pacePct(pace[k])}`]));
   if (said.length === 0) return null;
   const paced = planAtPace(p, pace);
-  const answer = solveGoal({ ...paced, goalKind: 'profit' }, rates) as GoalAnswer;
+  const answer = solveGoal({ ...paced, goalKind: 'profit', goalOther: 0 }, rates) as GoalAnswer;
   return { said, paced, answer, short: shortOf(nonNeg(p.goal), answer.current) };
 }
 
@@ -580,13 +613,15 @@ function enterable(p: FundPlan): FundPlan {
 /**
  * 利益の目標に、いまの調子では足りないとき、届く道を計画の欄へ入れられる形で返す (届く道だけ)。
  * いまの調子に置き直した計画を欄に入れられる数へ丸めてから、もう一度逆算する (欄に入れた計画が、目標に届くように)。
- * 現金の目標・目標なし・実績なし・届く見込みのとき・目標の年が終わった後 (`goalYearClosed`) は空。どの道を入れるかは利用者が決める。
+ * 目標を 2 つ決めているときも、ここで逆算するのは利益の目標だけ (欄に入れた後、現金の目標に届いているかは、目標の隣の文が言う)。
+ * 現金だけの目標・目標なし・実績なし・届く見込みのとき・目標の年が終わった後 (`goalYearClosed`) は空。どの道を入れるかは利用者が決める。
  */
 export function paceApplies(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): readonly PaceApply[] {
-  if (p.goalKind !== 'profit' || nonNeg(p.goal) === 0) return [];
-  const f = atPace(p, rates, result, months);
+  const { profit } = goalsOf(p);
+  if (profit === 0) return [];
+  const f = atPace({ ...p, goal: profit }, rates, result, months);
   if (f === null || f.short === 0 || goalYearClosed(p, months)) return [];
-  const answer = solveGoal({ ...enterable(f.paced), goalKind: 'profit' }, rates) as GoalAnswer;
+  const answer = solveGoal({ ...enterable(f.paced), goalKind: 'profit', goalOther: 0 }, rates) as GoalAnswer;
   return answer.routes.flatMap((r) => (r.reachable ? [{ key: r.key, label: GOAL_ROUTE_LABELS[r.key], plan: r.plan }] : []));
 }
 
@@ -595,7 +630,12 @@ export function sameNumbers(a: FundPlan, b: FundPlan): boolean {
   return FUND_PLAN_NUMBER_KEYS.every((k) => a[k] === b[k]);
 }
 
-/** 目標までの進み具合 (目標の種類で、比べ方を分ける)。目標を決めていなければ null。 */
+/** 目標までの進み具合 (目標の種類で、比べ方を分ける。2 つ決めていれば、先に選んだ側から順に両方)。目標を決めていなければ null。 */
 export function goalProgress(p: FundPlan, rates: FundPlanRates, result: FundPlanResult, months: readonly (CycleMonth | null)[]): GoalTrack | null {
-  return p.goalKind === 'profit' ? profitTrack(p, rates, result, months) : goalTrack(p, result, months);
+  const goals = goalsOf(p);
+  const cash = goalTrack({ ...p, goal: goals.cash }, result, months);
+  const profit = profitTrack({ ...p, goal: goals.profit }, rates, result, months);
+  if (cash === null || profit === null) return cash ?? profit;
+  const [first, then] = p.goalKind === 'profit' ? [profit, cash] : [cash, profit];
+  return { lines: [...first.lines, ...then.lines], series: cash.series, labels: cash.labels, bars: profit.bars };
 }

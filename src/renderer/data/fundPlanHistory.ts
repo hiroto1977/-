@@ -132,7 +132,7 @@ export function removeAllEarlierNote(result: EarlierSweep): string | null {
   }
 }
 
-export type PlanFieldKey = FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal';
+export type PlanFieldKey = FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal' | 'goalOther';
 
 /** 変えた欄 1 つ。 */
 export interface PlanChange {
@@ -166,6 +166,7 @@ export function planChanges(before: FundPlan, after: FundPlan, labels: Readonly<
   // 目標にする数字は、選び方が違うときだけ出し、「その年」を年で言う (年の行が表に無くても、どの年の数字かが分かるように)。
   if (before.goalKind !== after.goalKind) push('goalKind', kindText(before), kindText(after));
   push('goal', goalText(before.goal), goalText(after.goal));
+  push('goalOther', goalText(before.goalOther), goalText(after.goalOther));
   push('start', startText(before.start), startText(after.start));
   for (const k of FUND_PLAN_NUMBER_KEYS) push(k, numberText(before[k]), numberText(after[k]));
   for (const k of CHOICE_KEYS.filter((c) => !GOAL_CHOICES.includes(c))) push(k, choiceText(k, before[k]), choiceText(k, after[k]));

@@ -25,7 +25,7 @@ const row = (id: string, createdAt: number, over: Partial<FundPlan> = {}) => ({ 
 const many = (n: number): SavedPlan[] => Array.from({ length: n }, (_, i) => ({ id: `s${i}`, at: 1000 - i, plan: FUND_PLAN_EXAMPLE }));
 
 const LABELS = Object.fromEntries(
-  [...FUND_PLAN_NUMBER_KEYS, ...Object.keys(FUND_PLAN_CHOICES), 'start', 'goal'].map((k) => [k, `欄:${k}`]),
+  [...FUND_PLAN_NUMBER_KEYS, ...Object.keys(FUND_PLAN_CHOICES), 'start', 'goal', 'goalOther'].map((k) => [k, `欄:${k}`]),
 ) as Record<PlanFieldKey, string>;
 
 describe('savedPlans —— 保存した行を新しい順に', () => {
@@ -181,6 +181,13 @@ describe('planChanges —— 変えた欄', () => {
     // 知らない年は 3 年目・並びに無い選び方は、そのままの字。
     expect(planChanges({ ...FUND_PLAN_EXAMPLE, goalYear: 'x' }, { ...FUND_PLAN_EXAMPLE, goalYear: 'x', goalKind: 'zzz' }, LABELS)).toEqual([
       { key: 'goalKind', label: '欄:goalKind', before: '3年目の終わりの現金', after: 'zzz' },
+    ]);
+  });
+
+  it('もう 1 つの目標の額の差も、目標の額の次に言う', () => {
+    expect(planChanges({ ...FUND_PLAN_EXAMPLE, goal: 800 }, { ...FUND_PLAN_EXAMPLE, goal: 900, goalOther: 1200 }, LABELS)).toEqual([
+      { key: 'goal', label: '欄:goal', before: '800', after: '900' },
+      { key: 'goalOther', label: '欄:goalOther', before: '決めていない', after: '1,200' },
     ]);
   });
 
