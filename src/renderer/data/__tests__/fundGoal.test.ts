@@ -1354,6 +1354,11 @@ describe('利益と現金の目標を、同時に決める', () => {
     const half = solved({ goalKind: 'cash', goal: 500, goalOther: 100 });
     expect([half.met, half.otherGoal]).toEqual([false, 100]);
     expect(goalHeadline(half)).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 500 万円に届いています。3年目の利益は 89 万円です。目標の 100 万円まで、あと 11 万円です。');
+    // ちょうど目標の額 (丸めていない数で同じ) は、届いている。
+    const now = at3(planOf());
+    const exact = both({ goal: now.profit, goalOther: now.cash });
+    expect(exact.met).toBe(true);
+    expect(goalHeadline(exact)).toBe('いまの計画では、3年目の利益は 89 万円です。目標の 89 万円に届いています。3年目の終わりの現金は 553 万円です。目標の 553 万円に届いています。');
     const whole = both({ goal: 50, goalOther: 500 });
     expect([whole.met, whole.routes]).toEqual([true, []]);
     expect(goalHeadline(whole)).toBe('いまの計画では、3年目の利益は 89 万円です。目標の 50 万円に届いています。3年目の終わりの現金は 553 万円です。目標の 500 万円に届いています。');

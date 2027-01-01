@@ -309,8 +309,10 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
     const result = computeFundPlan(plan, rates);
     return { result, reached: goalMetric(result, kind, year) };
   };
-  const arrived = ({ result }: { result: FundPlanResult }): boolean =>
-    hits(goalMetric(result, 'profit', year), goals.profit) && hits(goalMetric(result, 'cash', year), goals.cash);
+  const arrived = ({ result }: { result: FundPlanResult }): boolean => {
+    const y = result.years[year - 1]!;
+    return hits(y.afterTax, goals.profit) && hits(y.cash, goals.cash);
+  };
   const now = measure(p);
   const current = now.reached;
   const unpaid = unpaidAtYearEnd(now.result, year);
