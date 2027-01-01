@@ -5,7 +5,7 @@
  * 記録の無い月の扱い (売上 = 0・実績 = 値なし) を留める。
  */
 import { describe, expect, it } from 'vitest';
-import { LINKED_MONTHS_MAX, LINKED_PERIODS, LINKED_PERIOD_WORDS, LINKED_UNITS_MAX, UNNAMED_PROJECT_LABEL, periodLabels, periodOf, periodSpan, fundPlanSource, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, projectCostSource, salesChannelSource, type OwnRecords } from '../linkedSources';
+import { LINKED_MONTHS_MAX, LINKED_PERIODS, LINKED_PERIOD_WORDS, LINKED_UNITS_MAX, UNNAMED_PROJECT_LABEL, fundCycleSource, periodLabels, periodOf, periodSpan, fundPlanSource, kpiCostSource, kpiUnitSource, monthLabels, monthSpan, ownLinkedSources, projectCostSource, salesChannelSource, type OwnRecords } from '../linkedSources';
 import { FUND_PLAN_EXAMPLE } from '../fundPlan';
 import { readableSalesRows, type SalesEntry } from '../sales';
 import { readableKpiRows, type KpiActual } from '../kpiActuals';
@@ -13,7 +13,7 @@ import { readableKpiRows, type KpiActual } from '../kpiActuals';
 const sale = (date: string, channel: SalesEntry['channel'], amount: number): SalesEntry => ({ date, channel, amount, orders: 1 });
 const actual = (period: string, unit: string, revenue: number, more: Partial<KpiActual> = {}): KpiActual => ({ period, unit, revenue, cogs: 0, advertising: 0, sga: 0, depreciation: 0, ...more });
 
-const none: OwnRecords = { sales: [], actuals: [], projects: [], projectCosts: [], fundPlan: null };
+const none: OwnRecords = { sales: [], actuals: [], projects: [], projectCosts: [], fundPlan: null, fundCycle: null };
 
 describe('月の並び', () => {
   it('いちばん古い月から新しい月まで、間の月も抜かずに並べる (年をまたぐ)', () => {
@@ -200,6 +200,40 @@ describe('プロジェクトの使ったお金 → プロジェクト × 月', (
   });
 });
 
+describe('資金計画の輪 → 出ていったお金の項目 × 時点', () => {
+  const plan = { ...FUND_PLAN_EXAMPLE, start: '2026-11' };
+  const CYCLE = { months: [{ t: 1, sales: 90, cost: 30.04, labor: 40, other: null, balance: 500 }, { t: 2, sales: 80 }, { t: 3, cost: 20, labor: null, other: 0 }] };
+
+  it('★ 何か月目かを暦の月にして、仕入れ・人件費・経費を並べる。入れていない所は値なし (0 は 0)。売上だけの月は数えない', () => {
+    const s = fundCycleSource(CYCLE, plan)!;
+    expect([s.id, s.unit, s.by, s.dropped, s.note]).toEqual(['own-fund-cycle', '万円', 'month', 0, '']);
+    expect(s.label).toBe('自分の記録: 資金計画の輪に入れた、出ていったお金 (月次)');
+    expect(s.description).toBe('「3年の資金計画」の「計画と実績の輪」に入れた実績 (税込み) を、項目と月で並べた表。売上と月末の現金は入れていません。入れていない月は値なし。');
+    expect(s.table).toEqual({ rows: ['仕入れ', '人件費', '経費'], cols: ['26/11月', '12月', '27/1月'], values: [[30, null, 20], [40, null, null], [null, null, 0]] });
+    expect(s.range).toBe('2026年11月 〜 2027年1月');
+  });
+
+  it('年と四半期にまとめると足し、一部の月だけのことを言う', () => {
+    const s = fundCycleSource({ months: [...CYCLE.months.slice(0, 1), { t: 2, cost: 5.5 }, ...CYCLE.months.slice(2)] }, plan, 'year')!;
+    expect(s.table).toEqual({ rows: ['仕入れ', '人件費', '経費'], cols: ['2026年', '2027年'], values: [[35.5, 20], [40, null], [null, 0]] });
+    expect(s.description).toContain('実績が一部の月だけの年は、入っている月だけの合計です。');
+  });
+
+  it('12 か月より多ければ、前の範囲へ戻って描ける', () => {
+    const long = { months: Array.from({ length: 14 }, (_, i) => ({ t: i + 1, other: i + 1 })) };
+    expect(fundCycleSource(long, plan)!.table.values[2]).toEqual([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    expect(fundCycleSource(long, plan)!.note).toContain('前に 2 か月');
+    expect(fundCycleSource(long, plan, 'month', 1)!.table.values[2]).toEqual([1, 2]);
+  });
+
+  it('計画の 1 か月目の年月が無い・記録が無い・出ていったお金が 1 つも無いなら作らない', () => {
+    expect(fundCycleSource(CYCLE, { ...plan, start: '' })).toBeNull();
+    expect(fundCycleSource(CYCLE, null)).toBeNull();
+    expect(fundCycleSource(null, plan)).toBeNull();
+    expect(fundCycleSource({ months: [{ t: 1, sales: 90, balance: 10 }] }, plan)).toBeNull();
+  });
+});
+
 describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
   it('計画に入れた額をそのまま並べる (売上は並べない)。仕入れは売上 × 原価率。借入は返済と利息の合計', () => {
     const s = fundPlanSource({ ...FUND_PLAN_EXAMPLE, salesReduced1: 600, salesStandard1: 33, costPct: 35, labor1: 240, other1: 120, repay1: 5, interest1: 7 })!;
@@ -231,8 +265,14 @@ describe('3 年の資金計画 → お金の出ていく先 × 年', () => {
     expect(s.table.values).toEqual([[0, 0, 0], [0, 10, 0], [0, 0, 0], [0, 0, 0]]);
   });
 
+  it('全部の表: 資金計画の輪は、計画の年月が決まっていれば最後に並ぶ', () => {
+    const fundCycle = { months: [{ t: 1, cost: 3 }] };
+    expect(ownLinkedSources({ ...none, fundPlan: { ...FUND_PLAN_EXAMPLE, start: '2027-04' }, fundCycle }, 'year').map((x) => [x.id, x.by])).toEqual([['own-fund-plan', null], ['own-fund-cycle', 'year']]);
+    expect(ownLinkedSources({ ...none, fundPlan: { ...FUND_PLAN_EXAMPLE, start: '' }, fundCycle }).map((x) => x.id)).toEqual(['own-fund-plan']);
+  });
+
   it('全部の表: 作れた物だけを、売上 → 事業 → 費用 → プロジェクト → 資金計画 の順に', () => {
-    const all = ownLinkedSources({ sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE });
+    const all = ownLinkedSources({ sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE, fundCycle: null });
     expect(all.map((x) => x.id)).toEqual(['own-sales-channels', 'own-kpi-units', 'own-kpi-costs', 'own-project-costs', 'own-fund-plan']);
     expect(ownLinkedSources({ ...none, fundPlan: FUND_PLAN_EXAMPLE }).map((x) => x.id)).toEqual(['own-fund-plan']);
   });
@@ -286,7 +326,7 @@ describe('時点のまとめ方 (月・四半期・年)', () => {
   it('10 年前の記録まで、どの題材も戻って描ける (範囲の名前と断りも変わる)', () => {
     const sales: SalesEntry[] = ['2016-12-10', '2026-12-10'].map((date, i) => ({ date, channel: i === 0 ? 'amazon' : 'shopify', amount: (i + 1) * 100_000, orders: 1 }));
     const kpi: KpiActual[] = ['2016-12', '2026-12'].map((period, i) => ({ period, unit: `店${i}`, revenue: 100_000, cogs: 50_000, advertising: 0, sga: 0, depreciation: 0 }));
-    const own = { sales, actuals: kpi, projects: [{ key: 'p', name: '計画A' }], projectCosts: ['2016-12-01', '2026-12-01'].map((date) => ({ project: 'p', date, amount: 10_000 })), fundPlan: null };
+    const own = { sales, actuals: kpi, projects: [{ key: 'p', name: '計画A' }], projectCosts: ['2016-12-01', '2026-12-01'].map((date) => ({ project: 'p', date, amount: 10_000 })), fundPlan: null, fundCycle: null };
     const old = ownLinkedSources(own, 'month', 1);
     expect(old.map((s) => [s.id, s.older, s.newer, s.back, s.range, s.table.cols])).toEqual(
       ['own-sales-channels', 'own-kpi-units', 'own-kpi-costs', 'own-project-costs'].map((id) => [id, 0, 120, 1, '2016年12月 〜 2016年12月', ['16/12月']]),
@@ -351,7 +391,7 @@ describe('時点のまとめ方 (月・四半期・年)', () => {
   });
 
   it('全部の表: まとめ方は月の記録の題材に渡る。資金計画は計画の年のまま (まとめ方なし)', () => {
-    const own: OwnRecords = { sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE };
+    const own: OwnRecords = { sales: [sale('2027-01-10', 'base', 1)], actuals: [actual('2027-01', 'a', 1)], projects: [{ key: 'p', name: 'n' }], projectCosts: [{ project: 'p', date: '2027-01-01', amount: 1 }], fundPlan: FUND_PLAN_EXAMPLE, fundCycle: null };
     expect(ownLinkedSources(own, 'year').map((x) => x.by)).toEqual(['year', 'year', 'year', 'year', null]);
     expect(ownLinkedSources(own, 'quarter').map((x) => x.table.cols[0])).toEqual(['27/1〜3月', '27/1〜3月', '27/1〜3月', '27/1〜3月', '1年目']);
     expect(ownLinkedSources(own).map((x) => x.by)).toEqual(['month', 'month', 'month', 'month', null]);

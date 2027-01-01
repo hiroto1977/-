@@ -9,10 +9,11 @@
 import { CHANNEL_LABEL, SALES_CHANNELS, readableSalesRows, type SalesEntry } from './sales';
 import { kpiUnitText, readableKpiRows, type KpiActual } from './kpiActuals';
 import { MAX_PROJECT_NAME_CHARS, readProject, readProjectCost } from './projects';
+import { CYCLE_ITEM_LABELS, cycleMonths, fundCycleForm, type CycleMonth, type FundCycle } from './fundCycle';
 import { YEARS, fundPlanForm, fundPlanOf, type FundPlan } from './fundPlan';
 import { displayField } from '../../shared/apiResponse';
 import { nonNeg } from '../../shared/num';
-import { isCalendarMonth } from '../../shared/isoDate';
+import { addIsoMonths, isCalendarMonth } from '../../shared/isoDate';
 import type { LinkedTable } from './linkedCharts';
 
 /** 図に並べる時点の数の上限 (1 つの範囲・月でも四半期でも年でも同じ)。横軸に読める字で並ぶ数。 */
@@ -336,6 +337,43 @@ export function fundPlanSource(saved: Row | null): LinkedSource | null {
   };
 }
 
+/** 輪の実績のうち、並べる項目 (出ていくお金だけ —— 売上と月末の現金は、足しても割合にしても意味が無い)。 */
+const CYCLE_ROWS = ['cost', 'labor', 'other'] as const;
+
+/**
+ * 資金計画の「計画と実績の輪」に入れた実績 → 出ていったお金の項目 × 時点 (万円・税込み)。入れていない時点は「値なし」。
+ * 輪の月は「何か月目」なので、計画の 1 か月目の年月が決まっていなければ暦の月にできず、null。
+ */
+export function fundCycleSource(cycle: Row | null, saved: Row | null, by: LinkedPeriod = 'month', back = 0): LinkedSource | null {
+  const { start } = fundPlanOf(fundPlanForm(saved as FundPlan | null));
+  const entered = cycleMonths(fundCycleForm(cycle as FundCycle | null)).filter((m): m is CycleMonth => m !== null && CYCLE_ROWS.some((k) => m[k] !== null));
+  // 年月が決まっていなければ、どの月も読めない字になり、下の範囲に 1 つも残らない。
+  const rows = entered.map((m) => ({ m, month: String(addIsoMonths(`${start}-01`, m.t - 1)).slice(0, 7) }));
+  const span = periodSpan(rows.map((r) => r.month), by, back);
+  if (span.periods.length === 0) return null;
+  const w = LINKED_PERIOD_WORDS[by];
+  return {
+    id: 'own-fund-cycle',
+    label: `自分の記録: 資金計画の輪に入れた、出ていったお金 (${w.tag})`,
+    description: `「3年の資金計画」の「計画と実績の輪」に入れた実績 (税込み) を、項目と${w.word}で並べた表。売上と月末の現金は入れていません。入れていない${w.word}は値なし。${partNote(by)}`,
+    unit: LINKED_MONEY_UNIT,
+    by,
+    ...moveOf(span, by),
+    table: {
+      rows: CYCLE_ROWS.map((k) => CYCLE_ITEM_LABELS[k]),
+      cols: periodLabels(span.periods, by),
+      values: CYCLE_ROWS.map((k) =>
+        span.periods.map((p) => {
+          const hit = rows.flatMap((r) => (periodOf(r.month, by) === p && r.m[k] !== null ? [r.m[k]] : []));
+          return hit.length === 0 ? null : Math.round(hit.reduce((a, v) => a + v, 0) * 10) / 10;
+        }),
+      ),
+    },
+    dropped: 0,
+    note: cutNote(span, by),
+  };
+}
+
 export interface OwnRecords {
   readonly sales: readonly SalesEntry[];
   readonly actuals: readonly KpiActual[];
@@ -343,9 +381,11 @@ export interface OwnRecords {
   readonly projectCosts: readonly Row[];
   /** 保存した資金計画 (いちばん新しい 1 件)。無ければ null。 */
   readonly fundPlan: Row | null;
+  /** 保存した「計画と実績の輪」の記録 (いちばん新しい 1 件)。無ければ null。 */
+  readonly fundCycle: Row | null;
 }
 
 /** 自分の記録から作れる表の全部 (作れた物だけ・この順)。 */
 export function ownLinkedSources(own: OwnRecords, by: LinkedPeriod = 'month', back = 0): readonly LinkedSource[] {
-  return [salesChannelSource(own.sales, by, back), kpiUnitSource(own.actuals, by, back), kpiCostSource(own.actuals, by, back), projectCostSource(own.projects, own.projectCosts, by, back), fundPlanSource(own.fundPlan)].filter((s): s is LinkedSource => s !== null);
+  return [salesChannelSource(own.sales, by, back), kpiUnitSource(own.actuals, by, back), kpiCostSource(own.actuals, by, back), projectCostSource(own.projects, own.projectCosts, by, back), fundPlanSource(own.fundPlan), fundCycleSource(own.fundCycle, own.fundPlan, by, back)].filter((s): s is LinkedSource => s !== null);
 }
