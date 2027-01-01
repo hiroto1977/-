@@ -8,13 +8,13 @@
  * 在庫と仕入れの後払いは計画に無い (売れた月に払う) ので 0 で、在庫の回転率は出ない。
  */
 import type { FundPlan, FundPlanResult } from './fundPlan';
-import { FUND_PLAN_YEARS, GAP_DUST, YEARS } from './fundPlan';
+import { FUND_PLAN_YEARS, YEARS } from './fundPlan';
 import { computeFinancialRatios, radarAxes, type FinancialInputs, type RadarAxis } from './financialRatios';
 import type { RadarBands } from '../../shared/financialHealthBands';
 import { nonNeg } from '../../shared/num';
 
 /** 納め終えた税金に残る計算の端数を 0 にする (端数で割ると、比率がとても大きい数になる)。 */
-const settled = (v: number): number => (Math.abs(v) < GAP_DUST ? 0 : v);
+const settled = (v: number): number => Math.round(v * 1e9) / 1e9;
 
 const sum = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
