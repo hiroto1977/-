@@ -10,6 +10,11 @@ import {
   GOAL_ROUTE_LABELS,
   GOAL_SPREADS,
   GOAL_SPREAD_LABELS,
+  GOAL_WEIGHT_LABELS,
+  goalSpreadOf,
+  ownSpreadValue,
+  spreadEven,
+  spreadStill,
   sanitizeGoalSpread,
   MAX_ADDED_FUNDS,
   MAX_SALES_FACTOR,
@@ -1137,12 +1142,14 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
   const costsOf = (q: FundPlan): number[] => [q.labor1, q.labor2, q.labor3];
 
   it('選択肢と読み方 (知らない値は、どの年も同じ割合)', () => {
-    expect(GOAL_SPREADS).toEqual(['even', 'ramp', 'later']);
+    expect(GOAL_SPREADS).toEqual(['even', 'ramp', 'later', 'own']);
     expect(GOAL_SPREAD_LABELS).toEqual({
       even: 'どの年も同じ割合で動かす',
       ramp: 'だんだん大きく動かす (1年目は3年目の3分の1・2年目は3分の2)',
       later: '2年目から動かす (1年目は変えない)',
+      own: '年ごとに、自分で決める',
     });
+    expect(GOAL_WEIGHT_LABELS).toEqual(['変えない', '4分の1', '半分', '4分の3', 'いっぱいに']);
     expect([sanitizeGoalSpread('ramp'), sanitizeGoalSpread('later'), sanitizeGoalSpread('even'), sanitizeGoalSpread('x'), sanitizeGoalSpread(null)]).toEqual(['ramp', 'later', 'even', 'even', 'even']);
     expect(at('ramp').a.spread).toBe('ramp');
     expect(solveGoal(p, RATES)).toEqual(at('even').a);
@@ -1197,5 +1204,50 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
     const r = route(a, 'sales');
     expect(r.reachable).toBe(false);
     expect(goalRouteLines(r, base, a).join('')).toContain('この道だけでは届きません');
+  });
+
+  it('自分で決めた強さの読み方 (形の違う値は、どの年も同じ割合)', () => {
+    expect(ownSpreadValue([0, 2, 4])).toBe('own:0-2-4');
+    expect(goalSpreadOf('own:0-2-4')).toEqual({ spread: 'own', weights: [0, 2, 4] });
+    expect(goalSpreadOf('own')).toEqual({ spread: 'own', weights: [4, 4, 4] });
+    expect(goalSpreadOf('ramp')).toEqual({ spread: 'ramp', weights: [1, 2, 3] });
+    for (const bad of ['own:', 'own:5-0-0', 'own:0-2', 'own:0-2-4-1', 'xown:0-2-4', 'own:0-2-44', ['own:0-2-4'], 4]) {
+      expect(goalSpreadOf(bad), String(bad)).toEqual({ spread: 'even', weights: [3, 3, 3] });
+    }
+    expect([sanitizeGoalSpread('own:1-0-3'), sanitizeGoalSpread('own'), sanitizeGoalSpread('own:9-9-9')]).toEqual(['own:1-0-3', 'own:4-4-4', 'even']);
+  });
+
+  it('★ 自分で決めた強さ: 半分の年は、いちばん強い年の半分だけ動く。変えない年は動かない', () => {
+    const { a, base } = at('own:0-2-4');
+    const sales = salesOf(route(a, 'sales').plan);
+    const [x2, x3] = [sales[1]! / 900 - 1, sales[2]! / 1200 - 1];
+    expect(sales[0]).toBe(600);
+    expect(x3).toBeGreaterThan(0.1);
+    expect(x2 / x3).toBeCloseTo(0.5, 1);
+    expect(route(a, 'sales').reached).toBeGreaterThanOrEqual(1000);
+    expect(goalRouteLines(route(a, 'sales'), base, a)[0]).toContain('(1年目 変えない・2年目 ');
+    // 決めた割合は、いちばん強い年の割合 (30% → 0%・15%・30%)。
+    const cut = at('own:0-2-4', '30');
+    expect(costsOf(route(cut.a, 'both').plan)).toEqual(costsOf(cut.base).map((v, i) => Math.floor((v * (100 - 15 * i)) / 100)));
+  });
+
+  it('★ 強さは年どうしの比べ方なので、どの年も同じなら「同じ割合」と同じ数字・同じ文になる', () => {
+    const even = at('even', '30');
+    for (const same of ['own:4-4-4', 'own:1-1-1']) {
+      const own = at(same, '30');
+      expect(own.a.routes, same).toEqual(even.a.routes);
+      expect(spreadEven(own.a)).toBe(true);
+      for (const k of ['sales', 'costs', 'both'] as const) expect(goalRouteLines(route(own.a, k), p, own.a)).toEqual(goalRouteLines(route(even.a, k), p, even.a));
+    }
+    expect([spreadEven(at('ramp').a), spreadEven(at('own:4-4-0').a), spreadEven(at('own:0-4-4').a)]).toEqual([false, false, false]);
+  });
+
+  it('どの年も「変えない」なら、売上と費用の道は出さず、資金を足す道だけを残す', () => {
+    const { a } = at('own:0-0-0');
+    expect(spreadStill(a)).toBe(true);
+    expect(a.routes.map((x) => x.key)).toEqual(['funds']);
+    expect(route(a, 'funds').plan).toEqual(route(at('even').a, 'funds').plan);
+    expect(at('own:0-0-0', null, { goalKind: 'profit' }).a.routes).toEqual([]);
+    expect(spreadStill(at('own:1-0-0').a)).toBe(false);
   });
 });

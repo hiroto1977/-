@@ -2196,6 +2196,13 @@ async function fundPlanSuite(browser) {
   await page.waitForFunction(() => (document.querySelector('[data-goal-route="sales"]')?.textContent ?? '').includes('1年目 変えない'), null, { timeout: 15000 });
   const spreadWide = await goalWideNow();
   ok(spreadWide === 0, `fundPlan: 年ごとの動かし方を選ぶと、1 年目を変えない道に変わり、幅 360px に収まる (実際 はみ出し ${spreadWide} 件)`);
+  // 年ごとの強さを自分で決める (2027-01-01): 3 つの欄が出て、選んだ強さの道に変わり、幅 360px に収まる。
+  await page.getByLabel('年ごとの動かし方').selectOption('own');
+  await page.getByLabel('2年目の動かす強さ').selectOption('0');
+  await page.waitForFunction(() => (document.querySelector('[data-goal-route="sales"]')?.textContent ?? '').includes('2年目 変えない'), null, { timeout: 15000 });
+  const weightCount = await page.locator('[data-goal-weight]').count();
+  const weightWide = await goalWideNow();
+  ok(weightCount === 3 && weightWide === 0, `fundPlan: 年ごとの強さを自分で決めると、その年を変えない道に変わり、幅 360px に収まる (実際 欄 ${weightCount} 個・はみ出し ${weightWide} 件)`);
   await page.locator('[data-goal-apply="funds"]').click();
   const goalMet = await page.locator('[data-goal-headline]').innerText();
   ok(goalMet.includes('目標の 1,000 万円に届いています'), `fundPlan: 道を欄に入れると、目標に届く (実際 ${goalMet})`);
@@ -7250,7 +7257,7 @@ function installWaitMarginRecorder(browser) {
     // 2026-12-30: プロジェクト管理をスマホ幅で通す
     ['projects', projectsSuite, 13],
     // 2026-12-30: 3 年の資金計画をスマホ幅で通す
-    ['fundPlan', fundPlanSuite, 35],
+    ['fundPlan', fundPlanSuite, 36],
     // 2026-12-30: 可視化の連携の面を、自分の記録を入れてスマホ幅で通す
     ['charts', chartsSuite, 8],
     // 村の殻 (唯一の入口) を実機で。旧画面のサイドバーの suite (shell) は 2026-11-04 に廃止

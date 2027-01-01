@@ -103,6 +103,9 @@ describe('年ごとの動かし方', () => {
     expect(saveGoalSpread('ramp')).toEqual({ ok: true });
     expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('ramp');
     expect(loadGoalSpread()).toEqual({ spread: 'ramp', note: null });
+    saveGoalSpread('own:0-2-4');
+    expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('own:0-2-4');
+    expect(loadGoalSpread()).toEqual({ spread: 'own:0-2-4', note: null });
     localStorage.setItem(GOAL_SPREAD_KEY, '<script>');
     expect(loadGoalSpread()).toEqual({ spread: 'even', note: null });
     saveGoalSpread('kaizen');

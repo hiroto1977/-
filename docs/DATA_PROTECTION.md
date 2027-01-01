@@ -266,7 +266,7 @@ Ollama の接続先とポート・銘柄のウォッチリスト・クライア�
 「可視化」の連携グラフで選んだ時点のまとめ方（`servicehub.charts.period.v1` — 月・四半期・年のどれかの 1 語だけ · 2026-12-30）・
 資金計画の「計画と実績の輪」で選んだ呼び方（`servicehub.fundCycle.mode.v1` — pdca / ooda のどちらかの 1 語だけ · 2026-12-31）・
 資金計画の逆算の「混ぜる道」で決めた割合の決め方（`servicehub.fundGoal.mix.v1` — 選択欄の値 1 つだけ。`10` / `up20` / `cut:12.5` の形で、名前も金額も入らない · 2026-12-31）・
-資金計画の逆算で選んだ年ごとの動かし方（`servicehub.fundGoal.spread.v1` — even / ramp / later のどれかの 1 語だけ · 2026-12-31）。
+資金計画の逆算で選んだ年ごとの動かし方（`servicehub.fundGoal.spread.v1` — even / ramp / later の 1 語か、年ごとの強さの own:0-2-4 の形だけ · 2026-12-31）。
 
 ### sessionStorage（タブを閉じれば消える）
 
