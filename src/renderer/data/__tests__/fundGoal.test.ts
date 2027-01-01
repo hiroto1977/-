@@ -70,8 +70,8 @@ const cash3 = (p: FundPlan): number => computeFundPlan(p, RATES).years[2]!.cash;
 
 describe('名前と天井', () => {
   it('道の並びと名前', () => {
-    expect(GOAL_ROUTE_KEYS).toEqual(['sales', 'costs', 'both', 'funds']);
-    expect(GOAL_ROUTE_LABELS).toEqual({ sales: '売上を増やす', costs: '人件費と経費を減らす', both: '売上を増やし、費用も減らす', funds: '始めるときの資金を足す' });
+    expect(GOAL_ROUTE_KEYS).toEqual(['sales', 'costs', 'rate', 'both', 'funds']);
+    expect(GOAL_ROUTE_LABELS).toEqual({ sales: '売上を増やす', costs: '人件費と経費を減らす', rate: '原価率 (仕入れの割合) を下げる', both: '売上を増やし、費用も減らす', funds: '始めるときの資金を足す' });
     expect(MAX_SALES_FACTOR).toBe(20);
     expect(MAX_ADDED_FUNDS).toBe(100_000);
   });
@@ -114,10 +114,10 @@ describe('solveGoal —— 逆算', () => {
     expect(solved({ goal: cash3(planOf()) + 0.001 }).met).toBe(false);
   });
 
-  it('現金の目標は 4 つの道・どの道も届き、届く数は目標以上', () => {
+  it('現金の目標は 5 つの道・どの道も届き、届く数は目標以上', () => {
     const a = solved({ goal: 1000 });
     expect(a.met).toBe(false);
-    expect(a.routes.map((r) => [r.key, r.reachable])).toEqual([['sales', true], ['costs', true], ['both', true], ['funds', true]]);
+    expect(a.routes.map((r) => [r.key, r.reachable])).toEqual([['sales', true], ['costs', true], ['rate', true], ['both', true], ['funds', true]]);
     for (const r of a.routes) {
       expect(r.reached).toBeGreaterThanOrEqual(1000);
       expect(r.reached).toBe(cash3(r.plan));
@@ -163,7 +163,7 @@ describe('solveGoal —— 逆算', () => {
     expect([far.reachable, far.plan.salesReduced1, far.plan.salesStandard3, far.plan.labor1, far.plan.other3]).toEqual([false, 1200, 2000, 0, 0]);
     expect(far.reached).toBeCloseTo(5268.44, 2);
     // 費用だけでは届かず、売上と混ぜれば届く目標も在る (利益 1,200 万円)。
-    expect(solved({ goal: 1200, goalKind: 'profit' }).routes.map((x) => [x.key, x.reachable])).toEqual([['sales', true], ['costs', false], ['both', true]]);
+    expect(solved({ goal: 1200, goalKind: 'profit' }).routes.map((x) => [x.key, x.reachable])).toEqual([['sales', true], ['costs', false], ['rate', false], ['both', true]]);
   });
 
   it('混ぜる道の、費用を減らす割合の選択肢。知らない値は「売上と同じ割合」(null)', () => {
@@ -434,10 +434,10 @@ describe('solveGoal —— 逆算', () => {
       return a.routes.map((r) => r.key);
     };
     expect(keys({ goal: 1000, ...NO_SALES })).toEqual(['sales', 'costs', 'funds']);
-    expect(keys({ goal: 5000, ...NO_COSTS })).toEqual(['sales', 'costs', 'funds']);
+    expect(keys({ goal: 5000, ...NO_COSTS })).toEqual(['sales', 'costs', 'rate', 'funds']);
     // 人件費だけが 0 (経費は在る) なら、出す。売上の片方だけが 0 でも、出す。
-    expect(keys({ goal: 5000, labor1: 0, labor2: 0, labor3: 0 })).toEqual(['sales', 'costs', 'both', 'funds']);
-    expect(keys({ goal: 1000, salesReduced1: 0, salesReduced2: 0, salesReduced3: 0 })).toEqual(['sales', 'costs', 'both', 'funds']);
+    expect(keys({ goal: 5000, labor1: 0, labor2: 0, labor3: 0 })).toEqual(['sales', 'costs', 'rate', 'both', 'funds']);
+    expect(keys({ goal: 1000, salesReduced1: 0, salesReduced2: 0, salesReduced3: 0 })).toEqual(['sales', 'costs', 'rate', 'both', 'funds']);
     // マイナスの欄は 0 として数える (売上がマイナスだけなら、出さない)。
     expect(keys({ goal: 1000, ...NO_SALES, salesReduced1: -500 })).toEqual(['sales', 'costs', 'funds']);
   });
@@ -453,7 +453,7 @@ describe('solveGoal —— 逆算', () => {
     const a = solved({ goal: 300, goalKind: 'profit' });
     expect(a.kind).toBe('profit');
     expect(a.current).toBeCloseTo(computeFundPlan(planOf(), RATES).years[2]!.afterTax, 9);
-    expect(a.routes.map((r) => r.key)).toEqual(['sales', 'costs', 'both']);
+    expect(a.routes.map((r) => r.key)).toEqual(['sales', 'costs', 'rate', 'both']);
     for (const r of a.routes) {
       expect(r.reachable).toBe(true);
       expect(r.reached).toBeGreaterThanOrEqual(300);
@@ -631,7 +631,7 @@ describe('目標にする年 (1〜3 年目)', () => {
     // 1 年目の現金 700 万円: どの道も、1 年目の終わりの現金が目標に届く計画を返す (3 年目の現金ではない)。
     const a = solved({ goal: 700, goalYear: '1' });
     expect(a.routes.map((r) => [r.key, r.reachable, r.plan.salesReduced1, r.plan.labor1, r.plan.own])).toEqual([
-      ['sales', true, 844, 480, 500], ['costs', true, 600, 286, 500], ['both', true, 722, 383, 500], ['funds', true, 600, 480, 817],
+      ['sales', true, 844, 480, 500], ['costs', true, 600, 286, 500], ['rate', true, 600, 480, 500], ['both', true, 722, 383, 500], ['funds', true, 600, 480, 817],
     ]);
     for (const r of a.routes) {
       expect(r.reached).toBe(computeFundPlan(r.plan, RATES).years[0]!.cash);
@@ -640,7 +640,7 @@ describe('目標にする年 (1〜3 年目)', () => {
     }
     // 年を変えると、同じ額でも答えが変わる (2 年目は 477 万円からなので、動かす量が少ない)。
     expect(solved({ goal: 700, goalYear: '2' }).routes.map((r) => [r.key, r.plan.salesReduced1, r.plan.labor1, r.plan.own])).toEqual([
-      ['sales', 674, 480, 500], ['costs', 600, 416, 500], ['both', 639, 449, 500], ['funds', 600, 480, 723],
+      ['sales', 674, 480, 500], ['costs', 600, 416, 500], ['rate', 600, 480, 500], ['both', 639, 449, 500], ['funds', 600, 480, 723],
     ]);
     // 届いているかどうかも、その年で決まる (1 年目の終わりは 384 万円・3 年目の終わりは 553 万円)。
     expect([solved({ goal: 500, goalYear: '1' }).met, solved({ goal: 500, goalYear: '3' }).met, solved({ goal: 380, goalYear: '1' }).met]).toEqual([false, true, true]);
@@ -700,7 +700,7 @@ describe('目標にする年 (1〜3 年目)', () => {
     expect(t2.bars[1]).toEqual({ label: '計画', value: R0.years[1]!.afterTax });
     // 欄に入れる道も、目標の年で逆算する (1 年目の目標のほうが、動かす量が多い)。
     expect(paceApplies(P1, RATES, R0, ms).map((x) => [x.key, x.plan.salesReduced1, x.plan.labor1])).toEqual([['sales', 1069, 480], ['costs', 600, 125], ['both', 828, 297]]);
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 300, goalYear: '2' }), RATES, R0, ms).map((x) => [x.key, x.plan.salesReduced1, x.plan.labor1])).toEqual([['sales', 841, 480], ['costs', 600, 264], ['both', 727, 378]]);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 300, goalYear: '2' }), RATES, R0, ms).map((x) => [x.key, x.plan.salesReduced1, x.plan.labor1])).toEqual([['sales', 841, 480], ['costs', 600, 264], ['rate', 600, 480], ['both', 727, 378]]);
     // 現金の目標の進み具合も、目標の年を運ぶ。
     const bal: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
     bal[0] = { t: 1, sales: null, cost: null, labor: null, other: null, balance: m1.balance, cause: '', action: '', done: false };
@@ -884,7 +884,7 @@ describe('利益の目標: 目標の年が終わった後', () => {
     // 35 か月目までなら、まだ。
     const before = months(month(1, { sales: m1.sales }), month(35, { sales: R0.months[34]!.sales }));
     expect(profitTrack(P3, RATES, R0, before)!.lines).toHaveLength(3);
-    expect(paceApplies(P3, RATES, R0, before).map((x) => x.key)).toEqual(['sales', 'costs', 'both']);
+    expect(paceApplies(P3, RATES, R0, before).map((x) => x.key)).toEqual(['sales', 'costs', 'rate', 'both']);
   });
 
   it('調子を出せないとき: 実績が無いのか、入れた実績の月の計画が 0 なのかを言う', () => {
@@ -1005,7 +1005,7 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(t.lines).toEqual([
       '実績を入れた月の調子 (売上は計画の 100%・仕入れは計画の 100%・人件費は計画の 100%・経費は計画の 100%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は 89 万円の見込みです。',
       '目標の 300 万円に 211 万円足りません。',
-      'この調子から目標に届くには、売上をさらに 25% 増やすか、人件費と経費をさらに 30% 減らすか、売上を 14% 増やして人件費と経費も 14% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+      'この調子から目標に届くには、売上をさらに 25% 増やすか、人件費と経費をさらに 30% 減らすか、原価率を 35% から 18.99% へ下げるか、売上を 14% 増やして人件費と経費も 14% 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
     ]);
     expect([t.series, t.labels]).toEqual([[], []]);
     expect(t.bars.map((b) => b.label)).toEqual(['目標', '計画', 'いまの調子']);
@@ -1038,10 +1038,10 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(profitTrack(P, RATES, R, months(month(1, { sales: 0, cost: 5 })))!.lines).toEqual([
       '実績を入れた月の調子 (売上は計画の 0%・仕入れは計画の 18%) が 3 年目まで続くと、3年目の利益 (税金を引いた後) は △1,158 万円の見込みです。',
       '目標の 300 万円に 1,458 万円足りません。',
-      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。',
+      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも、原価率を下げる道でも届きません。計画そのものを見直します。',
     ]);
     expect(profitTrack(planOf({ goalKind: 'profit', goal: 100_000 }), RATES, R, months(month(1, { sales: m1.sales })))!.lines[2]).toBe(
-      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。',
+      'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも、原価率を下げる道でも届きません。計画そのものを見直します。',
     );
     // 人件費が 3 倍: 売上でも費用でも、混ぜても届く (届く道を全部並べる)。
     expect(profitTrack(P, RATES, R, months(month(1, { labor: m1.labor * 3 })))!.lines[2]).toBe(
@@ -1059,11 +1059,12 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
 
   it('paceApplies: 計画どおりの実績なら、いまの計画から逆算した道と同じ数字を、欄に入れられる形で返す', () => {
     const applies = paceApplies(P, RATES, R, AS_PLANNED);
-    expect(applies.map((a) => [a.key, a.label])).toEqual([['sales', '売上を増やす'], ['costs', '人件費と経費を減らす'], ['both', '売上を増やし、費用も減らす']]);
+    expect(applies.map((a) => [a.key, a.label])).toEqual([['sales', '売上を増やす'], ['costs', '人件費と経費を減らす'], ['rate', '原価率 (仕入れの割合) を下げる'], ['both', '売上を増やし、費用も減らす']]);
     expect(applies.map((a) => a.plan)).toEqual(solved({ goalKind: 'profit', goal: 300 }).routes.map((r) => r.plan));
     expect(applies.map((a) => moved(a.plan))).toEqual([
       { salesReduced1: 750, salesReduced2: 1125, salesReduced3: 1375, salesStandard1: 750, salesStandard2: 1000, salesStandard3: 1250 },
       { labor1: 337, labor2: 422, labor3: 506, other1: 211, other2: 232, other3: 253 },
+      { costPct: 18.99 },
       { salesReduced1: 682, salesReduced2: 1022, salesReduced3: 1249, salesStandard1: 682, salesStandard2: 909, salesStandard3: 1136, labor1: 415, labor2: 518, labor3: 622, other1: 259, other2: 285, other3: 311 },
     ]);
     for (const a of applies) expect(profit3(a.plan)).toBeGreaterThanOrEqual(300);
@@ -1109,8 +1110,8 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     const fast = months(month(1, { sales: m1.sales * 1.5 }));
     expect(paceApplies(P, RATES, R, fast)).toEqual([]);
     // 万円に丸めて 0 の差 (見込み 789.4…・目標 789.6) でも、足りないので出す (丸めずに比べる)。見込みより下の目標では出さない。
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.6 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.6 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'rate', 'both']);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 790 }), RATES, R, fast).map((a) => a.key)).toEqual(['sales', 'costs', 'rate', 'both']);
     expect(paceApplies(planOf({ goalKind: 'profit', goal: 789.4 }), RATES, R, fast)).toEqual([]);
     // ★ 見込みがちょうど目標のときは、出さない —— 欄に入れられる数へ丸めた計画 (売上が端数ぶん減る) では目標に足りなくても、
     //    「届く見込み」と言った横に、入れる口を並べない。
@@ -1126,9 +1127,9 @@ describe('実績の調子から、利益の目標までの進み具合を言う'
     expect(profitTrack(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED)!.lines.slice(1)).toEqual([
       '目標の 89 万円に 1 万円未満足りません。',
       // 動かす割合が 0% に丸まるときは「1% 未満」と言う (「0% 増やす」とは言わない)。
-      'この調子から目標に届くには、売上をさらに 1% 未満 増やすか、人件費と経費をさらに 1% 未満 減らすか、売上を 1% 未満 増やして人件費と経費も 1% 未満 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
+      'この調子から目標に届くには、売上をさらに 1% 未満 増やすか、人件費と経費をさらに 1% 未満 減らすか、原価率を 35% から 34.98% へ下げるか、売上を 1% 未満 増やして人件費と経費も 1% 未満 減らすことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。',
     ]);
-    expect(paceApplies(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED).map((a) => a.key)).toEqual(['sales', 'costs', 'both']);
+    expect(paceApplies(planOf({ goalKind: 'profit', goal: 89 }), RATES, R, AS_PLANNED).map((a) => a.key)).toEqual(['sales', 'costs', 'rate', 'both']);
   });
 
   it('sameNumbers: 計画の数の欄がどれも同じときだけ true (目標・始める月・選びは見ない)', () => {
@@ -1298,12 +1299,13 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
     expect([spreadEven(at('ramp').a), spreadEven(at('own:4-4-0').a), spreadEven(at('own:0-4-4').a)]).toEqual([false, false, false]);
   });
 
-  it('どの年も「変えない」なら、売上と費用の道は出さず、資金を足す道だけを残す', () => {
+  it('どの年も「変えない」なら、売上と費用の道は出さず、原価率を下げる道と、資金を足す道だけを残す', () => {
     const { a } = at('own:0-0-0');
     expect(spreadStill(a)).toBe(true);
-    expect(a.routes.map((x) => x.key)).toEqual(['funds']);
+    expect(a.routes.map((x) => x.key)).toEqual(['rate', 'funds']);
+    expect(route(a, 'rate').plan).toEqual(route(at('even').a, 'rate').plan);
     expect(route(a, 'funds').plan).toEqual(route(at('even').a, 'funds').plan);
-    expect(at('own:0-0-0', null, { goalKind: 'profit' }).a.routes).toEqual([]);
+    expect(at('own:0-0-0', null, { goalKind: 'profit' }).a.routes.map((x) => x.key)).toEqual(['rate']);
     expect(spreadStill(at('own:1-0-0').a)).toBe(false);
   });
 });
@@ -1329,7 +1331,7 @@ describe('利益と現金の目標を、同時に決める', () => {
     for (const o of [{ goalKind: 'profit', goal: 300, goalOther: 1500 }, { goalKind: 'cash', goal: 1500, goalOther: 300 }, { goalKind: 'profit', goal: 300, goalOther: 560 }, { goalKind: 'cash', goal: 560, goalOther: 300 }]) {
       const a = solved(o);
       const { profit, cash } = goalsOf(planOf(o));
-      expect(keys(a)).toEqual(['sales', 'costs', 'both']);
+      expect(keys(a)).toEqual(['sales', 'costs', 'rate', 'both']);
       for (const r of a.routes) {
         const now = at3(r.plan);
         expect([r.reachable, now.profit >= profit, now.cash >= cash]).toEqual([true, true, true]);
@@ -1369,16 +1371,16 @@ describe('利益と現金の目標を、同時に決める', () => {
     // 2 年目の利益は △4 万円。現金だけの目標なら、それは問わない。
     const a = solved({ goalKind: 'cash', goal: 400, goalYear: '2' });
     expect([a.otherNow < 0, a.met, a.otherGoal]).toEqual([true, true, 0]);
-    expect(keys(solved({ goalKind: 'cash', goal: 600, goalYear: '2' }))).toEqual(['sales', 'costs', 'both', 'funds']);
+    expect(keys(solved({ goalKind: 'cash', goal: 600, goalYear: '2' }))).toEqual(['sales', 'costs', 'rate', 'both', 'funds']);
   });
 
   it('★ 資金を足す道は、利益の側が届いているときだけ出し、出さないときは理由を言う', () => {
     const short = both({ goal: 100, goalOther: 900 });
-    expect(keys(short)).toEqual(['sales', 'costs', 'both']);
+    expect(keys(short)).toEqual(['sales', 'costs', 'rate', 'both']);
     expect(goalFundsNote(short)).toBe('「始めるときの資金を足す」道は出していません。資金を足しても利益は変わらないので、利益の目標に届かないためです。');
     for (const o of [{ goalKind: 'profit', goal: 50, goalOther: 900 }, { goalKind: 'cash', goal: 900, goalOther: 50 }]) {
       const a = solved(o);
-      expect(keys(a)).toEqual(['sales', 'costs', 'both', 'funds']);
+      expect(keys(a)).toEqual(['sales', 'costs', 'rate', 'both', 'funds']);
       expect(route(a, 'funds').plan.own).toBe(847);
       expect(goalFundsNote(a)).toBeNull();
     }
@@ -1464,5 +1466,58 @@ describe('紙に載せる目標', () => {
     const bad = computeFundPlan(p, RATES, { salesPct: 80, lagMonths: 0, delayMonths: 0 });
     expect(goalRows(p, bad)[0]!.reached).toBe(bad.years[2]!.cash);
     expect(goalRows(p, bad)[0]!.said).toContain('足りない');
+  });
+});
+
+describe('原価率を下げる道', () => {
+  const bought = (p: FundPlan): number => computeFundPlan(p, RATES).years[2]!.cost;
+
+  it('★ 原価率の欄だけを下げ、目標に届く、いちばん高い原価率 (小数 2 桁) を返す', () => {
+    for (const o of [{ goalKind: 'profit', goal: 300 }, { goalKind: 'cash', goal: 1000 }]) {
+      const r = route(solved(o), 'rate');
+      expect(r.reachable).toBe(true);
+      expect(Math.abs(r.plan.costPct * 100 - Math.round(r.plan.costPct * 100))).toBeLessThan(1e-9);
+      expect({ ...r.plan, costPct: 35 }).toEqual(planOf(o));
+      const y = (p: FundPlan): number => goalMetric(computeFundPlan(p, RATES), o.goalKind, 3);
+      expect(y(r.plan)).toBeGreaterThanOrEqual(o.goal);
+      expect(y({ ...r.plan, costPct: r.plan.costPct + 0.02 })).toBeLessThan(o.goal);
+      expect(bought(r.plan)).toBeLessThan(bought(planOf(o)));
+    }
+    expect(route(solved({ goalKind: 'profit', goal: 300 }), 'rate').plan.costPct).toBe(18.99);
+  });
+
+  it('仕入れが無い計画 (原価率か売上が 0) では出さない', () => {
+    const keys = (over: Partial<FundPlan>): string[] => solved({ goal: 5000, ...over }).routes.map((r) => r.key);
+    expect(keys({ costPct: 0 })).toEqual(['sales', 'costs', 'both', 'funds']);
+    expect(keys(NO_SALES)).not.toContain('rate');
+    expect(keys({})).toContain('rate');
+  });
+
+  it('年ごとの動かし方・混ぜる割合は掛からない', () => {
+    const p = planOf({ goalKind: 'profit', goal: 300 });
+    const even = route(solveGoal(p, RATES) as GoalAnswer, 'rate').plan;
+    for (const spread of ['ramp', 'later', 'own:0-2-4']) expect(route(solveGoal(p, RATES, '20', spread) as GoalAnswer, 'rate').plan).toEqual(even);
+  });
+
+  it('★ 道の文: 前と後の原価率と、年ごとの仕入れを言う。届かないときは 0% まで下げた数を言う', () => {
+    expect(lines({ goalKind: 'profit', goal: 300 }, 'rate').slice(0, 2)).toEqual([
+      '原価率 (仕入れ ÷ 売上) を、35% から 18.99% へ下げます。売上は変えず、仕入れを年ごとに 420・595・735 万円から 228・323・399 万円へ減らす計算です。',
+      '3年目の利益は 300 万円になります (目標 300 万円)。',
+    ]);
+    const far = lines({ goalKind: 'profit', goal: 9000 }, 'rate');
+    expect(far[0]).toContain('35% から 0% へ下げます');
+    expect(far[0]).toContain('から 0・0・0 万円へ');
+    expect(far[1]).toContain('この道だけでは届きません');
+  });
+
+  it('いまの調子からの道も、調子に置き直した原価率 (小数 2 桁) から言う', () => {
+    const R0 = computeFundPlan(planOf(), RATES);
+    const m1 = R0.months[0]!;
+    const ms: (CycleMonth | null)[] = new Array<CycleMonth | null>(36).fill(null);
+    ms[0] = { t: 1, sales: m1.sales, cost: m1.cost * 1.01, labor: null, other: null, balance: null, cause: '', action: '', done: false };
+    const p = planOf({ goalKind: 'profit', goal: 300 });
+    expect(profitTrack(p, RATES, R0, ms)!.lines[2]).toContain('原価率を 35.35% から 18.99% へ下げるか');
+    const r = paceApplies(p, RATES, R0, ms).find((x) => x.key === 'rate')!;
+    expect([r.label, r.plan.costPct]).toEqual(['原価率 (仕入れの割合) を下げる', 18.99]);
   });
 });

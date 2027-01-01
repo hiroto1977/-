@@ -73,7 +73,7 @@ export function FundGoalPanel({
       {!answer.met && (
         <>
           <p style={NOTE}>
-            いまの計画の形 ({spreadEven(answer) ? '売上の年ごとの比・' : ''}原価率・消費税の選び方) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
+            いまの計画の形 ({spreadEven(answer) ? '売上の年ごとの比・' : ''}消費税の選び方。原価率も、それを下げる道のほかは変えません) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
             道を選んで欄に入れると、下の現金の表と、計画と実績の輪が、その数字に変わります (保存するまで、計画は変わりません)。
           </p>
           <label style={{ display: 'block', fontSize: 13, margin: '0 0 8px' }}>
@@ -112,7 +112,7 @@ export function FundGoalPanel({
               </div>
               <p style={NOTE}>年どうしの比べ方です。いちばん強い年を基準に、ほかの年はその割合で動かします。何 % 動かせば届くかは、下の道が求めます。</p>
               {spreadStill(answer) && (
-                <p role="status" data-goal-still style={NOTE}>どの年も「変えない」なので、売上や費用を動かす道は求めていません。1 つ以上の年を、ほかの強さにしてください。</p>
+                <p role="status" data-goal-still style={NOTE}>どの年も「変えない」なので、売上や、人件費と経費を動かす道は求めていません。1 つ以上の年を、ほかの強さにしてください。</p>
               )}
             </div>
           )}

@@ -2,10 +2,11 @@
  * 3 年後の目標から逆算する (2026-12-31 · 利用者の依頼「3年後の目標を先に決めて、それを実現する為の逆算的資金計画を作る仕組みに」)。
  *
  * 目標 (目標の年の終わりの現金か、その年の利益。年は 1〜3 年目から選ぶ —— 既定は 3 年目) を先に決め、いまの計画の形 (売上の年ごとの比・原価率・税の選び方) を保ったまま、
- * 目標に届く計画を 4 つの道で逆に求める:
+ * 目標に届く計画を 5 つの道で逆に求める:
  *
  * - 売上を増やす (6 つの売上の欄を同じ倍率で)
  * - 人件費と経費を減らす (同じ割合で)
+ * - 原価率 (仕入れ ÷ 売上) を下げる (2027-01-01。原価率は 3 年とも同じ 1 つの欄なので、年ごとの動かし方は掛からない)
  * - 売上を増やし、費用も減らす (売上を増やす割合と、人件費と経費を減らす割合を、同じにして。
  *   費用を減らす割合を自分で決めることもできる —— そのときは、その分を減らしたうえで、売上をあと何 % 増やせば届くかを求める。
  *   売上を増やす割合のほうを自分で決めることもできる —— そのときは、その分を増やしたうえで、人件費と経費をあと何 % 減らせば届くかを求める)
@@ -23,11 +24,12 @@ import { guardNumber, readNumberOrNull, refusingSpecs } from './inputGuards';
 import { CYCLE_GOAL_LABEL, CYCLE_PLAN_LABEL, actualAfter, comparablePlan, goalTrack, type CycleMonth, type GoalTrack } from './fundCycle';
 import { FUND_PLAN_NUMBER_KEYS, YEARS, computeFundPlan, goalYearOf, manText, planMonthLabel, roundingGap, shortOf, shortText, type FundPlan, type FundPlanNumberKey, type FundPlanRates, type FundPlanResult, type PlanYear } from './fundPlan';
 
-export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'both', 'funds'] as const;
+export const GOAL_ROUTE_KEYS = ['sales', 'costs', 'rate', 'both', 'funds'] as const;
 export type GoalRouteKey = (typeof GOAL_ROUTE_KEYS)[number];
 export const GOAL_ROUTE_LABELS: Readonly<Record<GoalRouteKey, string>> = {
   sales: '売上を増やす',
   costs: '人件費と経費を減らす',
+  rate: '原価率 (仕入れの割合) を下げる',
   both: '売上を増やし、費用も減らす',
   funds: '始めるときの資金を足す',
 };
@@ -141,6 +143,8 @@ const ROUTE_PLANS: Readonly<Record<GoalRouteKey, RoutePlan>> = {
   sales: { hi: MAX_SALES_FACTOR - 1, make: raiseSales },
   // x = 減らす割合 (0〜1)。届く側へ丸める (切り捨て)。
   costs: { hi: 1, make: cutCosts },
+  // x = 原価率を下げる割合 (0〜1)。届く側へ丸める (小数 2 桁で切り捨て —— 欄に入れる数なので)。
+  rate: { hi: 1, make: (p, x) => ({ ...p, costPct: Math.floor(nonNeg(p.costPct) * (1 - x) * 100) / 100 }) },
   // x = 売上を増やす割合 = 人件費と経費を減らす割合 (0〜1)。どちらも届く側へ丸める。
   both: { hi: 1, make: (p, x, w) => cutCosts(raiseSales(p, x, w), x, w) },
   // x = 足す額 (万円)。
@@ -323,7 +327,9 @@ export function solveGoal(p: FundPlan, rates: FundPlanRates, mix: unknown = null
   // 混ぜる道は、売上と費用の両方が 0 より大きいときだけ (片方が 0 なら、もう片方だけを動かす道と同じになる)。
   const mixable = sum(p, SALES_KEYS) > 0 && sum(p, COST_KEYS) > 0;
   const moves = Math.max(...weights) > 0;
-  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k === 'funds' || moves) && (k !== 'funds' || fundable) && (k !== 'both' || mixable));
+  // 原価率の道は、仕入れが在るとき (原価率と売上が 0 より大きい) だけ。年ごとの強さは掛からない。
+  const buys = nonNeg(p.costPct) > 0 && sum(p, SALES_KEYS) > 0;
+  const keys = met ? [] : GOAL_ROUTE_KEYS.filter((k) => (k === 'funds' || k === 'rate' || moves) && (k !== 'rate' || buys) && (k !== 'funds' || fundable) && (k !== 'both' || mixable));
   // 自分で打った割合が決まっていない間は、同じ割合の道を数えておく (面は、その数字を出さない —— `mixHeld`)。
   const typed = typedMix(mix);
   const cut = typed === null ? sanitizeMixCut(mix) : typed.side === 'cut' ? typed.pct : null;
@@ -362,6 +368,9 @@ function share(ratio: number): string {
 const pct = (now: number, before: number): string => share(now / before - 1);
 /** 減った割合 (合計が、前の何 % ぶん減ったか)。 */
 const cutPct = (now: number, before: number): string => share(1 - now / before);
+
+/** 年ごとの仕入れ (売上 × 原価率)。 */
+const costs3 = (p: FundPlan): number[] => yearly(p, (y) => [`salesReduced${y}`, `salesStandard${y}`]).map((v) => (v * nonNeg(p.costPct)) / 100);
 
 /** 動いた割合を年ごとに言う (「1年目 10%・2年目 変えない・3年目 30%」)。前が 0 の年は動かしようが無いので「変えない」。 */
 const perYear = (now: readonly number[], before: readonly number[]): string =>
@@ -414,6 +423,9 @@ export function goalRouteLines(route: GoalRoute, base: FundPlan, answer: GoalAns
           ? '売上を決めた割合で増やすだけで届くので、人件費と経費は変えません。'
           : `人件費と経費を${even ? ` ${cutPct(total(after), total(before))} ` : `、年ごとの割合 (${perYear(after, before)}) で`}減らします。年ごとに ${three(before)} 万円から ${three(after)} 万円へ減らします。`,
     );
+  }
+  if (route.key === 'rate') {
+    lines.push(`原価率 (仕入れ ÷ 売上) を、${base.costPct}% から ${plan.costPct}% へ下げます。売上は変えず、仕入れを年ごとに ${three(costs3(base))} 万円から ${three(costs3(plan))} 万円へ減らす計算です。`);
   }
   if (route.key === 'funds') {
     lines.push(`自己資金を ${manText(nonNeg(plan.own) - nonNeg(base.own))} 万円足します (借入で足すと、利息と返済のぶん、もう少し要ります)。`);
@@ -613,12 +625,13 @@ export function profitTrack(p: FundPlan, rates: FundPlanRates, result: FundPlanR
     const ways = answer.routes.flatMap((r) => {
       if (!r.reachable) return [];
       if (r.key === 'sales') return [`売上をさらに ${moved(r, SALES_KEYS)} 増やす`];
+      if (r.key === 'rate') return [`原価率を ${Math.round(paced.costPct * 100) / 100}% から ${r.plan.costPct}% へ下げる`];
       if (r.key === 'costs') return [`人件費と経費をさらに ${moved(r, COST_KEYS)} 減らす`];
       return [`売上を ${moved(r, SALES_KEYS)} 増やして人件費と経費も ${moved(r, COST_KEYS)} 減らす`];
     });
     lines.push(
       ways.length === 0
-        ? 'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも届きません。計画そのものを見直します。'
+        ? 'この調子のままでは、売上を増やす道でも、人件費と経費を減らす道でも、原価率を下げる道でも届きません。計画そのものを見直します。'
         : `この調子から目標に届くには、${ways.join('か、')}ことが要ります。次の輪の「次にやる事」に、この差を埋める事を 1 つ書きます。`,
     );
   }
