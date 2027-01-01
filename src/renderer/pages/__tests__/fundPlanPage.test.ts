@@ -956,8 +956,33 @@ describe('前に保存した計画との差', () => {
     await mount();
     await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
     expect(all('[data-fund-history-pick] option')).toHaveLength(10);
-    expect(text('[data-fund-history-hidden]')).toContain('これより古い保存が 2 件');
+    expect(text('[data-fund-history-hidden]')).toContain('これより古い保存が 2 件あります。「見る年」で年を選ぶと、その年の保存から選べます');
     expect(text('[data-fund-history-hidden]')).toContain('新しい方から 10 件まで');
     expect(rowTexts('[data-fund-history-change]')).toEqual([['自己資金 (万円)', '511', '512']]);
+  });
+
+  it('★ 10 年前に保存した計画も、「見る年」で年を選べば比べられる', async () => {
+    const thisYear = new Date().getFullYear();
+    await getRecordStore().importAll(
+      Array.from({ length: 13 }, (_, i) => {
+        const at = new Date(i === 0 ? thisYear - 10 : thisYear, 0, 1, 12, i).getTime();
+        return { id: `plan-${i}`, collection: FUND_PLAN_COLLECTION, createdAt: at, updatedAt: at, data: { ...FUND_PLAN_EXAMPLE, own: 500 + i } };
+      }),
+    );
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    await set('前に保存した計画を見る年', String(thisYear - 10));
+    expect(all('[data-fund-history-pick] option').map((o) => o.textContent)).toEqual([`${thisYear - 10}-01-01 12:00 に保存`]);
+    expect(q('[data-fund-history-hidden]')).toBeNull();
+    expect(rowTexts('[data-fund-history-change]')).toEqual([['自己資金 (万円)', '500', '512']]);
+    // 保存の無い年は、そう言う (「2 回保存すると」とは言わない)。全部まとめて消す口は残る。
+    await set('前に保存した計画を見る年', String(thisYear - 9));
+    expect(text('[data-fund-history-no-year]')).toBe('この年に保存した前の計画はありません。');
+    expect(q('[data-fund-history-pick]')).toBeNull();
+    expect(q('[data-fund-history-empty]')).toBeNull();
+    expect(q('[data-fund-history-remove-all]')).not.toBeNull();
+    await set('前に保存した計画を見る年', '');
+    expect(all('[data-fund-history-pick] option')).toHaveLength(10);
+    expect(all('[data-fund-history-pick] option')[0]!.textContent).toContain('(1 つ前)');
   });
 });
