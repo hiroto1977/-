@@ -10,6 +10,7 @@ import {
   earlierPlans,
   outcomeRows,
   planChanges,
+  countUpTo,
   removeAllEarlierConfirm,
   removeAllEarlierNote,
   removeEarlierConfirm,
@@ -139,6 +140,21 @@ describe('前の保存を全部消すときの文', () => {
     expect(removeAllEarlierNote({ status: 'none' })).toBe('消していません。前に保存した計画は、もうありません。');
     expect(removeAllEarlierNote({ status: 'unreadable' })).toBe(removeEarlierNote('unreadable', 0));
     expect(removeAllEarlierNote({ status: 'declined' })).toBeNull();
+  });
+
+  it('★ 古い物だけを消すときは、いつまでに保存した物かを、どの文でも言う', () => {
+    const AT = new Date(2026, 11, 31, 9, 5).getTime();
+    const at = savedAtText(AT);
+    expect(removeAllEarlierConfirm(2, AT)).toBe(`${at} までに保存した前の計画を、2 件すべて消します。元に戻せません。いま保存されている計画と、欄の数字は変わりません。よろしいですか？`);
+    expect(removeAllEarlierNote({ status: 'removed', removed: 2, asked: 2 }, AT)).toBe(`${at} までに保存した前の計画を 2 件消しました。いま保存されている計画は変わっていません。`);
+    expect(removeAllEarlierNote({ status: 'none' }, AT)).toBe(`消していません。${at} までに保存した前の計画は、もうありません。`);
+  });
+
+  it('選んだ保存と、それより古い保存を数える (同じ時刻は数え、いま保存されている計画は数えない)', () => {
+    const plans = many(5);
+    expect(plans.map((s) => countUpTo(plans, s.at))).toEqual([4, 4, 3, 2, 1]);
+    expect(countUpTo(plans, 0)).toBe(0);
+    expect(countUpTo([], 1000)).toBe(0);
   });
 });
 

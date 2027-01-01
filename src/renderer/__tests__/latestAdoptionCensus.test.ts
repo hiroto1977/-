@@ -492,7 +492,7 @@ describe('最新の 1 件を採用する collection (パス 500) —— 実物',
     expect(removed).toBeGreaterThan(asked);
     // 全部消す側も同じ順: 最新を除いて相手を決める → 無ければ訊かずに返す → 件数を言って訊く → 1 件ずつ消す。
     const all = text.slice(text.indexOf('async removeAllEarlier('));
-    const [pick, none, askedAll, removedAll] = [all.indexOf('rows.filter((r) => r.id !== latestId)'), all.indexOf("status: 'none'"), all.indexOf('ask(earlier.length)'), all.indexOf('col.removeUnlessLatest(r.id)')];
+    const [pick, none, askedAll, removedAll] = [all.indexOf('rows.filter((r) => r.id !== latestId && r.createdAt <= upTo)'), all.indexOf("status: 'none'"), all.indexOf('ask(earlier.length)'), all.indexOf('col.removeUnlessLatest(r.id)')];
     expect(pick).toBeGreaterThan(0);
     expect(none).toBeGreaterThan(pick);
     expect(askedAll).toBeGreaterThan(none);

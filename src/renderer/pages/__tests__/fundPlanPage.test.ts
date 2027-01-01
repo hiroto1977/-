@@ -999,6 +999,35 @@ describe('前に保存した計画との差', () => {
     expect(container.querySelector<HTMLInputElement>('[aria-label="自己資金 (万円)"]')!.value).toBe(own);
   });
 
+  it('★ 選んだ保存と、それより古い保存だけを消せる: 新しい保存といまの計画は残る。1 件か全部になるときは、その口を出さない', async () => {
+    const saved: { readonly id: string }[] = [];
+    for (let i = 0; i < 5; i += 1) saved.push(await seedPlan({ own: 500 + i }));
+    await mount();
+    await settleUntil(() => q('[data-fund-history]') !== null, '差の面が出る');
+    const pick = async (i: number): Promise<void> => {
+      await act(async () => {
+        const el = q('[data-fund-history-pick]') as HTMLSelectElement;
+        el.value = saved[i]!.id;
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    };
+    const older = (): HTMLButtonElement | null => q('[data-fund-history-remove-older]') as HTMLButtonElement | null;
+    // いちばん新しい前の保存 = 全部と同じ・いちばん古い保存 = 1 件だけ: どちらも出さない。
+    expect(older()).toBeNull();
+    await pick(0);
+    expect(older()).toBeNull();
+    await pick(1);
+    expect(older()!.textContent).toBe('この保存と、これより古い保存を消す (2 件)');
+    expect(older()!.getAttribute('aria-label')).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} までに保存した前の計画を消す$/);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await click('[data-fund-history-remove-older]');
+    await settleUntil(() => q('[data-fund-history-removed]') !== null, '消した後の文が出る');
+    expect(confirm.mock.calls.map((c) => c[0])).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2} までに保存した前の計画を、2 件すべて消します。元に戻せません。/)]);
+    expect(text('[data-fund-history-removed]')).toMatch(/ までに保存した前の計画を 2 件消しました。いま保存されている計画は変わっていません。$/);
+    expect((await stored()).map((p) => p.own).sort()).toEqual([502, 503, 504]);
+    await settleUntil(() => all('[data-fund-history-pick] option').length === 2, '選ぶ欄が減る');
+  });
+
   it('全部消す口は、前の保存が 2 件以上のときだけ出る。1 件を消した後の文は、全部消すのを押すと消える', async () => {
     await seedPlan();
     await seedPlan({ own: 300 });

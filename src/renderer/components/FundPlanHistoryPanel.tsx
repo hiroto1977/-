@@ -11,6 +11,7 @@ import { computeFundPlan, type FundPlan, type FundPlanRates } from '../data/fund
 import {
   MAX_EARLIER_PLANS,
   chosenEarlier,
+  countUpTo,
   earlierPlans,
   outcomeRows,
   planChanges,
@@ -115,6 +116,7 @@ export function FundPlanHistoryPanel({
   busy,
   onRemove,
   onRemoveAll,
+  onRemoveUpTo,
 }: {
   /** 保存した計画 (新しい順)。 */
   saved: readonly SavedPlan[];
@@ -133,6 +135,8 @@ export function FundPlanHistoryPanel({
   onRemove: (saved: SavedPlan) => void;
   /** 前の保存を全部消す (件数を数えて確かめるのは画面)。 */
   onRemoveAll: () => void;
+  /** その時刻までに保存した前の保存を、まとめて消す (同じく、確かめるのは画面)。 */
+  onRemoveUpTo: (at: number) => void;
 }): ReactElement {
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<string | null>(null);
@@ -143,6 +147,8 @@ export function FundPlanHistoryPanel({
   const latest = saved[0];
   const { plans: earlier, hidden, max } = earlierPlans(saved, year);
   const chosen = chosenEarlier(earlier, chosenId);
+  // 古い側だけを消す口は、2 件以上で、全部ではないときだけ出す (1 件なら上の口・全部なら「全部消す」と同じになる)。
+  const older = chosen === null ? 0 : countUpTo(saved, chosen.at);
   const removed = removedNote !== null && (
     <p role="status" data-fund-history-removed style={{ ...NOTE, margin: '6px 0 0' }}>
       {removedNote}
@@ -210,7 +216,7 @@ export function FundPlanHistoryPanel({
         </p>
       )}
       <p style={{ ...NOTE, margin: '12px 0 6px' }}>
-        比べる相手に選んだ前の保存は、1 件ずつ消せます (消すと元に戻せません)。前の保存が 2 件以上あるときは、全部まとめても消せます。いま保存されている計画は、ここからは消せません。
+        比べる相手に選んだ前の保存は、1 件ずつ消せます (消すと元に戻せません)。前の保存が 2 件以上あるときは、選んだ保存より古い物だけをまとめて消すことも、全部まとめて消すこともできます。いま保存されている計画は、ここからは消せません。
       </p>
       <button
         type="button"
@@ -222,6 +228,14 @@ export function FundPlanHistoryPanel({
       >
         この前の保存を消す
       </button>
+      {older > 1 && older < saved.length - 1 && (
+        <>
+          {' '}
+          <button type="button" className="ghost" data-fund-history-remove-older aria-label={`${savedAtText(chosen.at)} までに保存した前の計画を消す`} disabled={busy} onClick={() => onRemoveUpTo(chosen.at)}>
+            この保存と、これより古い保存を消す ({older} 件)
+          </button>
+        </>
+      )}
       </>
       )}
       {saved.length > 2 && (
