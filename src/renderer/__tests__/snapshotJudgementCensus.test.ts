@@ -151,6 +151,12 @@ export function snapshotReadsInHandlers(src: string, file = 'x.tsx'): HandlerHit
  */
 const LEDGER: readonly { file: string; handler: string; kind: 'export' | 'apply-shown' | 'show' | 'judgement'; why: string }[] = [
   {
+    file: 'src/renderer/components/CycleSalesFill.tsx',
+    handler: '<onClick>→onFill',
+    kind: 'show',
+    why: '画面に出している売上集計の月の合計を、輪の入力欄へ写すだけ。保管層へは書かず、「在るか無いか」の判定にも使わない (保存は、利用者が欄を見てから輪の保存を押す · 2027-01-01)。',
+  },
+  {
     file: 'src/renderer/components/KpiImprovementPanel.tsx',
     handler: '<onClick>→submit.run',
     kind: 'apply-shown',
