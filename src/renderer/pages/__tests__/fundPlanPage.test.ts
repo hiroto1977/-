@@ -722,6 +722,40 @@ describe('3年後の目標から逆算する', () => {
     expect(q('[data-goal-tax-note]')).toBeNull();
   });
 
+  it('★ もう 1 つの目標も入れると、両方に届く数字を求め、保存して開き直しても残る', async () => {
+    await seedPlan();
+    await mount();
+    expect(text('[data-goal-other-hint]')).toContain('いまの選び方ではその年の利益 (税金を引いた後)の目標です。');
+    await set('もう 1 つの目標の額 (万円)', '300');
+    // 先の目標が空の間は、逆算せず、入れるよう言う。
+    expect(q('[data-fund-goal]')).toBeNull();
+    expect(text('[data-goal-other-hint]')).toContain('先に「目標の額」を入れてください。');
+    await set('目標の額 (万円)', '900');
+    expect(text('[data-goal-other-hint]')).not.toContain('先に「目標の額」を入れてください。');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 900 万円まで、あと 347 万円です。3年目の利益は 89 万円です。目標の 300 万円まで、あと 211 万円です。');
+    expect(all('[data-goal-route]').map((e) => e.dataset.goalRoute)).toEqual(['sales', 'costs', 'both']);
+    expect(text('[data-goal-funds-note]')).toContain('資金を足しても利益は変わらない');
+    await click('[data-goal-apply="sales"]');
+    expect(text('[data-goal-headline]')).toBe('いまの計画では、3年目の終わりの現金は 1,215 万円です。目標の 900 万円に届いています。3年目の利益は 300 万円です。目標の 300 万円に届いています。');
+    await click('[data-fund-save]');
+    await settleUntil(() => q('[data-fund-saved]') !== null, '保存の知らせ');
+    expect((await stored())[0]).toMatchObject({ goal: 900, goalOther: 300, goalKind: 'cash' });
+    await settleUntil(() => q('[data-fund-history-change="goalOther"]') !== null, '前の計画との差');
+    expect(all('[data-fund-history-change="goalOther"] td').map((td) => td.textContent)).toEqual(['もう 1 つの目標の額 (万円)', '決めていない', '300']);
+  });
+
+  it('利益を先に選ぶと、もう 1 つの欄は現金の目標。読めない額の間は保存できない', async () => {
+    await seedPlan({ goal: 50, goalOther: 900, goalKind: 'profit' });
+    await mount();
+    expect(field('もう 1 つの目標の額 (万円)').value).toBe('900');
+    expect(text('[data-goal-other-hint]')).toContain('いまの選び方ではその年の終わりの現金の目標です。');
+    expect(q('[data-goal-route="funds"]')).not.toBeNull();
+    expect(q('[data-goal-funds-note]')).toBeNull();
+    await set('もう 1 つの目標の額 (万円)', 'abc');
+    expect(save().disabled).toBe(true);
+    expect(text('[data-refused-fields]')).toContain('もう 1 つの目標の額 (万円)');
+  });
+
   it('前の版の記録 (目標にする年が無い) は、3 年目として開く', async () => {
     const { goalYear: _year, ...old } = { ...FUND_PLAN_EXAMPLE, goal: 800 };
     await getRecordStore().insert(FUND_PLAN_COLLECTION, old);

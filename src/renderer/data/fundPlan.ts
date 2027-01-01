@@ -72,9 +72,11 @@ export interface FundPlan extends Record<string, unknown>, Readonly<Record<FundP
   readonly goalYear: string;
   /** 目標の額 (万円)。決めていなければ 0。 */
   readonly goal: number;
+  /** もう 1 つの目標の額 (万円)。`goalKind` で選ばなかった側の数字に掛かる。決めていなければ 0・前の版の記録には無い。 */
+  readonly goalOther: number;
 }
 
-export type FundPlanForm = Readonly<Record<FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal', string>>;
+export type FundPlanForm = Readonly<Record<FundPlanNumberKey | FundPlanChoiceKey | 'start' | 'goal' | 'goalOther', string>>;
 
 const FIRST_CHOICE: Readonly<Record<FundPlanChoiceKey, string>> = {
   growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', goalKind: 'cash', goalYear: '3',
@@ -91,13 +93,17 @@ export function goalYearOf(plan: Pick<FundPlan, 'goalYear'>): PlanYear {
   return YEARS.find((y) => String(y) === plan.goalYear) ?? 3;
 }
 
+/** 目標の額の保存値 → 欄の字 (0 より大きい数だけ出す)。 */
+const goalField = (v: unknown): string => (nonNeg(v as number | undefined) > 0 ? String(v) : '');
+
 /** 保存値 → 入力欄。無ければ空欄から開く (置き値の数字を利用者の計画に見せない)。 */
 export function fundPlanForm(saved: FundPlan | null): FundPlanForm {
   const row: Readonly<Record<string, unknown>> = saved ?? {};
   const out: Record<string, string> = {
     start: isCalendarMonth(row.start) ? row.start : '',
     // 目標の無い計画 (前の版の記録・0) は、空欄から開く。
-    goal: nonNeg(row.goal as number | undefined) > 0 ? String(row.goal) : '',
+    goal: goalField(row.goal),
+    goalOther: goalField(row.goalOther),
   };
   for (const k of FUND_PLAN_NUMBER_KEYS) out[k] = isFiniteNumber(row[k]) ? String(row[k]) : '';
   for (const k of CHOICE_KEYS) out[k] = choiceOf(k, row[k]);
@@ -106,7 +112,11 @@ export function fundPlanForm(saved: FundPlan | null): FundPlanForm {
 
 /** 入力欄 → 保存する計画。空欄は 0 (⛔ の欄は、画面が保存の前に断る)。 */
 export function fundPlanOf(form: FundPlanForm): FundPlan {
-  const out: Record<string, unknown> = { start: isCalendarMonth(form.start) ? form.start : '', goal: nonNeg(readNumberOr0(form.goal)) };
+  const out: Record<string, unknown> = {
+    start: isCalendarMonth(form.start) ? form.start : '',
+    goal: nonNeg(readNumberOr0(form.goal)),
+    goalOther: nonNeg(readNumberOr0(form.goalOther)),
+  };
   for (const k of FUND_PLAN_NUMBER_KEYS) out[k] = readNumberOr0(form[k]);
   for (const k of CHOICE_KEYS) out[k] = choiceOf(k, form[k]);
   return out as unknown as FundPlan;
@@ -121,7 +131,7 @@ export const FUND_PLAN_EXAMPLE: FundPlan = {
   other1: 300, other2: 330, other3: 360,
   interest1: 16, interest2: 14, interest3: 11,
   repay1: 0, repay2: 100, repay3: 100,
-  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goalYear: '3', goal: 0,
+  growth: 'up', costRate: 'reduced', deemed: '60', tax1: 'standard', tax2: 'standard', tax3: 'standard', start: '', goalKind: 'cash', goalYear: '3', goal: 0, goalOther: 0,
 };
 
 /** 税の前提 (設定の数値パラメータから組む)。 */

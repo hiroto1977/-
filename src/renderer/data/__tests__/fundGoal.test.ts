@@ -27,11 +27,13 @@ import {
   planAtPace,
   profitTrack,
   sameNumbers,
+  goalFundsNote,
   goalHeadline,
   goalMetric,
   goalRouteLines,
   goalTaxNote,
   goalWhat,
+  goalsOf,
   unpaidAtYearEnd,
   MAX_TYPED_CUT,
   MAX_TYPED_UP,
@@ -1302,5 +1304,128 @@ describe('年ごとの動かし方 (2026-12-31)', () => {
     expect(route(a, 'funds').plan).toEqual(route(at('even').a, 'funds').plan);
     expect(at('own:0-0-0', null, { goalKind: 'profit' }).a.routes).toEqual([]);
     expect(spreadStill(at('own:1-0-0').a)).toBe(false);
+  });
+});
+
+describe('利益と現金の目標を、同時に決める', () => {
+  const both = (over: Partial<FundPlan>): GoalAnswer => solved({ goalKind: 'profit', ...over });
+  const at3 = (p: FundPlan): { cash: number; profit: number } => {
+    const y = computeFundPlan(p, RATES).years[2]!;
+    return { cash: y.cash, profit: y.afterTax };
+  };
+  const keys = (a: GoalAnswer): string[] => a.routes.map((r) => r.key);
+
+  it('決めた額を利益と現金に分ける。「目標の額」が無ければ、もう 1 つの額は数えない', () => {
+    expect(goalsOf({ goalKind: 'profit', goal: 3, goalOther: 5 })).toEqual({ profit: 3, cash: 5 });
+    expect(goalsOf({ goalKind: 'cash', goal: 3, goalOther: 5 })).toEqual({ profit: 5, cash: 3 });
+    expect(goalsOf({ goalKind: 'cash', goal: 0, goalOther: 5 })).toEqual({ profit: 0, cash: 0 });
+    expect(goalsOf({ goalKind: 'cash', goal: 3 } as unknown as FundPlan)).toEqual({ profit: 0, cash: 3 });
+    expect(solveGoal(planOf({ goal: 0, goalOther: 500 }), RATES)).toBeNull();
+  });
+
+  it('★ どの道も、両方の目標に届く。1 万円ぶん小さく動かすと、どちらかが届かない', () => {
+    // 現金のほうが遠い・利益のほうが遠い の両方で見る。
+    for (const o of [{ goalKind: 'profit', goal: 300, goalOther: 1500 }, { goalKind: 'cash', goal: 1500, goalOther: 300 }, { goalKind: 'profit', goal: 300, goalOther: 560 }, { goalKind: 'cash', goal: 560, goalOther: 300 }]) {
+      const a = solved(o);
+      const { profit, cash } = goalsOf(planOf(o));
+      expect(keys(a)).toEqual(['sales', 'costs', 'both']);
+      for (const r of a.routes) {
+        const now = at3(r.plan);
+        expect([r.reachable, now.profit >= profit, now.cash >= cash]).toEqual([true, true, true]);
+      }
+      const s = route(a, 'sales').plan;
+      const less = at3({ ...s, salesReduced1: s.salesReduced1 - 3, salesReduced2: s.salesReduced2 - 3, salesReduced3: s.salesReduced3 - 3 });
+      expect(less.profit < profit || less.cash < cash).toBe(true);
+    }
+  });
+
+  it('先にどちらを選んでも、同じ計画になる', () => {
+    const plans = (a: GoalAnswer): FundPlanResult[] => a.routes.map((r) => r.result);
+    expect(plans(solved({ goalKind: 'profit', goal: 300, goalOther: 1500 }))).toEqual(plans(solved({ goalKind: 'cash', goal: 1500, goalOther: 300 })));
+  });
+
+  it('遠いほうの目標だけを決めたときと、動かし方が同じ (近いほうは、ついでに届く)', () => {
+    const num = (a: GoalAnswer): number[] => a.routes.filter((r) => r.key !== 'funds').map((r) => r.plan.salesReduced1 + r.plan.labor1);
+    expect(num(both({ goal: 300, goalOther: 1500 }))).toEqual(num(solved({ goalKind: 'cash', goal: 1500 })));
+    expect(num(both({ goal: 300, goalOther: 560 }))).toEqual(num(solved({ goalKind: 'profit', goal: 300 })));
+  });
+
+  it('★ 片方だけ届いていても「届いている」とは言わない。両方に届けば言い、道は出さない', () => {
+    const half = solved({ goalKind: 'cash', goal: 500, goalOther: 100 });
+    expect([half.met, half.otherGoal]).toEqual([false, 100]);
+    expect(goalHeadline(half)).toBe('いまの計画では、3年目の終わりの現金は 553 万円です。目標の 500 万円に届いています。3年目の利益は 89 万円です。目標の 100 万円まで、あと 11 万円です。');
+    const whole = both({ goal: 50, goalOther: 500 });
+    expect([whole.met, whole.routes]).toEqual([true, []]);
+    expect(goalHeadline(whole)).toBe('いまの計画では、3年目の利益は 89 万円です。目標の 50 万円に届いています。3年目の終わりの現金は 553 万円です。目標の 500 万円に届いています。');
+  });
+
+  it('★ 目標の 1 つだけを決めたときは、もう片方が赤字でも、届いた物は届いたと言う', () => {
+    // 2 年目の利益は △4 万円。現金だけの目標なら、それは問わない。
+    const a = solved({ goalKind: 'cash', goal: 400, goalYear: '2' });
+    expect([a.otherNow < 0, a.met, a.otherGoal]).toEqual([true, true, 0]);
+    expect(keys(solved({ goalKind: 'cash', goal: 600, goalYear: '2' }))).toEqual(['sales', 'costs', 'both', 'funds']);
+  });
+
+  it('★ 資金を足す道は、利益の側が届いているときだけ出し、出さないときは理由を言う', () => {
+    const short = both({ goal: 100, goalOther: 900 });
+    expect(keys(short)).toEqual(['sales', 'costs', 'both']);
+    expect(goalFundsNote(short)).toBe('「始めるときの資金を足す」道は出していません。資金を足しても利益は変わらないので、利益の目標に届かないためです。');
+    for (const o of [{ goalKind: 'profit', goal: 50, goalOther: 900 }, { goalKind: 'cash', goal: 900, goalOther: 50 }]) {
+      const a = solved(o);
+      expect(keys(a)).toEqual(['sales', 'costs', 'both', 'funds']);
+      expect(route(a, 'funds').plan.own).toBe(847);
+      expect(goalFundsNote(a)).toBeNull();
+    }
+    // 目標が 1 つのとき・両方に届いているときは、何も言わない。
+    expect(goalFundsNote(both({ goal: 300 }))).toBeNull();
+    expect(goalFundsNote(both({ goal: 50, goalOther: 500 }))).toBeNull();
+  });
+
+  it('道の文は、もう 1 つの目標の額も言う', () => {
+    expect(lines({ goalKind: 'profit', goal: 300, goalOther: 1500 }, 'sales').slice(1)).toEqual([
+      '3年目の利益は 408 万円になります (目標 300 万円)。',
+      'このとき、3年目の終わりの現金は 1,501 万円です (目標 1,500 万円・いまの計画では 553 万円)。まだ納めていない税金 169 万円も入っています。',
+    ]);
+    expect(lines({ goalKind: 'cash', goal: 900, goalOther: 50 }, 'funds')[2]).toBe('このとき、3年目の利益は 89 万円のまま変わりません (目標 50 万円)。');
+  });
+
+  it('両方には届かない道は、2 つの数と 2 つの目標を言う', () => {
+    expect(route(solved({ goalKind: 'cash', goal: 500, goalOther: 99999 }), 'costs').reachable).toBe(false);
+    expect(lines({ goalKind: 'cash', goal: 500, goalOther: 99999 }, 'costs')[1]).toBe(
+      'この道だけでは、2 つの目標の両方には届きません。いちばん大きく動かしても、3年目の終わりの現金は 2,786 万円 (目標 500 万円)、3年目の利益は 852 万円 (目標 99,999 万円) です。',
+    );
+  });
+
+  it('利益を先に選んでいても、現金の目標が在れば、まだ納めていない税金を言う', () => {
+    expect(goalTaxNote(both({ goal: 300 }))).toBeNull();
+    const said = goalTaxNote(both({ goal: 300, goalOther: 900 }));
+    expect(said).toContain('まだ納めていない税金 53 万円が入っています。引いた後は 501 万円です');
+    expect(said).toBe(goalTaxNote(solved({ goalKind: 'cash', goal: 900 })));
+  });
+
+  const R0 = computeFundPlan(planOf(), RATES);
+  const m1 = R0.months[0]!;
+  const months: (CycleMonth | null)[] = Array.from({ length: 36 }, (_, i) =>
+    i === 0 ? { t: 1, sales: m1.sales * 0.8, cost: null, labor: null, other: null, balance: 300, cause: '', action: '', done: false } : null,
+  );
+
+  it('★ 進み具合は、先に選んだ側から順に両方を言い、図も両方を出す', () => {
+    const cash = goalProgress(planOf({ goalKind: 'cash', goal: 900 }), RATES, R0, months)!;
+    const profit = goalProgress(planOf({ goalKind: 'profit', goal: 300 }), RATES, R0, months)!;
+    expect([cash.bars, profit.series]).toEqual([[], []]);
+    const a = goalProgress(planOf({ goalKind: 'cash', goal: 900, goalOther: 300 }), RATES, R0, months)!;
+    expect(a).toEqual({ lines: [...cash.lines, ...profit.lines], series: cash.series, labels: cash.labels, bars: profit.bars });
+    const b = goalProgress(planOf({ goalKind: 'profit', goal: 300, goalOther: 900 }), RATES, R0, months)!;
+    expect(b).toEqual({ ...a, lines: [...profit.lines, ...cash.lines] });
+    expect(goalProgress(planOf({ goal: 0, goalOther: 300 }), RATES, R0, months)).toBeNull();
+  });
+
+  it('★ いまの調子から欄に入れる道は、利益の目標を、どちらに決めていても同じ形で出す', () => {
+    const only = paceApplies(planOf({ goalKind: 'profit', goal: 300 }), RATES, R0, months);
+    expect(only.map((x) => x.key)).toEqual(['sales', 'costs', 'both']);
+    const nums = (xs: readonly { plan: FundPlan }[]): number[][] => xs.map((x) => FUND_PLAN_NUMBER_KEYS.map((k) => x.plan[k]));
+    expect(nums(paceApplies(planOf({ goalKind: 'cash', goal: 9000, goalOther: 300 }), RATES, R0, months))).toEqual(nums(only));
+    expect(nums(paceApplies(planOf({ goalKind: 'profit', goal: 300, goalOther: 9000 }), RATES, R0, months))).toEqual(nums(only));
+    expect(paceApplies(planOf({ goalKind: 'cash', goal: 900 }), RATES, R0, months)).toEqual([]);
   });
 });
