@@ -381,6 +381,27 @@ describe('3年後の目標から逆算する', () => {
     expect(text('[data-goal-headline]')).toContain('届いています');
   });
 
+  it('★ 年ごとの強さを自分で決めると、その年だけ動かさない数字に変わり、端末に残る。どの年も変えないと、そう言う', async () => {
+    await seedPlan();
+    await mount();
+    await set('目標の額 (万円)', '1000');
+    expect(q('[data-goal-weights]')).toBeNull();
+    await set('年ごとの動かし方', 'own');
+    expect(q('[data-goal-still]')).toBeNull();
+    const weight = (y: number): string => (q(`[data-goal-weight="${y}"]`) as HTMLSelectElement).value;
+    expect([weight(1), weight(2), weight(3)]).toEqual(['4', '4', '4']);
+    await set('1年目の動かす強さ', '0');
+    await set('2年目の動かす強さ', '2');
+    expect([weight(1), weight(2), weight(3)]).toEqual(['0', '2', '4']);
+    expect(localStorage.getItem(GOAL_SPREAD_KEY)).toBe('own:0-2-4');
+    expect(text('[data-goal-route="sales"]')).toContain('1年目 変えない');
+    await set('2年目の動かす強さ', '0');
+    await set('3年目の動かす強さ', '0');
+    expect(text('[data-goal-still]')).toContain('どの年も「変えない」なので、');
+    expect(q('[data-goal-route="sales"]')).toBeNull();
+    expect(q('[data-goal-route="funds"]')).not.toBeNull();
+  });
+
   it('選んだ年ごとの動かし方は端末に残り、開き直しても同じ。残せないときは欄の下がそう言う', async () => {
     await seedPlan();
     await mount();

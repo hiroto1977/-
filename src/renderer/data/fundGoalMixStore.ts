@@ -13,10 +13,10 @@
  * - 自分で打った割合は、決まった数 (読めて範囲の中・小数 2 桁まで) だけを、数の綴りで残す。
  *   打ちかけ (空欄・読めない字・範囲の外) は、側だけを残す (開き直すと、打つ欄が空で出る)。
  *
- * 年ごとの動かし方 (「だんだん大きく」ほか) も、同じ口で残す (`servicehub.fundGoal.spread.v1` · 値は `even` / `ramp` / `later` の 1 語だけ · 2026-12-31)。
+ * 年ごとの動かし方 (「だんだん大きく」ほか) も、同じ口で残す (`servicehub.fundGoal.spread.v1` · 値は `even` / `ramp` / `later` の 1 語か、自分で決めた強さの `own:0-2-4` の形だけ · 2026-12-31)。
  */
 import { readLocalString, writeLocalString, type LocalWriteResult } from './localWrite';
-import { mixTypedValue, mixUpValue, sanitizeGoalSpread, sanitizeMixCut, sanitizeMixUp, typedMix, type GoalSpread } from './fundGoal';
+import { mixTypedValue, mixUpValue, sanitizeGoalSpread, sanitizeMixCut, sanitizeMixUp, typedMix } from './fundGoal';
 
 export const GOAL_MIX_KEY = 'servicehub.fundGoal.mix.v1';
 
@@ -51,7 +51,7 @@ export function saveGoalMix(mix: string): LocalWriteResult {
 export const GOAL_SPREAD_KEY = 'servicehub.fundGoal.spread.v1';
 
 export interface LoadedGoalSpread {
-  readonly spread: GoalSpread;
+  readonly spread: string;
   /** 保存領域を読めなかった理由 (読めたときは `null`)。 */
   readonly note: string | null;
 }

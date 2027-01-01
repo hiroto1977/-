@@ -12,6 +12,11 @@ import type { CSSProperties, ReactElement } from 'react';
 import {
   GOAL_ROUTE_LABELS,
   GOAL_SPREADS,
+  GOAL_WEIGHT_LABELS,
+  ownSpreadValue,
+  spreadEven,
+  spreadStill,
+  type GoalWeights,
   GOAL_SPREAD_LABELS,
   MIX_CUTS,
   MIX_TYPED_SPECS,
@@ -66,7 +71,7 @@ export function FundGoalPanel({
       {!answer.met && (
         <>
           <p style={NOTE}>
-            いまの計画の形 ({answer.spread === 'even' ? '売上の年ごとの比・' : ''}原価率・消費税の選び方) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
+            いまの計画の形 ({spreadEven(answer) ? '売上の年ごとの比・' : ''}原価率・消費税の選び方) を保ったまま、目標に届く数字を、道ごとに逆に求めました。
             道を選んで欄に入れると、下の現金の表と、計画と実績の輪が、その数字に変わります (保存するまで、計画は変わりません)。
           </p>
           <label style={{ display: 'block', fontSize: 13, margin: '0 0 8px' }}>
@@ -83,6 +88,32 @@ export function FundGoalPanel({
               ))}
             </select>
           </label>
+          {answer.spread === 'own' && (
+            <div data-goal-weights style={{ margin: '0 0 8px' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '0 0 4px' }}>
+                {answer.weights.map((weight, i) => (
+                  <label key={i} style={{ fontSize: 13 }}>
+                    {i + 1}年目{' '}
+                    <select
+                      data-goal-weight={i + 1}
+                      aria-label={`${i + 1}年目の動かす強さ`}
+                      value={weight}
+                      onChange={(e) => onSpread(ownSpreadValue(answer.weights.map((w, at) => (at === i ? Number(e.target.value) : w)) as unknown as GoalWeights))}
+                      style={{ border: '1px solid var(--control-border)', minHeight: 28 }}
+                    >
+                      {GOAL_WEIGHT_LABELS.map((label, w) => (
+                        <option key={label} value={w}>{label}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+              <p style={NOTE}>年どうしの比べ方です。いちばん強い年を基準に、ほかの年はその割合で動かします。何 % 動かせば届くかは、下の道が求めます。</p>
+              {spreadStill(answer) && (
+                <p role="status" data-goal-still style={NOTE}>どの年も「変えない」なので、売上や費用を動かす道は求めていません。1 つ以上の年を、ほかの強さにしてください。</p>
+              )}
+            </div>
+          )}
           {spreadNote !== null && (
             <p role="status" data-goal-spread-note style={NOTE}>
               年ごとの動かし方を、この端末に残せていません。{spreadNote}

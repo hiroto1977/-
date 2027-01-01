@@ -207,7 +207,7 @@ const STORES = {
   'servicehub.dailyCheckRest.v1': { medium: 'localstorage', holds: '毎日の点検の定休日 (曜日の番号だけ)', backedUp: false },
   'servicehub.charts.period.v1': { medium: 'localstorage', holds: '「可視化」の連携グラフで選んだ時点のまとめ方 (month / quarter / year の 1 語だけ)', backedUp: false },
   'servicehub.fundCycle.mode.v1': { medium: 'localstorage', holds: '資金計画の「計画と実績の輪」で選んだ呼び方 (pdca / ooda の 1 語だけ)', backedUp: false },
-  'servicehub.fundGoal.spread.v1': { medium: 'localstorage', holds: '資金計画の逆算で選んだ、年ごとの動かし方 (even / ramp / later のどれかの 1 語だけ)', backedUp: false },
+  'servicehub.fundGoal.spread.v1': { medium: 'localstorage', holds: '資金計画の逆算で選んだ、年ごとの動かし方 (even / ramp / later の 1 語か、年ごとの強さの own:0-2-4 の形だけ)', backedUp: false },
   'servicehub.fundGoal.mix.v1': { medium: 'localstorage', holds: '資金計画の逆算の「混ぜる道」で決めた割合の決め方 (選択欄の値 1 つだけ —— `10` / `up20` / `cut:12.5` の形)', backedUp: false },
   'servicehub.consumptionInputs.v1': { medium: 'localstorage', holds: '消費税の欄の入力 (経営サマリーのカードと税務ページ ⑩ / ⑩-3 の売上・仕入の額と選択) と、同じカードの法人税の欄 (資本金・従業員数・繰越欠損金の額)', backedUp: false },
   // 自分の事業の道具箱の選択 (2026-12-16)。選んだ事業の型・条件と、足した・外した道具の鍵だけで、名前も金額も入らない。
