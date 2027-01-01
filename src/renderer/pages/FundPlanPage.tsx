@@ -13,7 +13,7 @@ import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../componen
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
 import { loadGoalMix, loadGoalSpread, saveGoalMix, saveGoalSpread } from '../data/fundGoalMixStore';
-import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
+import { FundPlanHistoryPanel, FundPlanUnsaved } from '../components/FundPlanHistoryPanel';
 import { solveGoal } from '../data/fundGoal';
 import { removeAllEarlierConfirm, removeAllEarlierNote, removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
 import { useSubmitGuard } from '../hooks/useSubmitGuard';
@@ -306,6 +306,7 @@ export function FundPlanPage() {
                 {saved && <span data-fund-saved role="status" style={{ fontSize: 12, color: 'var(--success)' }}>保存しました。</span>}
               </div>
               <RefusedFieldsNote labels={labels} kind="save" />
+              {ready && saves[0] !== undefined && <FundPlanUnsaved saved={saves[0].plan} current={current} rates={rates} labels={FIELD_LABELS} />}
               <ChangedLatestNote
                 changed={plan.changed}
                 what="資金計画の入力"
