@@ -12,7 +12,7 @@ import { ChangedLatestNote, LatestFormLoading } from '../components/ChangedLates
 import { CashBars, FundPlanSheet, Man, MonthTable, YearTable } from '../components/FundPlanReport';
 import { FundCyclePanel } from '../components/FundCyclePanel';
 import { FundGoalPanel } from '../components/FundGoalPanel';
-import { loadGoalMix, saveGoalMix } from '../data/fundGoalMixStore';
+import { loadGoalMix, loadGoalSpread, saveGoalMix, saveGoalSpread } from '../data/fundGoalMixStore';
 import { FundPlanHistoryPanel } from '../components/FundPlanHistoryPanel';
 import { solveGoal } from '../data/fundGoal';
 import { removeAllEarlierConfirm, removeAllEarlierNote, removeEarlierConfirm, removeEarlierNote, savedPlans, type PlanFieldKey, type SavedPlan } from '../data/fundPlanHistory';
@@ -170,8 +170,15 @@ export function FundPlanPage() {
     const written = saveGoalMix(next);
     setMixNote(written.ok ? null : written.message);
   };
-  // 年ごとの動かし方 (面の状態だけ。開き直すと「どの年も同じ割合」から)。
-  const [spread, setSpread] = useState('even');
+  // 年ごとの動かし方も端末に残す (同じ `fundGoalMixStore.ts`)。
+  const [loadedSpread] = useState(loadGoalSpread);
+  const [spread, setSpread] = useState<string>(loadedSpread.spread);
+  const [spreadNote, setSpreadNote] = useState<string | null>(loadedSpread.note);
+  const chooseSpread = (next: string): void => {
+    setSpread(next);
+    const written = saveGoalSpread(next);
+    setSpreadNote(written.ok ? null : written.message);
+  };
   const answer = useMemo(() => solveGoal(current, rates, mix, spread), [current, rates, mix, spread]);
   const saves = useMemo(() => savedPlans(plan.records), [plan.records]);
   const compared = useMemo(() => FUND_PLAN_SCENARIOS.map((s) => ({ ...s, result: computeFundPlan(current, rates, s) })), [current, rates]);
@@ -313,7 +320,7 @@ export function FundPlanPage() {
           <>
             {answer !== null && (
               <Section title="目標から逆算する">
-                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={chooseMix} onSpread={setSpread} mixNote={mixNote} />
+                <FundGoalPanel answer={answer} base={current} onApply={(route) => applyPlan(route.plan)} onMix={chooseMix} onSpread={chooseSpread} spreadNote={spreadNote} mixNote={mixNote} />
               </Section>
             )}
             <Section title="現金はどうなるか">

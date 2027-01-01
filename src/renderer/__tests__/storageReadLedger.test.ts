@@ -120,8 +120,8 @@ const LEDGER: Record<string, LedgerEntry> = {
   },
   'src/renderer/data/fundGoalMixStore.ts': {
     policy: 'three-state',
-    keys: ['servicehub.fundGoal.mix.v1'],
-    why: '入口 (readLocalString) を通す。読めなければ「売上と費用を同じ割合で動かす」で描き、逆算の混ぜる道のカードがその理由を言う (2026-12-31)。壊れた保存値は sanitizeGoalMix が「同じ割合」へ倒す —— 面から選び直せる。',
+    keys: ['servicehub.fundGoal.mix.v1', 'servicehub.fundGoal.spread.v1'],
+    why: '入口 (readLocalString) を通す。読めなければ「売上と費用を同じ割合で動かす」で描き、逆算の混ぜる道のカードがその理由を言う (2026-12-31)。壊れた保存値は sanitizeGoalMix が「同じ割合」へ倒す —— 面から選び直せる。年ごとの動かし方も同じ形 (読めなければ「どの年も同じ割合」で描き、欄の下がその理由を言う)。',
   },
   'src/renderer/data/consumptionInputs.ts': {
     policy: 'three-state',
