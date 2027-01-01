@@ -1149,3 +1149,34 @@ describe('前に保存した計画との差', () => {
     expect(all('[data-fund-history-pick] option')[0]!.textContent).toContain('(1 つ前)');
   });
 });
+
+describe('計画の財務指標', () => {
+  it('15 種類を 3 年分並べ、「もし」を選ぶと変わる', async () => {
+    await mount();
+    expect(q('[data-fund-indicators]')).toBeNull();
+    await click('[data-fund-example]');
+    expect(all('[data-fund-indicator]')).toHaveLength(15);
+    expect(all('[data-fund-indicator="debtToMonthlySales"] td').map((c) => c.textContent)).toEqual([
+      '借入金月商倍率小さいほど良い', expect.stringMatching(/^[\d.]+ヶ月\d+点$/), expect.stringMatching(/^[\d.]+ヶ月\d+点$/), expect.stringMatching(/^[\d.]+ヶ月\d+点$/),
+    ]);
+    expect(all('[data-fund-indicator="inventoryTurnover"] td').map((c) => c.textContent)).toEqual(['棚卸資産回転率大きいほど良い', '—', '—', '—']);
+    expect(all('[data-fund-indicator-average] td')[1]!.textContent).toMatch(/^\d+点12 種類$/);
+    expect(all('[data-fund-indicator-notes] li')).toHaveLength(3);
+    const before = text('[data-fund-indicator="operatingMargin"]');
+    await set('売上は計画の何パーセントか', '80');
+    expect(text('[data-fund-indicator="operatingMargin"]')).not.toBe(before);
+  });
+
+  it('★ 設定の「数値パラメータ」で水準を変えると、点数が変わる', async () => {
+    await seedPlan();
+    await mount();
+    await settleUntil(() => q('[data-fund-indicators]') !== null, '指標が出る');
+    const cell = () => all('[data-fund-indicator="equityRatio"] td')[1]!.textContent;
+    const before = cell();
+    await act(async () => {
+      await getRecordStore().insert(PARAMETER_OVERRIDES_COLLECTION, { values: { 'financeHealth.equityRatioGood': 99 } });
+    });
+    await settleUntil(() => cell() !== before, '点数が変わる');
+    expect(cell()).toMatch(/^[\d.]+%\d+点$/);
+  });
+});
