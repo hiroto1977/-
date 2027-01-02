@@ -50,10 +50,10 @@ export interface IndicatorCompare {
 export function compareIndicators(table: IndicatorTable): IndicatorCompare {
   const pairs = table.rows.map((r) => ({ r, a: r.cells[0]!.score, b: r.cells[r.cells.length - 1]!.score }));
   const both = pairs.flatMap(({ r, a, b }) => (a === null || b === null ? [] : [{ key: r.key, label: r.label, a, b, diff: b - a }]));
-  const pick = (sign: 1 | -1): IndicatorChange[] =>
-    both.filter((x) => x.diff * sign > 0).sort((x, y) => (y.diff - x.diff) * sign).map(({ key, label, diff }) => ({ key, label, diff }));
-  const better = pick(1);
-  const worse = pick(-1);
+  // 差の大きい順 (良くなった物は上から、悪くなった物は下から)。
+  const sorted = both.map(({ key, label, diff }): IndicatorChange => ({ key, label, diff })).sort((x, y) => y.diff - x.diff);
+  const better = sorted.filter((x) => x.diff > 0);
+  const worse = sorted.filter((x) => x.diff < 0).reverse();
   return {
     axes: both.map((x) => SHORT[x.key]!),
     before: both.map((x) => x.a),
