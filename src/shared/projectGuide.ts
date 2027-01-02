@@ -7,7 +7,7 @@
  */
 
 /** くり返し ('' はくり返さない)。ひな形と画面の両方が読む。 */
-export const TASK_REPEATS = ['', 'daily', 'weekly', 'biweekly', 'monthly', 'quarterly', 'halfyear', 'yearly'] as const;
+export const TASK_REPEATS = ['', 'daily', 'monfri', 'workdays', 'weekly', 'biweekly', 'monthly', 'quarterly', 'halfyear', 'yearly'] as const;
 export type TaskRepeat = (typeof TASK_REPEATS)[number];
 
 /** ひな形のタスク 1 つ。 */

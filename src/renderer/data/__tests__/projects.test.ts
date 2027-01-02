@@ -93,10 +93,10 @@ describe('表と名前', () => {
     expect(m.TASK_GROUPINGS).toEqual(['due', 'status', 'assignee']);
     expect(m.TASK_GROUPING_LABELS).toEqual({ due: '期限の順', status: '状態ごと', assignee: '担当ごと' });
     expect(m.NO_ASSIGNEE).toBe('担当なし');
-    expect(m.TASK_REPEAT_LABELS).toEqual({ '': 'くり返さない', daily: '毎日', weekly: '毎週', biweekly: '2週ごと', monthly: '毎月', quarterly: '3か月ごと', halfyear: '半年ごと', yearly: '毎年' });
+    expect(m.TASK_REPEAT_LABELS).toEqual({ '': 'くり返さない', daily: '毎日', monfri: '月〜金', workdays: '平日（祝日は休み）', weekly: '毎週', biweekly: '2週ごと', monthly: '毎月', quarterly: '3か月ごと', halfyear: '半年ごと', yearly: '毎年' });
     // 間の表 (直下の値) も、読み直した物で 1 通りずつ確かめる。
     const next = (repeat: TaskRepeat): string | undefined => m.finishRound(T('a', { due: TODAY, repeat, repeatDay: 30 }), TODAY)?.task.due;
-    expect(TASK_REPEATS.map(next)).toEqual([undefined, '2026-12-31', '2027-01-06', '2027-01-13', '2027-01-30', '2027-03-30', '2027-06-30', '2027-12-30']);
+    expect(TASK_REPEATS.map(next)).toEqual([undefined, '2026-12-31', '2026-12-31', '2027-01-04', '2027-01-06', '2027-01-13', '2027-01-30', '2027-03-30', '2027-06-30', '2027-12-30']);
     expect(m.readProjectTask({ due: TODAY, repeat: 'weekly', rounds: 100_000 }).rounds).toBe(100_000);
     expect(m.readProjectTask({ due: TODAY, repeat: 'weekly', rounds: 100_001 }).rounds).toBe(0);
     expect(m.sortTasks([{ task: T('a', { level: 'low' }) }, { task: T('b', { level: 'high' }) }, { task: T('c') }]).map((r) => r.task.key)).toEqual(['b', 'c', 'a']);
@@ -625,7 +625,7 @@ describe('くり返すタスク', () => {
       return months === undefined ? addIsoDays(t.due, k * DAYS[t.repeat]!)! : addIsoMonths(t.due, k * months, t.repeatDay!)!;
     };
     let seen = 0;
-    for (const repeat of TASK_REPEATS.slice(1)) {
+    for (const repeat of TASK_REPEATS.filter((r) => r in DAYS || r in MONTHS)) {
       for (let back = -40; back <= 800; back += 7) {
         const t = R(repeat, addIsoDays(TODAY, -back)!);
         let k = 1;
@@ -636,6 +636,37 @@ describe('くり返すタスク', () => {
       }
     }
     expect(seen).toBe(7 * 121);
+  });
+
+  it.each<[TaskRepeat, string, string, string, number]>([
+    // 金曜日の次は月曜日。土日から始めても、次は月曜日。
+    ['monfri', '2027-01-08', '2027-01-08', '2027-01-11', 0],
+    ['monfri', '2027-01-09', '2027-01-09', '2027-01-11', 0],
+    ['monfri', '2027-01-07', '2027-01-07', '2027-01-08', 0],
+    // 土曜日に終えたら、過ぎた木・金だけを飛ばした回と数える (土日は数えない)。
+    ['monfri', '2027-01-06', '2027-01-09', '2027-01-11', 2],
+    // 早く終えても、次は今の期限から数える。
+    ['monfri', '2027-01-15', '2027-01-07', '2027-01-18', 0],
+    // 2024 年より前の期限でも、曜日はずれない (2023-12-29 は金曜日)。
+    ['monfri', '2023-12-28', '2023-12-29', '2023-12-29', 0],
+    ['monfri', '2023-12-29', '2023-12-29', '2024-01-01', 0],
+    ['monfri', '2023-12-22', '2023-12-22', '2023-12-25', 0],
+    // 成人の日 (1 月 11 日の月曜日) は、月〜金なら当たり、平日なら飛ばす。
+    ['workdays', '2027-01-08', '2027-01-08', '2027-01-12', 0],
+    ['workdays', '2026-12-28', '2026-12-28', '2027-01-04', 0],
+    ['workdays', '2026-12-25', '2027-01-04', '2027-01-04', 1],
+    // 春分の日 (2026-03-20 の金曜日) は言い切れないので、飛ばさない。
+    ['workdays', '2026-03-19', '2026-03-19', '2026-03-20', 0],
+  ])('休む日を飛ばす: %s %s を %s に終えると、次は %s (飛ばす %i 回)', (repeat, due, today, next, skipped) => {
+    const round = finishRound(R(repeat, due), today)!;
+    expect([round.task.due, round.task.rolledTo, round.skipped]).toEqual([next, next, skipped]);
+  });
+
+  it('休む日を飛ばすくり返しも、始める日は同じ日数だけ前・西暦 9999 年を越えたら進めない', () => {
+    expect(finishRound(R('monfri', '2027-01-08', { start: '2027-01-07', status: 'doing', progress: 50, rounds: 2 }), '2027-01-08')!.task)
+      .toMatchObject({ start: '2027-01-10', due: '2027-01-11', status: 'todo', progress: null, rounds: 3, doneOn: '2027-01-08', repeatDay: null });
+    expect(finishRound(R('monfri', '9999-12-31'), TODAY)).toBeNull();
+    expect(finishRound(R('workdays', ''), TODAY)).toBeNull();
   });
 
   it('月の終わりは、短い月の後で元の日へ戻る', () => {
@@ -751,7 +782,7 @@ describe('くり返すタスク', () => {
     expect(['2027-04-30', '2027-02-28', '2028-02-29'].map((d) => offered('monthly', d))).toEqual([true, true, true]);
     // うるう年の 2 月 28 日・31 日 (もう月の終わり)・月の途中・読めない日付。
     expect(['2028-02-28', '2027-01-31', '2027-04-29', '', 'x'].map((d) => offered('monthly', d))).toEqual([false, false, false, false, false]);
-    expect(TASK_REPEATS.map((r) => offered(r, '2027-04-30'))).toEqual([false, false, false, false, true, true, true, false]);
+    expect(TASK_REPEATS.map((r) => offered(r, '2027-04-30'))).toEqual([false, false, false, false, false, false, true, true, true, false]);
   });
 
   it('欄の期限を打ち直すと「いつもの日」を捨てる。月の終わりは、新しい期限でも選べるあいだだけ残る', () => {

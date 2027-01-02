@@ -387,6 +387,9 @@ function TaskSection({ project, today, people }: { project: Project; today: stri
           {form.repeat !== '' && (
             <p data-project-repeat-help style={PROJECT_NOTE}>
               完了にすると、期限が次の回へ進み、状態は「未着手」へ戻ります。くり返しをやめるときは「くり返さない」にして保存します（その回はふつうのタスクとして残り、これまでの回数の記録は消えます）。
+              {form.repeat === 'monfri' && '「月〜金」は、土曜日と日曜日だけを飛ばします（祝日もやります）。'}
+              {form.repeat === 'workdays' &&
+                '土曜日・日曜日・祝日・年末年始（12月29日〜1月3日）を飛ばします。春分の日・秋分の日は国が前の年に決めるので、飛ばしません。その日が期限になったら、期限を手で直してください。'}
             </p>
           )}
         </details>
