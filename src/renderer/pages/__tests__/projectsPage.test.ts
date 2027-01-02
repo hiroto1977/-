@@ -506,6 +506,24 @@ describe('プロジェクト管理 —— くり返すタスク', () => {
     expect(q('[data-undo-bar="project-rounds"] button')).toBeNull();
   });
 
+  it('「月〜金」「平日」を選ぶと、どの日を飛ばすかを言い、保存した行も休む日を飛ばす', async () => {
+    await seedProject();
+    await mount();
+    await open('春の新商品');
+    await set('タスクの名前', '店を開ける');
+    await set('タスクの期限', '2099-01-02');
+    await set('タスクのくり返し', 'monfri');
+    expect(text('[data-project-repeat-help]')).toContain('土曜日と日曜日だけを飛ばします（祝日もやります）');
+    await set('タスクのくり返し', 'workdays');
+    expect(text('[data-project-repeat-help]')).toContain('春分の日・秋分の日は国が前の年に決めるので、飛ばしません');
+    expect(text('[data-project-repeat-help]')).not.toContain('祝日もやります');
+    await set('タスクの状態', 'done');
+    await click('[data-project-task-save]');
+    await waitForElement(() => q('[data-undo-bar="project-rounds"]'), '終えた知らせ');
+    // 2099-01-02 は金曜日で、3 日までは年末年始。次は 5 日の月曜日。
+    expect(await task()).toMatchObject({ repeat: 'workdays', due: '2099-01-05', status: 'todo', rounds: 1 });
+  });
+
   it('完了していたタスクをくり返すようにしても、完了した日は前の回の日として残る', async () => {
     await seedProject();
     await seedTask({ title: '請求書を出す', due: day(-30), status: 'done', doneOn: day(-32) });

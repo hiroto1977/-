@@ -16,6 +16,7 @@
  */
 import { moreThanChars } from '../../shared/inputCeiling';
 import { addIsoDays, addIsoMonths, isCalendarDate, isoDaysBetween } from '../../shared/isoDate';
+import { closedDayLabel } from './japaneseHolidays';
 import { TASK_REPEATS, type ProjectTemplate, type TaskRepeat } from '../../shared/projectGuide';
 import { readEntryNumber } from '../../shared/readNumeric';
 import { relationIssue } from './recordRelations';
@@ -67,6 +68,8 @@ export const PROJECT_LEVEL_LABELS: Readonly<Record<ProjectLevel, string>> = { hi
 export const TASK_REPEAT_LABELS: Readonly<Record<TaskRepeat, string>> = {
   '': 'くり返さない',
   daily: '毎日',
+  monfri: '月〜金',
+  workdays: '平日（祝日は休み）',
   weekly: '毎週',
   biweekly: '2週ごと',
   monthly: '毎月',
@@ -77,6 +80,8 @@ export const TASK_REPEAT_LABELS: Readonly<Record<TaskRepeat, string>> = {
 /** くり返しの間。日で数える物と、月で数える物 (月の長さは違うので、30 日と数えない)。 */
 const REPEAT_DAYS: Readonly<Partial<Record<TaskRepeat, number>>> = { daily: 1, weekly: 7, biweekly: 14 };
 const REPEAT_MONTHS: Readonly<Partial<Record<TaskRepeat, number>>> = { monthly: 1, quarterly: 3, halfyear: 6, yearly: 12 };
+/** 休む日を飛ばす、毎日のくり返し (その日を休むか)。 */
+const REPEAT_RESTS: Readonly<Partial<Record<TaskRepeat, (day: string) => boolean>>> = { monfri: isWeekend, workdays: isOffDay };
 /** くり返して終えた回数の天井 (毎日でも 270 年かかる数)。 */
 const MAX_TASK_ROUNDS = 100_000;
 
@@ -461,6 +466,29 @@ export interface TaskRound {
   readonly skipped: number;
 }
 
+/** 土曜日か日曜日か (2024 年 1 月 1 日は月曜日)。 */
+function isWeekend(day: string): boolean {
+  const since = isoDaysBetween('2024-01-01', day) as number;
+  return ((since % 7) + 7) % 7 >= 5;
+}
+
+/** 土日・祝日・年末年始 (12/29〜1/3)。春分の日・秋分の日は計算で決まらないので、休みに数えない (欄の説明がそう言う)。 */
+function isOffDay(day: string): boolean {
+  const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+  return isWeekend(day) || closedDayLabel(y, m, d) !== null;
+}
+
+/** 休む日を飛ばすくり返しの、今日以後で最初の回。間に合わなかった回 (休まない日だけ) を数える。 */
+function nextOpenDay(due: string, today: string, rests: (day: string) => boolean): { readonly due: string; readonly skipped: number } | null {
+  let skipped = 0;
+  for (let day = addIsoDays(due, 1); isCalendarDate(day); day = addIsoDays(day, 1)) {
+    if (rests(day)) continue;
+    if (day >= today) return { due: day, skipped };
+    skipped += 1;
+  }
+  return null;
+}
+
 /**
  * くり返すタスクのこの回を終えて、同じ行を次の回へ進める。くり返さないタスクは null。
  *
@@ -469,6 +497,11 @@ export interface TaskRound {
  * 行を増やさずに進めるので、毎日のタスクでも一覧とタスクの数の天井を埋めない。終えた回数と日は行に残る。
  */
 export function finishRound(t: ProjectTask, today: string): TaskRound | null {
+  const rests = REPEAT_RESTS[t.repeat];
+  if (rests !== undefined) {
+    const next = nextOpenDay(t.due, today, rests);
+    return next === null ? null : { task: rolled(t, next.due, nextStart(t, next.due, null), today), skipped: next.skipped };
+  }
   const months = REPEAT_MONTHS[t.repeat];
   // くり返さないタスクは間が無い (NaN)。次の日付を作れないので、下の「暦に無い日」で null になる。
   const every = months ?? REPEAT_DAYS[t.repeat] ?? Number.NaN;
@@ -479,19 +512,21 @@ export function finishRound(t: ProjectTask, today: string): TaskRound | null {
   const due = at(k);
   // 西暦 9999 年を越える (桁を打ち間違えた期限)。ふつうのタスクとして完了にする。
   if (!isCalendarDate(due)) return null;
+  return { task: rolled(t, due, nextStart(t, due, months === undefined ? null : k * every), today), skipped: k - 1 };
+}
+
+/** 次の回の行。 */
+function rolled(t: ProjectTask, due: string, start: string, today: string): ProjectTask {
   return {
-    task: {
-      ...t,
-      status: 'todo',
-      progress: null,
-      start: nextStart(t, due, months === undefined ? null : k * every),
-      due,
-      // 完了していたタスクをくり返すようにしたときは、その完了の日を前の回の日として残す。
-      doneOn: t.status === 'done' && t.doneOn !== '' ? t.doneOn : today,
-      rounds: t.rounds + 1,
-      rolledTo: due,
-    },
-    skipped: k - 1,
+    ...t,
+    status: 'todo',
+    progress: null,
+    start,
+    due,
+    // 完了していたタスクをくり返すようにしたときは、その完了の日を前の回の日として残す。
+    doneOn: t.status === 'done' && t.doneOn !== '' ? t.doneOn : today,
+    rounds: t.rounds + 1,
+    rolledTo: due,
   };
 }
 
