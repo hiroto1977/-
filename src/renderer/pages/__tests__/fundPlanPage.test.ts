@@ -1162,6 +1162,10 @@ describe('計画の財務指標', () => {
     expect(all('[data-fund-indicator="inventoryTurnover"] td').map((c) => c.textContent)).toEqual(['棚卸資産回転率大きいほど良い', '—', '—', '—']);
     expect(all('[data-fund-indicator-average] td')[1]!.textContent).toMatch(/^\d+点12 種類$/);
     expect(all('[data-fund-indicator-notes] li')).toHaveLength(3);
+    // 図: 1 年目と 3 年目のレーダーと、3 年分の折れ線。
+    expect(text('[data-indicator-chart="radar"] figcaption')).toBe('1年目と3年目の点数 (外側ほど良い)');
+    expect(text('[data-indicator-changes]')).toMatch(/^良くなった: 自己資本利益率 \(\+\d+点\)/);
+    expect(all('[data-indicator-chart="line"] circle')).toHaveLength(3);
     const before = text('[data-fund-indicator="operatingMargin"]');
     await set('売上は計画の何パーセントか', '80');
     expect(text('[data-fund-indicator="operatingMargin"]')).not.toBe(before);

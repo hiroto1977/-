@@ -14,6 +14,8 @@ import type { RadarBands } from '../../shared/financialHealthBands';
 const UNKNOWN = Number.NaN;
 /** 1 度に並べる決算の数 (スマホの幅に収まる数)。 */
 export const SHOWN_SHEETS = 3;
+/** 折れ線で見る決算の数 (年 1 回の決算で 10 年分)。 */
+export const TREND_SHEETS = 10;
 /** 選べる決算の数の天井 (復元で大量の行が入っても、選ぶ欄が固まらない)。 */
 export const MAX_SHEETS = 60;
 
@@ -101,9 +103,9 @@ export interface RecordIndicators extends IndicatorTable {
   readonly notes: readonly string[];
 }
 
-/** `latest` は、いちばん新しい列にする決算の番号 (`sheets` の並び・0 がいちばん新しい)。そこから過去へ 3 つ並べる。 */
-export function recordIndicators(sheets: readonly IndicatorSheet[], latest: number, actuals: readonly KpiActual[], bands: RadarBands): RecordIndicators {
-  const shown = sheets.slice(latest, latest + SHOWN_SHEETS).reverse();
+/** `latest` は、いちばん新しい列にする決算の番号 (`sheets` の並び・0 がいちばん新しい)。そこから過去へ `count` 個並べる。 */
+export function recordIndicators(sheets: readonly IndicatorSheet[], latest: number, actuals: readonly KpiActual[], bands: RadarBands, count = SHOWN_SHEETS): RecordIndicators {
+  const shown = sheets.slice(latest, latest + count).reverse();
   const rows = readableKpiRows(actuals).rows;
   const made = shown.map((s) => statementOf(s, rows));
   const inputs = made.map((m) => m.input);

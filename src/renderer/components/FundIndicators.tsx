@@ -2,6 +2,7 @@ import { useMemo, type CSSProperties, type ReactElement } from 'react';
 import type { FundPlan, FundPlanResult } from '../data/fundPlan';
 import { fundIndicators } from '../data/fundIndicators';
 import type { IndicatorRow, IndicatorTable } from '../data/indicatorTable';
+import { IndicatorCharts } from './IndicatorCharts';
 import { useParameters } from '../data/parameterOverrides';
 import { radarAxisBands } from '../../shared/parameters';
 
@@ -73,6 +74,7 @@ export function FundIndicators({ plan, result }: { plan: FundPlan; result: FundP
         計画どおりに進んだときの年の終わりの数字を、「経営サマリー」の財務分析と同じ式で出しています。小さい字は 100 点満点の点数です。上の「もし」を選ぶと、ここも変わります。
       </p>
       <IndicatorGrid table={shown} columns={YEAR_NAMES} notes={shown.notes} />
+      <IndicatorCharts table={shown} columns={YEAR_NAMES} />
     </div>
   );
 }
