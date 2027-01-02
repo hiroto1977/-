@@ -1,7 +1,11 @@
-import { useMemo, type CSSProperties, type ReactElement } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactElement } from 'react';
 import type { FundPlan, FundPlanResult } from '../data/fundPlan';
 import { fundIndicators } from '../data/fundIndicators';
-import type { IndicatorRow, IndicatorTable } from '../data/indicatorTable';
+import { joinIndicatorTables, type IndicatorRow, type IndicatorTable } from '../data/indicatorTable';
+import { BALANCE_SHEET_COLLECTION, type BalanceSheet } from '../data/balanceSheet';
+import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
+import { indicatorSheets, recordIndicators } from '../data/recordIndicators';
+import { useCollection } from '../data/useCollection';
 import { IndicatorCharts } from './IndicatorCharts';
 import { useParameters } from '../data/parameterOverrides';
 import { radarAxisBands } from '../../shared/parameters';
@@ -67,14 +71,34 @@ const YEAR_NAMES: readonly string[] = ['1年目', '2年目', '3年目'];
 
 export function FundIndicators({ plan, result }: { plan: FundPlan; result: FundPlanResult }): ReactElement {
   const { values } = useParameters();
-  const shown = useMemo(() => fundIndicators(plan, result, radarAxisBands(values)), [plan, result, values]);
+  const { records: sheetRecords } = useCollection<BalanceSheet>(BALANCE_SHEET_COLLECTION);
+  const { records: actualRecords } = useCollection<KpiActual>(KPI_ACTUALS_COLLECTION);
+  const [withRecord, setWithRecord] = useState(false);
+  const planned = useMemo(() => fundIndicators(plan, result, radarAxisBands(values)), [plan, result, values]);
+  // いちばん新しい決算 1 つ (「経営指標・損益分岐点」の表の、いちばん右の列と同じ)。
+  const latest = useMemo(() => recordIndicators(indicatorSheets(sheetRecords).sheets, 0, actualRecords.map((r) => r.data), radarAxisBands(values), 1), [sheetRecords, actualRecords, values]);
+  const closing = latest.columns[0];
+  const joined = withRecord && closing !== undefined;
+  const table = useMemo(() => (joined ? joinIndicatorTables(latest, planned) : planned), [joined, latest, planned]);
+  const columns = joined ? ['直近の決算', ...YEAR_NAMES] : YEAR_NAMES;
+  const notes = joined
+    ? [`「直近の決算」は、いちばん新しい基準日 (${closing}) の記録です。計画は、この計画に入れた事業だけの数字です (決算がほかの事業も含むなら、大きさはそのまま比べられません)。`, ...latest.notes, ...planned.notes]
+    : planned.notes;
   return (
     <div data-fund-indicators>
       <p style={NOTE}>
         計画どおりに進んだときの年の終わりの数字を、「経営サマリー」の財務分析と同じ式で出しています。小さい字は 100 点満点の点数です。上の「もし」を選ぶと、ここも変わります。
       </p>
-      <IndicatorGrid table={shown} columns={YEAR_NAMES} notes={shown.notes} />
-      <IndicatorCharts table={shown} columns={YEAR_NAMES} />
+      {closing === undefined ? (
+        <p data-fund-indicator-no-record style={NOTE}>「経営指標・損益分岐点」に、基準日を付けて貸借対照表を入れると、いちばん新しい決算と並べて比べられます。</p>
+      ) : (
+        <label style={{ ...NOTE, display: 'flex', gap: 6, alignItems: 'center', minHeight: 24 }}>
+          <input type="checkbox" aria-label="いちばん新しい決算と並べる" checked={withRecord} onChange={(e) => setWithRecord(e.target.checked)} />
+          いちばん新しい決算 ({closing}) と並べる
+        </label>
+      )}
+      <IndicatorGrid table={table} columns={columns} notes={notes} />
+      <IndicatorCharts table={table} columns={columns} />
     </div>
   );
 }
