@@ -106,7 +106,7 @@ describe('書く側の出力 → collectionShapes (往復)', () => {
   it('balance-sheet: parseBalanceSheet (任意欄あり / 無し)', () => {
     const full = viaJson(parseBalanceSheet({
       asOf: '2026-03-31', currentAssets: '8', cash: '3', inventory: '1', accountsReceivable: '2', fixedAssets: '4',
-      currentLiabilities: '5', accountsPayable: '1', fixedLiabilities: '3', interestBearingDebt: '2', netIncome: '1',
+      currentLiabilities: '5', accountsPayable: '1', fixedLiabilities: '3', interestBearingDebt: '2', ordinaryProfit: '-2', netIncome: '1',
     }));
     const minimal = viaJson(parseBalanceSheet({ asOf: '2026-03-31', currentAssets: 8, fixedAssets: 4, currentLiabilities: 5, fixedLiabilities: 3, netIncome: -1 }));
     roundTrips('balance-sheet', full);

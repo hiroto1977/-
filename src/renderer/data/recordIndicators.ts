@@ -70,8 +70,7 @@ function statementOf({ month, sheet: b }: IndicatorSheet, actuals: readonly KpiA
       revenue: known(f.revenue),
       cogs: known(f.cogs),
       operatingProfit: known(computeKpiMetrics(f).operatingProfit),
-      // 支払利息などを入れる欄が無いので、経常利益は分からない。
-      ordinaryProfit: UNKNOWN,
+      ordinaryProfit: b.ordinaryProfit ?? UNKNOWN,
       netProfit: b.netIncome,
       depreciation: known(f.depreciation),
       laborCost: known(rows.reduce((sum, a) => sum + (a.laborCost ?? UNKNOWN), 0)),
@@ -95,6 +94,7 @@ const OPTIONAL: readonly (readonly [keyof BalanceSheet, string])[] = [
   ['inventory', '棚卸資産'],
   ['accountsPayable', '仕入債務'],
   ['interestBearingDebt', '有利子負債'],
+  ['ordinaryProfit', '経常利益'],
 ];
 
 export interface RecordIndicators extends IndicatorTable {
@@ -111,12 +111,12 @@ export function recordIndicators(sheets: readonly IndicatorSheet[], latest: numb
   const inputs = made.map((m) => m.input);
   const columns = shown.map((s) => s.asOf);
   const notes = [
-    '経常利益率は、支払利息などを入れる欄が無いので出ません。当期純利益は、貸借対照表に入れた額です。',
+    '経常利益と当期純利益は、貸借対照表と一緒に入れた額です。',
     ...made.flatMap((m, k) => (m.months === 12 ? [] : [`${columns[k]}は、その月までの 12 か月のうち実績が ${m.months} か月分なので、売上や費用を使う指標は出しません。`])),
     ...made.flatMap((m, k) => (m.noLabor ? [`${columns[k]}は、人件費を入れていない実績が在るので、労働分配率は出しません。`] : [])),
     ...shown.flatMap(({ sheet }, k) => {
       const blank = OPTIONAL.filter(([key]) => sheet[key] === undefined).map(([, label]) => label);
-      return blank.length === 0 ? [] : [`${columns[k]}は、貸借対照表の${blank.join('・')}が空なので、それを使う指標は出しません。`];
+      return blank.length === 0 ? [] : [`${columns[k]}は、貸借対照表の欄の${blank.join('・')}が空なので、それを使う指標は出しません。`];
     }),
     ...noEquityNotes(inputs, columns),
   ];

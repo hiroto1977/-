@@ -291,6 +291,22 @@ describe('parseBalanceSheet — interest-bearing debt (round 74)', () => {
   });
 });
 
+describe('経常利益 (無くてもよい欄 · 2027-01-02)', () => {
+  const BASE = { currentAssets: 100, fixedAssets: 0, currentLiabilities: 60, fixedLiabilities: 40, netIncome: 0 };
+
+  it('空なら未入力のまま・0 と赤字はそのまま持ち、読めない字は欄の名前を言って断る', () => {
+    expect(parseBalanceSheet(BASE).ordinaryProfit).toBeUndefined();
+    expect(parseBalanceSheet({ ...BASE, ordinaryProfit: '' }).ordinaryProfit).toBeUndefined();
+    expect(parseBalanceSheet({ ...BASE, ordinaryProfit: '0' }).ordinaryProfit).toBe(0);
+    expect(parseBalanceSheet({ ...BASE, ordinaryProfit: '-1,500' }).ordinaryProfit).toBe(-1500);
+    expect(() => parseBalanceSheet({ ...BASE, ordinaryProfit: 'たくさん' })).toThrow(new Error('経常利益は数値で入力してください'));
+    expect(normalizeBalanceSheet({ ...BASE, ordinaryProfit: -20 }).ordinaryProfit).toBe(-20);
+    // 前の版の控えには欄が無い —— 読めなかった欄としては数えない。
+    expect(normalizeBalanceSheet(BASE)).toMatchObject({ ordinaryProfit: undefined, unreadableFields: { zeroed: [], missing: [] } });
+    expect(normalizeBalanceSheet({ ...BASE, ordinaryProfit: '5' }).unreadableFields).toEqual({ zeroed: [], missing: ['経常利益'] });
+  });
+});
+
 describe('computeBalanceSheetInsights — working capital', () => {
   it('computes working capital and its ratio (positive)', () => {
     const i = computeBalanceSheetInsights(mkBS({ currentAssets: 1000, currentLiabilities: 400 }));
@@ -766,6 +782,7 @@ describe('読み直して測る — collection 名と比率ヘルパー', () => 
       { key: 'accountsPayable', label: '仕入債務', required: false },
       { key: 'fixedLiabilities', label: '固定負債', required: true },
       { key: 'interestBearingDebt', label: '有利子負債', required: false },
+      { key: 'ordinaryProfit', label: '経常利益', required: false },
       { key: 'netIncome', label: '当期純利益', required: true },
     ]);
     expect(m.NO_UNREADABLE_BS_FIELDS).toEqual({ zeroed: [], missing: [] });

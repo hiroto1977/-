@@ -7,7 +7,7 @@ import { RADAR_AXIS_BANDS } from '../../../shared/financialHealthBands';
 
 const SHEET: BalanceSheet = {
   asOf: '2026-03-31', currentAssets: 600, cash: 300, inventory: 40, accountsReceivable: 120, fixedAssets: 400,
-  currentLiabilities: 200, accountsPayable: 60, fixedLiabilities: 300, interestBearingDebt: 360, netIncome: 90,
+  currentLiabilities: 200, accountsPayable: 60, fixedLiabilities: 300, interestBearingDebt: 360, ordinaryProfit: 156, netIncome: 90,
 };
 let n = 0;
 const rec = (over: Record<string, unknown> = {}, createdAt = (n += 1)) => ({ id: `s${createdAt}`, createdAt, data: { ...SHEET, ...over } as BalanceSheet });
@@ -17,7 +17,7 @@ const FY = ['2025-04', '2025-05', '2025-06', '2025-07', '2025-08', '2025-09', '2
 const YEAR = FY.map((p) => month(p));
 const run = (records: ReturnType<typeof rec>[], actuals: readonly KpiActual[], latest = 0) => recordIndicators(indicatorSheets(records).sheets, latest, actuals, RADAR_AXIS_BANDS);
 const raw = (t: ReturnType<typeof run>, key: string) => t.rows.find((r) => r.key === key)!.cells.map((c) => c.raw);
-const FIRST_NOTE = '経常利益率は、支払利息などを入れる欄が無いので出ません。当期純利益は、貸借対照表に入れた額です。';
+const FIRST_NOTE = '経常利益と当期純利益は、貸借対照表と一緒に入れた額です。';
 
 describe('使う控えを選ぶ', () => {
   it('基準日の新しい順に並べ、同じ月は新しい方 1 つ、使えない控えは数える', () => {
@@ -42,10 +42,10 @@ describe('決算ごとの 15 種類', () => {
     const t = run([rec()], YEAR);
     expect(Object.fromEntries(t.rows.map((r) => [r.key, r.cells[0]!.raw]))).toEqual({
       equityRatio: 50, currentRatio: 300, fixedLongTermFit: 50, debtToMonthlySales: 3.6, debtRepaymentYears: 1.5,
-      operatingMargin: 15, ordinaryMargin: null, netMargin: 7.5, laborShare: 50, ebitdaMargin: 20,
+      operatingMargin: 15, ordinaryMargin: 13, netMargin: 7.5, laborShare: 50, ebitdaMargin: 20,
       receivablesTurnover: 10, inventoryTurnover: 12, ccc: 21.3, roa: 9, roe: 18,
     });
-    expect(t.averages[0]!.count).toBe(14);
+    expect(t.averages[0]!.count).toBe(15);
     expect(t.columns).toEqual(['2026-03-31']);
     expect(t.notes).toEqual([FIRST_NOTE]);
   });
@@ -77,9 +77,9 @@ describe('決算ごとの 15 種類', () => {
   });
 
   it('貸借対照表の空の欄を名指しする', () => {
-    const t = run([rec({ inventory: undefined, accountsReceivable: undefined, accountsPayable: undefined, interestBearingDebt: undefined })], YEAR);
+    const t = run([rec({ inventory: undefined, accountsReceivable: undefined, accountsPayable: undefined, interestBearingDebt: undefined, ordinaryProfit: undefined })], YEAR);
     expect(t.rows.filter((r) => r.cells[0]!.raw === null).map((r) => r.key)).toEqual(['debtToMonthlySales', 'debtRepaymentYears', 'ordinaryMargin', 'receivablesTurnover', 'inventoryTurnover', 'ccc']);
-    expect(t.notes[1]).toBe('2026-03-31は、貸借対照表の売上債権・棚卸資産・仕入債務・有利子負債が空なので、それを使う指標は出しません。');
+    expect(t.notes[1]).toBe('2026-03-31は、貸借対照表の欄の売上債権・棚卸資産・仕入債務・有利子負債・経常利益が空なので、それを使う指標は出しません。');
   });
 
   it('3 つを古い順に並べ、選んだ決算から過去へ並べ直す', () => {
