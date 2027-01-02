@@ -3,9 +3,10 @@ import { BALANCE_SHEET_COLLECTION, type BalanceSheet } from '../data/balanceShee
 import { KPI_ACTUALS_COLLECTION, type KpiActual } from '../data/kpiActuals';
 import { useCollection } from '../data/useCollection';
 import { useParameters } from '../data/parameterOverrides';
-import { SHOWN_SHEETS, indicatorSheets, recordIndicators } from '../data/recordIndicators';
+import { SHOWN_SHEETS, TREND_SHEETS, indicatorSheets, recordIndicators } from '../data/recordIndicators';
 import { radarAxisBands } from '../../shared/parameters';
 import { IndicatorGrid } from './FundIndicators';
+import { IndicatorCharts } from './IndicatorCharts';
 
 /** 入れた記録の決算ごとの財務指標 (2027-01-01)。計算は `data/recordIndicators.ts` で、ここは見せるだけ。 */
 
@@ -22,6 +23,7 @@ export function RecordIndicators(): ReactElement {
   // 選んだ決算が消えていれば、いちばん新しい物へ戻る。
   const latest = Math.max(0, sheets.findIndex((s) => s.month === picked));
   const shown = useMemo(() => recordIndicators(sheets, latest, actuals, radarAxisBands(values)), [sheets, latest, actuals, values]);
+  const trend = useMemo(() => recordIndicators(sheets, latest, actuals, radarAxisBands(values), TREND_SHEETS), [sheets, latest, actuals, values]);
   const skippedNote = skipped > 0 && <p data-record-indicators-skipped style={NOTE}>基準日が無いか、読めない欄が在る貸借対照表 {skipped} 件は、入れていません。</p>;
   if (sheets.length === 0) {
     return (
@@ -43,6 +45,7 @@ export function RecordIndicators(): ReactElement {
         </label>
       )}
       <IndicatorGrid table={shown} columns={shown.columns} notes={shown.notes} />
+      <IndicatorCharts table={shown} columns={shown.columns} trend={trend} />
       {skippedNote}
     </div>
   );

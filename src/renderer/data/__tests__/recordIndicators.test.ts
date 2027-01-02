@@ -87,6 +87,7 @@ describe('決算ごとの 15 種類', () => {
     expect(run(years, YEAR).columns).toEqual(['2024-03-31', '2025-03-31', '2026-03-31']);
     expect(raw(run(years, YEAR), 'currentRatio')).toEqual([1012, 1012.5, 1013]);
     expect(raw(run(years, YEAR), 'operatingMargin')).toEqual([null, null, 15]);
+    expect(recordIndicators(indicatorSheets(years).sheets, 0, YEAR, RADAR_AXIS_BANDS, 10).columns).toEqual(['2023-03-31', '2024-03-31', '2025-03-31', '2026-03-31']);
     expect(run(years, YEAR, 2).columns).toEqual(['2023-03-31', '2024-03-31']);
     expect(run([], YEAR)).toMatchObject({ rows: [], averages: [], columns: [] });
   });

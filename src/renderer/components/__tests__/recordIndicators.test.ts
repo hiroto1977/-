@@ -50,7 +50,21 @@ it('決算が 4 つ以上なら、見る決算を選んで 10 年前までさか
   await draw();
   await settleUntil(() => q('[data-fund-indicator="operatingMargin"]')?.textContent?.includes('15%') === true, '実績が届く');
   expect(heads()).toEqual(['指標', '2024-03-31', '2025-03-31', '2026-03-31']);
-  const select = q('select') as HTMLSelectElement;
+  // 図: レーダーは表の両端の決算を重ね、折れ線は 10 の決算をつなぐ。
+  expect(q('[data-indicator-chart="radar"] figcaption')!.textContent).toBe('2024-03-31と2026-03-31の点数 (外側ほど良い)');
+  expect(q('[data-indicator-changes]')!.textContent).toBe('点数が同じ: 5 種類どちらかで点数が出ないので、比べていません: 借入金月商倍率・債務償還年数・営業利益率・経常利益率・当期純利益率・労働分配率・償却前営業利益率・売上債権回転率・棚卸資産回転率・現金化日数');
+  expect(container.querySelectorAll('[data-indicator-chart="line"] circle')).toHaveLength(10);
+  expect([...container.querySelectorAll('[data-chart-x-label]')].map((e) => e.textContent).filter((t) => t !== '')).toEqual(['2017-03-31', '2026-03-31']);
+  expect(q('[data-indicator-average-note]')!.textContent).toContain('違います');
+  const trend = q('[aria-label="折れ線で見る指標"]') as HTMLSelectElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(trend, 'operatingMargin');
+    trend.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(q('[data-indicator-chart="line"] figcaption')!.textContent).toBe('営業利益率の移り変わり');
+  expect(container.querySelectorAll('[data-indicator-chart="line"] circle')).toHaveLength(1);
+  expect(q('[data-indicator-average-note]')).toBeNull();
+  const select = q('[aria-label="財務指標を見る決算"]') as HTMLSelectElement;
   expect(select.options).toHaveLength(11);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, '2018-03');
@@ -65,5 +79,6 @@ it('決算が 3 つまでなら、選ぶ欄は出さない', async () => {
   await draw();
   await settleUntil(() => q('table') !== null, '表が出る');
   expect(q('select')).toBeNull();
+  expect(q('[data-indicator-charts]')).toBeNull();
   expect(q('[data-fund-indicator-notes]')!.textContent).toContain('実績が 0 か月分');
 });
