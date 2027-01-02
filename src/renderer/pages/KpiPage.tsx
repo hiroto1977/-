@@ -936,7 +936,7 @@ function BudgetPanel() {
 
 // --- Balance sheet (財政状態) panel — drives BS指標 ----------------------
 
-const EMPTY_BS = { asOf: '', currentAssets: '', cash: '', inventory: '', accountsReceivable: '', fixedAssets: '', currentLiabilities: '', accountsPayable: '', fixedLiabilities: '', interestBearingDebt: '', netIncome: '' };
+const EMPTY_BS = { asOf: '', currentAssets: '', cash: '', inventory: '', accountsReceivable: '', fixedAssets: '', currentLiabilities: '', accountsPayable: '', fixedLiabilities: '', interestBearingDebt: '', ordinaryProfit: '', netIncome: '' };
 
 function BalanceSheetPanel() {
   const { records, add, remove } = useCollection<BalanceSheet>(BALANCE_SHEET_COLLECTION);
@@ -1038,6 +1038,8 @@ function BalanceSheetPanel() {
           <strong>空欄のままだとネットデット・有利子負債比率・実質債務超過の判定は算定しません</strong> ——
           空欄を「借入なし」と読むと、どの利用者にも「実質無借金」という都合の良い答えが出てしまうためです。
           <strong>借入が無いなら 0 と入力してください。</strong>
+          <br />
+          経常利益は、決算書の損益計算書に在る 1 年分の額です。入れると、下の「決算ごとの財務指標」に経常利益率が出ます。
         </p>
       </details>
       <div data-kpi-form="bs" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
@@ -1053,7 +1055,10 @@ function BalanceSheetPanel() {
         <LabeledField label="うち仕入債務 (円)">{amountField('accountsPayable', '仕入債務')}</LabeledField>
         <LabeledField label="固定負債 (円)">{amountField('fixedLiabilities', '固定負債')}</LabeledField>
         <LabeledField label="うち有利子負債 (円)">{amountField('interestBearingDebt', '有利子負債')}</LabeledField>
-        {/* 当期純利益は赤字 (マイナス) も入る。数字だけのキーボードには「−」が無い端末が在るので、ふつうのキーボードのままにする。 */}
+        {/* 経常利益と当期純利益は赤字 (マイナス) も入る。数字だけのキーボードには「−」が無い端末が在るので、ふつうのキーボードのままにする。 */}
+        <LabeledField label="経常利益 (円・赤字は −・無くてもよい)">
+          <input value={form.ordinaryProfit} placeholder="経常利益" onChange={set('ordinaryProfit')} style={{ ...INPUT_STYLE, width: 120 }} />
+        </LabeledField>
         <LabeledField label="当期純利益 (円・赤字は −)">
           <input value={form.netIncome} placeholder="当期純利益" onChange={set('netIncome')} style={{ ...INPUT_STYLE, width: 120 }} />
         </LabeledField>

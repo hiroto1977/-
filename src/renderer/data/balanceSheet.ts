@@ -87,6 +87,8 @@ export interface BalanceSheet extends Record<string, unknown> {
    * 有利子負債比率・ネットデットに使う。
    */
   readonly interestBearingDebt?: number;
+  /** その年の経常利益 (損失はマイナス可)。決算ごとの経常利益率に使う。任意 — 未入力は undefined。 */
+  readonly ordinaryProfit?: number;
   /** 当期純利益 (損失はマイナス可)。ROA・ROE に使う。 */
   readonly netIncome: number;
   /**
@@ -135,6 +137,7 @@ export function parseBalanceSheet(input: {
   accountsPayable?: unknown;
   fixedLiabilities?: unknown;
   interestBearingDebt?: unknown;
+  ordinaryProfit?: unknown;
   netIncome?: unknown;
 }): BalanceSheet {
   /*
@@ -164,6 +167,8 @@ export function parseBalanceSheet(input: {
     if (read.kind === 'unreadable') throw new Error(`${label}は数値で入力してください`);
     return read.value;
   };
+  /** 損失も打てる任意の欄。空欄は「未入力」のまま返す (理由は下の `optNonNeg` と同じ)。 */
+  const optFinite = (v: unknown, label: string): number | undefined => (readEntryNumber(v).kind === 'blank' ? undefined : finite(v, label));
   const asOf = typeof input.asOf === 'string' ? input.asOf.trim() : '';
   // 基準日: 未入力 ('') は許す。書くなら暦に在る `YYYY-MM-DD` か `YYYY-MM` (パス 115 —— それまでは
   // 何も見ずに保存し、`2026/3/31` と書けば鮮度の判定 (`balanceSheetFreshness`) が黙って null になった)。
@@ -211,6 +216,7 @@ export function parseBalanceSheet(input: {
     accountsPayable,
     fixedLiabilities,
     interestBearingDebt,
+    ordinaryProfit: optFinite(input.ordinaryProfit, '経常利益'),
     netIncome: finite(input.netIncome, '当期純利益'),
   };
 }
@@ -235,6 +241,7 @@ export const BS_NUMERIC_FIELDS: readonly { readonly key: string; readonly label:
   { key: 'accountsPayable', label: '仕入債務', required: false },
   { key: 'fixedLiabilities', label: '固定負債', required: true },
   { key: 'interestBearingDebt', label: '有利子負債', required: false },
+  { key: 'ordinaryProfit', label: '経常利益', required: false },
   { key: 'netIncome', label: '当期純利益', required: true },
 ];
 
@@ -275,6 +282,7 @@ export function normalizeBalanceSheet(raw: unknown): BalanceSheet {
     accountsPayable: opt(r.accountsPayable),
     fixedLiabilities: num(r.fixedLiabilities),
     interestBearingDebt: opt(r.interestBearingDebt),
+    ordinaryProfit: opt(r.ordinaryProfit),
     netIncome: num(r.netIncome),
     /*
      * **倒したことを名簿にする** (2026-09-24 · パス 444)。

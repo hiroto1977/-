@@ -53,10 +53,10 @@ export const SAMPLES: Readonly<Record<string, Sample>> = {
   'balance-sheet': {
     good: {
       asOf: '2026-03-31', currentAssets: 8, cash: 3, inventory: 1, accountsReceivable: 2, fixedAssets: 4,
-      currentLiabilities: 5, accountsPayable: 1, fixedLiabilities: 3, interestBearingDebt: 2, netIncome: 1,
+      currentLiabilities: 5, accountsPayable: 1, fixedLiabilities: 3, interestBearingDebt: 2, ordinaryProfit: 2, netIncome: 1,
     },
     required: ['asOf', 'currentAssets', 'fixedAssets', 'currentLiabilities', 'fixedLiabilities', 'netIncome'],
-    optional: ['cash', 'inventory', 'accountsReceivable', 'accountsPayable', 'interestBearingDebt'],
+    optional: ['cash', 'inventory', 'accountsReceivable', 'accountsPayable', 'interestBearingDebt', 'ordinaryProfit'],
   },
   'team-members': {
     good: { name: '山田', email: 'y@example.com', role: 'member' },

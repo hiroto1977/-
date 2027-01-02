@@ -122,6 +122,7 @@ const FIELD_SHAPES: Readonly<Record<string, CollectionShape>> = {
     accountsPayable: opt(num),
     fixedLiabilities: num,
     interestBearingDebt: opt(num),
+    ordinaryProfit: opt(num),
     netIncome: num,
   }),
   'team-members': shape({ name: str, email: str, role: oneOf(() => ROLE_ORDER) }),
