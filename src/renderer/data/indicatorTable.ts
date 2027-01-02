@@ -47,6 +47,14 @@ export function indicatorTable(statements: readonly FinancialInputs[], bands: Ra
   return { rows, averages };
 }
 
+/** 2 つの表を、左から順に 1 つへつなぐ (行の並びはどちらも財務分析と同じ 15 種類)。 */
+export function joinIndicatorTables(left: IndicatorTable, right: IndicatorTable): IndicatorTable {
+  return {
+    rows: right.rows.map((r, i) => ({ ...r, cells: [...left.rows[i]!.cells, ...r.cells] })),
+    averages: [...left.averages, ...right.averages],
+  };
+}
+
 /** 自己資本が残らない列を名指しする断り (無ければ何も無い)。 */
 export function noEquityNotes(statements: readonly FinancialInputs[], names: readonly string[]): readonly string[] {
   const short = names.filter((_, k) => noEquity(statements[k]!));
